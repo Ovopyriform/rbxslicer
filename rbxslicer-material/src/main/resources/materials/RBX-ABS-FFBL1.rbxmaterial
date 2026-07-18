@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ABS-FFBL1",
+  "name" : "Formfutura® TitanX™ Blue",
+  "material" : "ABS",
+  "brand" : "Formfutura®",
+  "category" : "TitanX™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 250,
+  "nozzleTemperatureC" : 240,
+  "displayColourHex" : "2B2C7C",
+  "costGbpPerKg" : 44.29,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

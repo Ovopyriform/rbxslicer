@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ABS-BL002",
+  "name" : "Robox® Sky Blue",
+  "material" : "ABS",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.85,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 120,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "00C1DE",
+  "costGbpPerKg" : 41.5,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

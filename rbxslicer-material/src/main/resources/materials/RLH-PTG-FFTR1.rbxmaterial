@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PTG-FFTR1",
+  "name" : "Formfutura® TransRed",
+  "material" : "PTG",
+  "brand" : "Formfutura®",
+  "category" : "HDGlass™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 230,
+  "nozzleTemperatureC" : 225,
+  "displayColourHex" : "DB0303",
+  "costGbpPerKg" : 60.83,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ABS-TCFS1",
+  "name" : "Robox® tech Grey",
+  "material" : "ABS",
+  "brand" : "Robox®",
+  "category" : "tech",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.93,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 110,
+  "bedTemperatureC" : 100,
+  "firstLayerNozzleTemperatureC" : 235,
+  "nozzleTemperatureC" : 230,
+  "displayColourHex" : "A0A0A0",
+  "costGbpPerKg" : 44.83,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

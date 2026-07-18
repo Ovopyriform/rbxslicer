@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PTG-TP001",
+  "name" : "Robox® Clear",
+  "material" : "PTG",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 80,
+  "bedTemperatureC" : 75,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "FFFFFF",
+  "costGbpPerKg" : 44.17,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

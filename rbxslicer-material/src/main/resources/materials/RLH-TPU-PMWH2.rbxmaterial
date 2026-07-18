@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-TPU-PMWH2",
+  "name" : "Polymaker® PolyFlex™ White",
+  "material" : "TPU",
+  "brand" : "Polymaker®",
+  "category" : "PolyFlex™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 0,
+  "bedTemperatureC" : 0,
+  "firstLayerNozzleTemperatureC" : 230,
+  "nozzleTemperatureC" : 225,
+  "displayColourHex" : "F4F8F4",
+  "costGbpPerKg" : 85.43,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

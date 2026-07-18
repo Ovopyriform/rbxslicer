@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PET-RD001",
+  "name" : "colorFabb_XT™ Red",
+  "material" : "CPE",
+  "brand" : "colorFabb",
+  "category" : "XT™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 80,
+  "bedTemperatureC" : 75,
+  "firstLayerNozzleTemperatureC" : 255,
+  "nozzleTemperatureC" : 250,
+  "displayColourHex" : "D80000",
+  "costGbpPerKg" : 54.66,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

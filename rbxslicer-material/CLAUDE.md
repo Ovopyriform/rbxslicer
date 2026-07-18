@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in `rbxslicer-material`.
+
+## What This Is
+
+Standalone material (filament) library. Part of the `rbxslicer-*` reimplementation (see root
+`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
+`.roboxfilament` format, defines a new JSON `.rbxmaterial` format, and ships a bundled default
+set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor — builds
+standalone, non-modular, Java 25 / JavaFX 26.
+
+## Build Commands
+
+```bash
+cd rbxslicer-material
+mvn clean install
+mvn test
+mvn -Dtest=SomeTest test          # single test class
+mvn javafx:run                    # MaterialLibraryTestApp debug UI
+```
+
+## Package Structure
+
+| Package | Purpose |
+|---|---|
+| `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials) |
+| `org.rbxslicer.material.migrate` | `LegacyFilamentMigrator` — one-time tool that converts a directory of `.roboxfilament` files to `.rbxmaterial` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
+| `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — JavaFX debug harness, `mvn javafx:run` |
+
+## The `.rbxmaterial` Format
+
+JSON, UTF-8. One material per file. Field names are a stable on-disk/wire contract (see
+`RbxMaterial` javadoc) — renaming one is a breaking change for every bundled file and any user
+material saved by an older build. Colour is stored as a bare `"RRGGBB"` hex string (no `#`,
+no JavaFX dependency in this module's data model) — parse it in the consuming UI layer.
+
+## Bundled Default Materials
+
+`src/main/resources/materials/*.rbxmaterial` + `index.json` are the default material set,
+migrated once from the legacy `.roboxfilament` catalog in
+`openautomaker-test-environment/env/app/openautomaker/filaments/` via
+`LegacyFilamentMigrator.main(sourceDir, outputDir)`. **These files are committed to source
+control** — they are not regenerated at build or run time. `index.json` exists because
+classpath resources inside a jar can't be directory-listed; `MaterialLibraryManager` reads it
+to know which `.rbxmaterial` files to load. If the legacy catalog changes, re-run the migrator
+and commit the new output; don't hand-edit the generated files unless fixing a one-off data bug.
+
+## Legacy Format Notes
+
+`.roboxfilament` is a Java `Properties` file (ISO-8859-1, `\uXXXX` escapes). Three keys —
+`cost_gbp_per_kg`, `default_length_m`, `filled` — were introduced in later legacy app versions
+and are optional; `LegacyRoboxFilamentReader` applies the same defaults the legacy loader used
+(40, 240, "no") but does so via `Properties.getProperty(key, default)`, not try/catch — the
+legacy `FilamentContainer` loader relied on a `NullPointerException` from a missing key being
+caught by an outer `catch (Exception)`, which silently failed the *entire file* rather than
+applying the default. Don't reintroduce that pattern.
+
+An unrecognized `material` code falls back to `MaterialType.SPC`, matching legacy behaviour.
+
+## Testing
+
+JUnit 5 + AssertJ. `LegacyRoboxFilamentReaderTest` fixtures live in `src/test/resources` as
+real `.roboxfilament` files (including one with the optional keys omitted, to guard the
+back-compat default path). `MaterialLibraryManagerTest` exercises the bundled set directly —
+if the bundled count changes (re-migration), update the expected count there.
+
+## Style
+
+Follows the conventions in the root CLAUDE.md (tabs, Allman braces, guard clauses, `LOGGER`
+field, `@JsonCreator`/`@JsonProperty` for Jackson types, no Lombok in this module).

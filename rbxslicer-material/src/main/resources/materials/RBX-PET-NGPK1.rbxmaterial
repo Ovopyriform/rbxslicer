@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PET-NGPK1",
+  "name" : "colorFabb nGen™ Pink",
+  "material" : "CPE",
+  "brand" : "colorFabb",
+  "category" : "nGen™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.97,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 235,
+  "nozzleTemperatureC" : 230,
+  "displayColourHex" : "DD2F65",
+  "costGbpPerKg" : 46.23,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

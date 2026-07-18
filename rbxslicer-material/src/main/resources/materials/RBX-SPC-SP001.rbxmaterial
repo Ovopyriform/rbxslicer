@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-SPC-SP001",
+  "name" : "Polymaker® PolySupport™",
+  "material" : "PLA",
+  "brand" : "Polymaker®",
+  "category" : "PolySupport™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 70,
+  "bedTemperatureC" : 70,
+  "firstLayerNozzleTemperatureC" : 210,
+  "nozzleTemperatureC" : 205,
+  "displayColourHex" : "E6E6E6",
+  "costGbpPerKg" : 62.36,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PVA-NT001",
+  "name" : "Robox Water-Soluble Support",
+  "material" : "PVA",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.05,
+  "feedRateMultiplier" : 1.2,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 100,
+  "bedTemperatureC" : 95,
+  "firstLayerNozzleTemperatureC" : 245,
+  "nozzleTemperatureC" : 240,
+  "displayColourHex" : "F3FDB2",
+  "costGbpPerKg" : 102.65,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

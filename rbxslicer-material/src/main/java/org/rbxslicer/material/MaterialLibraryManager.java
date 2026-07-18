@@ -1,0 +1,316 @@
+package org.rbxslicer.material;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+/**
+ * Loads the bundled default material set (classpath resources under {@code /materials},
+ * migrated from the legacy {@code .roboxfilament} catalog) and, optionally, user-saved
+ * {@code .rbxmaterial} files from a user directory on disk.
+ *
+ * <p>A user file whose id matches a bundled default shadows it in the effective library
+ * ({@link MaterialOrigin#OVERRIDDEN}); a user file with no matching default is appended
+ * ({@link MaterialOrigin#USER}). Deleting the override file restores the bundled default.
+ * The bundled set is loaded once at construction; the effective view is rebuilt whenever the
+ * user directory is mutated via this manager, or explicitly via {@link #reload()}.
+ *
+ * <p>Not thread-safe for concurrent writers — {@link #saveUserMaterial}, {@link #deleteUserMaterial}
+ * and {@link #reload()} are expected to be called from a single thread (e.g. the JavaFX
+ * Application Thread); the effective view is published via a volatile swap so readers on other
+ * threads always see a consistent snapshot.
+ */
+public class MaterialLibraryManager
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private static final String BUNDLED_INDEX = "/materials/index.json";
+	private static final String BUNDLED_MATERIAL_PATH = "/materials/";
+	private static final String USER_MATERIAL_EXTENSION = ".rbxmaterial";
+
+	private static final ObjectMapper INDEX_MAPPER = new ObjectMapper();
+
+	private final Path userMaterialDirectory;
+	private final List<RbxMaterial> bundledDefaults;
+	private final Map<String, RbxMaterial> defaultsById;
+
+	private volatile List<MaterialEntry> entries;
+	private volatile Map<String, MaterialEntry> entriesById;
+
+	/**
+	 * @param userMaterialDirectory directory to scan for user-saved {@code .rbxmaterial} files,
+	 *                              or {@code null} to load only the bundled default set
+	 */
+	public MaterialLibraryManager(Path userMaterialDirectory)
+	{
+		this.userMaterialDirectory = userMaterialDirectory;
+		this.bundledDefaults = List.copyOf(loadBundledDefaults());
+
+		Map<String, RbxMaterial> byId = new LinkedHashMap<>();
+		for (RbxMaterial def : bundledDefaults)
+			byId.put(def.getId(), def);
+		this.defaultsById = Collections.unmodifiableMap(byId);
+
+		rebuild();
+	}
+
+	/** All effective materials: bundled defaults (overrides replacing them in place) followed by user-only materials. */
+	public List<RbxMaterial> getMaterials()
+	{
+		return entries.stream().map(MaterialEntry::getMaterial).toList();
+	}
+
+	/** All effective materials paired with their {@link MaterialOrigin}. */
+	public List<MaterialEntry> getEntries()
+	{
+		return entries;
+	}
+
+	public Optional<RbxMaterial> findById(String id)
+	{
+		MaterialEntry entry = entriesById.get(id);
+		return entry == null ? Optional.empty() : Optional.of(entry.getMaterial());
+	}
+
+	public Optional<MaterialEntry> findEntryById(String id)
+	{
+		return Optional.ofNullable(entriesById.get(id));
+	}
+
+	/** How {@code id} is currently classified in the effective library, or {@code null} if unknown. */
+	public MaterialOrigin classify(String id)
+	{
+		MaterialEntry entry = entriesById.get(id);
+		return entry == null ? null : entry.getOrigin();
+	}
+
+	public boolean isOverridden(String id)
+	{
+		return classify(id) == MaterialOrigin.OVERRIDDEN;
+	}
+
+	/**
+	 * Whether a material is user-editable, derived from its load source (a bundled default is
+	 * not; a user override or user-only material is) rather than any convention in the id itself.
+	 * For a material not currently in the effective library, it is considered mutable unless its
+	 * id collides with a bundled default's.
+	 */
+	public boolean isMutable(RbxMaterial material)
+	{
+		if (material == null || material.getId() == null)
+			return false;
+
+		MaterialEntry entry = entriesById.get(material.getId());
+		if (entry != null)
+			return entry.isMutable();
+
+		return !defaultsById.containsKey(material.getId());
+	}
+
+	/**
+	 * Save a material as a user {@code .rbxmaterial} file in the user material directory. If
+	 * {@code material}'s id matches a bundled default, this overrides (shadows) that default;
+	 * otherwise it is a new user-only material. The id is used verbatim as the filename — this
+	 * method never rewrites it.
+	 *
+	 * @throws IllegalStateException if this manager was constructed without a user directory
+	 */
+	public void saveUserMaterial(RbxMaterial material) throws IOException
+	{
+		if (userMaterialDirectory == null)
+			throw new IllegalStateException("No user material directory configured");
+
+		Files.createDirectories(userMaterialDirectory);
+		Path target = userMaterialDirectory.resolve(material.getId() + USER_MATERIAL_EXTENSION);
+		RbxMaterialCodec.write(material, target);
+		rebuild();
+	}
+
+	/**
+	 * Delete the user {@code .rbxmaterial} file for {@code id}, if any. If it was overriding a
+	 * bundled default, that default re-surfaces in the effective library; if it was a user-only
+	 * material, it is removed entirely.
+	 *
+	 * @return {@code true} if a file was deleted, {@code false} if none existed
+	 * @throws IllegalStateException if this manager was constructed without a user directory
+	 */
+	public boolean deleteUserMaterial(String id) throws IOException
+	{
+		if (userMaterialDirectory == null)
+			throw new IllegalStateException("No user material directory configured");
+
+		Path target = userMaterialDirectory.resolve(id + USER_MATERIAL_EXTENSION);
+		boolean removed = Files.deleteIfExists(target);
+		if (removed)
+			rebuild();
+		return removed;
+	}
+
+	/** Re-scan the user material directory and rebuild the effective view, picking up any external changes. */
+	public void reload()
+	{
+		rebuild();
+	}
+
+	/**
+	 * Duplicate {@code source} into a new user material with a freshly minted, unique id and a
+	 * " (Copy)" name suffix, save it, and return it. The new id never matches the source's or
+	 * any existing material's, so the copy is a {@link MaterialOrigin#USER} entry and does not
+	 * shadow {@code source}.
+	 *
+	 * @throws IllegalStateException if this manager was constructed without a user directory
+	 */
+	public RbxMaterial copyMaterial(RbxMaterial source) throws IOException
+	{
+		if (userMaterialDirectory == null)
+			throw new IllegalStateException("No user material directory configured");
+		if (source == null)
+			throw new IllegalArgumentException("source must not be null");
+
+		RbxMaterial copy = source.copy(generateUniqueUserId(), source.getName() + " (Copy)");
+		saveUserMaterial(copy);
+		return copy;
+	}
+
+	private String generateUniqueUserId()
+	{
+		String id;
+		do
+		{
+			id = generateUserId();
+		}
+		while (entriesById.containsKey(id) || defaultsById.containsKey(id));
+		return id;
+	}
+
+	private static String generateUserId()
+	{
+		String hex = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+		return "U" + hex.substring(0, 15);
+	}
+
+	/**
+	 * Parse a legacy {@code .roboxfilament} file into an {@link RbxMaterial} without adding it
+	 * to this manager's loaded set.
+	 */
+	public RbxMaterial importLegacy(Path legacyFile) throws IOException
+	{
+		return LegacyRoboxFilamentReader.read(legacyFile);
+	}
+
+	private void rebuild()
+	{
+		Map<String, RbxMaterial> userById = loadUserMaterialsById();
+
+		List<MaterialEntry> built = new ArrayList<>();
+		Map<String, MaterialEntry> byId = new LinkedHashMap<>();
+
+		for (RbxMaterial def : bundledDefaults)
+		{
+			RbxMaterial override = userById.get(def.getId());
+			MaterialEntry entry = override != null
+					? new MaterialEntry(override, MaterialOrigin.OVERRIDDEN)
+					: new MaterialEntry(def, MaterialOrigin.DEFAULT);
+			built.add(entry);
+			byId.put(def.getId(), entry);
+		}
+
+		userById.entrySet().stream()
+				.filter(e -> !defaultsById.containsKey(e.getKey()))
+				.sorted(Map.Entry.comparingByKey())
+				.forEach(e ->
+				{
+					MaterialEntry entry = new MaterialEntry(e.getValue(), MaterialOrigin.USER);
+					built.add(entry);
+					byId.put(e.getKey(), entry);
+				});
+
+		this.entries = Collections.unmodifiableList(built);
+		this.entriesById = Collections.unmodifiableMap(byId);
+	}
+
+	private List<RbxMaterial> loadBundledDefaults()
+	{
+		List<String> fileNames;
+		try (InputStream indexStream = MaterialLibraryManager.class.getResourceAsStream(BUNDLED_INDEX))
+		{
+			if (indexStream == null)
+			{
+				LOGGER.warn("Bundled material index not found on classpath: {}", BUNDLED_INDEX);
+				return List.of();
+			}
+			fileNames = INDEX_MAPPER.readValue(indexStream, INDEX_MAPPER.getTypeFactory()
+					.constructCollectionType(List.class, String.class));
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to read bundled material index: {}", BUNDLED_INDEX, e);
+			return List.of();
+		}
+
+		List<RbxMaterial> result = new ArrayList<>(fileNames.size());
+		for (String fileName : fileNames)
+		{
+			String resourcePath = BUNDLED_MATERIAL_PATH + fileName;
+			try (InputStream in = MaterialLibraryManager.class.getResourceAsStream(resourcePath))
+			{
+				if (in == null)
+				{
+					LOGGER.warn("Bundled material resource not found: {}", resourcePath);
+					continue;
+				}
+				result.add(RbxMaterialCodec.read(in));
+			}
+			catch (IOException e)
+			{
+				LOGGER.warn("Failed to load bundled material: {}", resourcePath, e);
+			}
+		}
+		return result;
+	}
+
+	private Map<String, RbxMaterial> loadUserMaterialsById()
+	{
+		if (userMaterialDirectory == null || !Files.isDirectory(userMaterialDirectory))
+			return Map.of();
+
+		Map<String, RbxMaterial> result = new LinkedHashMap<>();
+		try (Stream<Path> files = Files.list(userMaterialDirectory))
+		{
+			for (Path file : files.filter(p -> p.toString().endsWith(USER_MATERIAL_EXTENSION)).toList())
+			{
+				try
+				{
+					RbxMaterial material = RbxMaterialCodec.read(file);
+					if (result.putIfAbsent(material.getId(), material) != null)
+						LOGGER.warn("Duplicate user material id '{}' in {}; keeping the first one loaded",
+								material.getId(), userMaterialDirectory);
+				}
+				catch (IOException e)
+				{
+					LOGGER.warn("Failed to load user material: {}", file, e);
+				}
+			}
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to list user material directory: {}", userMaterialDirectory, e);
+		}
+		return result;
+	}
+}

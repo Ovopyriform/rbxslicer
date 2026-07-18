@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-SPC-WD001",
+  "name" : "Polymaker® PolyWood™",
+  "material" : "PLA",
+  "brand" : "Polymaker®",
+  "category" : "PolyWood™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.93,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 65,
+  "bedTemperatureC" : 65,
+  "firstLayerNozzleTemperatureC" : 200,
+  "nozzleTemperatureC" : 190,
+  "displayColourHex" : "CFA075",
+  "costGbpPerKg" : 82.39,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

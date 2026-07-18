@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ABS-WH169",
+  "name" : "Robox® Polar White",
+  "material" : "ABS",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 125,
+  "bedTemperatureC" : 115,
+  "firstLayerNozzleTemperatureC" : 245,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "F4F8F4",
+  "costGbpPerKg" : 42.2,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-HIP-NT001",
+  "name" : "Robox® Natural",
+  "material" : "HIP",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.9,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 125,
+  "bedTemperatureC" : 100,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "F0F0DC",
+  "costGbpPerKg" : 44.83,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

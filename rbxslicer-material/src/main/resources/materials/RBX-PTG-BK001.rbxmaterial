@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PTG-BK001",
+  "name" : "Robox® Black",
+  "material" : "PTG",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 80,
+  "bedTemperatureC" : 75,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "0A0A0D",
+  "costGbpPerKg" : 36.85,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PTG-CFBK1",
+  "name" : "Robox® CarbonFill",
+  "material" : "PTG",
+  "brand" : "Robox®",
+  "category" : "Engineering",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.9,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 60,
+  "bedTemperatureC" : 55,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 235,
+  "displayColourHex" : "1A1A1A",
+  "costGbpPerKg" : 66.03,
+  "defaultLengthM" : 240,
+  "filled" : true
+}

@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PLA-PMMB1",
+  "name" : "Polymaker® PolyMatte™ Black",
+  "material" : "PLA",
+  "brand" : "Polymaker®",
+  "category" : "PolyMatte™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.93,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 65,
+  "bedTemperatureC" : 65,
+  "firstLayerNozzleTemperatureC" : 200,
+  "nozzleTemperatureC" : 190,
+  "displayColourHex" : "0A0A0D",
+  "costGbpPerKg" : 112.61,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

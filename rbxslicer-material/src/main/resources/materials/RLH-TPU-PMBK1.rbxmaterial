@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-TPU-PMBK1",
+  "name" : "Polymaker® PolyFlex™ Black",
+  "material" : "TPU",
+  "brand" : "Polymaker®",
+  "category" : "PolyFlex™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 0,
+  "bedTemperatureC" : 0,
+  "firstLayerNozzleTemperatureC" : 230,
+  "nozzleTemperatureC" : 225,
+  "displayColourHex" : "0A0A0D",
+  "costGbpPerKg" : 85.43,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

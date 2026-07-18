@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ABS-GR002",
+  "name" : "Robox® Slime Green",
+  "material" : "ABS",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 120,
+  "firstLayerNozzleTemperatureC" : 240,
+  "nozzleTemperatureC" : 230,
+  "displayColourHex" : "3BD42E",
+  "costGbpPerKg" : 41.5,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

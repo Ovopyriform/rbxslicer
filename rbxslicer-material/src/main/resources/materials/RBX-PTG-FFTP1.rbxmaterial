@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PTG-FFTP1",
+  "name" : "Formfutura® Clear",
+  "material" : "PTG",
+  "brand" : "Formfutura®",
+  "category" : "HDGlass™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.95,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 230,
+  "nozzleTemperatureC" : 225,
+  "displayColourHex" : "FFFFFF",
+  "costGbpPerKg" : 43.7,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

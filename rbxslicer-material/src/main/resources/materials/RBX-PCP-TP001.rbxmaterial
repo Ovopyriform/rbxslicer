@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PCP-TP001",
+  "name" : "Polymaker® PolyLite™ Clear",
+  "material" : "PCP",
+  "brand" : "Polymaker®",
+  "category" : "PolyLite™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 115,
+  "firstLayerNozzleTemperatureC" : 265,
+  "nozzleTemperatureC" : 260,
+  "displayColourHex" : "FFFFFF",
+  "costGbpPerKg" : 51.32,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

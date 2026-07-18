@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PLA-BL823",
+  "name" : "Robox® Cornflower Blue",
+  "material" : "PLA",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 70,
+  "bedTemperatureC" : 65,
+  "firstLayerNozzleTemperatureC" : 205,
+  "nozzleTemperatureC" : 195,
+  "displayColourHex" : "3A75C4",
+  "costGbpPerKg" : 37.89,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

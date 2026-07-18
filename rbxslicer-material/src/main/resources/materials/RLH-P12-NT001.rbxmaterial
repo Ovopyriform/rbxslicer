@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-P12-NT001",
+  "name" : "Robox® Natural",
+  "material" : "P12",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 120,
+  "firstLayerNozzleTemperatureC" : 230,
+  "nozzleTemperatureC" : 230,
+  "displayColourHex" : "FFFFFF",
+  "costGbpPerKg" : 85.86,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

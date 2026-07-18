@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-PET-NGFS1",
+  "name" : "colorFabb nGen™ Dark Grey",
+  "material" : "CPE",
+  "brand" : "colorFabb",
+  "category" : "nGen™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.97,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 35,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 235,
+  "nozzleTemperatureC" : 230,
+  "displayColourHex" : "3B3F3D",
+  "costGbpPerKg" : 46.23,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

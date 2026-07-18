@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-ASA-FFBK1",
+  "name" : "Formfutura® ApoloX™ Black",
+  "material" : "ASA",
+  "brand" : "Formfutura®",
+  "category" : "ApoloX™",
+  "diameterMm" : 1.71,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 85,
+  "bedTemperatureC" : 80,
+  "firstLayerNozzleTemperatureC" : 250,
+  "nozzleTemperatureC" : 250,
+  "displayColourHex" : "2A2D2F",
+  "costGbpPerKg" : 41.5,
+  "defaultLengthM" : 240,
+  "filled" : false
+}

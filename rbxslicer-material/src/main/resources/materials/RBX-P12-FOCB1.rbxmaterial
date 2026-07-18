@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-P12-FOCB1",
+  "name" : "FiberForce NYLFORCE Carbon",
+  "material" : "P12",
+  "brand" : "FiberForce",
+  "category" : "NYLFORCE™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.8,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 120,
+  "firstLayerNozzleTemperatureC" : 265,
+  "nozzleTemperatureC" : 260,
+  "displayColourHex" : "0A0A0D",
+  "costGbpPerKg" : 148.95,
+  "defaultLengthM" : 240,
+  "filled" : true
+}

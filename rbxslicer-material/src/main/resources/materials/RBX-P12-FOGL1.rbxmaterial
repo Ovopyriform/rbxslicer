@@ -1,0 +1,19 @@
+{
+  "id" : "RBX-P12-FOGL1",
+  "name" : "FiberForce NYLFORCE™ Glass",
+  "material" : "P12",
+  "brand" : "FiberForce",
+  "category" : "NYLFORCE™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.92,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 60,
+  "firstLayerBedTemperatureC" : 120,
+  "bedTemperatureC" : 120,
+  "firstLayerNozzleTemperatureC" : 260,
+  "nozzleTemperatureC" : 255,
+  "displayColourHex" : "FEFFED",
+  "costGbpPerKg" : 139.18,
+  "defaultLengthM" : 240,
+  "filled" : true
+}

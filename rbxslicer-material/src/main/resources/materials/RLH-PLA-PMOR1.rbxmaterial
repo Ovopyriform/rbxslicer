@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PLA-PMOR1",
+  "name" : "Robox® Sunset Orange",
+  "material" : "PLA",
+  "brand" : "Robox®",
+  "category" : "Generic",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 1.0,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 70,
+  "bedTemperatureC" : 70,
+  "firstLayerNozzleTemperatureC" : 210,
+  "nozzleTemperatureC" : 205,
+  "displayColourHex" : "F3752C",
+  "costGbpPerKg" : 39.71,
+  "defaultLengthM" : 120,
+  "filled" : false
+}

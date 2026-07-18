@@ -1,0 +1,19 @@
+{
+  "id" : "RLH-PLA-PMMW1",
+  "name" : "Polymaker® PolyMatte™ White",
+  "material" : "PLA",
+  "brand" : "Polymaker®",
+  "category" : "PolyMatte™",
+  "diameterMm" : 1.75,
+  "filamentMultiplier" : 0.93,
+  "feedRateMultiplier" : 1.0,
+  "ambientTemperatureC" : 30,
+  "firstLayerBedTemperatureC" : 65,
+  "bedTemperatureC" : 65,
+  "firstLayerNozzleTemperatureC" : 200,
+  "nozzleTemperatureC" : 190,
+  "displayColourHex" : "F4F8F4",
+  "costGbpPerKg" : 112.61,
+  "defaultLengthM" : 120,
+  "filled" : false
+}
