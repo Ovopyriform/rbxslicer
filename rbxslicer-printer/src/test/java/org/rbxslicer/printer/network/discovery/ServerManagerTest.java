@@ -1,0 +1,433 @@
+package org.rbxslicer.printer.network.discovery;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.rbxslicer.printer.ConnectionStatus;
+import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.printer.network.discovery.HeartbeatResult;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.network.discovery.ServerConnection;
+import org.rbxslicer.printer.network.discovery.ServerConnectionException;
+import org.rbxslicer.printer.network.discovery.ServerManager;
+import org.rbxslicer.printer.network.discovery.ServerTarget;
+
+/**
+ * Unit tests for {@link ServerManager}.
+ *
+ * <p>Uses a {@link TestableRootServerManager} that overrides {@code createConnection()} to return
+ * a mock, an inline executor, and an inline FX dispatcher — all synchronous, no JavaFX runtime.
+ * Heartbeat is driven directly via {@link ServerManager#onHeartbeatResult(HeartbeatResult)}.
+ */
+@ExtendWith(MockitoExtension.class)
+class ServerManagerTest
+{
+	@Mock private ServerConnection conn;
+
+	private TestableRootServerManager manager;
+
+	private static final ExecutorService INLINE = new InlineExecutor();
+	private static final java.util.function.Consumer<Runnable> INLINE_DISPATCH = Runnable::run;
+
+	@BeforeEach
+	void setUp()
+	{
+		manager = new TestableRootServerManager(conn);
+	}
+
+	// -------------------------------------------------------------------------
+	// Helpers
+	// -------------------------------------------------------------------------
+
+	private static DiscoveredServer root(String uuid, String addr)
+	{
+		return new DiscoveredServer(addr, "Root", "1.0", uuid, 0, "");
+	}
+
+	private static HeartbeatResult empty()
+	{
+		return new HeartbeatResult(List.of(), List.of());
+	}
+
+	private static HeartbeatResult failed(String... ids)
+	{
+		return new HeartbeatResult(List.of(ids), List.of());
+	}
+
+	private static HeartbeatResult recovered(String... ids)
+	{
+		return new HeartbeatResult(List.of(), List.of(ids));
+	}
+
+	// -------------------------------------------------------------------------
+	// identityFor
+	// -------------------------------------------------------------------------
+
+	@Test
+	void identityFor_prefersUUID()
+	{
+		assertThat(ServerManager.identityFor(root("uuid-1", "192.168.1.5")))
+				.isEqualTo("uuid-1");
+	}
+
+	@Test
+	void identityFor_fallsBackToAddress_whenUUIDBlank()
+	{
+		DiscoveredServer dr = new DiscoveredServer("192.168.1.5", "Root", "1.0", "", 0, "");
+		assertThat(ServerManager.identityFor(dr)).isEqualTo("192.168.1.5");
+	}
+
+	// -------------------------------------------------------------------------
+	// connectRoot
+	// -------------------------------------------------------------------------
+
+	@Test
+	void connectRoot_newRoot_CONNECTED() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+
+		verify(conn).open();
+		assertThat(manager.getRegisteredRoots()).hasSize(1);
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void connectRoot_openFails_statusIsError() throws Exception
+	{
+		doThrow(new ServerConnectionException("wrong PIN")).when(conn).open();
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "bad");
+
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.ERROR);
+	}
+
+	@Test
+	void connectRoot_alreadyConnected_noop() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000"); // second call
+
+		verify(conn, times(1)).open();
+		assertThat(manager.getRegisteredRoots()).hasSize(1);
+	}
+
+	@Test
+	void connectRoot_afterDisconnect_reconnects() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+
+		verify(conn, times(2)).open();
+		assertThat(manager.getRegisteredRoots()).hasSize(1);
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void connectRoot_reconnectWithNewPin_rebuildsConnection() throws Exception
+	{
+		// First connect with "0000"; then disconnect; then reconnect with "9999".
+		// createConnection must be called a second time with the new PIN so the new
+		// ServerConnection uses it — not the stale "0000" from the original instance.
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "9999");
+
+		assertThat(manager.createConnectionCalls).hasSize(2);
+		assertThat(manager.createConnectionCalls.get(0)[1]).isEqualTo("0000");
+		assertThat(manager.createConnectionCalls.get(1)[1]).isEqualTo("9999");
+	}
+
+	// -------------------------------------------------------------------------
+	// disconnect / forgetRoot
+	// -------------------------------------------------------------------------
+
+	@Test
+	void disconnect_marksDisconnectedAndKeepsEntry() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+
+		verify(conn).close();
+		assertThat(manager.getRegisteredRoots()).hasSize(1);
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+	}
+
+	@Test
+	void forgetRoot_removesEntry() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.forgetRoot(manager.getRegisteredRoots().get(0));
+
+		assertThat(manager.getRegisteredRoots()).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// pinFor / connectedTargets
+	// -------------------------------------------------------------------------
+
+	@Test
+	void pinFor_returnsPin_whenConnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "1234");
+		assertThat(manager.pinFor("192.168.1.5")).isEqualTo("1234");
+	}
+
+	@Test
+	void pinFor_returnsNull_whenDisconnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "1234");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+		assertThat(manager.pinFor("192.168.1.5")).isNull();
+	}
+
+	@Test
+	void connectedTargets_returnsConnectedRootsOnly() throws Exception
+	{
+		// Need two separate mock connections for two roots
+		TestableRootServerManager mgr = new TestableRootServerManager(conn);
+		mgr.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		mgr.connectRoot(root("uuid-2", "192.168.1.6"), "1111");
+		mgr.disconnect(mgr.getRegisteredRoots().stream()
+				.filter(r -> r.getIdentity().equals("uuid-2")).findFirst().get());
+
+		List<ServerTarget> targets = mgr.connectedTargets();
+		assertThat(targets).hasSize(1);
+		assertThat(targets.get(0).serverAddress()).isEqualTo("192.168.1.5");
+		assertThat(targets.get(0).pin()).isEqualTo("0000");
+	}
+
+	// -------------------------------------------------------------------------
+	// Heartbeat
+	// -------------------------------------------------------------------------
+
+	@Test
+	void heartbeat_failedId_marksDisconnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+	}
+
+	@Test
+	void heartbeat_emptyResult_staysConnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.onHeartbeatResult(empty());
+
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void heartbeat_ignoresAlreadyDisconnectedEntry() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+
+		// Stale failure for an already-DISCONNECTED entry — must not close again
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		// close() called once by disconnect; heartbeat should NOT call it again
+		verify(conn, times(1)).close();
+	}
+
+	@Test
+	void heartbeat_recoveredId_reconnectsDisconnectedRoot() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+
+		manager.onHeartbeatResult(recovered("uuid-1"));
+
+		verify(conn, times(2)).open(); // initial connect + reconnect
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void heartbeat_recoveredId_ignoresConnectedRoot() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		// Root is CONNECTED — recovery entry for same ID should be a no-op
+		manager.onHeartbeatResult(recovered("uuid-1"));
+
+		verify(conn, times(1)).open(); // no second open
+	}
+
+	@Test
+	void heartbeat_recoveredId_ignoresUnknownRoot() throws Exception
+	{
+		// Unknown ID in recovered list — no exception, no effect
+		manager.onHeartbeatResult(recovered("uuid-unknown"));
+		assertThat(manager.getRegisteredRoots()).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// onRootDisconnected callback
+	// -------------------------------------------------------------------------
+
+	@Test
+	void disconnect_firesOnRootDisconnected_withCorrectRoot() throws Exception
+	{
+		List<RegisteredServer> fired = new ArrayList<>();
+		manager.setOnRootDisconnected(fired::add);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		manager.disconnect(tracked);
+
+		assertThat(fired).hasSize(1);
+		assertThat(fired.get(0)).isSameAs(tracked);
+	}
+
+	@Test
+	void heartbeat_failedId_firesOnRootDisconnected() throws Exception
+	{
+		List<RegisteredServer> fired = new ArrayList<>();
+		manager.setOnRootDisconnected(fired::add);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(fired).hasSize(1);
+		assertThat(fired.get(0)).isSameAs(tracked);
+	}
+
+	@Test
+	void onRootDisconnected_notFiredWhenAlreadyDisconnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+
+		List<RegisteredServer> fired = new ArrayList<>();
+		manager.setOnRootDisconnected(fired::add);
+
+		// Stale heartbeat — already DISCONNECTED, callback must not fire again
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(fired).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// onRootForgotten callback
+	// -------------------------------------------------------------------------
+
+	@Test
+	void forgetRoot_firesOnRootForgotten_withCorrectRoot() throws Exception
+	{
+		List<RegisteredServer> fired = new ArrayList<>();
+		manager.setOnRootForgotten(fired::add);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		manager.forgetRoot(tracked);
+
+		assertThat(fired).hasSize(1);
+		assertThat(fired.get(0)).isSameAs(tracked);
+	}
+
+	@Test
+	void forgetRoot_doesNotFireDisconnectedCallback() throws Exception
+	{
+		List<RegisteredServer> disconnectedFired = new ArrayList<>();
+		manager.setOnRootDisconnected(disconnectedFired::add);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+
+		manager.forgetRoot(manager.getRegisteredRoots().get(0));
+
+		// forgetRoot fires forgotten, not disconnected
+		assertThat(disconnectedFired).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// connectedRootForAddress
+	// -------------------------------------------------------------------------
+
+	@Test
+	void connectedRootForAddress_returnsRoot_whenConnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		assertThat(manager.connectedRootForAddress("192.168.1.5")).isSameAs(tracked);
+	}
+
+	@Test
+	void connectedRootForAddress_returnsNull_whenDisconnected() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		manager.disconnect(manager.getRegisteredRoots().get(0));
+
+		assertThat(manager.connectedRootForAddress("192.168.1.5")).isNull();
+	}
+
+	@Test
+	void connectedRootForAddress_returnsNull_forUnknownAddress() throws Exception
+	{
+		assertThat(manager.connectedRootForAddress("10.0.0.99")).isNull();
+	}
+
+	// =========================================================================
+	// TestableRootServerManager — overrides createConnection to inject mock
+	// =========================================================================
+
+	private static final class TestableRootServerManager extends ServerManager
+	{
+		private final ServerConnection mockConn;
+
+		/** Records each (address, pin) pair passed to {@link #createConnection}. */
+		final List<String[]> createConnectionCalls = new ArrayList<>();
+
+		TestableRootServerManager(ServerConnection mockConn)
+		{
+			super(INLINE, INLINE_DISPATCH);
+			this.mockConn = mockConn;
+		}
+
+		@Override
+		ServerConnection createConnection(String serverAddress, String pin)
+		{
+			createConnectionCalls.add(new String[] { serverAddress, pin });
+			return mockConn;
+		}
+	}
+
+	// =========================================================================
+	// Inline executor
+	// =========================================================================
+
+	private static final class InlineExecutor implements ExecutorService
+	{
+		@Override public void execute(Runnable command) { command.run(); }
+		@Override public Future<?> submit(Runnable task) { task.run(); return java.util.concurrent.CompletableFuture.completedFuture(null); }
+		@Override public <T> Future<T> submit(Callable<T> task) { try { return java.util.concurrent.CompletableFuture.completedFuture(task.call()); } catch (Exception e) { throw new RuntimeException(e); } }
+		@Override public <T> Future<T> submit(Runnable task, T result) { task.run(); return java.util.concurrent.CompletableFuture.completedFuture(result); }
+		@Override public void shutdown() {}
+		@Override public List<Runnable> shutdownNow() { return List.of(); }
+		@Override public boolean isShutdown() { return false; }
+		@Override public boolean isTerminated() { return false; }
+		@Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
+		@Override public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks) { throw new UnsupportedOperationException(); }
+		@Override public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit) { throw new UnsupportedOperationException(); }
+		@Override public <T> T invokeAny(Collection<? extends Callable<T>> tasks) { throw new UnsupportedOperationException(); }
+		@Override public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit) { throw new UnsupportedOperationException(); }
+	}
+}

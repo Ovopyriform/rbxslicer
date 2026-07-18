@@ -1,0 +1,15 @@
+{
+  "id" : "RBX10",
+  "name" : "RoboxPRO",
+  "editions" : [ {
+    "typeCode" : "SK",
+    "name" : "RoboxPRO (UK)"
+  }, {
+    "typeCode" : "SU",
+    "name" : "RoboxPRO (USA/Canada)"
+  } ],
+  "compatibleHeads" : [ "RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3" ],
+  "printVolumeWidthMm" : 300,
+  "printVolumeDepthMm" : 210,
+  "printVolumeHeightMm" : 400
+}

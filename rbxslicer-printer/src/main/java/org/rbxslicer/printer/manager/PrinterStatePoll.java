@@ -1,0 +1,162 @@
+package org.rbxslicer.printer.manager;
+
+import java.util.function.Consumer;
+import java.util.concurrent.CompletableFuture;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.protocol.packet.rx.HeadEEPROMDataResponse;
+import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
+import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
+import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
+import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
+
+/**
+ * Per-printer runtime-state poll sequence, run each tick by {@link PrinterStatePollService}.
+ *
+ * <p>Sends {@code STATUS_REQUEST} on the printer's {@link PrinterCommsChannel} — which serializes
+ * this with the heartbeat's {@code isAlive()} probe and any user command, so it can never race the
+ * port. Head/reel EEPROM reads (which carry identity, not just presence) are issued only on a
+ * presence transition; otherwise the previous snapshot's head/reel identity is carried forward.
+ *
+ * <p>A failed poll is logged and otherwise ignored — {@link PrinterManager}'s heartbeat is the sole
+ * owner of disconnect decisions, so this never changes {@link ConnectionStatus}.
+ */
+final class PrinterStatePoll
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private PrinterStatePoll() {}
+
+	/**
+	 * Polls {@code printer} for fresh runtime state and applies it via {@code fxDispatcher} on
+	 * success. Fire-and-forget — does not block the caller.
+	 *
+	 * <p>Skips this tick if a previous poll for the same printer is still in flight
+	 * ({@link RegisteredPrinter#beginPoll()}) — otherwise a printer whose exchange latency exceeds
+	 * the poll period would pile up sends on its channel faster than they drain.
+	 *
+	 * @param printer     a {@code CONNECTED} tracked printer
+	 * @param fxDispatcher marshals the resulting {@link RegisteredPrinter#updateState} call onto
+	 *                     the JavaFX Application Thread
+	 */
+	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher)
+	{
+		if (!printer.beginPoll())
+		{
+			LOGGER.debug("State poll skipped for {} — previous poll still in flight", printer.getIdentity());
+			return;
+		}
+
+		PrinterCommsChannel channel = printer.getChannel();
+
+		channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST))
+				.thenCompose(rx -> composeState(printer, rx))
+				.whenComplete((newState, ex) ->
+				{
+					try
+					{
+						if (ex != null)
+						{
+							LOGGER.debug("State poll failed for {}: {}", printer.getIdentity(),
+									PrinterCommsChannel.unwrap(ex).getMessage());
+							return;
+						}
+						if (newState == null)
+							return;
+
+						fxDispatcher.accept(() -> printer.updateState(newState));
+					}
+					finally
+					{
+						printer.endPoll();
+					}
+				});
+	}
+
+	private static CompletableFuture<PrinterState> composeState(RegisteredPrinter printer, RoboxRxPacket rx)
+	{
+		if (!(rx instanceof StatusResponse status))
+			return CompletableFuture.completedFuture(null);
+
+		PrinterState previous = printer.getState();
+
+		CompletableFuture<HeadState> headFuture = resolveHead(printer, status, previous.getHead());
+		CompletableFuture<ReelState> reel0Future =
+				resolveReel(printer, 0, status.getReelEEPROMState(0), previous.getReel0());
+		CompletableFuture<ReelState> reel1Future =
+				resolveReel(printer, 1, status.getReelEEPROMState(1), previous.getReel1());
+
+		return headFuture
+				.thenCombine(reel0Future, HeadAndReel0::new)
+				.thenCombine(reel1Future, (headAndReel0, reel1) ->
+						PrinterState.fromStatusResponse(status, headAndReel0.head, headAndReel0.reel0, reel1));
+	}
+
+	private record HeadAndReel0(HeadState head, ReelState reel0) {}
+
+	private static CompletableFuture<HeadState> resolveHead(RegisteredPrinter printer, StatusResponse status,
+			HeadState previous)
+	{
+		if (status.getHeadEEPROMState() != EEPROMState.PROGRAMMED)
+			return CompletableFuture.completedFuture(HeadState.ABSENT);
+
+		// Already known from a prior poll — no need to re-read the EEPROM every tick.
+		if (previous.getEepromState() == EEPROMState.PROGRAMMED && !previous.getTypeCode().isEmpty())
+			return CompletableFuture.completedFuture(previous);
+
+		return printer.getChannel().send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_HEAD_EEPROM))
+				.thenApply(headRx ->
+				{
+					if (!(headRx instanceof HeadEEPROMDataResponse head))
+						return HeadState.ABSENT;
+
+					String typeCode = head.getHeadTypeCode();
+					boolean compatible = printer.getDefinition()
+							.map(def -> def.getCompatibleHeads().contains(typeCode))
+							.orElse(false);
+					return new HeadState(EEPROMState.PROGRAMMED, typeCode, head.getUniqueID(), compatible);
+				})
+				.exceptionally(ex ->
+				{
+					LOGGER.debug("Head EEPROM read failed for {}: {}", printer.getIdentity(),
+							PrinterCommsChannel.unwrap(ex).getMessage());
+					return previous;
+				});
+	}
+
+	private static CompletableFuture<ReelState> resolveReel(RegisteredPrinter printer, int reelNumber,
+			EEPROMState eepromState, ReelState previous)
+	{
+		if (eepromState != EEPROMState.PROGRAMMED)
+			return CompletableFuture.completedFuture(ReelState.absent(reelNumber));
+
+		// Already known from a prior poll — no need to re-read the EEPROM every tick.
+		if (previous.getEepromState() == EEPROMState.PROGRAMMED && !previous.getFilamentId().isEmpty())
+			return CompletableFuture.completedFuture(previous);
+
+		TxPacketTypeEnum readType =
+				reelNumber == 0 ? TxPacketTypeEnum.READ_REEL_0_EEPROM : TxPacketTypeEnum.READ_REEL_1_EEPROM;
+
+		return printer.getChannel().send(RoboxTxPacketFactory.createPacket(readType))
+				.thenApply(reelRx ->
+				{
+					if (!(reelRx instanceof ReelEEPROMDataResponse reel))
+						return ReelState.absent(reelNumber);
+
+					return new ReelState(reelNumber, EEPROMState.PROGRAMMED, reel.getFilamentID(),
+							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourString());
+				})
+				.exceptionally(ex ->
+				{
+					LOGGER.debug("Reel {} EEPROM read failed for {}: {}", reelNumber, printer.getIdentity(),
+							PrinterCommsChannel.unwrap(ex).getMessage());
+					return previous;
+				});
+	}
+}

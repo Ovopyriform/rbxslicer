@@ -1,0 +1,690 @@
+package org.rbxslicer.printer.manager;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printer.ConnectionStatus;
+import org.rbxslicer.printer.DiscoveredPrinter;
+import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
+import org.rbxslicer.printer.definition.RbxPrinter;
+import org.rbxslicer.printer.direct.UsbPrinterMonitor;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
+import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+
+import javafx.application.Platform;
+import javafx.beans.Observable;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+
+/**
+ * Manages the set of connected Robox printers.
+ *
+ * <h3>USB printers</h3>
+ * Auto-connected: subscribes to {@link UsbPrinterMonitor} and connects any newly-discovered USB
+ * printer automatically. Run {@link #start()} (on the JavaFX Application Thread) to begin monitoring.
+ *
+ * <h3>Network printers</h3>
+ * User-initiated: call {@link #connectNetwork(DiscoveredPrinter, RegisteredServer)} when the user selects a printer
+ * from the detection UI. The manager does not own or subscribe to
+ * {@link org.rbxslicer.printer.network.NetworkPrinterDiscoveryService}; that service runs only
+ * while the detection UI is open and its lifecycle is managed externally.
+ *
+ * <h3>Disconnection</h3>
+ * When a printer goes offline (USB unplug, network loss), it remains in
+ * {@link #getRegisteredPrinters()} with status {@link ConnectionStatus#DISCONNECTED}.
+ * USB printers auto-reconnect when they reappear; network printers require the user to reconnect.
+ *
+ * <h3>Port contention</h3>
+ * {@link UsbPrinterMonitor} skips ports already in its cache. A USB port held open by this
+ * manager was cached during the monitor's initial probe, so the monitor will never attempt
+ * to re-probe it while it is held. On unplug the monitor evicts the port, the manager closes
+ * the dead serial port, and on replug the monitor re-probes and the manager reconnects.
+ *
+ * <h3>Threading</h3>
+ * Collection and status mutations happen on the JavaFX Application Thread. Heartbeat and state-poll
+ * results arrive via {@link PrinterHeartbeatService} / {@link PrinterStatePollService}'s callbacks,
+ * dispatched onto the FX thread. All blocking I/O to a printer ({@link IPrinterConnection#open()},
+ * {@code close()}, {@code isAlive()}, {@code send()}) runs on that printer's own
+ * {@link PrinterCommsChannel} — a single dedicated thread per tracked printer, so no two exchanges
+ * to the same printer can ever interleave on the wire. Results are marshalled back to the FX thread
+ * via an injectable dispatcher (defaults to {@link Platform#runLater}).
+ * The tracked-printer map itself is guarded by the instance monitor (all mutators are
+ * {@code synchronized}) so background threads can safely snapshot it for heartbeat/poll ticks and
+ * {@link #stop()} without waiting for the FX thread.
+ *
+ * <h3>Guice-readiness</h3>
+ * Uses constructor injection with no static state. Adding {@code @Singleton} + {@code @Inject}
+ * and a module binding is mechanical when the module adopts Guice.
+ */
+public class PrinterManager
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private final UsbPrinterMonitor usbMonitor;
+	private final PrinterConnectionFactory factory;
+	private final PrinterDefinitionLibrary definitions;
+
+	/** Builds the serializing comms channel for a newly-created printer's connection. */
+	private final BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory;
+
+	/** {@link Executor} view of the injected FX dispatcher, for {@code whenCompleteAsync} chaining. */
+	private final Executor fxExecutor;
+
+	/**
+	 * {@code null} only in the package-visible test constructor, which drives the heartbeat
+	 * by calling {@link #onHeartbeatResult(List)} directly.
+	 */
+	private final PrinterHeartbeatService heartbeatService;
+
+	/** {@code null} only in the package-visible test constructor — see {@link #heartbeatService}. */
+	private final PrinterStatePollService statePollService;
+
+	/**
+	 * Printers keyed by identity for O(1) dedup. Mutated only from public/package methods, which
+	 * are all {@code synchronized} on {@code this}; background-thread reads (heartbeat/poll
+	 * snapshot, {@link #stop()} snapshot) take the same lock. Guarded by the instance monitor, not by
+	 * FX thread confinement — do not add an unsynchronized read or write.
+	 * Not exposed — callers use {@link #registeredPrinters}.
+	 */
+	private final Map<String, RegisteredPrinter> byIdentity = new HashMap<>();
+
+	private final ObservableList<RegisteredPrinter> registeredPrinters =
+			FXCollections.observableArrayList(p -> new Observable[]{p.statusProperty()});
+
+	private final ObservableList<RegisteredPrinter> registeredPrintersReadOnly =
+			FXCollections.unmodifiableObservableList(registeredPrinters);
+
+	// -------------------------------------------------------------------------
+	// Construction
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Production constructor. Creates a {@link PrinterHeartbeatService} and
+	 * {@link PrinterStatePollService} backed by the tracked printer collection, and a channel
+	 * factory that gives each printer its own dedicated daemon comms thread.
+	 *
+	 * @param usbMonitor  lifecycle-of-app USB monitor; {@link #start()} starts it
+	 * @param factory     creates {@link IPrinterConnection} instances from discovered printers
+	 * @param definitions resolves each printer's hardware definition from its model code
+	 */
+	public PrinterManager(UsbPrinterMonitor usbMonitor, PrinterConnectionFactory factory,
+			PrinterDefinitionLibrary definitions)
+	{
+		this(usbMonitor, factory, definitions,
+				(identity, conn) -> new PrinterCommsChannel(conn, Executors.newSingleThreadExecutor(r ->
+				{
+					Thread t = new Thread(r, "printer-comms-" + identity);
+					t.setDaemon(true);
+					return t;
+				})),
+				Platform::runLater,
+				null /* heartbeatService/statePollService set below after field init */);
+	}
+
+	/**
+	 * Test constructor. Inline channel factory + dispatcher → synchronous, no JavaFX runtime
+	 * required. Heartbeat is driven externally via {@link #onHeartbeatResult(List)}.
+	 */
+	PrinterManager(
+			UsbPrinterMonitor usbMonitor,
+			PrinterConnectionFactory factory,
+			PrinterDefinitionLibrary definitions,
+			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
+			Consumer<Runnable> fxDispatcher)
+	{
+		this.usbMonitor = usbMonitor;
+		this.factory = factory;
+		this.definitions = definitions;
+		this.channelFactory = channelFactory;
+		this.fxExecutor = fxDispatcher::accept;
+		this.heartbeatService = null;
+		this.statePollService = null;
+	}
+
+	private PrinterManager(
+			UsbPrinterMonitor usbMonitor,
+			PrinterConnectionFactory factory,
+			PrinterDefinitionLibrary definitions,
+			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
+			Consumer<Runnable> fxDispatcher,
+			@SuppressWarnings("unused") Void ignored)
+	{
+		this.usbMonitor = usbMonitor;
+		this.factory = factory;
+		this.definitions = definitions;
+		this.channelFactory = channelFactory;
+		this.fxExecutor = fxDispatcher::accept;
+		// Supply a thread-safe snapshot of all tracked printers for each heartbeat/poll tick.
+		this.heartbeatService = new PrinterHeartbeatService(this::snapshotPrinters);
+		this.statePollService = new PrinterStatePollService(this::snapshotPrinters, fxDispatcher);
+	}
+
+	private synchronized List<RegisteredPrinter> snapshotPrinters()
+	{
+		return new ArrayList<>(byIdentity.values());
+	}
+
+	// -------------------------------------------------------------------------
+	// Lifecycle
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Start USB monitoring, the heartbeat service, and the state-poll service. Must be called on
+	 * the JavaFX Application Thread (required by {@link javafx.concurrent.ScheduledService#start()}).
+	 */
+	public void start()
+	{
+		usbMonitor.setOnSucceeded(e -> onUsbDiscovery(usbMonitor.getValue()));
+		usbMonitor.start();
+
+		if (heartbeatService != null)
+		{
+			heartbeatService.setOnSucceeded(e -> onHeartbeatResult(heartbeatService.getValue()));
+			heartbeatService.start();
+		}
+
+		if (statePollService != null)
+			statePollService.start();
+
+		LOGGER.info("PrinterManager started");
+	}
+
+	/**
+	 * Stop USB monitoring, cancel the heartbeat and state poll, and close all live connections.
+	 * Must be called on the JavaFX Application Thread (required by
+	 * {@link javafx.concurrent.ScheduledService#cancel()}) — the connection-close fan-out itself
+	 * is thread-agnostic, but the {@code cancel()} calls above it are not.
+	 */
+	public void stop()
+	{
+		usbMonitor.cancel();
+
+		if (heartbeatService != null)
+			heartbeatService.cancel();
+
+		if (statePollService != null)
+			statePollService.cancel();
+
+		List<RegisteredPrinter> snapshot = snapshotPrinters();
+		for (RegisteredPrinter p : snapshot)
+		{
+			PrinterCommsChannel channel = p.getChannel();
+			channel.closeAsync()
+					.exceptionally(ex ->
+					{
+						LOGGER.debug("close on stop for {}: {}", p.getIdentity(),
+								PrinterCommsChannel.unwrap(ex).getMessage());
+						return null;
+					})
+					.whenComplete((v, ex) -> channel.shutdown());
+		}
+
+		LOGGER.info("PrinterManager stopped");
+	}
+
+	// -------------------------------------------------------------------------
+	// Public API
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Observable list of all tracked printers (connected and disconnected).
+	 * Suitable for JavaFX UI binding.
+	 *
+	 * @return unmodifiable observable list; mutations are driven by the manager
+	 */
+	public ObservableList<RegisteredPrinter> getRegisteredPrinters()
+	{
+		return registeredPrintersReadOnly;
+	}
+
+	/**
+	 * User-initiated: connect a network printer that was found by
+	 * {@link org.rbxslicer.printer.network.NetworkPrinterDiscoveryService}.
+	 *
+	 * <p>If this printer (matched by serial number) is not yet tracked, it is added with
+	 * status {@link ConnectionStatus#CONNECTING}. If it is already tracked and
+	 * {@link ConnectionStatus#DISCONNECTED} or {@link ConnectionStatus#ERROR}, a reconnect is
+	 * attempted. If already {@link ConnectionStatus#CONNECTED} or
+	 * {@link ConnectionStatus#CONNECTING}, this call is a no-op.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param dp           a network printer from the detection UI
+	 * @param connectedVia the Root server this printer is reachable via; stored for cascade
+	 *                     disconnect/forget when the Root goes offline
+	 */
+	public synchronized void connectNetwork(DiscoveredPrinter dp, RegisteredServer connectedVia)
+	{
+		String id = identityFor(dp);
+		RegisteredPrinter tracked = byIdentity.get(id);
+
+		if (tracked == null)
+		{
+			tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.create(dp, connectedVia)),
+					resolveDefinition(dp), connectedVia);
+			tracked.setStatus(ConnectionStatus.CONNECTING);
+			byIdentity.put(id, tracked);
+			registeredPrinters.add(tracked);
+			LOGGER.info("Network printer added: {}", id);
+			submitConnect(tracked);
+		}
+		else
+		{
+			ConnectionStatus s = tracked.getStatus();
+			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
+			{
+				tracked.updateInfo(dp);
+				tracked.setConnectedVia(connectedVia);
+				tracked.setStatus(ConnectionStatus.CONNECTING);
+				LOGGER.info("Network printer reconnect requested: {}", id);
+				submitConnect(tracked);
+			}
+			else
+			{
+				LOGGER.debug("connectNetwork called for {} but status is {} — ignoring", id, s);
+			}
+		}
+	}
+
+	/**
+	 * Disconnect a tracked printer. The entry is retained in the collection with status
+	 * {@link ConnectionStatus#DISCONNECTED}.
+	 *
+	 * <p>USB printers will auto-reconnect on the next USB monitor tick if still plugged in.
+	 * Network printers remain disconnected until the user calls
+	 * {@link #connectNetwork(DiscoveredPrinter, RegisteredServer)} again.
+	 *
+	 * <p>May be called from any thread.
+	 *
+	 * @param printer a printer returned from {@link #getRegisteredPrinters()}
+	 */
+	public void disconnect(RegisteredPrinter printer)
+	{
+		LOGGER.info("Disconnect requested for {}", printer.getIdentity());
+		submitDisconnect(printer);
+	}
+
+	/**
+	 * Remove a network printer entirely. Disconnects any live session then removes the entry from
+	 * the tracked collection. Calling {@link #connectNetwork(DiscoveredPrinter, RegisteredServer)} with the same
+	 * printer later re-adds it as a fresh entry.
+	 *
+	 * <p>No-op if {@code printer} is not a network printer or is not currently tracked.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param printer a network printer returned from {@link #getRegisteredPrinters()}
+	 * @throws IllegalArgumentException if {@code printer} is a USB printer
+	 */
+	public synchronized void forgetNetwork(RegisteredPrinter printer)
+	{
+		if (printer.getType() == ConnectionType.USB)
+			throw new IllegalArgumentException("forgetNetwork called on a USB printer: " + printer.getIdentity());
+
+		if (!byIdentity.containsKey(printer.getIdentity()))
+			return;
+
+		LOGGER.info("Forgetting network printer: {}", printer.getIdentity());
+		byIdentity.remove(printer.getIdentity());
+		registeredPrinters.remove(printer);
+		submitClose(printer);
+	}
+
+	/**
+	 * Reconnect all DISCONNECTED or ERROR network printers that were connected via {@code server}.
+	 * USB printers are unaffected.
+	 *
+	 * <p>Called automatically when {@code server} reconnects (via callback wired by the application).
+	 * Must be called on the JavaFX Application Thread.
+	 *
+	 * @param server the Root server that reconnected
+	 */
+	public synchronized void reconnectPrintersFromServer(RegisteredServer server)
+	{
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getConnectedVia() != server)
+				continue;
+
+			ConnectionStatus s = p.getStatus();
+			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
+			{
+				LOGGER.info("Root {} reconnected — reconnecting printer {}",
+						server.getIdentity(), p.getIdentity());
+				p.setStatus(ConnectionStatus.CONNECTING);
+				submitConnect(p);
+			}
+		}
+	}
+
+	/**
+	 * Disconnect all network printers that were connected via {@code server}. Each matching printer
+	 * is closed and marked {@link ConnectionStatus#DISCONNECTED} but retained — reconnectable when
+	 * the Root comes back. USB printers are unaffected.
+	 *
+	 * <p>Called automatically when {@code server} disconnects or fails its heartbeat (via callback
+	 * wired by the application). Must be called on the JavaFX Application Thread.
+	 *
+	 * @param server the Root server that disconnected
+	 */
+	public synchronized void disconnectPrintersFromServer(RegisteredServer server)
+	{
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getConnectedVia() != server)
+				continue;
+
+			ConnectionStatus s = p.getStatus();
+			if (s == ConnectionStatus.CONNECTED || s == ConnectionStatus.CONNECTING)
+			{
+				LOGGER.info("Root {} disconnected — disconnecting printer {}",
+						server.getIdentity(), p.getIdentity());
+				submitDisconnect(p);
+			}
+		}
+	}
+
+	/**
+	 * Forget (remove entirely) all network printers that were connected via {@code server}. USB
+	 * printers are unaffected.
+	 *
+	 * <p>Called automatically when {@code server} is forgotten (via callback wired by the
+	 * application). Must be called on the JavaFX Application Thread.
+	 *
+	 * @param server the Root server being forgotten
+	 */
+	public synchronized void forgetPrintersFromServer(RegisteredServer server)
+	{
+		List<RegisteredPrinter> toForget = new ArrayList<>();
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getConnectedVia() == server)
+				toForget.add(p);
+		}
+		for (RegisteredPrinter p : toForget)
+		{
+			LOGGER.info("Root {} forgotten — forgetting printer {}", server.getIdentity(),
+					p.getIdentity());
+			byIdentity.remove(p.getIdentity());
+			registeredPrinters.remove(p);
+			submitClose(p);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// USB discovery callback (FX thread)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Called on the JavaFX Application Thread each time the USB monitor completes a scan tick.
+	 *
+	 * <p>Reconciles the list of currently-present USB printers against the tracked set:
+	 * <ul>
+	 *   <li>Present, not tracked → auto-connect.</li>
+	 *   <li>Present, tracked DISCONNECTED/ERROR → refresh info, reconnect.</li>
+	 *   <li>Present, tracked CONNECTED → refresh discovery info only.</li>
+	 *   <li>Present, tracked CONNECTING → in-flight; skip.</li>
+	 *   <li>Tracked USB, absent from present → close + mark DISCONNECTED.</li>
+	 * </ul>
+	 *
+	 * <p>Package-visible for direct invocation in unit tests.
+	 */
+	synchronized void onUsbDiscovery(List<DiscoveredPrinter> present)
+	{
+		Set<String> presentIds = new HashSet<>();
+
+		for (DiscoveredPrinter dp : present)
+		{
+			String id = identityFor(dp);
+			presentIds.add(id);
+			RegisteredPrinter tracked = byIdentity.get(id);
+
+			if (tracked == null)
+			{
+				tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.create(dp)),
+						resolveDefinition(dp));
+				tracked.setStatus(ConnectionStatus.CONNECTING);
+				byIdentity.put(id, tracked);
+				registeredPrinters.add(tracked);
+				LOGGER.info("USB printer discovered, auto-connecting: {}", id);
+				submitConnect(tracked);
+			}
+			else
+			{
+				ConnectionStatus s = tracked.getStatus();
+				if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
+				{
+					tracked.updateInfo(dp);
+					tracked.setStatus(ConnectionStatus.CONNECTING);
+					LOGGER.info("USB printer reappeared, reconnecting: {}", id);
+					submitConnect(tracked);
+				}
+				else if (s == ConnectionStatus.CONNECTED)
+				{
+					tracked.updateInfo(dp); // refresh portPath / firmware in case they changed
+				}
+				// CONNECTING: in-flight, skip
+			}
+		}
+
+		// Find tracked USB printers no longer present → disconnect
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getType() == ConnectionType.USB && !presentIds.contains(p.getIdentity()))
+			{
+				ConnectionStatus s = p.getStatus();
+				if (s == ConnectionStatus.CONNECTED || s == ConnectionStatus.CONNECTING)
+				{
+					LOGGER.info("USB printer disappeared: {}", p.getIdentity());
+					submitDisconnect(p);
+				}
+			}
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Heartbeat callback (FX thread — called from PrinterHeartbeatService.setOnSucceeded)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Handles the result of a {@link PrinterHeartbeatService} tick.
+	 *
+	 * <p>Called on the JavaFX Application Thread via {@code setOnSucceeded}. For each identity
+	 * in {@code failedIds}, marks the printer {@link ConnectionStatus#DISCONNECTED} and closes
+	 * its comms channel.
+	 *
+	 * <p>Package-visible for direct invocation in unit tests (avoids needing a real
+	 * {@link PrinterHeartbeatService}).
+	 *
+	 * @param failedIds identities returned by {@link PrinterHeartbeatTask} that did not respond
+	 */
+	synchronized void onHeartbeatResult(List<String> failedIds)
+	{
+		for (String id : failedIds)
+		{
+			RegisteredPrinter p = byIdentity.get(id);
+			if (p == null || p.getStatus() != ConnectionStatus.CONNECTED)
+				continue;
+
+			LOGGER.warn("Heartbeat: marking {} DISCONNECTED", id);
+			p.setStatus(ConnectionStatus.DISCONNECTED);
+			submitClose(p);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Submit helpers
+	// -------------------------------------------------------------------------
+
+	private void submitConnect(RegisteredPrinter p)
+	{
+		PrinterCommsChannel channel = p.getChannel();
+
+		channel.open()
+				.thenCompose(v -> channel.getType() == ConnectionType.NETWORK
+						? readNetworkPrinterIdAsync(p)
+						: CompletableFuture.<DiscoveredPrinter>completedFuture(null))
+				.whenCompleteAsync((refreshedInfo, ex) ->
+				{
+					if (ex != null)
+					{
+						LOGGER.error("Failed to connect {}: {}", p.getIdentity(),
+								PrinterCommsChannel.unwrap(ex).getMessage());
+						p.setStatus(ConnectionStatus.ERROR);
+						return;
+					}
+
+					// Guard against a concurrent disconnect request that changed status
+					if (p.getStatus() == ConnectionStatus.CONNECTING)
+					{
+						if (refreshedInfo != null)
+						{
+							// Real device serial is now known — re-key so this entry unifies with
+							// the same physical printer if also seen over the other transport.
+							reidentify(p, identityFor(refreshedInfo));
+							p.updateInfo(refreshedInfo);
+							p.updateDefinition(resolveDefinition(refreshedInfo));
+						}
+						p.setStatus(ConnectionStatus.CONNECTED);
+					}
+					else
+					{
+						submitClose(p);
+					}
+				}, fxExecutor);
+	}
+
+	/**
+	 * Queries {@code READ_PRINTER_ID} over {@code p}'s freshly-opened network connection to learn
+	 * its real model, edition, device serial, firmware version, and friendly name — replacing the
+	 * Root-server-level placeholders {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}
+	 * left at discovery time (the Root {@code listPrinters} ID carries no hardware info).
+	 *
+	 * <p>Best-effort — a failure here does not fail the connect; the returned future always
+	 * completes normally, with {@code null} if the read failed or returned no identity.
+	 */
+	private CompletableFuture<DiscoveredPrinter> readNetworkPrinterIdAsync(RegisteredPrinter p)
+	{
+		return p.getChannel().send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_PRINTER_ID))
+				.handle((rx, ex) ->
+				{
+					if (ex != null)
+					{
+						LOGGER.warn("Failed to read printer ID for network printer {}: {}",
+								p.getIdentity(), PrinterCommsChannel.unwrap(ex).getMessage());
+						return null;
+					}
+					if (!(rx instanceof PrinterIDResponse idResponse))
+						return null;
+
+					DiscoveredPrinter dp = p.getDiscoveredPrinter();
+					return new DiscoveredPrinter(
+							dp.getConnectionType(), dp.getPortPath(), dp.getServerAddress(),
+							idResponse.getModel(), idResponse.getEdition(),
+							orElse(idResponse.getSerialNumber(), dp.getSerialNumber()),
+							orElse(idResponse.getElectronicsVersion(), dp.getFirmwareVersion()),
+							orElse(idResponse.getPrinterFriendlyName(), dp.getFriendlyName()),
+							dp.getColourHex(), dp.getPrinterID());
+				});
+	}
+
+	/** @return {@code value} if non-blank, else {@code fallback} */
+	private static String orElse(String value, String fallback)
+	{
+		return value != null && !value.isBlank() ? value : fallback;
+	}
+
+	/**
+	 * Re-keys {@code p}'s tracked-map entry from its current identity to {@code newIdentity} — no-op
+	 * if unchanged. Called once a network printer's real device serial is learned post-connect
+	 * (discovery-time identity for network printers is the opaque Root connection handle, not the
+	 * hardware serial — see {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}).
+	 *
+	 * <p>If another (different) printer is already tracked under {@code newIdentity} — e.g. the
+	 * same physical printer already connected via USB — the collision is logged and left alone
+	 * rather than merging or evicting either entry; true USB/network coalescing needs its own
+	 * merge design (which connection wins, combined status, etc).
+	 */
+	private synchronized void reidentify(RegisteredPrinter p, String newIdentity)
+	{
+		String oldIdentity = p.getIdentity();
+		if (newIdentity.equals(oldIdentity))
+			return;
+
+		RegisteredPrinter existing = byIdentity.get(newIdentity);
+		if (existing != null && existing != p)
+		{
+			LOGGER.warn("Printer {} resolved real identity {} but it is already tracked separately "
+					+ "(likely also connected via USB) — keeping both entries", oldIdentity, newIdentity);
+			return;
+		}
+
+		byIdentity.remove(oldIdentity);
+		p.updateIdentity(newIdentity);
+		byIdentity.put(newIdentity, p);
+		LOGGER.info("Network printer {} re-identified as {}", oldIdentity, newIdentity);
+	}
+
+	private void submitDisconnect(RegisteredPrinter p)
+	{
+		p.getChannel().closeAsync()
+				.whenCompleteAsync((v, ex) -> p.setStatus(ConnectionStatus.DISCONNECTED), fxExecutor);
+	}
+
+	/** Closes the connection without changing status. */
+	private void submitClose(RegisteredPrinter p)
+	{
+		p.getChannel().closeAsync()
+				.exceptionally(ex ->
+				{
+					LOGGER.debug("close for {}: {}", p.getIdentity(), PrinterCommsChannel.unwrap(ex).getMessage());
+					return null;
+				});
+	}
+
+	// -------------------------------------------------------------------------
+	// Identity
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Derives a stable string identity from a discovered printer.
+	 *
+	 * <p>Serial number is preferred (matches across USB and network paths for the same physical
+	 * printer). Falls back to a transport-prefixed address for printers whose ID handshake
+	 * returned an empty serial number.
+	 */
+	static String identityFor(DiscoveredPrinter dp)
+	{
+		String serial = dp.getSerialNumber();
+		if (serial != null && !serial.isBlank())
+			return serial;
+
+		String portPath = dp.getPortPath();
+		if (portPath != null && !portPath.isBlank())
+			return "usb:" + portPath;
+
+		return "net:" + dp.getServerAddress();
+	}
+
+	/**
+	 * Resolves {@code dp}'s hardware definition from its model code, or {@code null} if the
+	 * model is not in the definition library.
+	 */
+	private RbxPrinter resolveDefinition(DiscoveredPrinter dp)
+	{
+		return definitions.findByModel(dp.getModel()).orElse(null);
+	}
+}

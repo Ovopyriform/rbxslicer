@@ -1,0 +1,45 @@
+{
+  "id" : "RBX01",
+  "name" : "Robox",
+  "editions" : [ {
+    "typeCode" : "KS",
+    "name" : "Robox (Kickstarter Edition)"
+  }, {
+    "typeCode" : "TS",
+    "name" : "Robox (Trade Sample)"
+  }, {
+    "typeCode" : "BK",
+    "name" : "Robox (UK)"
+  }, {
+    "typeCode" : "BE",
+    "name" : "Robox (Europe)"
+  }, {
+    "typeCode" : "BU",
+    "name" : "Robox (USA/Canada)"
+  }, {
+    "typeCode" : "BA",
+    "name" : "Robox (SAA)"
+  }, {
+    "typeCode" : "BN",
+    "name" : "Robox (Japan)"
+  }, {
+    "typeCode" : "BC",
+    "name" : "Robox (China)"
+  }, {
+    "typeCode" : "BV",
+    "name" : "Robox (Switzerland)"
+  }, {
+    "typeCode" : "BW",
+    "name" : "Robox (Worldwide)"
+  }, {
+    "typeCode" : "BR",
+    "name" : "Robox (Korea)"
+  }, {
+    "typeCode" : "BI",
+    "name" : "Robox (Israel)"
+  } ],
+  "compatibleHeads" : [ "RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3" ],
+  "printVolumeWidthMm" : 210,
+  "printVolumeDepthMm" : 150,
+  "printVolumeHeightMm" : 100
+}

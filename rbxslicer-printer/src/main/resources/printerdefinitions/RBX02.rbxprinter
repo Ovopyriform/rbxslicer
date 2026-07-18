@@ -1,0 +1,69 @@
+{
+  "id" : "RBX02",
+  "name" : "RoboxDual",
+  "editions" : [ {
+    "typeCode" : "BK",
+    "name" : "RoboxDual (UK)"
+  }, {
+    "typeCode" : "BE",
+    "name" : "RoboxDual (Europe)"
+  }, {
+    "typeCode" : "BU",
+    "name" : "RoboxDual (USA/Canada)"
+  }, {
+    "typeCode" : "BA",
+    "name" : "RoboxDual (SAA)"
+  }, {
+    "typeCode" : "BN",
+    "name" : "RoboxDual (Japan)"
+  }, {
+    "typeCode" : "BC",
+    "name" : "RoboxDual (China)"
+  }, {
+    "typeCode" : "BV",
+    "name" : "RoboxDual (Switzerland)"
+  }, {
+    "typeCode" : "BR",
+    "name" : "RoboxDual (Korea)"
+  }, {
+    "typeCode" : "BI",
+    "name" : "RoboxDual (Israel)"
+  }, {
+    "typeCode" : "BW",
+    "name" : "RoboxDual (Worldwide)"
+  }, {
+    "typeCode" : "SK",
+    "name" : "RoboxDual SE (UK)"
+  }, {
+    "typeCode" : "SE",
+    "name" : "RoboxDual SE (Europe)"
+  }, {
+    "typeCode" : "SU",
+    "name" : "RoboxDual SE (USA/Canada)"
+  }, {
+    "typeCode" : "SA",
+    "name" : "RoboxDual SE (SAA)"
+  }, {
+    "typeCode" : "SN",
+    "name" : "RoboxDual SE (Japan)"
+  }, {
+    "typeCode" : "SC",
+    "name" : "RoboxDual SE (China)"
+  }, {
+    "typeCode" : "SV",
+    "name" : "RoboxDual SE (Switzerland)"
+  }, {
+    "typeCode" : "SR",
+    "name" : "RoboxDual SE (Korea)"
+  }, {
+    "typeCode" : "SI",
+    "name" : "RoboxDual SE (Israel)"
+  }, {
+    "typeCode" : "SW",
+    "name" : "RoboxDual SE (Worldwide)"
+  } ],
+  "compatibleHeads" : [ "RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3" ],
+  "printVolumeWidthMm" : 210,
+  "printVolumeDepthMm" : 150,
+  "printVolumeHeightMm" : 100
+}

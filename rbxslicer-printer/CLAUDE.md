@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in `rbxslicer-printer`.
+
+## What This Is
+
+Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor — builds standalone, non-modular, Java 25 / JavaFX 26.
+
+## Build Commands
+
+```bash
+cd rbxslicer-printer
+mvn clean install
+mvn test
+mvn -Dtest=SomeTest test          # single test class
+mvn javafx:run                    # PrinterManagerTestApp debug UI
+```
+
+## Package Structure
+
+| Package | Purpose |
+|---|---|
+| `org.rbxslicer.printer` | `DiscoveredPrinter` (JSON DTO for the bridge), `ConnectionStatus` |
+| `org.rbxslicer.printer.direct` | USB/serial path: jSerialComm, VID/PID enumeration (`0x16D0`/`0x081B`), `UsbPrinterMonitor` (polling `ScheduledService`), `UsbPrinterConnection`, `RoboxSerialExchange` (115200 8N1 handshake) |
+| `org.rbxslicer.printer.network` | Per-printer HTTP session over a Root server (`NetworkPrinterConnection`), `NetworkPrinterDiscoveryService`, scan task |
+| `org.rbxslicer.printer.network.discovery` | Root-server discovery: UDP broadcast + `/api/discovery/whoareyou` (`ServerDiscoveryService`), `RootHttpClient`, `ServerManager`, heartbeat, `ServerProtocol` (multicast addr/port, HTTP port, probe/response message consts — single source of truth shared by discovery + connection) |
+| `org.rbxslicer.printer.protocol.packet.tx` / `.rx` | Robox binary packet protocol (request/response types + factories) — see `docs/robox-serial-protocol.md` in this module |
+| `org.rbxslicer.printer.protocol.json` | `CommandCodec` — encodes TX/decodes RX as JSON for the network path. `CeltechCommandCodec` (legacy Root, `@class` FQCN wire format) vs `NativeCommandCodec` (future native server), selected by `PrinterServerProtocol` |
+| `org.rbxslicer.printer.protocol.domain` / `.exceptions` | Shared protocol value types and exceptions |
+| — | `MaterialType` lives in `rbxslicer-material` (`org.rbxslicer.material.MaterialType`), consumed here for reel EEPROM packets — see `protocol.packet.tx.WriteReel*EEPROM` / `protocol.packet.rx.ReelEEPROMDataResponse`. Its constant order is a wire contract (decoded by ordinal); see class javadoc. |
+| `org.rbxslicer.printer.protocol.state` | Protocol enums: `BusyStatus`, `EEPROMState`, `HeaterMode`, `PauseStatus`, `WhyAreWeWaitingState` |
+| `org.rbxslicer.printer.protocol.util` | Wire-format helpers: `EnumStringConverter`, `FixedDecimalFloatFormat`, `StringToBase64Encoder` |
+| `org.rbxslicer.printer.manager` | `PrinterManager` (owns tracked-printer set, lifecycle, reconnect), `PrinterConnectionFactory` (builds `IPrinterConnection` per transport), `IPrinterConnection` (transport-agnostic session interface), `RegisteredPrinter`, `ConnectionType`, heartbeat service |
+| `org.rbxslicer.printer.definition` | `RbxPrinter` (the `.rbxprinter` JSON printer hardware definition model), `RbxPrinterEdition`, `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec` (JSON read/write), `PrinterDefinitionLibrary` (loads the bundled default set; immutable — no user-override layer, unlike `rbxslicer-material`/`rbxslicer-printhead`) |
+| `org.rbxslicer.printer.definition.migrate` | `LegacyPrinterMigrator` — one-time tool that converts a directory of `.roboxprinter` files to `.rbxprinter` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
+| `org.rbxslicer.printer.debug` | `PrinterManagerTestApp` — JavaFX debug harness, `mvn javafx:run`; `UiLogAppender` |
+
+## Architecture Notes
+
+**Two transports behind one interface.** `IPrinterConnection` is the seam: USB (`UsbPrinterConnection`) sends binary Robox packets over a held-open serial port; network (`NetworkPrinterConnection`) POSTs JSON to a Root server's `writeData` endpoint per-call, no persistent socket. `PrinterConnectionFactory` picks the implementation and, for network, the `CommandCodec` (from `RegisteredServer.getProtocol()`).
+
+**Lifecycle asymmetry (USB vs network), owned by `PrinterManager`:**
+- USB: auto-connect. `PrinterManager` subscribes to `UsbPrinterMonitor`; every discovered port is connected automatically, and reconnect on replug is automatic.
+- Network: user-initiated. `PrinterManager` does not own `NetworkPrinterDiscoveryService` — that runs only while the detection UI is open, and the caller must invoke `connectNetwork(...)` explicitly. Reconnect after a Root outage requires either the user or a `reconnectPrintersFromServer` callback.
+
+Read the class doc on `PrinterManager` before touching it — it specifies exact status transitions per event (USB reappear vs network reconnect vs heartbeat failure) and is easy to get subtly wrong by symmetric-izing the two paths.
+
+**Threading.** `PrinterManager` mutates its tracked-printer map only under `synchronized(this)`; blocking I/O (`open()`, `close()`, `isAlive()`) runs on a daemon worker executor, and results are marshalled back via an injectable FX dispatcher (`Platform::runLater` in production, inline in tests). When adding a new mutation path, follow the existing pattern — synchronized mutator, `submitConnect`/`submitDisconnect`/`submitClose` helpers dispatch the blocking part off the FX thread. Don't add an unsynchronized read of `byIdentity`.
+
+**Identity.** Printers are keyed by serial number where available (unifies the same physical printer seen over USB and network), falling back to a transport-prefixed address (`identityFor` in `PrinterManager`). USB printers have a real serial at discovery time. Network printers don't (see below) — `PrinterManager` re-keys the `byIdentity` entry once the real serial is learned post-connect (`reidentify`). If that identity collides with a printer already tracked separately (e.g. the same printer already connected via USB), the collision is logged and both entries are kept — actual USB/network coalescing (merging into one entry) isn't implemented.
+
+**Network printers' model/edition/serial are unknown at discovery time.** The Root `listPrinters` ID (server-side: `PrinterRegistry.generate16DigitID()`) is an opaque per-session connection handle, not a hardware code — `NetworkPrinterScanTask.parseNetworkPrinter` leaves `model`/`edition` blank and uses the ID as a placeholder serial/identity, with the Root server's own name/version standing in for `friendlyName`/`firmwareVersion`. USB printers already have real values at discovery (`UsbPrinterScanTask` reads `PRINTER_ID` before registering). For network printers, `PrinterManager.submitConnect` queries `READ_PRINTER_ID` over the connection immediately after `open()` succeeds, then updates `RegisteredPrinter`'s info/definition/identity with the real device model, edition, serial, firmware version, and friendly name before flipping status to `CONNECTED`. Best-effort — a failed read leaves the printer connected with discovery-time placeholders rather than failing the connect.
+
+**Hardware definitions.** `PrinterManager` resolves each `RegisteredPrinter`'s `RbxPrinter` hardware definition from `DiscoveredPrinter.getModel()` (e.g. `"RBX01"`, matched case-insensitively — see `PrinterDefinitionLibrary`) via an injected `PrinterDefinitionLibrary`. `src/main/resources/printerdefinitions/*.rbxprinter` + `index.json` are the bundled default set, migrated once from the legacy `.roboxprinter` catalog in `openautomaker-test-environment/env/app/openautomaker/printers/` via `LegacyPrinterMigrator.main(sourceDir, outputDir)`. **These files are committed to source control** — not regenerated at build or run time. Unlike the material/print-head libraries, there is no user-override layer; if the legacy catalog changes, re-run the migrator and commit the new output.
+
+**Guice-readiness.** No DI framework wired in yet (standalone module) — constructors take explicit dependencies with no static state so `@Inject`/`@Singleton` + a module binding can be added mechanically later. Keep new classes to the same pattern; don't introduce statics or service-locator lookups.
+
+**JSON boundary.** `DiscoveredPrinter` field names are serialized directly, intended for the CEF bridge to `rbxslicer-ui` — but no JS consumer is wired up yet, so this is not a settled contract. Don't treat field names as frozen or avoid renaming on that basis.
+
+## Testing
+
+JUnit 5 + Mockito + AssertJ. `PrinterConnectionFactory` is the primary seam for testing `PrinterManager` — inject a factory returning mock `IPrinterConnection`s rather than touching real hardware/network. `PrinterManager` has a package-visible test constructor (inline executor + dispatcher, synchronous) plus package-visible `onUsbDiscovery`/`onHeartbeatResult` for driving scenarios without a real JavaFX runtime. Surefire runs with `--enable-native-access=ALL-UNNAMED` for jSerialComm.
+
+## Style
+
+Follows the conventions in the root CLAUDE.md (tabs, Allman braces, guard clauses, `LOGGER` field, `@JsonCreator`/`@JsonProperty` for Jackson types). No `I`/`A` prefix convention observed here beyond `IPrinterConnection` — match whatever the immediate package already does.
