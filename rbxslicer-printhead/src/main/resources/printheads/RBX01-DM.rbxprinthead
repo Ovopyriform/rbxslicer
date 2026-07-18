@@ -1,0 +1,53 @@
+{
+  "id" : "RBX01-DM",
+  "name" : "Dual Material 0.4mm 0.4mm",
+  "type" : "DUAL_MATERIAL_HEAD",
+  "valves" : "FITTED",
+  "zReductionMm" : 0.0,
+  "nozzleHeaters" : [ {
+    "maximumTemperatureC" : 280,
+    "beta" : 4380.0,
+    "tcal" : 19193.0
+  }, {
+    "maximumTemperatureC" : 280,
+    "beta" : 4380.0,
+    "tcal" : 19193.0
+  } ],
+  "nozzles" : [ {
+    "diameterMm" : 0.4,
+    "defaultXOffsetMm" : 14.0,
+    "minXOffsetMm" : 13.0,
+    "maxXOffsetMm" : 16.0,
+    "defaultYOffsetMm" : 4.0,
+    "minYOffsetMm" : 3.5,
+    "maxYOffsetMm" : 5.5,
+    "defaultZOffsetMm" : -0.4,
+    "minZOffsetMm" : -3.0,
+    "maxZOffsetMm" : 3.0,
+    "defaultBOffsetMm" : 1.1,
+    "minBOffsetMm" : 0.7,
+    "maxBOffsetMm" : 2.0,
+    "defaultExtrusionWidthMm" : 0.0,
+    "minExtrusionWidthMm" : 0.0,
+    "maxExtrusionWidthMm" : 0.0,
+    "associatedExtruder" : "D"
+  }, {
+    "diameterMm" : 0.4,
+    "defaultXOffsetMm" : 0.0,
+    "minXOffsetMm" : -1.0,
+    "maxXOffsetMm" : 1.5,
+    "defaultYOffsetMm" : 4.0,
+    "minYOffsetMm" : 3.5,
+    "maxYOffsetMm" : 5.5,
+    "defaultZOffsetMm" : -0.4,
+    "minZOffsetMm" : -3.0,
+    "maxZOffsetMm" : 3.0,
+    "defaultBOffsetMm" : -1.1,
+    "minBOffsetMm" : -2.0,
+    "maxBOffsetMm" : -0.7,
+    "defaultExtrusionWidthMm" : 0.0,
+    "minExtrusionWidthMm" : 0.0,
+    "maxExtrusionWidthMm" : 0.0,
+    "associatedExtruder" : "E"
+  } ]
+}

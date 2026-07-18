@@ -1,0 +1,49 @@
+{
+  "id" : "RBX01-SM",
+  "name" : "Single Material 0.3mm 0.8mm",
+  "type" : "SINGLE_MATERIAL_HEAD",
+  "valves" : "FITTED",
+  "zReductionMm" : 0.0,
+  "nozzleHeaters" : [ {
+    "maximumTemperatureC" : 260,
+    "beta" : 4380.0,
+    "tcal" : 19193.0
+  } ],
+  "nozzles" : [ {
+    "diameterMm" : 0.3,
+    "defaultXOffsetMm" : 14.0,
+    "minXOffsetMm" : 13.0,
+    "maxXOffsetMm" : 16.0,
+    "defaultYOffsetMm" : 4.0,
+    "minYOffsetMm" : 3.5,
+    "maxYOffsetMm" : 5.5,
+    "defaultZOffsetMm" : -0.4,
+    "minZOffsetMm" : -3.0,
+    "maxZOffsetMm" : 3.0,
+    "defaultBOffsetMm" : 1.1,
+    "minBOffsetMm" : 0.7,
+    "maxBOffsetMm" : 2.0,
+    "defaultExtrusionWidthMm" : 0.0,
+    "minExtrusionWidthMm" : 0.0,
+    "maxExtrusionWidthMm" : 0.0,
+    "associatedExtruder" : "E"
+  }, {
+    "diameterMm" : 0.8,
+    "defaultXOffsetMm" : 0.0,
+    "minXOffsetMm" : -1.0,
+    "maxXOffsetMm" : 1.5,
+    "defaultYOffsetMm" : 4.0,
+    "minYOffsetMm" : 3.5,
+    "maxYOffsetMm" : 5.5,
+    "defaultZOffsetMm" : -0.4,
+    "minZOffsetMm" : -3.0,
+    "maxZOffsetMm" : 3.0,
+    "defaultBOffsetMm" : -1.1,
+    "minBOffsetMm" : -2.0,
+    "maxBOffsetMm" : -0.7,
+    "defaultExtrusionWidthMm" : 0.0,
+    "minExtrusionWidthMm" : 0.0,
+    "maxExtrusionWidthMm" : 0.0,
+    "associatedExtruder" : "E"
+  } ]
+}

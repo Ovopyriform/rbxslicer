@@ -1,0 +1,31 @@
+{
+  "id" : "RBXDV-S3",
+  "name" : "SingleLite",
+  "type" : "SINGLE_MATERIAL_HEAD",
+  "valves" : "NOT_FITTED",
+  "zReductionMm" : 4.0,
+  "nozzleHeaters" : [ {
+    "maximumTemperatureC" : 280,
+    "beta" : 4380.0,
+    "tcal" : 19193.0
+  } ],
+  "nozzles" : [ {
+    "diameterMm" : 0.4,
+    "defaultXOffsetMm" : 1.5,
+    "minXOffsetMm" : 0.0,
+    "maxXOffsetMm" : 3.0,
+    "defaultYOffsetMm" : 4.0,
+    "minYOffsetMm" : 3.5,
+    "maxYOffsetMm" : 5.5,
+    "defaultZOffsetMm" : -0.4,
+    "minZOffsetMm" : -2.0,
+    "maxZOffsetMm" : 1.0,
+    "defaultBOffsetMm" : 0.0,
+    "minBOffsetMm" : 0.0,
+    "maxBOffsetMm" : 0.0,
+    "defaultExtrusionWidthMm" : 0.0,
+    "minExtrusionWidthMm" : 0.0,
+    "maxExtrusionWidthMm" : 0.0,
+    "associatedExtruder" : "E"
+  } ]
+}
