@@ -4,7 +4,26 @@ Guidance for Claude Code when working in `rbxslicer-printer`.
 
 ## What This Is
 
-Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor — builds standalone, non-modular, Java 25 / JavaFX 26.
+Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25 / JavaFX 26.
+
+**JPMS status:** has a draft `src/main/java/module-info.java` (module `org.rbxslicer.printer`).
+Compiles clean, full test suite (192 tests) passes on classpath. Not yet committed or wired into
+the build — treat as experimental until confirmed. `jSerialComm` turned out to ship a *real*
+module (`com.fazecast.jSerialComm`, not automatic — verify with `jar --describe-module` rather
+than trusting a manifest `Automatic-Module-Name` check alone). `requires org.rbxslicer.material`
+for `MaterialType`, plus `org.apache.logging.log4j.core` (the `debug.UiLogAppender` harness
+extends log4j-core classes directly). Exports the public-facing surface — top-level DTOs
+(`org.rbxslicer.printer`), `manager`, `definition`, `state`, `network.discovery`,
+`protocol.exceptions`, `protocol.packet.tx`/`.rx`, `protocol.domain` — since these types appear
+in `IPrinterConnection`/`PrinterManager` public signatures; `debug`/`migrate`/internal protocol
+codec packages stay unexported. `opens` several packages to `com.fasterxml.jackson.databind`
+(`org.rbxslicer.printer`, `definition`, `protocol.json`, `network.discovery`,
+`protocol.packet.rx`) — Jackson `setAccessible()`s constructors/fields even when public, so each
+package it reflects into needs an explicit open. Test run surfaced a
+`--enable-native-access` warning for `com.fazecast.jSerialComm` (JNI `loadLibrary`); currently
+just a warning under the classpath-based test setup, but once this ships for real the surefire/
+runtime flag should move from `--enable-native-access=ALL-UNNAMED` to naming the actual modules
+(`org.rbxslicer.printer,com.fazecast.jSerialComm`) — future JDKs may hard-block the unnamed form.
 
 ## Build Commands
 

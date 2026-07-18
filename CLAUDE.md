@@ -74,12 +74,17 @@ openautomaker (main app)
 
 ## RBXSlicer (reimplementation)
 
-Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, non-modular (no `module-info.java`), Java 25 / JavaFX 26. **Not part of the `openautomaker-parent` reactor** — each module is built from its own directory.
+Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25 / JavaFX 26. **Not part of the `openautomaker-parent` reactor.**
+
+The three library modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing the three). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. `rbxslicer-ui` is intentionally **not** a child of `rbxslicer-parent` — it stays fully standalone. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
+
+Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material` has a draft `module-info.java` (compiles, tests pass on classpath, not yet committed/wired into the build). Other `rbxslicer-*` modules remain non-modular until converted the same way — check each module's own CLAUDE.md for its current status.
 
 ### Modules
 
 | Module | Purpose |
 |---|---|
+| `rbxslicer-parent` | Shared version/plugin management + build aggregator for the three library modules below |
 | `rbxslicer-printer` | Robox printer discovery + comms library consumed over the CEF bridge |
 | `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
@@ -88,6 +93,10 @@ Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone bu
 ### Build Commands
 
 ```bash
+# build all three library modules at once (installs rbxslicer-parent first)
+cd rbxslicer-parent
+mvn clean install
+
 # printer library + debug app
 cd rbxslicer-printer
 mvn clean install

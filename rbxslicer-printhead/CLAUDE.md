@@ -7,8 +7,15 @@ Guidance for Claude Code when working in `rbxslicer-printhead`.
 Standalone print head library. Part of the `rbxslicer-*` reimplementation (see root
 `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxhead` format, defines a new JSON `.rbxprinthead` format, and ships a bundled default
-set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor — builds
-standalone, non-modular, Java 25 / JavaFX 26.
+set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
+version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
+still builds standalone from this directory, Java 25 / JavaFX 26.
+
+**JPMS status:** has a draft `src/main/java/module-info.java` (module `org.rbxslicer.printhead`).
+Compiles clean, tests pass on classpath. Not yet committed or wired into the build — treat as
+experimental until confirmed. Exports `org.rbxslicer.printhead` only; `debug`/`migrate` stay
+unexported (no external caller needs them). `opens org.rbxslicer.printhead to
+com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization.
 
 ## Build Commands
 
