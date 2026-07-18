@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 OpenAutoMaker is a Java/JavaFX desktop application for controlling Robox 3D printers. It is a modernized rebuild of the legacy AutoMaker software with current Java/Maven standards. The app handles serial communication with printers, GCode generation, 3D model visualization, and slicer integration (Cura 5).
 
+A ground-up reimplementation is underway in the `rbxslicer-*` modules (`org.rbxslicer`) — a JavaFX shell hosting an embedded Chromium browser (CEFFX) rendering a Lit.js web UI, backed by a standalone printer-discovery library. New feature work targets rbxslicer; `openautomaker-*` remains the current shipping app. See [RBXSlicer (reimplementation)](#rbxslicer-reimplementation) below.
+
 ## Build Commands
 
 All builds are run from `openautomaker-parent/`:
@@ -70,6 +72,100 @@ openautomaker (main app)
 
 **Async:** Background work uses `TaskExecutor` / `TaskResponse`. Do not block the JavaFX Application Thread.
 
+## RBXSlicer (reimplementation)
+
+Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, non-modular (no `module-info.java`), Java 25 / JavaFX 26. **Not part of the `openautomaker-parent` reactor** — each module is built from its own directory.
+
+### Modules
+
+| Module | Purpose |
+|---|---|
+| `rbxslicer-printer` | Robox printer discovery + comms library consumed over the CEF bridge |
+| `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
+| `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
+| `rbxslicer-ui` | JavaFX shell + embedded CEFFX browser rendering the Lit.js web UI |
+
+### Build Commands
+
+```bash
+# printer library + debug app
+cd rbxslicer-printer
+mvn clean install
+mvn test
+mvn javafx:run            # PrinterManagerTestApp debug UI
+
+# material library + debug app
+cd rbxslicer-material
+mvn clean install
+mvn test
+mvn javafx:run            # MaterialLibraryTestApp debug UI
+
+# print head library + debug app
+cd rbxslicer-printhead
+mvn clean install
+mvn test
+mvn javafx:run            # PrintHeadLibraryTestApp debug UI
+
+# shell + web UI (requires Node/npm on PATH)
+cd rbxslicer-ui
+mvn clean install         # runs npm install + vite build, then Java build
+mvn javafx:run            # launches org.rbxslicer.App
+# web dev loop:
+cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http://localhost:5173
+```
+
+### Architecture
+
+Three layers, each owning a distinct responsibility:
+
+```
+JavaFX Shell (window, native menus, tray, settings)
+  └─ CEFFX browser pane (embedded Chromium, JavaFX-native)
+      └─ Lit.js + Vite web UI (all visual components)
+```
+
+The bridge between Java and the web layer is narrow and explicit: `AppBridge` / `BridgeContract` serialize JSON over the CEF Java↔JS channel. `rbxslicer-ui` consumes printer data from `rbxslicer-printer` over this bridge. No layer reaches into another layer's domain.
+
+**`rbxslicer-printer` internals:**
+- `org.rbxslicer.printer.direct.*` — serial/USB path: jSerialComm, VID/PID enumeration, 115200 8N1 handshake
+- `org.rbxslicer.printer.network.*` / `network.discovery.*` — Root-server HTTP discovery (`RootHttpClient`, `ServerDiscoveryService`)
+- `org.rbxslicer.printer.protocol.packet.tx|rx.*` — Robox binary packet protocol + factories
+- `org.rbxslicer.printer.manager.*` — `PrinterManager`, `PrinterConnectionFactory`, heartbeat services
+- `org.rbxslicer.printer.definition.*` — `RbxPrinter` (`.rbxprinter` JSON printer hardware definition model), `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec`, `PrinterDefinitionLibrary` (loads the bundled default set; immutable, no user-override layer). `PrinterManager` attaches each `RegisteredPrinter`'s definition by resolving `DiscoveredPrinter.getModel()` against the library.
+- Async via JavaFX `Service`/`Task`; Jackson serializes discovery results → JSON for the bridge
+- Tests: JUnit 5 + Mockito + AssertJ
+
+**`rbxslicer-material` internals:**
+- `org.rbxslicer.material` — `RbxMaterial` (`.rbxmaterial` JSON model), `MaterialType` (material family + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec`, `MaterialLibraryManager` (loads bundled defaults + user materials)
+- `org.rbxslicer.material.migrate.LegacyFilamentMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/materials` from the legacy `.roboxfilament` catalog; not run at build time
+- `org.rbxslicer.material.debug.MaterialLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- Tests: JUnit 5 + AssertJ
+
+**`rbxslicer-printhead` internals:**
+- `org.rbxslicer.printhead` — `RbxPrintHead` (`.rbxprinthead` JSON model), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec`, `PrintHeadLibraryManager` (loads bundled defaults + user print heads)
+- `org.rbxslicer.printhead.migrate.LegacyHeadMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/printheads` from the legacy `.roboxhead` catalog; not run at build time
+- `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- Tests: JUnit 5 + AssertJ
+
+**`rbxslicer-ui` internals:**
+- `org.rbxslicer.App` — entry point; CEF must fully init before `Application.launch` to avoid AppKit contention
+- `browser.*` — `BrowserPane`, `AppBridge`, `BridgeContract`, `ClasspathResourceHandler`
+- `shell.*` — `MainWindow`, `MenuBarFactory`, `TrayManager`, `WindowStateStore`
+- `settings.SettingsStore`, `i18n.Messages`
+- Frontend: `ui/` — Lit 3 + Vite 6; tested with `@web/test-runner` (Playwright). Maven runs `npm install` + `npm run build` at `generate-resources`, emitting into `src/main/resources/ui/`.
+
+### Stack Notes
+
+**CEFFX vs JCEF:** `rbxslicer-ui` uses `com.techsenger.ceffx` (a JavaFX-native CEF binding) instead of Swing-based JCEF to avoid the AWT/AppKit main-thread deadlock on macOS. `jcefmaven` is retained only as the CEF framework provisioner (`~/.cache/jcef-bundle`). CEFFX artifacts (`ceffx-core`, `ceffx-natives`) are sourced from an in-project local Maven repo at `rbxslicer-ui/local-repo` (built from a separate `ceffx` workspace and installed via `mvn install:install-file`).
+
+**Architecture doc caveat:** `rbxslicer-ui/javafx-jcef-lit-architecture.md` is the authoritative rules/binding document but was written against JCEF — the embedding layer description does not reflect the current CEFFX implementation. All other rules (bridge contract, layer boundaries, frontend conventions) apply directly.
+
+### Reference Docs
+
+- `rbxslicer-ui/javafx-jcef-lit-architecture.md` — architecture rules and binding contracts (see caveat above)
+- `rbxslicer-ui/mockup/CLAUDE.md` — product/design brief: domain model, 5-mode IA (Workspace / Library / Materials / History / Settings), design tokens
+- `rbxslicer-printer/docs/robox-serial-protocol.md` — Robox wire protocol reference underpinning `rbxslicer-printer/.../protocol/*`
+
 ## Key Technology
 
 - **Java 25**, **JavaFX 26** (openjfx)
@@ -111,3 +207,13 @@ openautomaker (main app)
 ## Legacy Code Notes
 
 The `celtech.*` package namespace is legacy. New code goes under `org.openautomaker.*`. When editing files in `celtech.*`, be aware they may have implicit dependencies on static state or singletons that predate Guice integration. The `Savable` interface was recently deleted (visible in current git status) as part of this migration.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
