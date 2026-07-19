@@ -1,6 +1,7 @@
 module org.rbxslicer.printer
 {
 	requires org.rbxslicer.material;
+	requires transitive org.rbxslicer.printhead;
 	requires javafx.graphics;
 	requires javafx.controls;
 	requires com.fazecast.jSerialComm;
@@ -13,6 +14,7 @@ module org.rbxslicer.printer
 	exports org.rbxslicer.printer.manager;
 	exports org.rbxslicer.printer.definition;
 	exports org.rbxslicer.printer.state;
+	exports org.rbxslicer.printer.virtual;
 	exports org.rbxslicer.printer.network.discovery;
 	exports org.rbxslicer.printer.protocol.exceptions;
 	exports org.rbxslicer.printer.protocol.packet.tx;
@@ -24,4 +26,9 @@ module org.rbxslicer.printer
 	opens org.rbxslicer.printer.protocol.json to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.network.discovery to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.protocol.packet.rx to com.fasterxml.jackson.databind;
+
+	// javafx-maven-plugin launches the debug harness (org.rbxslicer.printer.debug.PrinterManagerTestApp)
+	// reflectively via javafx.graphics' LauncherImpl; without this the module path build of
+	// `mvn javafx:run` fails with IllegalAccessException regardless of the class being public.
+	opens org.rbxslicer.printer.debug to javafx.graphics;
 }

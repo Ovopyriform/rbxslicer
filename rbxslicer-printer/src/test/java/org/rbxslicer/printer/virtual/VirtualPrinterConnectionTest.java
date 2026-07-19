@@ -1,0 +1,145 @@
+package org.rbxslicer.printer.virtual;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.api.Test;
+import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.material.RbxMaterial;
+import org.rbxslicer.printer.manager.ConnectionType;
+import org.rbxslicer.printer.manager.IPrinterConnection;
+import org.rbxslicer.printer.manager.PrinterConnectionException;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
+import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
+import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
+import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
+import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.protocol.packet.rx.HeadEEPROMDataResponse;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
+
+/**
+ * Unit tests for {@link VirtualPrinterConnection} — verifies it answers the Robox command set
+ * consistently with the configured {@link VirtualPrinterConfig} through the same
+ * {@link IPrinterConnection} contract real hardware implements.
+ */
+class VirtualPrinterConnectionTest
+{
+	private static RbxMaterial pla()
+	{
+		return new RbxMaterial("RBX-PLA-NT001", "Robox PLA White", MaterialType.PLA, "Robox", "Generic",
+				1.75f, 1.0f, 1.0f, 20, 55, 45, 210, 200, "FFFFFF", 24.5f, 240, false);
+	}
+
+	private static RbxPrintHead singleMaterialHead()
+	{
+		return new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();
+	}
+
+	private static VirtualPrinterConfig configWith(RbxMaterial reel0, RbxMaterial reel1)
+	{
+		return configWith(singleMaterialHead(), reel0, reel1);
+	}
+
+	private static VirtualPrinterConfig configWith(RbxPrintHead head, RbxMaterial reel0, RbxMaterial reel1)
+	{
+		return new VirtualPrinterConfig("RBX01", "VP0001", "Test Virtual Printer", "FF8800",
+				head, reel0, reel1);
+	}
+
+	private static VirtualPrinterConnection opened(VirtualPrinterConfig config) throws Exception
+	{
+		VirtualPrinterConnection conn = new VirtualPrinterConnection(config);
+		conn.open();
+		return conn;
+	}
+
+	@Test
+	void getType_isVirtual()
+	{
+		assertThat(new VirtualPrinterConnection(configWith(null, null)).getType())
+				.isEqualTo(ConnectionType.VIRTUAL);
+	}
+
+	@Test
+	void send_beforeOpen_throws()
+	{
+		VirtualPrinterConnection conn = new VirtualPrinterConnection(configWith(null, null));
+
+		assertThatThrownBy(() -> conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST)))
+				.isInstanceOf(PrinterConnectionException.class);
+	}
+
+	@Test
+	void statusRequest_reflectsConfiguredReelPresence() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+
+		RoboxRxPacket rx = conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST));
+
+		assertThat(rx).isInstanceOf(StatusResponse.class);
+		StatusResponse status = (StatusResponse) rx;
+		assertThat(status.getReelEEPROMState(0)).isEqualTo(EEPROMState.PROGRAMMED);
+		assertThat(status.getReelEEPROMState(1)).isEqualTo(EEPROMState.NOT_PRESENT);
+		assertThat(status.isExtruderEPresent()).isTrue();
+		assertThat(status.isExtruderDPresent()).isFalse();
+	}
+
+	@Test
+	void readReel0_returnsConfiguredMaterial() throws Exception
+	{
+		RbxMaterial material = pla();
+		VirtualPrinterConnection conn = opened(configWith(material, null));
+
+		RoboxRxPacket rx = conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_REEL_0_EEPROM));
+
+		assertThat(rx).isInstanceOf(ReelEEPROMDataResponse.class);
+		ReelEEPROMDataResponse reel = (ReelEEPROMDataResponse) rx;
+		assertThat(reel.getFilamentID()).isEqualTo(material.getId());
+		assertThat(reel.getMaterialType()).isEqualTo(MaterialType.PLA);
+		assertThat(reel.getDisplayColourString()).isEqualTo("#" + material.getDisplayColourHex());
+	}
+
+	@Test
+	void readReel1_whenEmpty_throws() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+
+		assertThatThrownBy(() -> conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_REEL_1_EEPROM)))
+				.isInstanceOf(PrinterConnectionException.class);
+	}
+
+	@Test
+	void readHead_returnsConfiguredHead() throws Exception
+	{
+		RbxPrintHead head = singleMaterialHead();
+		VirtualPrinterConnection conn = opened(configWith(head, pla(), null));
+
+		RoboxRxPacket rx = conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_HEAD_EEPROM));
+
+		assertThat(rx).isInstanceOf(HeadEEPROMDataResponse.class);
+		assertThat(((HeadEEPROMDataResponse) rx).getHeadTypeCode()).isEqualTo(head.getId());
+	}
+
+	@Test
+	void readHead_whenNoHead_throws() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(null, pla(), null));
+
+		assertThatThrownBy(() -> conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.READ_HEAD_EEPROM)))
+				.isInstanceOf(PrinterConnectionException.class);
+	}
+
+	@Test
+	void writeCommand_returnsCleanAck() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+
+		RoboxRxPacket rx = conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.SET_TEMPERATURES));
+
+		assertThat(rx).isInstanceOf(AckResponse.class);
+		assertThat(((AckResponse) rx).isError()).isFalse();
+	}
+}

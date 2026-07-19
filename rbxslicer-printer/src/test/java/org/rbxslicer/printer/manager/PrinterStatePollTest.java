@@ -26,6 +26,7 @@ import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 /**
  * Unit tests for {@link PrinterStatePoll} — the per-printer sequence
@@ -52,6 +53,7 @@ class PrinterStatePollTest
 	}
 
 	private static final ExecutorService INLINE_EXECUTOR = new InlineExecutor();
+	private static final PrintHeadLibraryManager PRINT_HEADS = new PrintHeadLibraryManager(null);
 
 	private static StatusResponse statusWith(EEPROMState headState, EEPROMState reel0State, EEPROMState reel1State)
 	{
@@ -88,7 +90,7 @@ class PrinterStatePollTest
 				statusWith(EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		PrinterState state = awaitState(printer);
 
 		assertThat(state.getNozzle0().getMode()).isEqualTo(HeaterMode.NORMAL);
@@ -118,12 +120,14 @@ class PrinterStatePollTest
 
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		PrinterState state = awaitState(printer);
 
 		assertThat(state.getHead().getTypeCode()).isEqualTo("RBX01-SM");
 		assertThat(state.getHead().getEepromState()).isEqualTo(EEPROMState.PROGRAMMED);
 		assertThat(state.getHead().isCompatible()).isTrue();
+		assertThat(state.getHead().getHead()).isPresent()
+				.get().extracting(org.rbxslicer.printhead.RbxPrintHead::getId).isEqualTo("RBX01-SM");
 	}
 
 	@Test
@@ -140,7 +144,7 @@ class PrinterStatePollTest
 
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		PrinterState state = awaitState(printer);
 
 		assertThat(state.getHead().getTypeCode()).isEqualTo("RBX01-DM");
@@ -163,7 +167,7 @@ class PrinterStatePollTest
 
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		PrinterState state = awaitState(printer);
 
 		assertThat(state.getReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");
@@ -187,12 +191,12 @@ class PrinterStatePollTest
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
 		// First poll: head transitions to present → EEPROM read fires once
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		awaitState(printer);
 		verify(conn, org.mockito.Mockito.times(1)).send(argThat(TxPacketTypeEnum.READ_HEAD_EEPROM));
 
 		// Second poll: still PROGRAMMED, identity already known → no re-read
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		Thread.sleep(50);
 		verify(conn, org.mockito.Mockito.times(1)).send(argThat(TxPacketTypeEnum.READ_HEAD_EEPROM));
 	}
@@ -211,14 +215,14 @@ class PrinterStatePollTest
 
 		when(conn.send(argThat(TxPacketTypeEnum.STATUS_REQUEST))).thenReturn(
 				statusWith(EEPROMState.PROGRAMMED, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		awaitState(printer);
 		assertThat(printer.getState().getHead().getTypeCode()).isEqualTo("RBX01-SM");
 
 		when(conn.send(argThat(TxPacketTypeEnum.STATUS_REQUEST))).thenReturn(
 				statusWith(EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
 		PrinterState before = printer.getState();
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		waitUntilChanged(printer, before);
 
 		assertThat(printer.getState().getHead()).isSameAs(HeadState.ABSENT);
@@ -246,11 +250,11 @@ class PrinterStatePollTest
 			RegisteredPrinter printer =
 					new RegisteredPrinter("0001", usbPrinter(), channel, definitionWithCompatibleHeads("RBX01-SM"));
 
-			PrinterStatePoll.poll(printer, Runnable::run);
+			PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 			assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
 
 			// Fired while the first tick's send() is still blocked — must be skipped, not queued.
-			PrinterStatePoll.poll(printer, Runnable::run);
+			PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 
 			release.countDown();
 			awaitState(printer);
@@ -270,7 +274,7 @@ class PrinterStatePollTest
 		when(conn.send(any())).thenThrow(new PrinterConnectionException("timeout"));
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
 
-		PrinterStatePoll.poll(printer, Runnable::run);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS);
 		Thread.sleep(50);
 
 		assertThat(printer.getState()).isSameAs(PrinterState.UNKNOWN);

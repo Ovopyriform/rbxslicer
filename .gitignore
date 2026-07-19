@@ -52,5 +52,6 @@ bin/
 # Claude Code local settings
 .claude/settings.local.json
 
-# Graphify local cost
-graphify-out/cost.json        # local only
+# Graphify local
+graphify-out/cost.json
+graphify-out/cache/last_query_stamp

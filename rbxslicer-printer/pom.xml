@@ -30,6 +30,12 @@
 			<artifactId>rbxslicer-material</artifactId>
 		</dependency>
 
+		<!-- Print head catalog (RbxPrintHead) -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printhead</artifactId>
+		</dependency>
+
 		<!--
 		  javafx.concurrent (Service, Task, Worker) lives in javafx-graphics as of JavaFX 26.
 		  javafx-base is pulled in transitively.

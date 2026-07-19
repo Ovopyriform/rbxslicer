@@ -15,6 +15,8 @@ import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
 
 /**
  * Per-printer runtime-state poll sequence, run each tick by {@link PrinterStatePollService}.
@@ -44,8 +46,9 @@ final class PrinterStatePoll
 	 * @param printer     a {@code CONNECTED} tracked printer
 	 * @param fxDispatcher marshals the resulting {@link RegisteredPrinter#updateState} call onto
 	 *                     the JavaFX Application Thread
+	 * @param printHeads  resolves a head's type code to its {@code RbxPrintHead} definition
 	 */
-	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher)
+	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads)
 	{
 		if (!printer.beginPoll())
 		{
@@ -56,7 +59,7 @@ final class PrinterStatePoll
 		PrinterCommsChannel channel = printer.getChannel();
 
 		channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST))
-				.thenCompose(rx -> composeState(printer, rx))
+				.thenCompose(rx -> composeState(printer, rx, printHeads))
 				.whenComplete((newState, ex) ->
 				{
 					try
@@ -79,14 +82,15 @@ final class PrinterStatePoll
 				});
 	}
 
-	private static CompletableFuture<PrinterState> composeState(RegisteredPrinter printer, RoboxRxPacket rx)
+	private static CompletableFuture<PrinterState> composeState(RegisteredPrinter printer, RoboxRxPacket rx,
+			PrintHeadLibraryManager printHeads)
 	{
 		if (!(rx instanceof StatusResponse status))
 			return CompletableFuture.completedFuture(null);
 
 		PrinterState previous = printer.getState();
 
-		CompletableFuture<HeadState> headFuture = resolveHead(printer, status, previous.getHead());
+		CompletableFuture<HeadState> headFuture = resolveHead(printer, status, previous.getHead(), printHeads);
 		CompletableFuture<ReelState> reel0Future =
 				resolveReel(printer, 0, status.getReelEEPROMState(0), previous.getReel0());
 		CompletableFuture<ReelState> reel1Future =
@@ -101,7 +105,7 @@ final class PrinterStatePoll
 	private record HeadAndReel0(HeadState head, ReelState reel0) {}
 
 	private static CompletableFuture<HeadState> resolveHead(RegisteredPrinter printer, StatusResponse status,
-			HeadState previous)
+			HeadState previous, PrintHeadLibraryManager printHeads)
 	{
 		if (status.getHeadEEPROMState() != EEPROMState.PROGRAMMED)
 			return CompletableFuture.completedFuture(HeadState.ABSENT);
@@ -120,7 +124,8 @@ final class PrinterStatePoll
 					boolean compatible = printer.getDefinition()
 							.map(def -> def.getCompatibleHeads().contains(typeCode))
 							.orElse(false);
-					return new HeadState(EEPROMState.PROGRAMMED, typeCode, head.getUniqueID(), compatible);
+					RbxPrintHead resolved = printHeads.findById(typeCode).orElse(null);
+					return new HeadState(EEPROMState.PROGRAMMED, typeCode, head.getUniqueID(), compatible, resolved);
 				})
 				.exceptionally(ex ->
 				{

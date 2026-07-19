@@ -9,6 +9,8 @@ import org.rbxslicer.printer.protocol.json.CeltechCommandCodec;
 import org.rbxslicer.printer.protocol.json.CommandCodec;
 import org.rbxslicer.printer.protocol.json.NativeCommandCodec;
 import org.rbxslicer.printer.protocol.json.PrinterServerProtocol;
+import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
+import org.rbxslicer.printer.virtual.VirtualPrinterConnection;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -36,11 +38,11 @@ public class PrinterConnectionFactory
 	}
 
 	/**
-	 * @param objectMapper shared mapper used to build each network connection's HTTP client —
-	 *                     inject the application's single instance in production (see
-	 *                     {@link org.rbxslicer.printer.debug.PrinterManagerTestApp})
+	 * @param objectMapper shared mapper used to build each network connection's HTTP client.
+	 *                     This constructor is package-private to avoid exposing Jackson's
+	 *                     {@code ObjectMapper} type in the public API.
 	 */
-	public PrinterConnectionFactory(ObjectMapper objectMapper)
+	PrinterConnectionFactory(ObjectMapper objectMapper)
 	{
 		this.objectMapper = objectMapper;
 	}
@@ -85,6 +87,17 @@ public class PrinterConnectionFactory
 			throw new IllegalArgumentException(
 					"create(dp, server) is for NETWORK printers only; got " + type);
 		return new NetworkPrinterConnection(server, dp.getPrinterID(), codecFor(server.getProtocol()), objectMapper);
+	}
+
+	/**
+	 * Create a connection for a virtual (in-process, no hardware) printer.
+	 *
+	 * @param config the printer model and reel materials the virtual printer presents as
+	 * @return a new, not-yet-opened {@link IPrinterConnection}
+	 */
+	public IPrinterConnection createVirtual(VirtualPrinterConfig config)
+	{
+		return new VirtualPrinterConnection(config);
 	}
 
 	// -------------------------------------------------------------------------

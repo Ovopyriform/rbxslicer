@@ -28,6 +28,7 @@ import org.rbxslicer.printer.direct.UsbPrinterMonitor;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.protocol.json.CeltechCommandCodec;
 import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 /**
  * Unit tests for {@link PrinterManager}.
@@ -60,7 +61,7 @@ class PrinterManagerTest
 		lenient().when(usbConn.getType()).thenReturn(ConnectionType.USB);
 		lenient().when(netConn.getType()).thenReturn(ConnectionType.NETWORK);
 
-		manager = new PrinterManager(usbMonitor, factory, new PrinterDefinitionLibrary(),
+		manager = new PrinterManager(usbMonitor, factory, new PrinterDefinitionLibrary(), new PrintHeadLibraryManager(null),
 				(identity, conn) -> new PrinterCommsChannel(conn, INLINE_EXECUTOR), INLINE_DISPATCHER);
 	}
 

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
@@ -25,6 +27,9 @@ import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -49,6 +54,7 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -97,6 +103,9 @@ public class PrinterManagerTestApp extends Application
 
 	private PrinterConnectionFactory factory;
 	private PrinterManager printerManager;
+	private PrinterDefinitionLibrary printerDefinitions;
+	private MaterialLibraryManager materialLibrary;
+	private PrintHeadLibraryManager printHeadLibrary;
 	private NetworkPrinterDiscoveryService networkPrinterDiscoveryService;
 
 	private UiLogAppender logAppender;
@@ -135,10 +144,14 @@ public class PrinterManagerTestApp extends Application
 		});
 
 		// Printer subsystem — connection holds live RegisteredServer ref; no PIN lookup needed
-		factory = new PrinterConnectionFactory(objectMapper);
+		factory = new PrinterConnectionFactory();
 
-		printerManager = new PrinterManager(new UsbPrinterMonitor(objectMapper), factory,
-				new PrinterDefinitionLibrary());
+		printerDefinitions = new PrinterDefinitionLibrary();
+		materialLibrary = new MaterialLibraryManager(null);
+		printHeadLibrary = new PrintHeadLibraryManager(null);
+
+		printerManager = new PrinterManager(new UsbPrinterMonitor(objectMapper), factory, printerDefinitions,
+				printHeadLibrary);
 
 		// Cascade Root lifecycle events to network printers
 		rootManager.setOnRootConnected(printerManager::reconnectPrintersFromServer);
@@ -325,17 +338,21 @@ public class PrinterManagerTestApp extends Application
 		Label heading = sectionHeading("Registered Printers");
 		VBox.setVgrow(list, Priority.ALWAYS);
 
+		Button addVirtualBtn = new Button("Add Virtual Printer…");
 		Button disconnectBtn = new Button("Disconnect");
-		Button forgetBtn = new Button("Forget (network)");
+		Button forgetBtn = new Button("Forget (network/virtual)");
 		disconnectBtn.setDisable(true);
 		forgetBtn.setDisable(true);
 
 		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
 		{
 			boolean hasSel = sel != null;
-			disconnectBtn.setDisable(!hasSel);
-			forgetBtn.setDisable(!hasSel || sel.getType() != ConnectionType.NETWORK);
+			disconnectBtn.setDisable(!hasSel || sel.getType() == ConnectionType.VIRTUAL);
+			forgetBtn.setDisable(!hasSel
+					|| (sel.getType() != ConnectionType.NETWORK && sel.getType() != ConnectionType.VIRTUAL));
 		});
+
+		addVirtualBtn.setOnAction(e -> showAddVirtualPrinterDialog());
 
 		disconnectBtn.setOnAction(e ->
 		{
@@ -347,12 +364,101 @@ public class PrinterManagerTestApp extends Application
 		forgetBtn.setOnAction(e ->
 		{
 			RegisteredPrinter sel = list.getSelectionModel().getSelectedItem();
-			if (sel != null)
+			if (sel == null)
+				return;
+			if (sel.getType() == ConnectionType.VIRTUAL)
+				printerManager.forgetVirtual(sel);
+			else
 				printerManager.forgetNetwork(sel);
 		});
 
-		HBox buttons = new HBox(8, disconnectBtn, forgetBtn);
+		HBox buttons = new HBox(8, addVirtualBtn, disconnectBtn, forgetBtn);
 		return new VBox(4, heading, list, buttons);
+	}
+
+	/** Dialog to pick a model + reel materials and add a virtual printer via {@link PrinterManager#connectVirtual}. */
+	private void showAddVirtualPrinterDialog()
+	{
+		ComboBox<RbxPrinter> modelCombo = new ComboBox<>(
+				FXCollections.observableArrayList(printerDefinitions.getAll()));
+		modelCombo.setConverter(new javafx.util.StringConverter<>()
+		{
+			@Override public String toString(RbxPrinter p) { return p == null ? "" : p.getName() + " (" + p.getId() + ")"; }
+			@Override public RbxPrinter fromString(String s) { return null; }
+		});
+		modelCombo.getSelectionModel().selectFirst();
+
+		// First entry is a null "(none)" choice — an empty reel.
+		ObservableList<RbxMaterial> materialChoices = FXCollections.observableArrayList();
+		materialChoices.add(null);
+		materialChoices.addAll(materialLibrary.getMaterials());
+		javafx.util.StringConverter<RbxMaterial> materialConverter = new javafx.util.StringConverter<>()
+		{
+			@Override public String toString(RbxMaterial m) { return m == null ? "(none)" : m.getName(); }
+			@Override public RbxMaterial fromString(String s) { return null; }
+		};
+
+		ComboBox<RbxMaterial> reel0Combo = new ComboBox<>(materialChoices);
+		reel0Combo.setConverter(materialConverter);
+		reel0Combo.getSelectionModel().selectFirst();
+
+		ComboBox<RbxMaterial> reel1Combo = new ComboBox<>(materialChoices);
+		reel1Combo.setConverter(materialConverter);
+		reel1Combo.getSelectionModel().selectFirst();
+
+		// First entry is a null "(none)" choice — no head attached.
+		ObservableList<RbxPrintHead> headChoices = FXCollections.observableArrayList();
+		headChoices.add(null);
+		headChoices.addAll(printHeadLibrary.getPrintHeads());
+		ComboBox<RbxPrintHead> headCombo = new ComboBox<>(headChoices);
+		headCombo.setConverter(new javafx.util.StringConverter<>()
+		{
+			@Override public String toString(RbxPrintHead h) { return h == null ? "(none)" : h.getName(); }
+			@Override public RbxPrintHead fromString(String s) { return null; }
+		});
+		RbxPrinter initialModel = modelCombo.getSelectionModel().getSelectedItem();
+		RbxPrintHead defaultHead = initialModel == null || initialModel.getCompatibleHeads().isEmpty()
+				? null
+				: printHeadLibrary.findById(initialModel.getCompatibleHeads().get(0)).orElse(null);
+		headCombo.getSelectionModel().select(defaultHead);
+
+		TextField serialField = new TextField("VP" + System.currentTimeMillis() % 100000);
+		TextField nameField = new TextField("Virtual Printer");
+
+		GridPane grid = new GridPane();
+		grid.setHgap(8);
+		grid.setVgap(8);
+		grid.addRow(0, new Label("Model:"), modelCombo);
+		grid.addRow(1, new Label("Serial:"), serialField);
+		grid.addRow(2, new Label("Name:"), nameField);
+		grid.addRow(3, new Label("Head:"), headCombo);
+		grid.addRow(4, new Label("Reel 0:"), reel0Combo);
+		grid.addRow(5, new Label("Reel 1:"), reel1Combo);
+
+		Dialog<Void> dialog = new Dialog<>();
+		dialog.setTitle("Add Virtual Printer");
+		dialog.getDialogPane().setContent(grid);
+		dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+		dialog.setResultConverter(button ->
+		{
+			if (button != ButtonType.OK)
+				return null;
+
+			RbxPrinter model = modelCombo.getSelectionModel().getSelectedItem();
+			if (model == null)
+				return null;
+
+			VirtualPrinterConfig config = new VirtualPrinterConfig(
+					model.getId(), serialField.getText(), nameField.getText(), "FF8800",
+					headCombo.getSelectionModel().getSelectedItem(),
+					reel0Combo.getSelectionModel().getSelectedItem(),
+					reel1Combo.getSelectionModel().getSelectedItem());
+			printerManager.connectVirtual(config);
+			return null;
+		});
+
+		dialog.showAndWait();
 	}
 
 	// --- Command panel ---

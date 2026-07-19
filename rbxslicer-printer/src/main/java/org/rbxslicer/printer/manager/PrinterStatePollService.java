@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.ConnectionStatus;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 import javafx.concurrent.ScheduledService;
 import javafx.concurrent.Task;
@@ -34,18 +35,21 @@ public class PrinterStatePollService extends ScheduledService<Void>
 
 	private final Supplier<List<RegisteredPrinter>> printerSnapshot;
 	private final Consumer<Runnable> fxDispatcher;
+	private final PrintHeadLibraryManager printHeads;
 
 	/**
 	 * @param printerSnapshot called on the service's background thread each tick to obtain the
 	 *                        current list of tracked printers; must be thread-safe
 	 * @param fxDispatcher    marshals each poll's resulting state update onto the JavaFX
 	 *                        Application Thread
+	 * @param printHeads      resolves a head's type code to its {@code RbxPrintHead} definition
 	 */
 	public PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot,
-			Consumer<Runnable> fxDispatcher)
+			Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads)
 	{
 		this.printerSnapshot = printerSnapshot;
 		this.fxDispatcher = fxDispatcher;
+		this.printHeads = printHeads;
 		setPeriod(Duration.seconds(PERIOD_SECONDS));
 		setDelay(Duration.seconds(PERIOD_SECONDS));
 	}
@@ -55,18 +59,21 @@ public class PrinterStatePollService extends ScheduledService<Void>
 	{
 		List<RegisteredPrinter> snapshot = printerSnapshot.get();
 		LOGGER.debug("State poll tick — {} printer(s) in snapshot", snapshot.size());
-		return new PrinterStatePollTask(snapshot, fxDispatcher);
+		return new PrinterStatePollTask(snapshot, fxDispatcher, printHeads);
 	}
 
 	private static final class PrinterStatePollTask extends Task<Void>
 	{
 		private final List<RegisteredPrinter> snapshot;
 		private final Consumer<Runnable> fxDispatcher;
+		private final PrintHeadLibraryManager printHeads;
 
-		PrinterStatePollTask(List<RegisteredPrinter> snapshot, Consumer<Runnable> fxDispatcher)
+		PrinterStatePollTask(List<RegisteredPrinter> snapshot, Consumer<Runnable> fxDispatcher,
+				PrintHeadLibraryManager printHeads)
 		{
 			this.snapshot = snapshot;
 			this.fxDispatcher = fxDispatcher;
+			this.printHeads = printHeads;
 		}
 
 		@Override
@@ -80,7 +87,7 @@ public class PrinterStatePollService extends ScheduledService<Void>
 				if (p.getStatus() != ConnectionStatus.CONNECTED)
 					continue;
 
-				PrinterStatePoll.poll(p, fxDispatcher);
+				PrinterStatePoll.poll(p, fxDispatcher, printHeads);
 			}
 			return null;
 		}

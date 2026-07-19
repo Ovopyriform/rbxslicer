@@ -23,6 +23,8 @@ import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 import javafx.application.Platform;
 import javafx.beans.Observable;
@@ -76,6 +78,7 @@ public class PrinterManager
 	private final UsbPrinterMonitor usbMonitor;
 	private final PrinterConnectionFactory factory;
 	private final PrinterDefinitionLibrary definitions;
+	private final PrintHeadLibraryManager printHeads;
 
 	/** Builds the serializing comms channel for a newly-created printer's connection. */
 	private final BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory;
@@ -119,11 +122,12 @@ public class PrinterManager
 	 * @param usbMonitor  lifecycle-of-app USB monitor; {@link #start()} starts it
 	 * @param factory     creates {@link IPrinterConnection} instances from discovered printers
 	 * @param definitions resolves each printer's hardware definition from its model code
+	 * @param printHeads  resolves a head's type code to its {@code RbxPrintHead} definition
 	 */
 	public PrinterManager(UsbPrinterMonitor usbMonitor, PrinterConnectionFactory factory,
-			PrinterDefinitionLibrary definitions)
+			PrinterDefinitionLibrary definitions, PrintHeadLibraryManager printHeads)
 	{
-		this(usbMonitor, factory, definitions,
+		this(usbMonitor, factory, definitions, printHeads,
 				(identity, conn) -> new PrinterCommsChannel(conn, Executors.newSingleThreadExecutor(r ->
 				{
 					Thread t = new Thread(r, "printer-comms-" + identity);
@@ -142,12 +146,14 @@ public class PrinterManager
 			UsbPrinterMonitor usbMonitor,
 			PrinterConnectionFactory factory,
 			PrinterDefinitionLibrary definitions,
+			PrintHeadLibraryManager printHeads,
 			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
 			Consumer<Runnable> fxDispatcher)
 	{
 		this.usbMonitor = usbMonitor;
 		this.factory = factory;
 		this.definitions = definitions;
+		this.printHeads = printHeads;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
 		this.heartbeatService = null;
@@ -158,6 +164,7 @@ public class PrinterManager
 			UsbPrinterMonitor usbMonitor,
 			PrinterConnectionFactory factory,
 			PrinterDefinitionLibrary definitions,
+			PrintHeadLibraryManager printHeads,
 			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
 			Consumer<Runnable> fxDispatcher,
 			@SuppressWarnings("unused") Void ignored)
@@ -165,11 +172,12 @@ public class PrinterManager
 		this.usbMonitor = usbMonitor;
 		this.factory = factory;
 		this.definitions = definitions;
+		this.printHeads = printHeads;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
 		// Supply a thread-safe snapshot of all tracked printers for each heartbeat/poll tick.
 		this.heartbeatService = new PrinterHeartbeatService(this::snapshotPrinters);
-		this.statePollService = new PrinterStatePollService(this::snapshotPrinters, fxDispatcher);
+		this.statePollService = new PrinterStatePollService(this::snapshotPrinters, fxDispatcher, printHeads);
 	}
 
 	private synchronized List<RegisteredPrinter> snapshotPrinters()
@@ -300,6 +308,55 @@ public class PrinterManager
 	}
 
 	/**
+	 * Add and connect a virtual printer — an in-process stand-in with no hardware or network
+	 * involved (see {@code org.rbxslicer.printer.virtual}). Unlike a network printer, its identity
+	 * and hardware model are fully known from {@code config}, so it reaches
+	 * {@link ConnectionStatus#CONNECTED} without a post-connect {@code READ_PRINTER_ID} round trip.
+	 *
+	 * <p>If a printer with this identity (serial number) is not yet tracked, it is added with
+	 * status {@link ConnectionStatus#CONNECTING}. If it is already tracked and
+	 * {@link ConnectionStatus#DISCONNECTED} or {@link ConnectionStatus#ERROR}, a reconnect is
+	 * attempted. If already {@link ConnectionStatus#CONNECTED} or
+	 * {@link ConnectionStatus#CONNECTING}, this call is a no-op.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param config the printer model and reel materials to present as
+	 */
+	public synchronized void connectVirtual(VirtualPrinterConfig config)
+	{
+		DiscoveredPrinter dp = toDiscoveredPrinter(config);
+		String id = identityFor(dp);
+		RegisteredPrinter tracked = byIdentity.get(id);
+
+		if (tracked == null)
+		{
+			tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.createVirtual(config)),
+					resolveDefinition(dp));
+			tracked.setStatus(ConnectionStatus.CONNECTING);
+			byIdentity.put(id, tracked);
+			registeredPrinters.add(tracked);
+			LOGGER.info("Virtual printer added: {}", id);
+			submitConnect(tracked);
+		}
+		else
+		{
+			ConnectionStatus s = tracked.getStatus();
+			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
+			{
+				tracked.updateInfo(dp);
+				tracked.setStatus(ConnectionStatus.CONNECTING);
+				LOGGER.info("Virtual printer reconnect requested: {}", id);
+				submitConnect(tracked);
+			}
+			else
+			{
+				LOGGER.debug("connectVirtual called for {} but status is {} — ignoring", id, s);
+			}
+		}
+	}
+
+	/**
 	 * Disconnect a tracked printer. The entry is retained in the collection with status
 	 * {@link ConnectionStatus#DISCONNECTED}.
 	 *
@@ -307,12 +364,22 @@ public class PrinterManager
 	 * Network printers remain disconnected until the user calls
 	 * {@link #connectNetwork(DiscoveredPrinter, RegisteredServer)} again.
 	 *
+	 * <p>No-op for virtual printers — there is no real connection to drop, and a virtual printer
+	 * that goes DISCONNECTED with no way to reconnect would be a dead entry. Use
+	 * {@link #forgetVirtual(RegisteredPrinter)} to remove one instead.
+	 *
 	 * <p>May be called from any thread.
 	 *
 	 * @param printer a printer returned from {@link #getRegisteredPrinters()}
 	 */
 	public void disconnect(RegisteredPrinter printer)
 	{
+		if (printer.getType() == ConnectionType.VIRTUAL)
+		{
+			LOGGER.debug("Disconnect requested for virtual printer {} — ignoring", printer.getIdentity());
+			return;
+		}
+
 		LOGGER.info("Disconnect requested for {}", printer.getIdentity());
 		submitDisconnect(printer);
 	}
@@ -338,6 +405,32 @@ public class PrinterManager
 			return;
 
 		LOGGER.info("Forgetting network printer: {}", printer.getIdentity());
+		byIdentity.remove(printer.getIdentity());
+		registeredPrinters.remove(printer);
+		submitClose(printer);
+	}
+
+	/**
+	 * Remove a virtual printer entirely. Closes its (in-process) connection then removes the entry
+	 * from the tracked collection. Calling {@link #connectVirtual(VirtualPrinterConfig)} with the same
+	 * serial number later re-adds it as a fresh entry.
+	 *
+	 * <p>No-op if {@code printer} is not currently tracked.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param printer a virtual printer returned from {@link #getRegisteredPrinters()}
+	 * @throws IllegalArgumentException if {@code printer} is not a virtual printer
+	 */
+	public synchronized void forgetVirtual(RegisteredPrinter printer)
+	{
+		if (printer.getType() != ConnectionType.VIRTUAL)
+			throw new IllegalArgumentException("forgetVirtual called on a non-virtual printer: " + printer.getIdentity());
+
+		if (!byIdentity.containsKey(printer.getIdentity()))
+			return;
+
+		LOGGER.info("Forgetting virtual printer: {}", printer.getIdentity());
 		byIdentity.remove(printer.getIdentity());
 		registeredPrinters.remove(printer);
 		submitClose(printer);
@@ -686,5 +779,16 @@ public class PrinterManager
 	private RbxPrinter resolveDefinition(DiscoveredPrinter dp)
 	{
 		return definitions.findByModel(dp.getModel()).orElse(null);
+	}
+
+	/**
+	 * Builds the {@link DiscoveredPrinter} a virtual printer registers under. Unlike a real
+	 * USB/network discovery snapshot, every field is already known from {@code config} — there is
+	 * no separate scan step.
+	 */
+	private static DiscoveredPrinter toDiscoveredPrinter(VirtualPrinterConfig config)
+	{
+		return new DiscoveredPrinter("VIRTUAL", "", "", config.getModel(), "", config.getSerialNumber(),
+				"D999", config.getFriendlyName(), config.getColourHex());
 	}
 }
