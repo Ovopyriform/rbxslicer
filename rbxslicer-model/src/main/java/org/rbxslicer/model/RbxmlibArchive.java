@@ -1,0 +1,187 @@
+package org.rbxslicer.model;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+
+/**
+ * Reads and writes a {@code .rbxmlib} archive: a ZIP container holding one {@code manifest.json}
+ * (see {@link RbxmlibManifest}) plus each model's bytes at {@code models/<id>/<originalFileName>},
+ * and optionally {@code models/<id>/thumbnail.png} (reserved — no writer for it yet).
+ *
+ * <p>Stateless static utility operating on a real filesystem {@link Path} via the JDK's NIO ZIP
+ * FileSystem provider ({@code jdk.zipfs}), the same mechanism {@code RbxprojWriter} in
+ * {@code openautomaker-project} uses for {@code .rbxproj}. Every method opens the archive, does
+ * one unit of work, and closes it — callers needing several operations in a row (as
+ * {@link ModelLibraryManager} does) pay that cost per call; the archives in this library are
+ * small enough that this is not a concern.
+ */
+public final class RbxmlibArchive
+{
+	private static final String MANIFEST_ENTRY = "manifest.json";
+	private static final String MODELS_DIR = "models/";
+	private static final String THUMBNAIL_FILENAME = "thumbnail.png";
+	private static final int FORMAT_VERSION = 1;
+
+	private static final ObjectMapper MAPPER = new ObjectMapper()
+			.enable(SerializationFeature.INDENT_OUTPUT);
+
+	private RbxmlibArchive()
+	{
+	}
+
+	/** Read the manifest from an existing archive, or an empty one if {@code archivePath} does not exist. */
+	public static RbxmlibManifest readManifest(Path archivePath) throws IOException
+	{
+		if (!Files.exists(archivePath))
+			return new RbxmlibManifest(FORMAT_VERSION, List.of());
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			return readManifest(zip);
+		}
+	}
+
+	/**
+	 * Add {@code model} to the archive at {@code archivePath}, copying {@code sourceFile}'s bytes
+	 * to {@code models/<model.getId()>/<model.getOriginalFileName()>}. Creates the archive (and
+	 * its parent directory) if absent.
+	 */
+	public static void addModel(Path archivePath, RbxModel model, Path sourceFile) throws IOException
+	{
+		if (archivePath.getParent() != null)
+			Files.createDirectories(archivePath.getParent());
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of("create", "true")))
+		{
+			Path modelDir = zip.getPath(MODELS_DIR + model.getId());
+			Files.createDirectories(modelDir);
+			Files.copy(sourceFile, modelDir.resolve(model.getOriginalFileName()), StandardCopyOption.REPLACE_EXISTING);
+
+			RbxmlibManifest manifest = readManifest(zip);
+			List<RbxModel> updated = new ArrayList<>(manifest.getModels());
+			updated.add(model);
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), updated));
+		}
+	}
+
+	/**
+	 * Remove the model with {@code id} from the archive, deleting its {@code models/<id>/} subtree
+	 * and manifest entry.
+	 *
+	 * @return {@code true} if a model with that id was present, {@code false} if the archive
+	 *         doesn't exist or has no such entry
+	 */
+	public static boolean removeModel(Path archivePath, String id) throws IOException
+	{
+		if (!Files.exists(archivePath))
+			return false;
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			List<RbxModel> remaining = manifest.getModels().stream()
+					.filter(m -> !m.getId().equals(id))
+					.toList();
+
+			if (remaining.size() == manifest.getModels().size())
+				return false;
+
+			deleteRecursively(zip.getPath(MODELS_DIR + id));
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), remaining));
+			return true;
+		}
+	}
+
+	/**
+	 * Replace the manifest entry for {@code updated.getId()} with {@code updated} (a metadata-only
+	 * edit; the stored model bytes are untouched).
+	 *
+	 * @return {@code true} if a model with that id was present and replaced, {@code false} otherwise
+	 */
+	public static boolean updateModel(Path archivePath, RbxModel updated) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			boolean found = manifest.getModels().stream().anyMatch(m -> m.getId().equals(updated.getId()));
+			if (!found)
+				return false;
+
+			List<RbxModel> replaced = manifest.getModels().stream()
+					.map(m -> m.getId().equals(updated.getId()) ? updated : m)
+					.toList();
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), replaced));
+			return true;
+		}
+	}
+
+	/** Read {@code model}'s stored bytes from the archive. */
+	public static byte[] readModelData(Path archivePath, RbxModel model) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			Path target = zip.getPath(MODELS_DIR + model.getId() + "/" + model.getOriginalFileName());
+			return Files.readAllBytes(target);
+		}
+	}
+
+	/** Read the thumbnail for {@code id}, if one has been generated and stored. */
+	public static Optional<byte[]> readThumbnail(Path archivePath, String id) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			Path thumbnail = zip.getPath(MODELS_DIR + id + "/" + THUMBNAIL_FILENAME);
+			if (!Files.exists(thumbnail))
+				return Optional.empty();
+			return Optional.of(Files.readAllBytes(thumbnail));
+		}
+	}
+
+	private static RbxmlibManifest readManifest(FileSystem zip) throws IOException
+	{
+		Path manifestPath = zip.getPath(MANIFEST_ENTRY);
+		if (!Files.exists(manifestPath))
+			return new RbxmlibManifest(FORMAT_VERSION, List.of());
+		return MAPPER.readValue(Files.readAllBytes(manifestPath), RbxmlibManifest.class);
+	}
+
+	private static void writeManifest(FileSystem zip, RbxmlibManifest manifest) throws IOException
+	{
+		Files.write(zip.getPath(MANIFEST_ENTRY), MAPPER.writeValueAsBytes(manifest));
+	}
+
+	private static void deleteRecursively(Path dir) throws IOException
+	{
+		if (!Files.exists(dir))
+			return;
+
+		try (Stream<Path> walk = Files.walk(dir))
+		{
+			walk.sorted(Comparator.reverseOrder()).forEach(p ->
+			{
+				try
+				{
+					Files.delete(p);
+				}
+				catch (IOException e)
+				{
+					throw new UncheckedIOException(e);
+				}
+			});
+		}
+	}
+}

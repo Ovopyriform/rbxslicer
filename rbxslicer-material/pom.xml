@@ -16,7 +16,7 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Non-modular (no module-info.java).
+	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX 26.
 	  Material (filament) library: reads legacy .roboxfilament files, defines the JSON
 	  .rbxmaterial format, and ships a bundled default set migrated from the legacy catalog.
 	  Includes a debug app (org.rbxslicer.material.debug.MaterialLibraryTestApp) runnable via mvn javafx:run.

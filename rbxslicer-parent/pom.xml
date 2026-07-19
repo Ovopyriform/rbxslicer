@@ -11,7 +11,7 @@
 
 	<!--
 	  Shared version/plugin management for the rbxslicer-* library modules
-	  (material, printhead, printer). Independent of openautomaker-parent.
+	  (material, printhead, printer, model). Independent of openautomaker-parent.
 	  rbxslicer-ui is not a child here (see module CLAUDE.md) — it stays standalone.
 	-->
 
@@ -19,6 +19,7 @@
 		<module>../rbxslicer-material</module>
 		<module>../rbxslicer-printhead</module>
 		<module>../rbxslicer-printer</module>
+		<module>../rbxslicer-model</module>
 	</modules>
 
 	<properties>
@@ -53,6 +54,11 @@
 			<dependency>
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-printer</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-model</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 

@@ -76,24 +76,25 @@ openautomaker (main app)
 
 Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25 / JavaFX 26. **Not part of the `openautomaker-parent` reactor.**
 
-The three library modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing the three). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. `rbxslicer-ui` is intentionally **not** a child of `rbxslicer-parent` — it stays fully standalone. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
+The library modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing the four). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. `rbxslicer-ui` is intentionally **not** a child of `rbxslicer-parent` — it stays fully standalone. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
 
-Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material` has a draft `module-info.java` (compiles, tests pass on classpath, not yet committed/wired into the build). Other `rbxslicer-*` modules remain non-modular until converted the same way — check each module's own CLAUDE.md for its current status.
+Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, and `rbxslicer-model` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-ui` remains non-modular. Check each module's own CLAUDE.md for its current status.
 
 ### Modules
 
 | Module | Purpose |
 |---|---|
-| `rbxslicer-parent` | Shared version/plugin management + build aggregator for the three library modules below |
+| `rbxslicer-parent` | Shared version/plugin management + build aggregator for the four library modules below |
 | `rbxslicer-printer` | Robox printer discovery + comms library consumed over the CEF bridge |
 | `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
+| `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
 | `rbxslicer-ui` | JavaFX shell + embedded CEFFX browser rendering the Lit.js web UI |
 
 ### Build Commands
 
 ```bash
-# build all three library modules at once (installs rbxslicer-parent first)
+# build all library modules at once (installs rbxslicer-parent first)
 cd rbxslicer-parent
 mvn clean install
 
@@ -114,6 +115,12 @@ cd rbxslicer-printhead
 mvn clean install
 mvn test
 mvn javafx:run            # PrintHeadLibraryTestApp debug UI
+
+# model library + debug app
+cd rbxslicer-model
+mvn clean install
+mvn test
+mvn javafx:run            # ModelLibraryTestApp debug UI
 
 # shell + web UI (requires Node/npm on PATH)
 cd rbxslicer-ui
@@ -154,6 +161,13 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `org.rbxslicer.printhead` — `RbxPrintHead` (`.rbxprinthead` JSON model), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec`, `PrintHeadLibraryManager` (loads bundled defaults + user print heads)
 - `org.rbxslicer.printhead.migrate.LegacyHeadMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/printheads` from the legacy `.roboxhead` catalog; not run at build time
 - `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- Tests: JUnit 5 + AssertJ
+
+**`rbxslicer-model` internals:**
+- `org.rbxslicer.model` — `RbxModel` (a model's catalog metadata: original file name, display name, description, categories, format, size, date added, reserved thumbnail path), `RbxmlibManifest` (the `manifest.json` entry), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container via the NIO ZIP FileSystem provider), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`, no override layer), `ModelLibraryManager` (loads the bundled sample archive + a user archive)
+- One `.rbxmlib` archive holds the *whole* library (not one archive per model); mesh bytes are stored opaquely — no geometry parsing
+- `org.rbxslicer.model.seed.SeedArchiveBuilder` — one-time tool that produced the committed bundled sample set at `src/main/resources/models/models.rbxmlib`; not run at build time (no legacy catalog exists for this module, unlike material/printhead)
+- `org.rbxslicer.model.debug.ModelLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-ui` internals:**

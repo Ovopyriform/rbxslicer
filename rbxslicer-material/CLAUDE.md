@@ -11,11 +11,13 @@ set migrated from the legacy catalog. Not part of the `openautomaker-parent` rea
 version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
 still builds standalone from this directory, Java 25 / JavaFX 26.
 
-**JPMS status:** has a draft `src/main/java/module-info.java` (module `org.rbxslicer.material`).
-Compiles clean, tests pass on classpath. Not yet committed or wired into the build — treat as
-experimental until confirmed. Exports `org.rbxslicer.material` only; `debug`/`migrate` stay
-unexported (no external caller needs them). `opens org.rbxslicer.material to
-com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization.
+**JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.material`) is committed
+and live — the real Maven build compiles under it, not just the classpath. Exports
+`org.rbxslicer.material` only; `debug`/`migrate` stay unexported (no external caller needs them).
+`opens org.rbxslicer.material to com.fasterxml.jackson.databind` for `@JsonCreator`-based
+deserialization. When adding a new package or a dependency on a JDK/third-party module, update
+this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual
+build.
 
 ## Build Commands
 

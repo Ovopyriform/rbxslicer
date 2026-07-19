@@ -1,0 +1,107 @@
+package org.rbxslicer.model;
+
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+/**
+ * Immutable value object for a single model's catalog metadata, as stored in a {@code .rbxmlib}
+ * archive's {@code manifest.json} ({@link RbxmlibManifest}). The model's own bytes are stored
+ * separately, at {@code models/<id>/<originalFileName>} inside the archive — see
+ * {@link RbxmlibArchive}.
+ *
+ * <p>JSON field names are a stable wire contract; renaming a field is a breaking change for
+ * every bundled and user archive. Mesh content is stored opaquely — this module does not parse
+ * geometry, so there is no vertex/face count or format-specific validation here, only the file's
+ * declared {@link #getFormat()} extension and size.
+ *
+ * <p>{@code mutable} is deliberately not a field here: whether a model is user-editable is
+ * derived from its load source (bundled archive vs. user archive) by {@link ModelLibraryManager},
+ * not from any convention in {@link #getId()}.
+ */
+public final class RbxModel
+{
+	private final String id;
+	private final String originalFileName;
+	private final String displayName;
+	private final String description;
+	private final List<String> categories;
+	private final String format;
+	private final long fileSizeBytes;
+
+	/** ISO-8601 instant string ({@code Instant.toString()}); for a bundled model this reflects
+	 *  seed-build time, not a meaningful user action. */
+	private final String dateAdded;
+
+	/** Archive-relative path to the thumbnail entry (e.g. {@code "models/<id>/thumbnail.png"}),
+	 *  or {@code null} if none has been generated yet. Thumbnail generation is not implemented
+	 *  by this module — this field is a reserved slot for a future writer. */
+	private final String thumbnailPath;
+
+	@JsonCreator
+	public RbxModel(
+			@JsonProperty("id") String id,
+			@JsonProperty("originalFileName") String originalFileName,
+			@JsonProperty("displayName") String displayName,
+			@JsonProperty("description") String description,
+			@JsonProperty("categories") List<String> categories,
+			@JsonProperty("format") String format,
+			@JsonProperty("fileSizeBytes") long fileSizeBytes,
+			@JsonProperty("dateAdded") String dateAdded,
+			@JsonProperty("thumbnailPath") String thumbnailPath)
+	{
+		this.id = id;
+		this.originalFileName = originalFileName;
+		this.displayName = displayName;
+		this.description = description;
+		this.categories = categories == null ? List.of() : List.copyOf(categories);
+		this.format = format;
+		this.fileSizeBytes = fileSizeBytes;
+		this.dateAdded = dateAdded;
+		this.thumbnailPath = thumbnailPath;
+	}
+
+	/** Library-unique id, e.g. {@code "M..."} for a user model or {@code "SAMPLE-..."} for a bundled one. */
+	public String getId() { return id; }
+
+	/** The file name as originally imported, preserved verbatim (e.g. {@code "widget.stl"}). */
+	public String getOriginalFileName() { return originalFileName; }
+
+	/** User-facing display name; defaults to the original file name without its extension. */
+	public String getDisplayName() { return displayName; }
+
+	public String getDescription() { return description; }
+
+	/** User-assigned categories. Bundled models carry {@link ModelLibraryManager#BUNDLED_CATEGORY}. */
+	public List<String> getCategories() { return categories; }
+
+	/** Lower-case file extension without the leading dot, e.g. {@code "stl"}. */
+	public String getFormat() { return format; }
+
+	public long getFileSizeBytes() { return fileSizeBytes; }
+
+	public String getDateAdded() { return dateAdded; }
+
+	public String getThumbnailPath() { return thumbnailPath; }
+
+	/** A copy of this model with edited catalog metadata; id, file name, format, size and date unchanged. */
+	public RbxModel copy(String newDisplayName, String newDescription, List<String> newCategories)
+	{
+		return new RbxModel(id, originalFileName, newDisplayName, newDescription, newCategories,
+				format, fileSizeBytes, dateAdded, thumbnailPath);
+	}
+
+	@Override
+	public String toString()
+	{
+		return "RbxModel{"
+				+ "id='" + id + '\''
+				+ ", originalFileName='" + originalFileName + '\''
+				+ ", displayName='" + displayName + '\''
+				+ ", categories=" + categories
+				+ ", format='" + format + '\''
+				+ ", fileSizeBytes=" + fileSizeBytes
+				+ '}';
+	}
+}
