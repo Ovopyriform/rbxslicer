@@ -6,6 +6,7 @@ module org.rbxslicer.printer
 	requires javafx.controls;
 	requires com.fazecast.jSerialComm;
 	requires com.fasterxml.jackson.databind;
+	requires java.prefs;
 	requires org.apache.commons.lang3;
 	requires org.apache.logging.log4j;
 	requires org.apache.logging.log4j.core;
@@ -22,6 +23,7 @@ module org.rbxslicer.printer
 	exports org.rbxslicer.printer.protocol.domain;
 
 	opens org.rbxslicer.printer to com.fasterxml.jackson.databind;
+	opens org.rbxslicer.printer.manager to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.definition to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.protocol.json to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.network.discovery to com.fasterxml.jackson.databind;

@@ -5,15 +5,19 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
@@ -25,6 +29,7 @@ import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
 
 import javafx.application.Platform;
 import javafx.beans.Observable;
@@ -80,6 +85,19 @@ public class PrinterManager
 	private final PrinterDefinitionLibrary definitions;
 	private final PrintHeadLibraryManager printHeads;
 
+	/**
+	 * Resolves a VIRTUAL printer's persisted reel material ids back to {@link RbxMaterial} on
+	 * {@link #restore}. {@code null} disables VIRTUAL restore (persisted virtual printers are
+	 * skipped) — see {@link #restoreVirtual}.
+	 */
+	private final MaterialLibraryManager materials;
+
+	/**
+	 * Persists the tracked printer set after each membership-changing mutation.
+	 * {@code null} disables persistence entirely.
+	 */
+	private final RegisteredPrinterStore printerStore;
+
 	/** Builds the serializing comms channel for a newly-created printer's connection. */
 	private final BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory;
 
@@ -115,9 +133,9 @@ public class PrinterManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Production constructor. Creates a {@link PrinterHeartbeatService} and
-	 * {@link PrinterStatePollService} backed by the tracked printer collection, and a channel
-	 * factory that gives each printer its own dedicated daemon comms thread.
+	 * Convenience production constructor with persistence disabled — see
+	 * {@link #PrinterManager(UsbPrinterMonitor, PrinterConnectionFactory, PrinterDefinitionLibrary,
+	 * PrintHeadLibraryManager, MaterialLibraryManager, RegisteredPrinterStore)}.
 	 *
 	 * @param usbMonitor  lifecycle-of-app USB monitor; {@link #start()} starts it
 	 * @param factory     creates {@link IPrinterConnection} instances from discovered printers
@@ -127,7 +145,27 @@ public class PrinterManager
 	public PrinterManager(UsbPrinterMonitor usbMonitor, PrinterConnectionFactory factory,
 			PrinterDefinitionLibrary definitions, PrintHeadLibraryManager printHeads)
 	{
-		this(usbMonitor, factory, definitions, printHeads,
+		this(usbMonitor, factory, definitions, printHeads, (MaterialLibraryManager) null, (RegisteredPrinterStore) null);
+	}
+
+	/**
+	 * Production constructor. Creates a {@link PrinterHeartbeatService} and
+	 * {@link PrinterStatePollService} backed by the tracked printer collection, and a channel
+	 * factory that gives each printer its own dedicated daemon comms thread.
+	 *
+	 * @param usbMonitor  lifecycle-of-app USB monitor; {@link #start()} starts it
+	 * @param factory     creates {@link IPrinterConnection} instances from discovered printers
+	 * @param definitions resolves each printer's hardware definition from its model code
+	 * @param printHeads  resolves a head's type code to its {@code RbxPrintHead} definition
+	 * @param materials   resolves a VIRTUAL printer's persisted reel material ids on
+	 *                    {@link #restore}; {@code null} disables VIRTUAL restore
+	 * @param printerStore persists the tracked printer set; {@code null} disables persistence
+	 */
+	public PrinterManager(UsbPrinterMonitor usbMonitor, PrinterConnectionFactory factory,
+			PrinterDefinitionLibrary definitions, PrintHeadLibraryManager printHeads,
+			MaterialLibraryManager materials, RegisteredPrinterStore printerStore)
+	{
+		this(usbMonitor, factory, definitions, printHeads, materials, printerStore,
 				(identity, conn) -> new PrinterCommsChannel(conn, Executors.newSingleThreadExecutor(r ->
 				{
 					Thread t = new Thread(r, "printer-comms-" + identity);
@@ -136,6 +174,22 @@ public class PrinterManager
 				})),
 				Platform::runLater,
 				null /* heartbeatService/statePollService set below after field init */);
+	}
+
+	/**
+	 * Test constructor with persistence disabled — see the 8-arg package constructor below.
+	 * Inline channel factory + dispatcher → synchronous, no JavaFX runtime required. Heartbeat is
+	 * driven externally via {@link #onHeartbeatResult(List)}.
+	 */
+	PrinterManager(
+			UsbPrinterMonitor usbMonitor,
+			PrinterConnectionFactory factory,
+			PrinterDefinitionLibrary definitions,
+			PrintHeadLibraryManager printHeads,
+			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
+			Consumer<Runnable> fxDispatcher)
+	{
+		this(usbMonitor, factory, definitions, printHeads, channelFactory, fxDispatcher, null, null);
 	}
 
 	/**
@@ -148,12 +202,16 @@ public class PrinterManager
 			PrinterDefinitionLibrary definitions,
 			PrintHeadLibraryManager printHeads,
 			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
-			Consumer<Runnable> fxDispatcher)
+			Consumer<Runnable> fxDispatcher,
+			MaterialLibraryManager materials,
+			RegisteredPrinterStore printerStore)
 	{
 		this.usbMonitor = usbMonitor;
 		this.factory = factory;
 		this.definitions = definitions;
 		this.printHeads = printHeads;
+		this.materials = materials;
+		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
 		this.heartbeatService = null;
@@ -165,6 +223,8 @@ public class PrinterManager
 			PrinterConnectionFactory factory,
 			PrinterDefinitionLibrary definitions,
 			PrintHeadLibraryManager printHeads,
+			MaterialLibraryManager materials,
+			RegisteredPrinterStore printerStore,
 			BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory,
 			Consumer<Runnable> fxDispatcher,
 			@SuppressWarnings("unused") Void ignored)
@@ -173,6 +233,8 @@ public class PrinterManager
 		this.factory = factory;
 		this.definitions = definitions;
 		this.printHeads = printHeads;
+		this.materials = materials;
+		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
 		// Supply a thread-safe snapshot of all tracked printers for each heartbeat/poll tick.
@@ -230,6 +292,9 @@ public class PrinterManager
 		for (RegisteredPrinter p : snapshot)
 		{
 			PrinterCommsChannel channel = p.getChannel();
+			if (channel == null)
+				continue; // detached restored network printer — see RegisteredPrinter#channel
+
 			channel.closeAsync()
 					.exceptionally(ex ->
 					{
@@ -256,6 +321,129 @@ public class PrinterManager
 	public ObservableList<RegisteredPrinter> getRegisteredPrinters()
 	{
 		return registeredPrintersReadOnly;
+	}
+
+	/**
+	 * Restores printers persisted by a previous session (see {@link RegisteredPrinterStore}), each
+	 * as a {@link ConnectionStatus#DISCONNECTED} entry. Call once, before {@link #start()}, on the
+	 * JavaFX Application Thread.
+	 *
+	 * <ul>
+	 *   <li>USB — rebuilt with a real, not-yet-opened connection; the USB monitor's first
+	 *       {@link #onUsbDiscovery} tick reconnects it if the printer is still plugged in.</li>
+	 *   <li>VIRTUAL — reconnected immediately via {@link #connectVirtual(VirtualPrinterConfig)} —
+	 *       no real hardware is involved, so there is nothing to wait for. Skipped if a head/reel
+	 *       material id no longer resolves against the current library, or if no
+	 *       {@link MaterialLibraryManager} was injected.</li>
+	 *   <li>NETWORK — restored detached (no connection can be built without a live Root); adopted by
+	 *       {@link #reconnectPrintersFromServer} once its owning Root reconnects.</li>
+	 * </ul>
+	 *
+	 * @param persisted printers loaded from the injected {@link RegisteredPrinterStore}
+	 */
+	public synchronized void restore(List<PersistedPrinter> persisted)
+	{
+		for (PersistedPrinter pp : persisted)
+		{
+			switch (pp.getType())
+			{
+				case USB -> restoreUsb(pp);
+				case NETWORK -> restoreNetwork(pp);
+				case VIRTUAL -> restoreVirtual(pp);
+			}
+		}
+	}
+
+	private void restoreUsb(PersistedPrinter pp)
+	{
+		DiscoveredPrinter dp = pp.getDiscovered();
+		String id = identityFor(dp);
+		if (byIdentity.containsKey(id))
+			return;
+
+		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.create(dp)),
+				resolveDefinition(dp));
+		byIdentity.put(id, tracked);
+		registeredPrinters.add(tracked);
+		LOGGER.info("Restored USB printer (disconnected): {}", id);
+	}
+
+	private void restoreNetwork(PersistedPrinter pp)
+	{
+		DiscoveredPrinter dp = pp.getDiscovered();
+		String id = identityFor(dp);
+		if (byIdentity.containsKey(id))
+			return;
+
+		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, resolveDefinition(dp), ConnectionType.NETWORK,
+				pp.getOwningServerIdentity());
+		byIdentity.put(id, tracked);
+		registeredPrinters.add(tracked);
+		LOGGER.info("Restored network printer (detached, awaiting Root {}): {}",
+				pp.getOwningServerIdentity(), id);
+	}
+
+	/**
+	 * Rebuilds the {@link VirtualPrinterConfig} from {@code pp} and reconnects via
+	 * {@link #connectVirtual}, reusing its add/reconnect logic verbatim rather than duplicating it.
+	 * As a side effect this calls {@link #persistPrinters()} once per restored virtual printer —
+	 * harmless (idempotent) but slightly redundant during a multi-printer load; not worth a
+	 * suppress-during-restore flag for what is normally a handful of entries.
+	 */
+	private void restoreVirtual(PersistedPrinter pp)
+	{
+		if (materials == null)
+		{
+			LOGGER.warn("Skipping restore of virtual printer {} — no MaterialLibraryManager injected",
+					pp.getVirtualSerialNumber());
+			return;
+		}
+
+		RbxPrintHead head = resolveOptional(pp.getVirtualHeadId(), printHeads::findById);
+		RbxMaterial reel0 = resolveOptional(pp.getVirtualReel0Id(), materials::findById);
+		RbxMaterial reel1 = resolveOptional(pp.getVirtualReel1Id(), materials::findById);
+
+		VirtualPrinterConfig config = new VirtualPrinterConfig(pp.getVirtualModel(), pp.getVirtualSerialNumber(),
+				pp.getVirtualFriendlyName(), pp.getVirtualColourHex(), head, reel0, reel1);
+		connectVirtual(config);
+	}
+
+	private static <T> T resolveOptional(String id, Function<String, Optional<T>> lookup)
+	{
+		return (id == null || id.isBlank()) ? null : lookup.apply(id).orElse(null);
+	}
+
+	/**
+	 * Snapshots the tracked printer set and hands it to {@link #printerStore}; a no-op if none was
+	 * injected. Called at the end of every mutator that adds, removes, or (for NETWORK) finalizes
+	 * the identity of a tracked printer — not on status-only transitions (heartbeat, disconnect).
+	 */
+	private void persistPrinters()
+	{
+		if (printerStore == null)
+			return;
+
+		List<PersistedPrinter> snapshot = new ArrayList<>();
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			switch (p.getType())
+			{
+				case USB -> snapshot.add(PersistedPrinter.forUsb(p.getDiscoveredPrinter()));
+				case NETWORK ->
+				{
+					RegisteredServer via = p.getConnectedVia();
+					String owningId = via != null ? via.getIdentity() : p.getPendingServerIdentity();
+					snapshot.add(PersistedPrinter.forNetwork(p.getDiscoveredPrinter(), owningId));
+				}
+				case VIRTUAL ->
+				{
+					VirtualPrinterConfig cfg = p.getVirtualConfig();
+					if (cfg != null)
+						snapshot.add(PersistedPrinter.forVirtual(cfg));
+				}
+			}
+		}
+		printerStore.save(snapshot);
 	}
 
 	/**
@@ -305,6 +493,7 @@ public class PrinterManager
 				LOGGER.debug("connectNetwork called for {} but status is {} — ignoring", id, s);
 			}
 		}
+		persistPrinters();
 	}
 
 	/**
@@ -333,6 +522,7 @@ public class PrinterManager
 		{
 			tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.createVirtual(config)),
 					resolveDefinition(dp));
+			tracked.setVirtualConfig(config);
 			tracked.setStatus(ConnectionStatus.CONNECTING);
 			byIdentity.put(id, tracked);
 			registeredPrinters.add(tracked);
@@ -345,6 +535,7 @@ public class PrinterManager
 			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
 			{
 				tracked.updateInfo(dp);
+				tracked.setVirtualConfig(config);
 				tracked.setStatus(ConnectionStatus.CONNECTING);
 				LOGGER.info("Virtual printer reconnect requested: {}", id);
 				submitConnect(tracked);
@@ -354,6 +545,7 @@ public class PrinterManager
 				LOGGER.debug("connectVirtual called for {} but status is {} — ignoring", id, s);
 			}
 		}
+		persistPrinters();
 	}
 
 	/**
@@ -408,6 +600,7 @@ public class PrinterManager
 		byIdentity.remove(printer.getIdentity());
 		registeredPrinters.remove(printer);
 		submitClose(printer);
+		persistPrinters();
 	}
 
 	/**
@@ -434,6 +627,7 @@ public class PrinterManager
 		byIdentity.remove(printer.getIdentity());
 		registeredPrinters.remove(printer);
 		submitClose(printer);
+		persistPrinters();
 	}
 
 	/**
@@ -460,6 +654,24 @@ public class PrinterManager
 				p.setStatus(ConnectionStatus.CONNECTING);
 				submitConnect(p);
 			}
+		}
+
+		// Adopt any restored network printers detached (null channel — see RegisteredPrinter#channel)
+		// pending this Root, now that it is reachable again.
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getType() != ConnectionType.NETWORK || p.getChannel() != null)
+				continue;
+			if (!server.getIdentity().equals(p.getPendingServerIdentity()))
+				continue;
+
+			LOGGER.info("Root {} reconnected — adopting restored network printer {}",
+					server.getIdentity(), p.getIdentity());
+			p.attachChannel(channelFactory.apply(p.getIdentity(), factory.create(p.getDiscoveredPrinter(), server)));
+			p.setConnectedVia(server);
+			p.setPendingServerIdentity(null);
+			p.setStatus(ConnectionStatus.CONNECTING);
+			submitConnect(p);
 		}
 	}
 
@@ -515,6 +727,8 @@ public class PrinterManager
 			registeredPrinters.remove(p);
 			submitClose(p);
 		}
+		if (!toForget.isEmpty())
+			persistPrinters();
 	}
 
 	// -------------------------------------------------------------------------
@@ -554,6 +768,7 @@ public class PrinterManager
 				registeredPrinters.add(tracked);
 				LOGGER.info("USB printer discovered, auto-connecting: {}", id);
 				submitConnect(tracked);
+				persistPrinters();
 			}
 			else
 			{
@@ -645,11 +860,14 @@ public class PrinterManager
 					{
 						if (refreshedInfo != null)
 						{
+							// Info/definition updated *before* reidentify so that if it persists
+							// (see reidentify's javadoc), the snapshot it saves already reflects the
+							// real device serial rather than the discovery-time placeholder.
+							p.updateInfo(refreshedInfo);
+							p.updateDefinition(resolveDefinition(refreshedInfo));
 							// Real device serial is now known — re-key so this entry unifies with
 							// the same physical printer if also seen over the other transport.
 							reidentify(p, identityFor(refreshedInfo));
-							p.updateInfo(refreshedInfo);
-							p.updateDefinition(resolveDefinition(refreshedInfo));
 						}
 						p.setStatus(ConnectionStatus.CONNECTED);
 					}
@@ -710,6 +928,11 @@ public class PrinterManager
 	 * same physical printer already connected via USB — the collision is logged and left alone
 	 * rather than merging or evicting either entry; true USB/network coalescing needs its own
 	 * merge design (which connection wins, combined status, etc).
+	 *
+	 * <p>Persists the tracked set on an actual re-key (see {@link #persistPrinters()}) — the one
+	 * point where a network printer's identity is finalized from a discovery-time placeholder to
+	 * its real device serial. {@code p}'s info/definition must already be updated by the caller
+	 * before this runs, so the persisted snapshot reflects the real serial, not the placeholder.
 	 */
 	private synchronized void reidentify(RegisteredPrinter p, String newIdentity)
 	{
@@ -729,18 +952,32 @@ public class PrinterManager
 		p.updateIdentity(newIdentity);
 		byIdentity.put(newIdentity, p);
 		LOGGER.info("Network printer {} re-identified as {}", oldIdentity, newIdentity);
+		persistPrinters();
 	}
 
 	private void submitDisconnect(RegisteredPrinter p)
 	{
-		p.getChannel().closeAsync()
+		PrinterCommsChannel channel = p.getChannel();
+		if (channel == null)
+		{
+			// Detached restored network printer (see RegisteredPrinter#channel) — already
+			// DISCONNECTED by default, nothing to close.
+			p.setStatus(ConnectionStatus.DISCONNECTED);
+			return;
+		}
+
+		channel.closeAsync()
 				.whenCompleteAsync((v, ex) -> p.setStatus(ConnectionStatus.DISCONNECTED), fxExecutor);
 	}
 
-	/** Closes the connection without changing status. */
+	/** Closes the connection without changing status. No-op if {@code p} has no channel yet. */
 	private void submitClose(RegisteredPrinter p)
 	{
-		p.getChannel().closeAsync()
+		PrinterCommsChannel channel = p.getChannel();
+		if (channel == null)
+			return;
+
+		channel.closeAsync()
 				.exceptionally(ex ->
 				{
 					LOGGER.debug("close for {}: {}", p.getIdentity(), PrinterCommsChannel.unwrap(ex).getMessage());

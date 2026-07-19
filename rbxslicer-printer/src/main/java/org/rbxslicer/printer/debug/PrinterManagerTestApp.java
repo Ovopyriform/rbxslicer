@@ -15,12 +15,16 @@ import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.direct.UsbPrinterMonitor;
 import org.rbxslicer.printer.manager.ConnectionType;
+import org.rbxslicer.printer.manager.PreferencesRegisteredPrinterStore;
 import org.rbxslicer.printer.manager.PrinterConnectionFactory;
 import org.rbxslicer.printer.manager.PrinterManager;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.manager.RegisteredPrinterStore;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.printer.network.discovery.PreferencesRegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
@@ -133,7 +137,8 @@ public class PrinterManagerTestApp extends Application
 		ObjectMapper objectMapper = new ObjectMapper();
 
 		// Root subsystem
-		rootManager = new ServerManager(objectMapper);
+		RegisteredServerStore serverStore = new PreferencesRegisteredServerStore(objectMapper);
+		rootManager = new ServerManager(objectMapper, serverStore);
 
 		rootDiscoveryService = new ServerDiscoveryService(objectMapper);
 		rootDiscoveryService.setOnSucceeded(e -> refreshDiscoveredRoots(rootDiscoveryService.getValue()));
@@ -150,13 +155,21 @@ public class PrinterManagerTestApp extends Application
 		materialLibrary = new MaterialLibraryManager(null);
 		printHeadLibrary = new PrintHeadLibraryManager(null);
 
+		RegisteredPrinterStore printerStore = new PreferencesRegisteredPrinterStore(objectMapper);
 		printerManager = new PrinterManager(new UsbPrinterMonitor(objectMapper), factory, printerDefinitions,
-				printHeadLibrary);
+				printHeadLibrary, materialLibrary, printerStore);
 
 		// Cascade Root lifecycle events to network printers
 		rootManager.setOnRootConnected(printerManager::reconnectPrintersFromServer);
 		rootManager.setOnRootDisconnected(printerManager::disconnectPrintersFromServer);
 		rootManager.setOnRootForgotten(printerManager::forgetPrintersFromServer);
+
+		// Restore printers/servers persisted by a previous session, before start() begins
+		// USB monitoring / heartbeats / discovery. Roots first so a network printer's owning Root
+		// (if already reconnected — e.g. same tick, unlikely but not order-dependent either way) is
+		// available; both restore as DISCONNECTED and are picked up by the usual machinery.
+		rootManager.restore(serverStore.load());
+		printerManager.restore(printerStore.load());
 
 		networkPrinterDiscoveryService =
 				new NetworkPrinterDiscoveryService(rootManager::connectedTargets, objectMapper);

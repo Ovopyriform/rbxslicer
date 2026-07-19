@@ -55,6 +55,12 @@ public class ServerManager
 	private final ServerHeartbeatService heartbeatService;
 
 	/**
+	 * Persists the tracked Root set after each membership/pin-changing mutation.
+	 * {@code null} disables persistence entirely.
+	 */
+	private final RegisteredServerStore store;
+
+	/**
 	 * Called on the FX thread with the {@link RegisteredServer} each time it transitions to
 	 * {@link ConnectionStatus#DISCONNECTED} (manual disconnect or heartbeat failure).
 	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#disconnectPrintersFromServer}.
@@ -88,18 +94,32 @@ public class ServerManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Production constructor. Creates a daemon worker executor and a heartbeat service.
+	 * Production constructor with persistence disabled. Creates a daemon worker executor and a
+	 * heartbeat service.
 	 */
 	public ServerManager()
 	{
-		this(new ObjectMapper());
+		this(new ObjectMapper(), null);
+	}
+
+	/**
+	 * Convenience production constructor with persistence disabled — see
+	 * {@link #ServerManager(ObjectMapper, RegisteredServerStore)}.
+	 *
+	 * @param objectMapper shared mapper — inject the application's single instance in production
+	 *                     (see {@link org.rbxslicer.printer.debug.PrinterManagerTestApp})
+	 */
+	public ServerManager(ObjectMapper objectMapper)
+	{
+		this(objectMapper, null);
 	}
 
 	/**
 	 * @param objectMapper shared mapper — inject the application's single instance in production
 	 *                     (see {@link org.rbxslicer.printer.debug.PrinterManagerTestApp})
+	 * @param store        persists the tracked Root set; {@code null} disables persistence
 	 */
-	public ServerManager(ObjectMapper objectMapper)
+	public ServerManager(ObjectMapper objectMapper, RegisteredServerStore store)
 	{
 		this(
 				Executors.newCachedThreadPool(r ->
@@ -110,7 +130,20 @@ public class ServerManager
 				}),
 				Platform::runLater,
 				objectMapper,
+				store,
 				null /* heartbeatService initialised below */);
+	}
+
+	/**
+	 * Test constructor with persistence disabled — see the 3-arg package constructor below. Inline
+	 * executor + dispatcher → synchronous, no JavaFX runtime required. Heartbeat is driven
+	 * externally via {@link #onHeartbeatResult(HeartbeatResult)}.
+	 */
+	ServerManager(
+			ExecutorService workerExecutor,
+			Consumer<Runnable> fxDispatcher)
+	{
+		this(workerExecutor, fxDispatcher, null);
 	}
 
 	/**
@@ -119,11 +152,13 @@ public class ServerManager
 	 */
 	ServerManager(
 			ExecutorService workerExecutor,
-			Consumer<Runnable> fxDispatcher)
+			Consumer<Runnable> fxDispatcher,
+			RegisteredServerStore store)
 	{
 		this.workerExecutor = workerExecutor;
 		this.fxDispatcher = fxDispatcher;
 		this.objectMapper = new ObjectMapper();
+		this.store = store;
 		this.heartbeatService = null;
 	}
 
@@ -131,11 +166,13 @@ public class ServerManager
 			ExecutorService workerExecutor,
 			Consumer<Runnable> fxDispatcher,
 			ObjectMapper objectMapper,
+			RegisteredServerStore store,
 			@SuppressWarnings("unused") Void ignored)
 	{
 		this.workerExecutor = workerExecutor;
 		this.fxDispatcher = fxDispatcher;
 		this.objectMapper = objectMapper;
+		this.store = store;
 		this.heartbeatService = new ServerHeartbeatService(() ->
 		{
 			synchronized (this)
@@ -203,6 +240,49 @@ public class ServerManager
 	public ObservableList<RegisteredServer> getRegisteredRoots()
 	{
 		return registeredRootsReadOnly;
+	}
+
+	/**
+	 * Restores Roots persisted by a previous session (see {@link RegisteredServerStore}), each as a
+	 * {@link ConnectionStatus#DISCONNECTED} entry. Call once, before {@link #start()}, on the
+	 * JavaFX Application Thread.
+	 *
+	 * <p>The heartbeat's {@code recovered} path (see {@link #onHeartbeatResult}) probes each
+	 * restored Root and reconnects it — re-validating the stored PIN via {@code open()} — once it
+	 * is reachable.
+	 *
+	 * @param persisted Roots loaded from the injected {@link RegisteredServerStore}
+	 */
+	public synchronized void restore(List<PersistedServer> persisted)
+	{
+		for (PersistedServer ps : persisted)
+		{
+			String id = identityFor(ps.getDiscovered());
+			if (byIdentity.containsKey(id))
+				continue;
+
+			RegisteredServer root = new RegisteredServer(id, ps.getDiscovered(), ps.getPin(),
+					createConnection(ps.getDiscovered().getServerAddress(), ps.getPin()), ps.getProtocol());
+			byIdentity.put(id, root);
+			registeredRoots.add(root);
+			LOGGER.info("Restored Root (disconnected): {}", id);
+		}
+	}
+
+	/**
+	 * Snapshots the tracked Root set and hands it to {@link #store}; a no-op if none was injected.
+	 * Called at the end of every mutator that adds, removes, or updates the PIN of a tracked Root —
+	 * not on status-only transitions (heartbeat, disconnect).
+	 */
+	private void persistServers()
+	{
+		if (store == null)
+			return;
+
+		List<PersistedServer> snapshot = new ArrayList<>();
+		for (RegisteredServer root : byIdentity.values())
+			snapshot.add(new PersistedServer(root.getDiscoveredRoot(), root.getPin(), root.getProtocol()));
+		store.save(snapshot);
 	}
 
 	/**
@@ -309,6 +389,7 @@ public class ServerManager
 				LOGGER.debug("connectRoot called for {} but status is {} — ignoring", id, s);
 			}
 		}
+		persistServers();
 	}
 
 	/**
@@ -345,6 +426,7 @@ public class ServerManager
 		registeredRoots.remove(root);
 		onRootForgotten.accept(root);
 		submitClose(root);
+		persistServers();
 	}
 
 	/**

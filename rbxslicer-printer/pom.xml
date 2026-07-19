@@ -16,7 +16,7 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Non-modular (no module-info.java).
+	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX 26.
 	  Provides on-demand Robox printer discovery via direct serial handshake.
 	  Intended for consumption via CEF Java-to-JS bridge in rbxslicer-ui.
 	  Includes a debug app (org.rbxslicer.printer.debug.PrinterManagerTestApp) runnable via mvn javafx:run.

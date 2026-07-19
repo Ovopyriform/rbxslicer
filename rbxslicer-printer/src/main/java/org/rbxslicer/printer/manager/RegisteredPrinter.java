@@ -10,6 +10,7 @@ import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -41,8 +42,33 @@ public class RegisteredPrinter
 	/**
 	 * Serializes all I/O to this printer's connection onto one dedicated thread — the only path
 	 * to the connection; never obtain the raw {@link IPrinterConnection} and call it directly.
+	 *
+	 * <p>{@code null} only for a restored network printer whose owning Root has not yet reconnected
+	 * ("detached" — see {@link PrinterManager#restore}); no connection can be built without a live
+	 * {@link RegisteredServer}. {@link #attachChannel} sets this once the Root reconnects.
 	 */
-	private final PrinterCommsChannel channel;
+	private volatile PrinterCommsChannel channel;
+
+	/**
+	 * Transport type. Mirrors {@code channel.getType()} once a channel exists, but is tracked here
+	 * separately so {@link #getType()} still works for a detached restored network printer (see
+	 * {@link #channel}) whose channel is {@code null}.
+	 */
+	private volatile ConnectionType type;
+
+	/**
+	 * NETWORK only, and only while {@link #channel} is {@code null}: identity of the Root this
+	 * restored printer was last connected via, so {@link PrinterManager#reconnectPrintersFromServer}
+	 * can adopt it once that Root reconnects. Cleared once {@link #attachChannel} runs.
+	 */
+	private volatile String pendingServerIdentity;
+
+	/**
+	 * VIRTUAL only: the config last used to bring this printer up, retained so
+	 * {@link PrinterManager} can persist it (a {@link VirtualPrinterConfig} is not itself a
+	 * discovery-time value — there is nowhere else to recover it from for a snapshot).
+	 */
+	private volatile VirtualPrinterConfig virtualConfig;
 
 	/**
 	 * Hardware definition resolved from {@code info}'s model code, or {@code null} if the model
@@ -97,8 +123,26 @@ public class RegisteredPrinter
 		this.identity = identity;
 		this.info = info;
 		this.channel = channel;
+		this.type = channel.getType();
 		this.definition = definition;
 		this.connectedVia = connectedVia;
+	}
+
+	/**
+	 * Restore constructor for a detached NETWORK printer — see {@link #channel}. Always
+	 * {@link ConnectionStatus#DISCONNECTED} (the default); {@link PrinterManager#restore} does not
+	 * change that.
+	 */
+	RegisteredPrinter(String identity, DiscoveredPrinter info, RbxPrinter definition, ConnectionType type,
+			String pendingServerIdentity)
+	{
+		this.identity = identity;
+		this.info = info;
+		this.channel = null;
+		this.type = type;
+		this.definition = definition;
+		this.connectedVia = null;
+		this.pendingServerIdentity = pendingServerIdentity;
 	}
 
 	/**
@@ -119,7 +163,8 @@ public class RegisteredPrinter
 
 	/**
 	 * @return the serializing comms channel for this printer's connection — the only path for
-	 *         sending commands to it
+	 *         sending commands to it; {@code null} for a detached restored network printer whose
+	 *         owning Root has not yet reconnected (see {@link #channel})
 	 */
 	public PrinterCommsChannel getChannel()
 	{
@@ -131,7 +176,47 @@ public class RegisteredPrinter
 	 */
 	public ConnectionType getType()
 	{
-		return channel.getType();
+		return type;
+	}
+
+	/**
+	 * Attaches a freshly-built channel to a detached restored network printer once its owning Root
+	 * reconnects. Package-private — only {@link PrinterManager#reconnectPrintersFromServer} calls
+	 * this.
+	 */
+	void attachChannel(PrinterCommsChannel channel)
+	{
+		this.channel = channel;
+	}
+
+	/**
+	 * @return the Root identity this detached restored network printer is waiting to be adopted
+	 *         by, or {@code null} once a channel is attached (or if never detached)
+	 */
+	String getPendingServerIdentity()
+	{
+		return pendingServerIdentity;
+	}
+
+	/** Package-private — cleared by {@link PrinterManager#reconnectPrintersFromServer} on adopt. */
+	void setPendingServerIdentity(String identity)
+	{
+		this.pendingServerIdentity = identity;
+	}
+
+	/**
+	 * @return the config this VIRTUAL printer was last brought up with, for persistence; {@code
+	 *         null} for non-VIRTUAL printers
+	 */
+	VirtualPrinterConfig getVirtualConfig()
+	{
+		return virtualConfig;
+	}
+
+	/** Package-private — only {@link PrinterManager#connectVirtual} sets this. */
+	void setVirtualConfig(VirtualPrinterConfig config)
+	{
+		this.virtualConfig = config;
 	}
 
 	/**
