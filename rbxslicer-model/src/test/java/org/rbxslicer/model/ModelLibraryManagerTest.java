@@ -23,7 +23,7 @@ class ModelLibraryManagerTest
 	{
 		ModelLibraryManager manager = new ModelLibraryManager(null);
 
-		assertThat(manager.getModels()).hasSize(2);
+		assertThat(manager.getModels()).hasSize(16);
 	}
 
 	@Test
@@ -46,7 +46,7 @@ class ModelLibraryManagerTest
 
 		RbxModel added = manager.addModel(fixtureCube(), "My cube", List.of("Prototype"));
 
-		assertThat(manager.getModels()).hasSize(3);
+		assertThat(manager.getModels()).hasSize(17);
 		assertThat(manager.classify(added.getId())).isEqualTo(ModelOrigin.USER);
 		assertThat(added.getOriginalFileName()).isEqualTo("cube.stl");
 		assertThat(added.getFormat()).isEqualTo("stl");
@@ -68,7 +68,7 @@ class ModelLibraryManagerTest
 		boolean removed = manager.removeModel(added.getId());
 
 		assertThat(removed).isTrue();
-		assertThat(manager.getModels()).hasSize(2);
+		assertThat(manager.getModels()).hasSize(16);
 		assertThat(manager.findById(added.getId())).isEmpty();
 	}
 
@@ -80,7 +80,7 @@ class ModelLibraryManagerTest
 		boolean removed = manager.removeModel("SAMPLE-CUBE");
 
 		assertThat(removed).isFalse();
-		assertThat(manager.getModels()).hasSize(2);
+		assertThat(manager.getModels()).hasSize(16);
 	}
 
 	@Test
@@ -184,10 +184,10 @@ class ModelLibraryManagerTest
 		ModelLibraryManager writer = new ModelLibraryManager(tempDir);
 		writer.addModel(fixtureCube(), "External add", List.of());
 
-		assertThat(manager.getModels()).hasSize(2);
+		assertThat(manager.getModels()).hasSize(16);
 		manager.reload();
 
-		assertThat(manager.getModels()).hasSize(3);
+		assertThat(manager.getModels()).hasSize(17);
 	}
 
 	@Test
@@ -198,8 +198,8 @@ class ModelLibraryManagerTest
 
 		var entries = manager.getEntries();
 
-		assertThat(entries).hasSize(3);
-		assertThat(entries.stream().filter(e -> e.getOrigin() == ModelOrigin.BUNDLED).count()).isEqualTo(2);
+		assertThat(entries).hasSize(17);
+		assertThat(entries.stream().filter(e -> e.getOrigin() == ModelOrigin.BUNDLED).count()).isEqualTo(16);
 		assertThat(entries.stream().filter(e -> e.getOrigin() == ModelOrigin.USER).count()).isEqualTo(1);
 	}
 }

@@ -81,8 +81,13 @@ somewhere to put a generated preview image; nothing in this module currently wri
 
 ## Bundled Sample Models
 
-`src/main/resources/models/models.rbxmlib` is the bundled sample set (2 models as of writing —
-see `ModelLibraryManagerTest.loadsBundledSampleSet`), tagged with
+`src/main/resources/models/models.rbxmlib` is the bundled sample set (16 models as of writing —
+2 tiny synthetic fixtures (cube/pyramid) plus 13 real sample parts copied from
+`openautomaker-test-environment`'s model set (rbx_cookie_cutter, rbx_cookie_cutter_logo,
+rbx_espresso, rbx_money_box_l, rbx_money_box_window, rbx_robot, RBX_ROBOT_MM,
+rbx_spiral_cup_branded, rbx_sunglasses, rbx_sunglasses_side_l, rbx_sunglasses_side_r, rbx_vase,
+test_100sq) plus `bicube.stl` (test fixture from `openautomaker-project`'s importer tests) — see
+`ModelLibraryManagerTest.loadsBundledSampleSet`), tagged with
 `ModelLibraryManager.BUNDLED_CATEGORY` (`"Sample"`) so a consumer can distinguish shipped samples
 from user models. **This file is committed to source control** — it is not regenerated at build
 or run time. Because it's a single archive (not per-file classpath resources), there is no
