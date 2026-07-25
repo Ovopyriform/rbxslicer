@@ -1,0 +1,79 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-project</artifactId>
+	<packaging>jar</packaging>
+	<name>rbxslicer-project</name>
+
+	<!--
+	  Standalone build, independent of openautomaker-parent.
+	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX not required here.
+	  Project library: defines the ZIP-container .rbxproj format (project metadata, bed
+	  placements, model manifest, per-printer gcode cache) ported from openautomaker-project's
+	  org.openautomaker.project.rbxproj/.api packages. Mesh importers are intentionally not
+	  ported — rbxslicer handles model display differently (see rbxslicer-model).
+	-->
+
+	<dependencies>
+
+		<!-- JSON serialization — the rbxproj data classes <-> project.json/placements.json/manifest.json -->
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+		</dependency>
+
+		<!-- Logging -->
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Test -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<plugins>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+		</plugins>
+	</build>
+
+</project>
