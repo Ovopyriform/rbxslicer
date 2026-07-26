@@ -48,6 +48,13 @@ public final class Vec2
 		return new Vec2(x * factor, y * factor);
 	}
 
+	/** @return this vector scaled to unit length. */
+	public Vec2 normalize()
+	{
+		double length = Math.sqrt(x * x + y * y);
+		return new Vec2(x / length, y / length);
+	}
+
 	@Override
 	public String toString()
 	{

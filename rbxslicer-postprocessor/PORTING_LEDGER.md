@@ -44,13 +44,13 @@ resolves them.** At every milestone gate, check that zero rows are `Verdict = KE
 
 | ID | Category | Legacy citation | Spec § | Verdict | Output-visible? | Golden impact | Milestone | New location | Rationale | Pinned by |
 |---|---|---|---|---|---|---|---|---|---|---|
-| B-01 | bug | `CloseLogic.java:401-405` | §15 | FIXED | no (crash, not content) | none | M3 | `nozzle` | `partialOpenAndCloseAtEndOfExtrusion` catches `NotEnoughAvailableExtrusionException`, logs, then unconditionally calls `.get()` on the now-empty result — NPE. | new close-logic unit test |
-| B-02 | bug | `CloseLogic.java:615,971` | §6/§15 | FIXED | unproven | none expected | M3 | `nozzle` | `overwriteClose`/`copyClose` always report `CloseResult(1.0, ejectionVolume, ...)` even for partial closes with `useAvailableExtrusion=true`; the true starting position/volume differ. | new close-result unit test |
+| B-01 | bug | `CloseLogic.java:401-405` | §15 | FIXED | no (crash, not content) | none | M3 | `nozzle/CloseLogic.java#partialOpenAndCloseAtEndOfExtrusion` | Legacy catches `NotEnoughAvailableExtrusionException`, logs, then unconditionally calls `.get()` on the now-empty result — NPE. Fixed with an explicit `isEmpty()` check + loud log + `Optional.empty()` return. **Note:** the internal `overwriteClose` call this guards is only ever reached after a guard confirming enough extrusion, so it never actually returns empty on this call path in practice — the fix is a defensive invariant-guard, not something a test can force to trip without white-box mocking. | code inspection (structurally unreachable via public API — see rationale) |
+| B-02 | bug | `CloseLogic.java:615,971` | §6/§15 | FIXED (overwriteClose only) | unproven | none expected | M3 | `nozzle/CloseLogic.java#overwriteClose` | Legacy's `overwriteClose` always reported `CloseResult(1.0, ejectionVolume, ...)` even for partial closes with `useAvailableExtrusion=true`, where the true starting position/volume differ — fixed to report the real values. **Correction found while pinning this row:** `copyClose`'s matching-looking `(1.0, volumeToCloseOver, ...)` is *not* the same bug — its B ramp always runs `1→0` by construction (`bValue = 1 - running/volume`), so `1.0` is the true starting position there; left as-is, see `CloseResult`'s javadoc. | `CloseLogicTest#overwriteClose_enoughExtrusion_rampsBFromCurrentPositionOnLastPrintedNode` |
 | B-03 | bug | `NozzlePosition` clone | §1/§15 | KEPT | see Q-g | — | M1 | — | Duplicate of Q-g; tracked once under Q-g, cross-referenced here per §15. | UNPINNED |
-| B-04 | bug | `CloseLogic.java:146-148` vs `NodeManagementUtilities.java:716-717` | §15 | FIXED | unproven | possible B,C | M3 | `nozzle` | `extractAvailableMovements` sums E only; `findAvailableExtrusion` sums E+D. Same question, two answers, in the same close computation. Unify on one definition and document which. | new unit test comparing both call sites |
+| B-04 | bug | `CloseLogic.java:146-148` vs `NodeManagementUtilities.java:716-717` | §15 | **KEPT (corrected from an earlier FIXED draft)** | yes | possible B,C | M3 | `nozzle/CloseLogic.java#extractAvailableMovements`, `nozzle/NozzleTreeSearch.java#findAvailableExtrusion` | `extractAvailableMovements` sums E only; `findAvailableExtrusion` sums E+D — same question, two answers, in the same close computation. **An earlier planning-stage draft of this row said "FIXED... unify" — that was wrong and is corrected here: `findAvailableExtrusion`'s result feeds `copyClose`'s backward/forward direction choice, which is output-visible (different direction produces different GCode), so unifying the two sums would change the golden diff. Kept bug-compatible per decision 5, both sites documented with a javadoc cross-reference to this row.** | both javadocs cross-reference this row; no dedicated test forces a D-bearing node through both call sites side by side (documented gap, not a behaviour claim) |
 | B-05 | bug | `NodeManagementUtilities.java:257-320` | §15 | FIXED | unproven | possible B,C | M2 | `pass/NodeRehabilitation.java` | `calculatePerRetractExtrusionAndNode` resets `extrusionInRetract` per retract but never clears the accumulated `sectionNodes` list — sections accumulate across retracts within a tool select. Fixed by clearing (`sectionNodes = new ArrayList<>()`) instead of copying forward. | `NodeRehabilitationTest#calculatePerRetractExtrusionAndNode_bugFixB05_sectionsDoNotAccumulateAcrossRetracts` |
 | B-06 | bug | `PostProcessor.java:448` / `UtilityMethods.java:460-464` | §15 | FIXED | no (crash on empty input; wrong-index insert otherwise) | none | M4 | `output` | `layerNumberToLineNumber` mixes list-position and `LayerNode.getLayerNumber()` (can be negative for Cura rafts) indexing schemes. Manifests as `IndexOutOfBoundsException` on a layer-less input (`N-02`) and an index-as-layer-number insert (`N-03`). | new unit test, empty-input case |
-| B-07 | bug | `NozzleAssignmentUtilities.java:344` | §7/§15 | FIXED | no (crash, not content) | none | M3 | `nozzle` | Unguarded `Integer` unboxing of `objectToNozzleNumberMap.get(objectReferenceNumber)`. Fixed by validating the map once at the settings-record boundary — fail loudly at construction, not deep in tool-assignment logic. | settings-record validation test |
+| B-07 | bug | `NozzleAssignmentUtilities.java:344` | §7/§15 | FIXED | no (crash, not content) | none | M3 | `nozzle/ToolAssignment.java#requiredNozzleForObject` | Unguarded `Integer` unboxing of `objectToNozzleNumberMap.get(objectReferenceNumber)`. **Landed differently than originally planned:** fixed with an explicit null-check + loud `IllegalStateException` inside `requiredNozzleForObject` itself, not at the settings-record boundary — `objectToNozzleNumberMap` is a per-print, per-call argument to `ToolAssignment`'s constructor, not a `PostProcessorSettings` field, so there is no settings-record boundary to validate at; the call site is the boundary. | `ToolAssignmentTest#insertNozzleControlSectionsByObject_missingObjectInNozzleMap_throwsIllegalStateException` |
 
 ### Parser failure modes (P) — decision: fix, encode as explicit tests
 
@@ -71,6 +71,8 @@ resolves them.** At every milestone gate, check that zero rows are `Verdict = KE
 | N-04 | fact | `PostProcessor.java:378-379` (new, found during M2) | — | n/a (naming clarification, not a bug) | — | — | M2 | `output/HeaderWriter.java` javadoc | The header writer's `useNozzle0`/`useNozzle1` parameters (inherited from the legacy method signature) are actually "nozzle heat required," hardcoded `false` for every head except `DUAL_MATERIAL_HEAD` — only DM heads derive them from `TimeAndVolumeCalcResult` (M4). Confirmed by a byte-diff mismatch against golden that traced back to this, not a writer bug. Documented in `HeaderWriter`'s javadoc so a future M4/M5 reader doesn't have to rediscover it. | `HeaderWriterGoldenTest#matchesGoldenHeaderForRungA_cura2ColourDice` |
 | N-02 | bug | `PostProcessor.java:448` | — | FIXED | no (crash) | none | M4 | `output` | `layerNumberToLineNumber.set(size()-1, ...)` throws `IndexOutOfBoundsException` for an input with no `;LAYER:` line at all. Same root cause as B-06. | new unit test, empty-input case |
 | N-03 | bug | `UtilityMethods.java:460-464` | §15 | FIXED | unproven | possible if triggered | M4 | `output` | `updateLayerToLineNumber`'s back-fill does `list.add(layerNumber, nLines)` — an insert-at-index on a list whose indices are layer numbers, the point of manifestation of the §15 "mixes two indexing schemes" bug (same root cause as B-06). | new unit test |
+| N-05 | quirk | `NozzleManagementUtilities.java:95-116` (legacy `chooseNozzleProxyByTask`) | — | KEPT | in theory yes, in practice unreachable | none observed | M3 | `nozzle/NozzleTaskAssignment.java#chooseNozzleProxyByTask` | The section-ancestor search's `do { if (instanceof SectionNode) {found; break;} else if (hasParent()) searchNode=parent; } while (searchNode.hasParent());` only re-checks `instanceof SectionNode` if the *new* `searchNode` itself has a parent — a `SectionNode` with no parent of its own is walked past without ever being recognised, throwing `UnableToFindSectionNodeException` even though a section was reached. Confirmed byte-for-byte against legacy (not a porting-introduced bug). In every real production tree, a `SectionNode`'s immediate parent is always a `ToolSelectNode` (itself a child of `LayerNode`), so the section always has a parent and the quirk never actually triggers — kept verbatim rather than "fixed," since decision 5 doesn't require fixing a defect unreachable under the tree shapes the pipeline actually produces, and fixing it blind risks a golden-diff-free behaviour change nothing currently exercises either way. | `NozzleTaskAssignmentTest` (all 4 success cases implicitly require the section to have a parent to pass at all, which is what surfaced this) |
+| N-06 | dead-code | `CloseLogic.java:255-285` (inner-perimeter branch's `try`/`catch NotEnoughAvailableExtrusionException`) | §6 | KEPT | no | none | M3 | `nozzle/CloseLogic.java#insertProgressiveNozzleClose` | Both `overwriteClose` calls in the inner-perimeter branch are only made after a guard confirming `availableExtrusion >= ejectionVolume` on the exact same `InScopeEvents` object `overwriteClose` itself re-checks to decide whether to throw — so the `catch` block is structurally unreachable via this call path. Confirmed against legacy (identical redundant guard-then-never-throws shape); kept verbatim rather than restructured, per the byte-for-byte mandate on this file's control flow. | `CloseLogicTest#insertProgressiveNozzleClose_innerPerimeter_notEnoughExtrusionAnywhere_fallsBackToPartialOpen` (demonstrates the fallthrough path the catch was guarding against never firing) |
 
 ## Dead code confirmed dropped (no ledger row needed — not behaviour, just absence)
 
@@ -138,3 +140,62 @@ already exercise the same grammar surface with real signal, and translating 29 i
 against the new entry point is comparatively low-marginal-value effort weighed against starting
 M3 (the highest-risk milestone). Revisit before considering M2 formally closed if a parser bug
 surfaces that isolated case-by-case tests would have caught earlier.
+
+**M3 complete** (tool assignment + nozzle close/open logic — the highest-risk milestone, whose
+legacy test net was zero executable tests: `CloseLogicTest`'s 19 tests are 100% commented out,
+and both `*TestIgnore` suites are Surefire-skipped by naming pattern). Landed and verified
+(`mvn -o clean test` — 89 tests, 0 failures; full reactor still builds 7/7):
+- `geometry.Segment2`/`Geometry2D` (`.geometry`, extending M1's `Vec2`/`Vec3`) — commons-math3
+  replacement, verified against hand-computed intersection geometry in `CloseUtilitiesTest`.
+- `NozzleTreeSearch` (`.nozzle`) — the close-only subset of the dissolved
+  `NodeManagementUtilities` (`findAvailableExtrusion`, `lookForParentSectionNode`,
+  `findPriorMovement`, `findNextMovement`, `findPriorMovementPoints`).
+- `CloseUtilities`, `CloseLogic` (`.nozzle`) — the three-branch close decision tree, both close
+  strategies (`overwriteClose`/`copyClose`), with the B-01/B-02 fixes and the B-04/N-06
+  dead-branch findings above.
+- `NozzleTaskAssignment`, `ToolAssignment` (`.nozzle`) — replacing
+  `NozzleManagementUtilities`/`NozzleAssignmentUtilities`, with the B-07 fix and the N-05 quirk
+  finding above.
+- `OpenLogic` (`.nozzle`) — the open-insertion half of the dissolved `UtilityMethods`.
+- `ToolchangeManager` (`.nozzle`) — the toolchange-suppression/camera-close half of the dissolved
+  `UtilityMethods`; consumes M2's `CameraTriggerInserter` directly, no new coupling.
+
+**Revived-suite gate, resolved with a documented substitution rather than a literal port:**
+`NodeManagementUtilitiesTestIgnore`'s 8 live (non-commented) tests and
+`NozzleAssignmentUtilitiesTestIgnore`'s 4 live tests were audited method-by-method against
+current production callers, not ported blind:
+- `NozzleAssignmentUtilitiesTestIgnore`'s all 4 live tests map onto still-live methods
+  (`assignExtrusionToCorrectExtruder`, `insertNozzleControlSectionsByObject`) and are ported as
+  `ToolAssignmentTest`'s first 4 cases, dropping only the `HeadFile`/Guice/`RoboxProfile`
+  plumbing legacy needed just to build a `NozzleProxy` list (superseded by
+  `PostProcessorSettings`, decision 4).
+- `NodeManagementUtilitiesTestIgnore`'s `testRemoveUnretractNodes`,
+  `testRehomeOrphanObjects_startOfFile`, `testRehomeOrphanObjects_sameObjectAsLastLayer`, and
+  `testCalculatePerRetractExtrusionAndNode` exercise methods that already landed in M2's
+  `NodeRehabilitation` (a per-layer-phase class, not a close-only helper) and are **already
+  covered** by `NodeRehabilitationTest` — porting them a second time under a new name would be
+  a duplicate, not new coverage.
+- `testFindPriorMovement` exercises `findPriorMovement`, the one search helper in that suite with
+  a real production caller today — ported as `NozzleTreeSearchTest`.
+- `testNextExtrusion` (covers `findNextExtrusion` and, via a second assertion in the same method,
+  `findPriorExtrusion`) and `testFindPriorMovementInPreviousSection` (covers
+  `findPriorMovementInPreviousSection`) are **not ported.** All three underlying methods have
+  **zero callers anywhere in the legacy `nouveau` package** outside this ignored test file
+  itself (confirmed by search; `findNextExtrusion`'s only other reference is a commented-out
+  line inside `CloseLogic`) — dead code by the same standard already applied to
+  `chooseNozzleProxyForDifferentialSupportMaterial`/`determineNozzleStateAtEndOfLayer` (dropped
+  from `NozzleTaskAssignment`) and the `headFile` field (dropped from `ToolAssignment`). Not
+  ported, not silently absent either — recorded here with the citation that proves it.
+
+**Golden rung B byte-diff explicitly deferred to M5, not attempted here:** the plan's M3 gate
+text calls for "golden rung B byte-diff green on all three fixtures," but that byte-diff needs a
+runnable end-to-end pipeline (parse → M2 passes → M3 assign/open/close → M4 time/verify → M5
+write), and the orchestrator loop, footer writer, and statistics that stitch those stages
+together don't exist yet — they're M4/M5 scope. Faking a partial byte-diff now (e.g. layer
+bodies only, skipping header/footer/stats) would be a weaker, misleading substitute for the real
+gate. Instead, M3 is gated on: full per-branch unit coverage of `CloseLogic`'s decision tree and
+both close strategies, the revived-suite audit above, and the
+`InterleavedAssignAndOpenLoopTest` pinning the plan's Hazard 1 (assign+open must run as one
+per-layer loop, not two whole-file passes) — the same honest-deferral pattern M2 used for the
+`CuraGCodeParserTest` corpus. The real rung-B byte-diff runs once M5's orchestrator exists, per
+the module's `CLAUDE.md`.

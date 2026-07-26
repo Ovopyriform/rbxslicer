@@ -78,7 +78,7 @@ Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone bu
 
 The library modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing the six). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. `rbxslicer-ui` is intentionally **not** a child of `rbxslicer-parent` — it stays fully standalone. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
 
-Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, and `rbxslicer-project` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and M1 (node tree, providers, iterators, settings records, enums) is complete — see its own CLAUDE.md for exactly what has landed milestone by milestone. `rbxslicer-ui` remains non-modular. Check each module's own CLAUDE.md for its current status.
+Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, and `rbxslicer-project` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and M1-M3 (node tree through tool-assignment/nozzle close-open logic) are complete — see its own CLAUDE.md for exactly what has landed milestone by milestone. `rbxslicer-ui` remains non-modular. Check each module's own CLAUDE.md for its current status.
 
 ### Modules
 
@@ -90,7 +90,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
 | `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (metadata, bed placements, model manifest, per-printer gcode cache) |
-| `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Milestone-gated port in progress (M1+M2 of 5 done) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
+| `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Milestone-gated port in progress (M1+M2+M3 of 5 done) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
 | `rbxslicer-ui` | JavaFX shell + embedded CEFFX browser rendering the Lit.js web UI |
 
 ### Build Commands
@@ -129,7 +129,7 @@ cd rbxslicer-project
 mvn clean install
 mvn test
 
-# postprocessor library (milestone-gated port, M1 of 5 done)
+# postprocessor library (milestone-gated port, M3 of 5 done)
 cd rbxslicer-postprocessor
 mvn clean install
 mvn test
@@ -190,8 +190,8 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Tests: JUnit 5 + Mockito + AssertJ. See `rbxslicer-project/RBXPROJ_FORMAT.md` for the full wire-format spec
 
 **`rbxslicer-postprocessor` internals:**
-- Milestone-gated port; **M1+M2 substantially complete** — node tree (`GCodeEventNode` + 24 concrete node classes, provider/iterator types, settings records, feature/mode enums), hand-written recursive-descent parser (`CuraGCodeParser`), node-management passes (rehab/orphan/spiral/camera-trigger), and an output writer whose header is byte-diff verified against real captured legacy output (58 tests green). See `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` for the full behavioural spec (ported from `openautomaker-base`'s `org.openautomaker.base.postprocessor.nouveau` pipeline) with keep/fix/drop verdicts per behaviour, `rbxslicer-postprocessor/PORTING_LEDGER.md` for the per-behaviour fidelity record, and `rbxslicer-postprocessor/CLAUDE.md` for current module status
-- Remaining shape (M2-M5): a hand-written recursive-descent Cura GCode parser, valved-nozzle open/close logic, firmware-motion-planner-based time/volume estimation, heater management, output verification — each gated behind a byte-diff golden harness against captured legacy output
+- Milestone-gated port; **M1+M2+M3 complete** — node tree (`GCodeEventNode` + 24 concrete node classes, provider/iterator types, settings records, feature/mode enums), hand-written recursive-descent parser (`CuraGCodeParser`), node-management passes (rehab/orphan/spiral/camera-trigger), an output writer whose header is byte-diff verified against real captured legacy output, and the valved-nozzle tool-assignment/close/open engineering core (`ToolAssignment`, `CloseLogic`, `CloseUtilities`, `OpenLogic`, `ToolchangeManager`) — 89 tests green. See `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` for the full behavioural spec (ported from `openautomaker-base`'s `org.openautomaker.base.postprocessor.nouveau` pipeline) with keep/fix/drop verdicts per behaviour, `rbxslicer-postprocessor/PORTING_LEDGER.md` for the per-behaviour fidelity record, and `rbxslicer-postprocessor/CLAUDE.md` for current module status
+- Remaining shape (M4-M5): firmware-motion-planner-based time/volume estimation, heater management, output verification, then the orchestrator/writer/statistics wiring — each gated behind a byte-diff golden harness against captured legacy output (golden rung B's full byte-diff is deferred to M5 alongside rung C — see `PORTING_LEDGER.md`)
 - Port decisions resolved (doc §17/§19): hand-written parser (no parboiled), small local 2D geometry types (no commons-math3) — no new `rbxslicer-parent` `dependencyManagement` entries needed
 
 **`rbxslicer-ui` internals:**

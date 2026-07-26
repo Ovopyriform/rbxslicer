@@ -12,12 +12,15 @@ nozzle-heater timeouts, and verifies invariants on the output. Not part of the
 `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
 sibling module — see root CLAUDE.md) and builds standalone from this directory, Java 25.
 
-**Status: M1 + M2 substantially complete** (node tree through parser/passes/writer skeleton —
+**Status: M1 + M2 + M3 complete** (node tree through tool-assignment/nozzle close-open logic —
 see `GCODE_POSTPROCESSING.md` Milestones and `PORTING_LEDGER.md` for exactly what landed and
-every quirk/bug verdict). M3 (nozzle close/open logic, the highest-risk milestone) is next.
-`src/main/java/module-info.java` declares module `org.rbxslicer.postprocessor`. One M2 item
-deliberately deferred rather than silently skipped: the 29-case `CuraGCodeParserTest` corpus
-translation — see `PORTING_LEDGER.md`'s Status section for the reasoning.
+every quirk/bug verdict). M4 (time/volume estimation, heater scheduling, verification) is next.
+`src/main/java/module-info.java` declares module `org.rbxslicer.postprocessor`. Two items
+deliberately deferred rather than silently skipped, both tracked in `PORTING_LEDGER.md`'s Status
+section: the 29-case `CuraGCodeParserTest` corpus translation (M2), and the golden rung B
+byte-diff (M3's plan-stated gate — needs the M4/M5 orchestrator to exist first; M3 is instead
+gated on full per-branch `CloseLogic` unit coverage, a revived-suite audit, and a dedicated test
+pinning the interleaved-loop requirement).
 
 **JPMS status:** `requires` is currently exactly `org.apache.logging.log4j` — confirmed by
 inspecting the compiled `module-info.class` directly with `javap -verbose`, not just reading the
@@ -73,9 +76,9 @@ which the legacy classes lack (`MovementProvider`, not `IMovementProvider`).
 | `org.rbxslicer.postprocessor.node.provider` | yes | **M1: done** | `Movement`, `Extrusion`, `Feedrate`, `NozzlePosition`, `Comment`, `IRenderable`, provider interfaces |
 | `org.rbxslicer.postprocessor.node.iterator` | yes | **M1: done** | `IIteratorWithOrigin`, `IIteratorWithStartPoint`, `ISupportsPrintTimeCalculation`, `DurationCalculationException` |
 | `org.rbxslicer.postprocessor.parse` | yes | **M2: done** | `CuraGCodeParser` (hand-written recursive descent), `GCodeParseException`, `LayerParseState`, `LayerParseResult` |
-| `org.rbxslicer.postprocessor.geometry` | no | **M1: partial** — `Vec2`/`Vec3` landed; segment-intersection logic lands in M3 with `CloseUtilities` | Local 2D geometry, replaces commons-math3 |
+| `org.rbxslicer.postprocessor.geometry` | no | **M1+M3: done** — `Vec2`/`Vec3` (M1), `Segment2`/`Geometry2D` (M3, with `CloseUtilities`) | Local 2D geometry, replaces commons-math3 |
 | `org.rbxslicer.postprocessor.pass` | no | **M2: done** | `NodeRehabilitation` (§3b phases 1-3,7-8), `SpiralPrintFixer`, `CameraTriggerInserter` |
-| `org.rbxslicer.postprocessor.nozzle` | no | **M2: partial** — `NozzleProxy` landed early (M2's `NodeRehabilitation` needs it); `CloseLogic`/`CloseUtilities`/`OpenLogic`/tool assignment land in M3 | `CloseLogic`, `CloseUtilities`, `OpenLogic`, tool assignment — the engineering core |
+| `org.rbxslicer.postprocessor.nozzle` | no | **M2+M3: done** — `NozzleProxy` (M2, early — `NodeRehabilitation` needs it); `NozzleTreeSearch`, `CloseUtilities`, `CloseLogic`, `NozzleTaskAssignment`, `ToolAssignment`, `OpenLogic`, `ToolchangeManager` (M3) | `CloseLogic`, `CloseUtilities`, `OpenLogic`, tool assignment — the engineering core |
 | `org.rbxslicer.postprocessor.time` | no | M4 | Print-time/volume estimation (firmware motion-planner port) |
 | `org.rbxslicer.postprocessor.heater` | no | M4 | `NozzleHeaterScheduler` |
 | `org.rbxslicer.postprocessor.verify` | yes | M4 | `OutputVerifier`, `VerifierResult` |
@@ -122,15 +125,28 @@ writer against real captured output. M2 also added `CuraGCodeParserFailureModeTe
 P-01/P-02/P-04/P-05/P-06) and `CuraGCodeParserFixtureSmokeTest` (3, parses all 3 real fixtures
 end-to-end without throwing).
 
+**M3 added 33 more tests** (89 total, all green): `CloseUtilitiesTest` (3, hand-computed
+orthogonal/collinear intersection geometry), `CloseLogicTest` (8, all three close-decision-tree
+branches, both close strategies, the B-01/B-02 fixes), `NozzleTaskAssignmentTest` (5),
+`ToolAssignmentTest` (5, 4 of which revive `NozzleAssignmentUtilitiesTestIgnore`'s live tests
+under a real name, plus a new B-07 pin), `NozzleTreeSearchTest` (1, revives the one live
+`NodeManagementUtilitiesTestIgnore` test whose method still has a real caller),
+`OpenLogicTest` (3), `ToolchangeManagerTest` (5), and `InterleavedAssignAndOpenLoopTest` (1,
+pins the plan's Hazard-1 requirement that tool-assignment and open-insertion run as a single
+per-layer loop). See `PORTING_LEDGER.md`'s M3 status section for exactly which of the two
+`*TestIgnore` suites' tests were ported vs. found to test already-dead legacy methods (and
+dropped with citations) vs. found to already be covered by M2's `NodeRehabilitationTest`.
+
 **Deliberately deferred, not silently skipped:** the 29-case `CuraGCodeParserTest` corpus has not
 been translated case-by-case — see `PORTING_LEDGER.md`'s Status section for why, and revisit
 before considering M2 formally closed if a parser bug surfaces that isolated cases would have
-caught earlier. The two Surefire-skipped `*TestIgnore` suites (M3, revived under non-`Ignore`
-names) and `FilamentSaverTest`/`OutputVerifierTest`/`TimeAndVolumeCalcTest` (M4, built on the
-`TestDataGenerator` that landed in M1) remain outstanding on schedule. Legacy fixtures are
-pre-Cura-4 dialect while the live parser is `Cura4PlusGCodeParser` — there are no Cura 4/5
-fixtures in the legacy repo, and no `SKIN`/`SKIRT`/`SUPPORT`/`SUPPORT-INTERFACE` section anywhere
-in the three large fixtures; fresh Cura 5 fixtures covering those gaps still need authoring.
+caught earlier. The golden rung B byte-diff (M3's plan-stated gate) needs the M4/M5 orchestrator
+to exist and is deferred to M5 — see `PORTING_LEDGER.md`. `FilamentSaverTest`/
+`OutputVerifierTest`/`TimeAndVolumeCalcTest` (M4, built on the `TestDataGenerator` that landed in
+M1) remain outstanding on schedule. Legacy fixtures are pre-Cura-4 dialect while the live parser
+is `Cura4PlusGCodeParser` — there are no Cura 4/5 fixtures in the legacy repo, and no
+`SKIN`/`SKIRT`/`SUPPORT`/`SUPPORT-INTERFACE` section anywhere in the three large fixtures; fresh
+Cura 5 fixtures covering those gaps still need authoring.
 
 ## Style
 
