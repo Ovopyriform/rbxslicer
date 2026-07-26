@@ -11,8 +11,9 @@
 
 	<!--
 	  Shared version/plugin management for the rbxslicer-* library modules
-	  (material, printhead, printer, model, project). Independent of openautomaker-parent.
-	  rbxslicer-ui is not a child here (see module CLAUDE.md) — it stays standalone.
+	  (material, printhead, printer, model, project, postprocessor). Independent of
+	  openautomaker-parent. rbxslicer-ui is not a child here (see module CLAUDE.md) — it stays
+	  standalone.
 	-->
 
 	<modules>
@@ -21,6 +22,7 @@
 		<module>../rbxslicer-printer</module>
 		<module>../rbxslicer-model</module>
 		<module>../rbxslicer-project</module>
+		<module>../rbxslicer-postprocessor</module>
 	</modules>
 
 	<properties>
@@ -67,7 +69,17 @@
 				<artifactId>rbxslicer-project</artifactId>
 				<version>${project.version}</version>
 			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-postprocessor</artifactId>
+				<version>${project.version}</version>
+			</dependency>
 
+			<dependency>
+				<groupId>org.openjfx</groupId>
+				<artifactId>javafx-base</artifactId>
+				<version>${javafx.version}</version>
+			</dependency>
 			<dependency>
 				<groupId>org.openjfx</groupId>
 				<artifactId>javafx-graphics</artifactId>

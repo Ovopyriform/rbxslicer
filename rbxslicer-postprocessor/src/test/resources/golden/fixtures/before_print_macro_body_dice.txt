@@ -1,0 +1,105 @@
+; Printed with safety features OFF
+;
+; Macro Start - before_print
+;
+M83					;Set Extruder to Relative moves
+M139				;Set & heat first layer Bed temp.
+M170				;Set Ambient temp.
+
+;
+; Macro Start - Home_all_Axis_in_sequence
+;
+;Home_all_Axis_in_sequence
+G90 			;Use X Y Z Absolute positioning
+G0 B0			;ensure nozzle is closed
+G0 Z5			;Move up 5mm if homed
+G28 Y			;Home Y
+G0 Y105			;Position Y
+T0				;Select Nozzle 0
+G39				;Clear the bed levelling points
+G28 Z			;Home Z
+G0 Z10			;Move up 10mm if homed
+G28 X			;Home X
+;
+; Macro End - Home_all_Axis_in_sequence
+;
+
+M190 S P43			;Wait for right time to start heating nozzles; 43 secs allowance for short purges + level gantry + bed
+G0 Y-6 X11 Z8		;Wait over tip wipe blade
+G0 Z3
+M103 	 			;Set & heat first layer nozzle temp.
+M109				;Wait for Nozzle to get to temp.
+
+M129				;Head LED on
+
+;
+; Macro Start - Level_Gantry_(2-points)
+;
+;Level_Gantry
+T0			;Select Nozzle 0 (T0)
+G0 X20 Y75		;Level Gantry Position 1
+G28 Z			;Home Z
+G0 Z4 			;Move up 4mm
+G0 X190 Y75		;Level Gantry Position 2
+G28 Z			;Home Z
+G0 Z4 			;Move up 4mm
+G38 			;Level gantry
+;
+; Macro End - Level_Gantry_(2-points)
+;
+
+;
+; Macro Start - 7_point_Bed_probing-Set_Washout
+;
+;7_point_Bed_probing-Set_Washout
+G0 Y20
+G28 Z
+G0 Z2
+G0 X105
+G28 Z
+G0 Z2
+G0 X20
+G28 Z
+G0 Z2
+G0 Y130
+G28 Z
+G0 Z2
+G0 X105
+G28 Z
+G0 Z2
+G0 X190
+G28 Z
+G0 Z2
+G0 X105 Y75
+G28 Z
+G0 Z2
+
+G39 S0.5		;set washout over the first 2mm
+;
+; Macro End - 7_point_Bed_probing-Set_Washout
+;
+
+G0 Y-6 X11 Z8		;Move to start of short purge
+G0 Z3
+G0 E25				;Un-Retract
+
+;
+; Macro Start - Short_Purge#RBXDV-S1
+;
+;Short_Purge#RBXDV-S1 (SingleX Head)
+G0 Z4
+G36 E1200 F1200
+G1 X36 E70 F150
+G1 E5 F150
+G0 E-25 Z4.5
+G1 X11 F400
+G0 Y3
+;
+; Macro End - Short_Purge#RBXDV-S1
+;
+
+M190				;Wait for bed to reach target temp (a precaution - it should have got there by now)
+G0 E25				;Un-retract
+;
+; Macro End - before_print
+;
