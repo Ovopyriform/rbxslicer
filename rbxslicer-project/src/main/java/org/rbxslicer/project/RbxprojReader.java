@@ -96,6 +96,25 @@ public class RbxprojReader implements IProjectReader {
 	}
 
 	/**
+	 * Read only {@code project.json} from a {@code .rbxproj} archive — no model placements are
+	 * loaded, so this works without an {@link IProjectFactory} or any {@link IModelLoader}.
+	 * Intended for listing/registering known projects without paying for a full load.
+	 *
+	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
+	 * @return the project metadata, or empty if the archive can't be read
+	 */
+	@Override
+	public Optional<ProjectMetadata> readMetadata(Path rbxprojPath) {
+		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+			return Optional.of(readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class));
+		}
+		catch (Exception ex) {
+			LOGGER.error("Failed to read metadata from {}", rbxprojPath, ex);
+			return Optional.empty();
+		}
+	}
+
+	/**
 	 * Extract the GCode for a printer type to a temp file on the base filesystem.
 	 *
 	 * @param rbxprojPath     path on the base filesystem to the {@code .rbxproj} file

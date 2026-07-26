@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.ProjectMetadata;
 
 public interface IProjectReader {
 
@@ -15,6 +16,16 @@ public interface IProjectReader {
 	 * @return populated project, or {@code null} if loading failed
 	 */
 	IProject read(Path rbxprojPath);
+
+	/**
+	 * Read only {@code project.json} from a {@code .rbxproj} archive — no model placements are
+	 * loaded, so this works without an {@link IProjectFactory} or any {@link IModelLoader}.
+	 * Intended for listing/registering known projects without paying for a full load.
+	 *
+	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
+	 * @return the project metadata, or empty if the archive can't be read
+	 */
+	Optional<ProjectMetadata> readMetadata(Path rbxprojPath);
 
 	/**
 	 * Extract the GCode for a printer type to a temp file on the base filesystem.

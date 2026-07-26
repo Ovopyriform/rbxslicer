@@ -12,6 +12,14 @@ cached GCode. Not part of the `openautomaker-parent` reactor. Inherits version/p
 management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds
 standalone from this directory, Java 25.
 
+Depends on `rbxslicer-printer` (for `RegisteredPrinter`) and `javafx-base` (for
+`ObservableList`/`FilteredList`) — added for `org.rbxslicer.project.manager.ProjectManager`,
+which scopes every project to the registered printer it was created/opened against, per the
+product brief's rule: "Each printer has its own projects list. Opening a project always happens
+in the context of a specific printer. Projects can't float free." (`rbxslicer-ui/mockup/CLAUDE.md`).
+This is the only cross-`rbxslicer-*`-module dependency in this library beyond the JDK/Jackson/log4j
+baseline every sibling module has.
+
 Ported from `openautomaker-project`'s `org.openautomaker.project.rbxproj` /
 `org.openautomaker.project.rbxproj.data` / `org.openautomaker.project.api` packages. The wire
 format (JSON field names, archive layout) is unchanged — only the Java package moved and two
@@ -36,16 +44,21 @@ things were deliberately dropped:
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.project`) is
 committed and live — the real Maven build compiles under it. Exports `org.rbxslicer.project`,
-`org.rbxslicer.project.api`, `org.rbxslicer.project.data`. `opens org.rbxslicer.project.data to
-com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization. **`requires
+`org.rbxslicer.project.api`, `org.rbxslicer.project.data`, `org.rbxslicer.project.manager`.
+`opens org.rbxslicer.project.data` and `opens org.rbxslicer.project.manager` to
+`com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization. **`requires
 jdk.zipfs`** — same real risk as `rbxslicer-model` (see its CLAUDE.md): the NIO ZIP FileSystem
 provider `RbxprojReader`/`RbxprojWriter` depend on (`FileSystems.newFileSystem(Path, ...)`)
 lives in the JDK platform module `jdk.zipfs`, not `java.base`. Without this `requires`, opening
 a `.rbxproj` throws `ProviderNotFoundException` under JPMS — the classpath/unnamed-module case
 gets it for free, masking the problem in ad-hoc runs; a real `mvn -o test` is what actually
-proves this works. When adding a new package or a dependency on a JDK/third-party module, update
-this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual
-build.
+proves this works. Also `requires java.prefs` (`PreferencesProjectRegistryStore`), `requires
+javafx.base` (`ObservableList`/`FilteredList` in `ProjectManager`), and `requires transitive
+org.rbxslicer.printer` (`RegisteredPrinter` appears in `ProjectManager`'s public API, so
+downstream consumers need readability to it too — same reasoning `rbxslicer-printer` itself uses
+for its own `requires transitive org.rbxslicer.printhead`). When adding a new package or a
+dependency on a JDK/third-party module, update this file and verify with a real `mvn -o compile`
+— IDE diagnostics can disagree with the actual build.
 
 ## Build Commands
 
@@ -63,9 +76,10 @@ this module was created.
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.project` | `RbxprojFile` (format constants + path helpers), `RbxprojReader`, `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware, see `RBXPROJ_FORMAT.md`) |
+| `org.rbxslicer.project` | `RbxprojFile` (format constants + path helpers), `RbxprojReader` (also implements `readMetadata` — a `project.json`-only peek that needs neither `IProjectFactory` nor `IModelLoader`), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware, see `RBXPROJ_FORMAT.md`) |
 | `org.rbxslicer.project.data` | Jackson data classes serialized into the archive: `ProjectMetadata`, `PrintSettingsData`, `PlacementsData`, `ModelPlacement`, `ModelTransformData`, `ModelsManifest`, `ModelFileEntry`, `GcodeSettingsData` |
 | `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectSettings`, `IProjectFactory`, `IProjectReader`, `IModelLoader` — interfaces that decouple the reader/writer from any concrete scene/project representation. No implementations exist yet; a future rbxslicer consumer (probably in `rbxslicer-ui` or a new scene-graph module) implements them. |
+| `org.rbxslicer.project.manager` | `ProjectManager` — scopes projects to a `RegisteredPrinter` (create/open/save/close, plus `registerExistingProject` for metadata-only listing without a model-loading pipeline). `ProjectSummary` (lightweight listing entry), `ProjectRegistryStore` / `PreferencesProjectRegistryStore` / `PersistedProjectRef` persist the per-printer project registry across restarts — same `Preferences`-backed, index-chunked pattern as `rbxslicer-printer`'s `RegisteredPrinterStore`. Built entirely against `IProjectFactory`/`IProjectReader`, so it compiles and is logically complete today even though nothing implements those two interfaces yet; `createProject`/`openProject` become usable once a real implementation is wired in by the caller. |
 
 ## The `.rbxproj` Format
 
@@ -84,6 +98,12 @@ JUnit 5 + Mockito + AssertJ, ported from `openautomaker-project`'s test suite:
   with the test's `@TempDir Path` directly (no `TempPathPreference` mock, per the DI change
   above).
 - `data/GcodeSettingsDataTest` — Jackson round-trip serialization test.
+- `manager/ProjectManagerTest` — Mockito-based tests of `ProjectManager`'s printer-scoping,
+  create/open/save/forget lifecycle, and `restore()`'s missing-file pruning.
+- `manager/PreferencesProjectRegistryStoreTest` — round-trip test against a real but throwaway
+  `Preferences` node (`/org/rbxslicer/projects`, removed in `@AfterEach`) — same discipline
+  `rbxslicer-printer/.../PreferencesRegisteredPrinterStoreTest` follows; never touch the real
+  node from a test without cleanup.
 
 ## Style
 

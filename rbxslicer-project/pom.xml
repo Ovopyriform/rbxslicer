@@ -16,14 +16,28 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX not required here.
+	  Modular (see src/main/java/module-info.java) — Java 25.
 	  Project library: defines the ZIP-container .rbxproj format (project metadata, bed
 	  placements, model manifest, per-printer gcode cache) ported from openautomaker-project's
 	  org.openautomaker.project.rbxproj/.api packages. Mesh importers are intentionally not
 	  ported — rbxslicer handles model display differently (see rbxslicer-model).
+	  Depends on rbxslicer-printer for RegisteredPrinter — ProjectManager (org.rbxslicer.project.manager)
+	  scopes every project to the registered printer it was opened/created against.
 	-->
 
 	<dependencies>
+
+		<!-- RegisteredPrinter — ProjectManager scopes projects to the printer they belong to -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printer</artifactId>
+		</dependency>
+
+		<!-- ProjectManager's project list follows RegisteredPrinter's own ObservableList/FilteredList convention -->
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-base</artifactId>
+		</dependency>
 
 		<!-- JSON serialization — the rbxproj data classes <-> project.json/placements.json/manifest.json -->
 		<dependency>
