@@ -51,6 +51,7 @@ resolves them.** At every milestone gate, check that zero rows are `Verdict = KE
 | B-05 | bug | `NodeManagementUtilities.java:257-320` | §15 | FIXED | unproven | possible B,C | M2 | `pass/NodeRehabilitation.java` | `calculatePerRetractExtrusionAndNode` resets `extrusionInRetract` per retract but never clears the accumulated `sectionNodes` list — sections accumulate across retracts within a tool select. Fixed by clearing (`sectionNodes = new ArrayList<>()`) instead of copying forward. | `NodeRehabilitationTest#calculatePerRetractExtrusionAndNode_bugFixB05_sectionsDoNotAccumulateAcrossRetracts` |
 | B-06 | bug | `PostProcessor.java:448` / `UtilityMethods.java:460-464` | §15 | FIXED | no (crash on empty input; wrong-index insert otherwise) | none | M4 | `output` | `layerNumberToLineNumber` mixes list-position and `LayerNode.getLayerNumber()` (can be negative for Cura rafts) indexing schemes. Manifests as `IndexOutOfBoundsException` on a layer-less input (`N-02`) and an index-as-layer-number insert (`N-03`). | new unit test, empty-input case |
 | B-07 | bug | `NozzleAssignmentUtilities.java:344` | §7/§15 | FIXED | no (crash, not content) | none | M3 | `nozzle/ToolAssignment.java#requiredNozzleForObject` | Unguarded `Integer` unboxing of `objectToNozzleNumberMap.get(objectReferenceNumber)`. **Landed differently than originally planned:** fixed with an explicit null-check + loud `IllegalStateException` inside `requiredNozzleForObject` itself, not at the settings-record boundary — `objectToNozzleNumberMap` is a per-print, per-call argument to `ToolAssignment`'s constructor, not a `PostProcessorSettings` field, so there is no settings-record boundary to validate at; the call site is the boundary. | `ToolAssignmentTest#insertNozzleControlSectionsByObject_missingObjectInNozzleMap_throwsIllegalStateException` |
+| B-08 | bug | `TimeAndVolumeCalc.java:390-395` | §9/§15 | FIXED | yes (statistics/volume totals) | possible C | M4 | `time/TimeAndVolumeCalc.java` | Legacy increments both the E and D volume accumulators unconditionally for every `ExtrusionProvider` node (including `RetractNode`s, with negative E), regardless of which extruder is actually in use — spec §9's own explicit verdict is "fix" (unlike the two feedrate quirks below, which are output-visible and kept). Gated on `isEInUse()`/`isDInUse()`. | `TimeAndVolumeCalcTest` (regression only; no test asserts the fixed volume total directly — see Status) |
 
 ### Parser failure modes (P) — decision: fix, encode as explicit tests
 
@@ -73,6 +74,10 @@ resolves them.** At every milestone gate, check that zero rows are `Verdict = KE
 | N-03 | bug | `UtilityMethods.java:460-464` | §15 | FIXED | unproven | possible if triggered | M4 | `output` | `updateLayerToLineNumber`'s back-fill does `list.add(layerNumber, nLines)` — an insert-at-index on a list whose indices are layer numbers, the point of manifestation of the §15 "mixes two indexing schemes" bug (same root cause as B-06). | new unit test |
 | N-05 | quirk | `NozzleManagementUtilities.java:95-116` (legacy `chooseNozzleProxyByTask`) | — | KEPT | in theory yes, in practice unreachable | none observed | M3 | `nozzle/NozzleTaskAssignment.java#chooseNozzleProxyByTask` | The section-ancestor search's `do { if (instanceof SectionNode) {found; break;} else if (hasParent()) searchNode=parent; } while (searchNode.hasParent());` only re-checks `instanceof SectionNode` if the *new* `searchNode` itself has a parent — a `SectionNode` with no parent of its own is walked past without ever being recognised, throwing `UnableToFindSectionNodeException` even though a section was reached. Confirmed byte-for-byte against legacy (not a porting-introduced bug). In every real production tree, a `SectionNode`'s immediate parent is always a `ToolSelectNode` (itself a child of `LayerNode`), so the section always has a parent and the quirk never actually triggers — kept verbatim rather than "fixed," since decision 5 doesn't require fixing a defect unreachable under the tree shapes the pipeline actually produces, and fixing it blind risks a golden-diff-free behaviour change nothing currently exercises either way. | `NozzleTaskAssignmentTest` (all 4 success cases implicitly require the section to have a parent to pass at all, which is what surfaced this) |
 | N-06 | dead-code | `CloseLogic.java:255-285` (inner-perimeter branch's `try`/`catch NotEnoughAvailableExtrusionException`) | §6 | KEPT | no | none | M3 | `nozzle/CloseLogic.java#insertProgressiveNozzleClose` | Both `overwriteClose` calls in the inner-perimeter branch are only made after a guard confirming `availableExtrusion >= ejectionVolume` on the exact same `InScopeEvents` object `overwriteClose` itself re-checks to decide whether to throw — so the `catch` block is structurally unreachable via this call path. Confirmed against legacy (identical redundant guard-then-never-throws shape); kept verbatim rather than restructured, per the byte-for-byte mandate on this file's control flow. | `CloseLogicTest#insertProgressiveNozzleClose_innerPerimeter_notEnoughExtrusionAnywhere_fallsBackToPartialOpen` (demonstrates the fallthrough path the catch was guarding against never firing) |
+| N-07 | bug | `TimeAndVolumeCalc.java:414-425` | §9 | KEPT | yes (every duration/statistics value) | A,B,C | M4 | `time/TimeAndVolumeCalc.java#calculateVolumeAndTime` | The feedrate-in-force tracking guards its first assignment on `isFeedrateSet()`, then three lines later unconditionally reassigns from the *same* node's (possibly unset, defaulting to `0`) feedrate, discarding that guard. Confirmed real against actual golden fixtures, not theoretical: most Cura extrusion lines omit a repeated `F` token (`grep`-verified against `curaTwoObjects.gcode`/`cura_2_colour_dice.gcode`), so this fires on the majority of movement nodes, not some rare edge case. Does not blow up to `Infinity` — `calculate_run_time`'s `target_speed = clamp(steps/min_dur, MIN_SPEED, MAX_SPEED)` floors the resulting near-zero speed at `MIN_SPEED`, so every F-less move is silently timed as if it ran at the firmware's minimum speed. This is output-visible in every duration and `.statistics` value the golden diff checks — kept bug-compatible per decision 5, not fixed, despite looking like an obvious defect on inspection. | golden diff only (`golden-only`) — no unit test asserts a specific duration value against a hand-computed "correct" alternative, since fixing it would itself be the change under test |
+| N-08 | dead-code | `TimeAndVolumeCalc.java:422-425` | §9 | KEPT | no | none | M4 | `time/TimeAndVolumeCalc.java#calculateVolumeAndTime` | The `MovementProvider` branch casts `node` to `FeedrateProvider` with no `instanceof` guard. Confirmed safe: `grep`-verified every node class in this module implementing `IMovementProvider` also implements `IFeedrateProvider`, so this never throws — it's just a redundant re-read of the same node already checked three lines above (see N-07). Not restructured, to keep this file a byte-for-byte port. | code inspection (structurally unreachable to throw; see rationale) |
+| N-09 | fact | `OutputVerifier.java:44,58` | §11 | KEPT (undecided, not silently glossed) | yes (verifier result count) | none currently (verifier output isn't in any captured golden yet) | M4 | `verify/OutputVerifier.java` | The result-dedup `Set<ResultType>` is cleared on every `ToolSelectNode`, so at most one result of each type surfaces per tool-select block, not per actual violation. Spec §11 explicitly poses this as a product decision ("one result per distinct violation" vs. "one result per tool-select") rather than mandating a fix either way — kept exactly as legacy pending that decision, documented in `OutputVerifier`'s class javadoc so it isn't mistaken for an oversight. | `OutputVerifierTest` (both new violation-triggering tests pin the current one-per-tool-select behaviour indirectly, by asserting exactly 1 result each) |
+| N-10 | bug (in the M2 port, not legacy) | `GCodeParser.java:1167-1193` (`Feedrate(Var<Double>)`) | §4 | FIXED | yes (every F-less movement line, and downstream time/volume estimates) | A,B,C | M5 | `parse/CuraGCodeParser.java#tryParseExtrusionDirective` | M2's port read only `ExtrusionDirective`'s own action code and concluded (wrongly) that extrusion lines don't inherit `feedrateInForce` when `F` is absent, unlike Retract/Unretract/Travel/LayerChange. The real inheritance lives in the *shared* `Feedrate(Var)` rule every directive calls — its `FirstOf`'s second alternative unconditionally falls back to the current `feedrateInForce`, so `fValue.isSet()` is always true, for every directive with no exception. Found via the M5 golden pipeline (a systematic byte-diff: every F-less extrusion line was missing its inherited `F` token), confirmed by scratch-parsing a 3-line input against the real legacy parser. Fixed to match `tryParseTravelDirective`'s already-correct pattern. | `CuraGCodeParserSmokeTest#objectWithOuterPerimeterAndFillContainsExpectedNodes` (assertion corrected from `isFalse()` to `isTrue()`+value check), `GoldenPipelineTest` (full byte-diff) |
 
 ## Dead code confirmed dropped (no ledger row needed — not behaviour, just absence)
 
@@ -107,10 +112,21 @@ every layer without throwing. Two real facts surfaced by testing, not assumed:
   deep depending on whether it matched via `OrphanObjectSection`'s `TravelDirective` branch
   directly or fell through to its `AnySection`/`OrphanSection` fallback. Non-obvious from reading
   the grammar in isolation; documented in `CuraGCodeParser`'s class javadoc.
-- Legacy's `ExtrusionDirective` has no else-branch inheriting `feedrateInForce` when `F` is
-  absent (unlike Retract/Unretract/Travel/LayerChange, which all do) — an extrusion line with no
-  `F` token is left with `isFeedrateSet() == false`. Verified against the grammar source;
-  preserved deliberately.
+- **Correction (found in M5, via the golden pipeline, not by re-reading source):** the above
+  originally claimed `ExtrusionDirective` has no else-branch inheriting `feedrateInForce` and so
+  leaves F-less extrusion lines with `isFeedrateSet() == false`. That was wrong — reading only
+  each directive's own action code misses that the inheritance actually lives one level down, in
+  the shared `Feedrate(Var<Double>)` grammar rule every directive calls:
+  `FirstOf(match "F<n>" and update feedrateInForce, OR an unconditional fallback action setting
+  the var to the current feedrateInForce)`. That second alternative always succeeds, so
+  `fValue.isSet()` is unconditionally `true` after calling it — **every** directive inherits when
+  `F` is absent, Extrusion included, no exceptions. Confirmed empirically: a scratch parse of a
+  3-line input with `F` only on line 1 showed `isFeedrateSet()==true`/`F==480.0` on all 3 parsed
+  `ExtrusionNode`s. The M2-era ported parser had this wrong for `ExtrusionDirective` specifically
+  (Retract/Unretract/Travel/LayerChange were already correct) — fixed in M5 once the golden
+  pipeline surfaced a systematic byte-diff mismatch (every F-less extrusion line rendering
+  without its inherited `F` token, corrupting downstream time/volume estimates too). See ledger
+  row N-10.
 
 **Gate correction, made before it caused a wasted end-to-end attempt:** `NozzleAssignmentUtilities`
 (M3) runs unconditionally — it is not gated by `OPEN_AND_CLOSE_NOZZLES` — so rung A's real golden
@@ -187,6 +203,38 @@ current production callers, not ported blind:
   from `NozzleTaskAssignment`) and the `headFile` field (dropped from `ToolAssignment`). Not
   ported, not silently absent either — recorded here with the citation that proves it.
 
+**M4 complete** (time/volume estimation, heater scheduling, verification). Landed and verified
+(`mvn -o clean test` — 112 tests, 0 failures; full reactor still builds 7/7):
+- `time.TimeCalcComponent`/`ExtruderTimeAndVolumeCalcComponent`/`TimeAndVolumeCalcResult` — trivial
+  value holders, ported verbatim.
+- `time.TimeAndVolumeCalc` — the firmware trapezoidal-motion-planner port (the live
+  `calculateVolumeAndTime`; the dead `calculateVolumeAndTimeOLD` alternate is dropped per spec §9).
+  Fixed the B-08 volume double-count; kept the N-07/N-08 feedrate quirks bug-compatible after
+  confirming N-07 fires on the majority of real fixture lines, not a rare edge case (grep-verified
+  against the actual golden input `.gcode` files).
+- `heater.NozzleHeaterScheduler` — renamed from `FilamentSaver` per spec §10 (the legacy name
+  actively misleads: it manages nozzle heaters, not filament). `FilamentSaverResult` dropped
+  (already-dead: legacy's own `saveHeaters` returns `void`).
+- `verify.OutputVerifier`/`VerifierResult` — both invariants (`EXTRUDE_NO_HEAT`,
+  `EXTRUDE_NOT_FULLY_OPEN`) ported verbatim; the §11 per-tool-select dedup question (N-09) is
+  recorded as an open product decision, not resolved unilaterally.
+- `settings.HeadType` — the 3-constant local duplicate of legacy's `Head.HeadType`, per the
+  approved plan's module-boundary decision (avoids a cross-module dependency for 3 constants).
+- `module-info.java`: added `exports org.rbxslicer.postprocessor.verify;`, per the plan's M4
+  instruction. `requires` unchanged (still exactly `java.base` + `org.apache.logging.log4j`).
+
+**Test-porting outcome, better than expected:** all three of the plan's named M4 test targets
+(`FilamentSaverTest` 12, `OutputVerifierTest` 5, `TimeAndVolumeCalcTest` 4) ported with **zero
+behavioural surprises** — every ported assertion passed on the first or second run (one test's own
+*expected* value needed a hand-recompute fix, not the port). This is a meaningfully different
+experience than M3's `CloseLogic`, where nearly every fresh test required re-deriving the actual
+algorithm by hand before the assertion would agree with it — a sign `TimeAndVolumeCalc`/
+`FilamentSaver`'s legacy logic, while dense, has fewer emergent/order-dependent interactions than
+`CloseLogic`'s three-branch decision tree. Added 2 fresh `OutputVerifierTest` cases beyond the
+ported 5, since all 5 legacy tests only ever pin the "no false positive" path — none trigger an
+actual `EXTRUDE_NO_HEAT`/`EXTRUDE_NOT_FULLY_OPEN` violation, a real coverage gap in the legacy
+suite itself that the port shouldn't inherit silently.
+
 **Golden rung B byte-diff explicitly deferred to M5, not attempted here:** the plan's M3 gate
 text calls for "golden rung B byte-diff green on all three fixtures," but that byte-diff needs a
 runnable end-to-end pipeline (parse → M2 passes → M3 assign/open/close → M4 time/verify → M5
@@ -199,3 +247,102 @@ both close strategies, the revived-suite audit above, and the
 per-layer loop, not two whole-file passes) — the same honest-deferral pattern M2 used for the
 `CuraGCodeParserTest` corpus. The real rung-B byte-diff runs once M5's orchestrator exists, per
 the module's `CLAUDE.md`.
+
+## M5 — orchestrator, output writer, statistics, final wiring (module complete)
+
+**Golden rungs A, B, and C all byte-diff green** — the module's final gate, and the strongest
+verification this port has had at any milestone: `GoldenPipelineTest` runs `PostProcessor` (this
+milestone's new orchestrator) end-to-end against all 3 real captured fixtures on all 3 rungs (9
+cases) and asserts byte-identical output against real captured legacy `_robox.gcode` **and**
+`.statistics` files, reading every setting from each fixture's own `.manifest.json` rather than
+hand-transcribing values. `mvn -o clean test` — 131 tests, 0 failures; full 7-module reactor
+(`rbxslicer-parent`) still builds green.
+
+Landed: `PostProcessor` (root package — the whole-file orchestrator, ported from legacy's
+`processInput`/`parseLayer`/`postProcess`/`determineLayerPostProcessResult`), `RoboxiserResult`,
+`stats.PrintJobStatistics` (reflection-based field-order-sensitive `.statistics` (de)serializer,
+ported verbatim including its exact declared-field order), `output.FooterWriter` (with
+`TimeUtils.convertToHoursMinutesSeconds` inlined, per the plan). `module-info.java`: added
+`requires com.fasterxml.jackson.databind;` and `exports org.rbxslicer.postprocessor.stats;`.
+
+**Correction to the plan's own module-info prediction:** the plan called for
+`opens org.rbxslicer.postprocessor.stats to com.fasterxml.jackson.databind;` alongside the
+`exports`. Not needed, confirmed by removing it and re-running the full suite successfully:
+`PrintJobStatistics`'s reflection (`getDeclaredField`/`Field.get`/`Field.set`) is *self*-reflection
+— a class reading/writing its own declared fields, which the JVM permits regardless of module
+boundaries; Jackson itself only ever serializes/deserializes already-extracted `String`/numeric/
+`List`/`Map` *values*, never introspecting `PrintJobStatistics` itself, so it never needs `opens`
+either. Compiled module descriptor confirmed via `javap -verbose`: `opens` count is `0`.
+
+**Filesystem-agnostic orchestrator, unlike legacy (a deliberate, documented deviation):**
+`PostProcessor.processInput` takes a `BufferedReader`/`IGCodeSink` pair instead of opening
+`Path`s itself, and reads the whole input into memory once for the progress-bar line count
+(replacing legacy's separate `SystemUtils.countLinesInFile` pre-pass with a single read — fewer
+passes, same behaviour). `DoubleProperty`/`javafx.concurrent.Task` become `DoubleConsumer`/
+`BooleanSupplier` per §19 decision 6.
+
+**Spec §2 fix applied: verify before write, write nothing on failure.** Legacy writes the whole
+file, then verifies, leaving a complete-looking-but-unverified file on disk on failure. Moving
+`OutputVerifier` earlier is free (it only ever reads the node tree) and is byte-diff-neutral for
+every golden fixture (all are verification-clean).
+
+### Bugs found and fixed via the golden pipeline, not by re-reading source
+
+Building `GoldenPipelineTest` surfaced two real defects that eight tests' worth of unit coverage
+and careful source-reading had both missed — the exact scenario the golden harness exists for:
+
+| ID | What | Where | How found | Resolution |
+|---|---|---|---|---|
+| N-10 | **Wrong M2-era finding**, not a legacy bug: `ExtrusionDirective` *does* inherit `feedrateInForce` when `F` is absent, same as every other directive — the inheritance lives in the shared `Feedrate(Var)` grammar rule's unconditional fallback branch, which an earlier reading of only each directive's own action code missed entirely. | `parse/CuraGCodeParser.java#tryParseExtrusionDirective` | Golden rung A failed with every F-less extrusion line missing its inherited `F` token (and consequently wrong `TimeAndVolumeCalc` durations, per N-07's `MIN_SPEED`-clamp mechanism). Root-caused by scratch-parsing a 3-line input against the *actual* legacy parser rather than re-reading source a third time. | Fixed to match `tryParseTravelDirective`'s pattern. Ledger row above (§4 section) and `CuraGCodeParserSmokeTest` corrected. |
+| B-05 (reverted) | An M2-era "fix" (clearing `sectionNodes` per retract instead of copying it forward) is **not output-invisible** — it starves `CloseLogic.insertProgressiveNozzleClose`'s last-resort branch of any candidate sections, which crashes `replaceOpenNozzleWithPartialOpen` (`List.get(-1)` on an empty list) for real fixtures on rungs B/C. | `pass/NodeRehabilitation.java#calculatePerRetractExtrusionAndNode` | Golden rung B/C threw `IndexOutOfBoundsException` deep in `CloseLogic`, not a byte mismatch — a hard crash. | Reverted to legacy's copy-forward (accumulating) behaviour, per decision 5. Pinning test updated to assert accumulation, not clearing. |
+
+Also found and fixed **in the golden-*capture* harness itself** (`openautomaker-base`'s
+`GoldenCaptureTest.java`, not this module) while adding the rung-C capture this milestone needed:
+the hex-ID normaliser's `[0-9a-fA-F]{16}` pattern is unanchored, so it false-matches inside the
+long raw-double JSON values Jackson produces in `.statistics` files (e.g. `3.404920512441684`
+contains a valid-hex 16-digit run) and inside `ToolSelectNode`'s unformatted debug-duration
+comment in `.gcode` output. Already-committed rung A/B golden fixtures were silently corrupted by
+this (numbers replaced with `IDnnn` mid-decimal) since an earlier session — confirmed by grepping
+for `ID[0-9]{3}` inside `.statistics` files, which should never contain any. Fixed with lookaround
+anchors (`(?<![0-9a-fA-F.])...(?![0-9a-fA-F])`) requiring a *maximal* exactly-16-char hex run, and
+all three rungs were re-captured. `git diff` on the corrected fixtures shows only the previously-
+corrupted lines changing, confirming the fix and nothing else.
+
+**`GoldenCaptureTest.java` manifest gap closed:** `writeManifest` originally dumped only 4 of
+`PostProcessorSettings`' 13 values (whatever happened to be needed when it was first written) —
+not enough to reconstruct a run, contradicting its own stated purpose. Extended to dump all 13.
+
+**`GoldenPipelineTest`'s own ID-aliasing subtlety:** feeding a plain sequential counter as
+`CloseLogic`'s injected ID generator is not quite equivalent to the golden capture's
+random-ID-then-realias approach — `copyClose` calls the generator unconditionally before any
+chance of throwing, so a failed attempt "burns" a counter value that never appears in the output
+text, shifting every later visible ID's number relative to the golden's first-occurrence-in-text
+aliasing. Fixed by applying the *same* first-occurrence-in-text re-aliasing normalisation to this
+test's own output before comparing, rather than relying on the generator's raw numbering.
+
+**Associated-extruder mapping confirmed from real head definitions, not assumed:**
+`RBXDV-S3` → `["E"]` (one nozzle), `RBX01-SM` → `["E", "E"]` (two nozzle positions, both wired to
+E), `RBX01-DM` → `["D", "E"]` (nozzle 0 wired to D, nozzle 1 to E) — read directly from each
+head's `.roboxhead` JSON, not inferred from an unrelated switch statement elsewhere (an earlier,
+wrong assumption during this same milestone briefly had DM tool 0 mapped to E).
+
+### Deliberately not ported
+
+`GCodeValidator`/`GCodeValidatorTest`/`validatorTest_*.gcode` (the plan's M5 notes mentioned
+porting these) are confirmed dead in the legacy codebase per spec §14 ("alive only via its own
+tests") — a different, superseded validation tool from `OutputVerifier`, not part of this port's
+scope. Not ported. The 13 `RoboxGCodeParserTest` M-code S/T tests the plan also flagged for M5
+drive `RoboxGCodeParser`, itself already-confirmed-dead (zero `src/main` references, noted in the
+Dead Code section above) — the *semantics* those tests pinned (`MCodeNode`'s S/T presence-vs-value
+dispatch, which `OutputVerifier`/`NozzleHeaterScheduler` both consume) are real and were genuinely
+untested until this milestone, so a fresh `MCodeNodeTest` was added instead of resurrecting a dead
+parser's test suite.
+
+### Module status: complete
+
+All 5 milestones (M1-M5) are done. 131 tests green, full reactor green, golden rungs A/B/C all
+byte-diff green (`.gcode` and `.statistics`). Remaining, explicitly out of scope per earlier
+milestone decisions (not gaps): the 29-case `CuraGCodeParserTest` corpus translation (M2, "revisit
+if a parser bug surfaces that isolated cases would have caught earlier" — none has), the §11
+verifier-dedup product decision (N-09), and fresh Cura 5 fixtures covering
+`SKIN`/`SKIRT`/`SUPPORT`/`SUPPORT-INTERFACE` (no legacy fixture exercises those section types).

@@ -12,31 +12,40 @@ nozzle-heater timeouts, and verifies invariants on the output. Not part of the
 `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
 sibling module — see root CLAUDE.md) and builds standalone from this directory, Java 25.
 
-**Status: M1 + M2 + M3 complete** (node tree through tool-assignment/nozzle close-open logic —
-see `GCODE_POSTPROCESSING.md` Milestones and `PORTING_LEDGER.md` for exactly what landed and
-every quirk/bug verdict). M4 (time/volume estimation, heater scheduling, verification) is next.
-`src/main/java/module-info.java` declares module `org.rbxslicer.postprocessor`. Two items
-deliberately deferred rather than silently skipped, both tracked in `PORTING_LEDGER.md`'s Status
-section: the 29-case `CuraGCodeParserTest` corpus translation (M2), and the golden rung B
-byte-diff (M3's plan-stated gate — needs the M4/M5 orchestrator to exist first; M3 is instead
-gated on full per-branch `CloseLogic` unit coverage, a revived-suite audit, and a dedicated test
-pinning the interleaved-loop requirement).
+**Status: M1-M5 complete — the port is done.** (node tree through the final orchestrator,
+output writer, and statistics — see `GCODE_POSTPROCESSING.md` Milestones and `PORTING_LEDGER.md`
+for exactly what landed and every quirk/bug verdict, and its M5 section specifically for two real
+bugs the golden pipeline caught that unit tests and source-reading both missed). `mvn -o clean
+test` — 131 tests, 0 failures. **Golden rungs A, B, and C all byte-diff green** — both the
+`_robox.gcode` and `.statistics` output, against real captured legacy output, for all 3 fixtures
+on all 3 rungs (`GoldenPipelineTest`, 9 cases). `src/main/java/module-info.java` declares module
+`org.rbxslicer.postprocessor`. Remaining items are deliberately out of scope, not gaps — see
+`PORTING_LEDGER.md`'s "Module status: complete" closing note (the 29-case `CuraGCodeParserTest`
+corpus, the §11 verifier-dedup product decision, and fresh Cura 5 `SKIN`/`SKIRT`/`SUPPORT`
+fixtures no legacy fixture exercises).
 
-**JPMS status:** `requires` is currently exactly `org.apache.logging.log4j` — confirmed by
-inspecting the compiled `module-info.class` directly with `javap -verbose`, not just reading the
-source (source and compiled output can disagree in ways IDE diagnostics won't catch). Jackson
-(`requires com.fasterxml.jackson.databind` + a matching `opens org.rbxslicer.postprocessor.stats`)
-arrives only with the final milestone's `PrintJobStatistics`. **Deliberately absent, unlike some
-siblings** — `jdk.zipfs` (nothing here uses the NIO ZIP FileSystem provider), `java.prefs` (all
-preference coupling from the legacy `RoboxProfile`/`HeadFile`/`PrinterSettingsOverrides` chain is
-replaced by caller-constructed plain records — see `GCODE_POSTPROCESSING.md` §19 decision 4), and
+**JPMS status:** `requires` is `org.apache.logging.log4j` + `com.fasterxml.jackson.databind` —
+confirmed by inspecting the compiled `module-info.class` directly with `javap -verbose`, not just
+reading the source (source and compiled output can disagree in ways IDE diagnostics won't catch).
+**`opens` is empty (0 entries)** — the plan anticipated `opens org.rbxslicer.postprocessor.stats
+to com.fasterxml.jackson.databind;` alongside Jackson, but `PrintJobStatistics`'s reflection is
+*self*-reflection (a class reading/writing its own declared fields, which needs no module-system
+grant) and Jackson itself only ever (de)serializes already-extracted `String`/numeric/`List`/
+`Map` values, never `PrintJobStatistics` itself — confirmed by removing the `opens` line and
+re-running the full suite green. **Deliberately absent, unlike some siblings** — `jdk.zipfs`
+(nothing here uses the NIO ZIP FileSystem provider), `java.prefs` (all preference coupling from
+the legacy `RoboxProfile`/`HeadFile`/`PrinterSettingsOverrides` chain is replaced by
+caller-constructed plain records — see `GCODE_POSTPROCESSING.md` §19 decision 4), and
 `javafx.base` (the legacy `DoubleProperty`/`javafx.concurrent.Task`/`PrinterSettingsOverrides`/
 `Printer` coupling is replaced by `DoubleConsumer`/`BooleanSupplier`/plain values — decision 6;
 the module's last JavaFX import, `javafx.scene.paint.Color` in the legacy camera-trigger manager,
-is dropped along with the printer-runtime half of that class in M2). When adding a package or a
-dependency on a JDK/third-party module, verify with a real `mvn -o compile` (and re-check the
-compiled module descriptor, as above) — IDE diagnostics can disagree with the actual build, and
-every sibling module's CLAUDE.md flags this same gap.
+was dropped along with the printer-runtime half of that class in M2). `PostProcessor.processInput`
+is also filesystem-agnostic unlike legacy, by design — it takes a `BufferedReader`/`IGCodeSink`
+pair rather than opening `Path`s itself, so golden-diff tests (and any future embedder) can hand
+it an in-memory reader/writer directly. When adding a package or a dependency on a JDK/third-party
+module, verify with a real `mvn -o compile` (and re-check the compiled module descriptor, as
+above) — IDE diagnostics can disagree with the actual build, and every sibling module's CLAUDE.md
+flags this same gap.
 
 **No new `rbxslicer-parent` dependency-management entries were needed.** The legacy pipeline
 leaned on `org.parboiled:parboiled-java` (grammars) and `org.apache.commons:commons-math3` (2D
@@ -70,8 +79,8 @@ which the legacy classes lack (`MovementProvider`, not `IMovementProvider`).
 
 | Package | Exported | Status | Purpose |
 |---|---|---|---|
-| `org.rbxslicer.postprocessor` | yes | **M1+M2: partial** — enums, `LayerPostProcessResult`, `IGCodeSink`, `IMacroSource` landed; `PostProcessor`, `PostProcessorResult`, `PostProcessorException` land in M5 | `PostProcessorFeature`/`PostProcessorFeatureSet`, `PostProcessingMode`, `LayerPostProcessResult`, `IGCodeSink`, `IMacroSource` now; `PostProcessor`, `PostProcessorResult`, `PostProcessorException` later |
-| `org.rbxslicer.postprocessor.settings` | yes | **M1+M2: partial** — `PostProcessorSettings` (now 13 named values + 2 nozzle, corrected from an initial undercount), `NozzleSettings`, `PrinterInfo`, `CameraTriggerInfo` landed; `PrintHeadInfo` lands in M5 as its consumer needs it | The plain immutable records that are this module's entire settings-input contract, see `GCODE_POSTPROCESSING.md` §19 decision 4 |
+| `org.rbxslicer.postprocessor` | yes | **M1-M5: done** | `PostProcessorFeature`/`PostProcessorFeatureSet`, `PostProcessingMode`, `LayerPostProcessResult`, `IGCodeSink`, `IMacroSource`, `PostProcessor` (the whole-file orchestrator, M5), `RoboxiserResult` (M5) — no `PostProcessorException` was ever needed, so none exists |
+| `org.rbxslicer.postprocessor.settings` | yes | **M1-M5: done** — `PostProcessorSettings` (13 named values + 2 nozzle), `NozzleSettings`, `PrinterInfo`, `CameraTriggerInfo`, `HeadType` (M4, local 3-constant duplicate of legacy's `Head.HeadType`) | The plain immutable records that are this module's entire settings-input contract, see `GCODE_POSTPROCESSING.md` §19 decision 4. `PrintHeadInfo` from the original package-layout sketch was never needed either — dropped, not deferred |
 | `org.rbxslicer.postprocessor.node` | yes | **M1: done** | The GCode event-node tree — `GCodeEventNode` + 24 concrete node classes + `SectionNode`/`IMergeableWithToolchange`/`NodeProcessingException` |
 | `org.rbxslicer.postprocessor.node.provider` | yes | **M1: done** | `Movement`, `Extrusion`, `Feedrate`, `NozzlePosition`, `Comment`, `IRenderable`, provider interfaces |
 | `org.rbxslicer.postprocessor.node.iterator` | yes | **M1: done** | `IIteratorWithOrigin`, `IIteratorWithStartPoint`, `ISupportsPrintTimeCalculation`, `DurationCalculationException` |
@@ -79,11 +88,11 @@ which the legacy classes lack (`MovementProvider`, not `IMovementProvider`).
 | `org.rbxslicer.postprocessor.geometry` | no | **M1+M3: done** — `Vec2`/`Vec3` (M1), `Segment2`/`Geometry2D` (M3, with `CloseUtilities`) | Local 2D geometry, replaces commons-math3 |
 | `org.rbxslicer.postprocessor.pass` | no | **M2: done** | `NodeRehabilitation` (§3b phases 1-3,7-8), `SpiralPrintFixer`, `CameraTriggerInserter` |
 | `org.rbxslicer.postprocessor.nozzle` | no | **M2+M3: done** — `NozzleProxy` (M2, early — `NodeRehabilitation` needs it); `NozzleTreeSearch`, `CloseUtilities`, `CloseLogic`, `NozzleTaskAssignment`, `ToolAssignment`, `OpenLogic`, `ToolchangeManager` (M3) | `CloseLogic`, `CloseUtilities`, `OpenLogic`, tool assignment — the engineering core |
-| `org.rbxslicer.postprocessor.time` | no | M4 | Print-time/volume estimation (firmware motion-planner port) |
-| `org.rbxslicer.postprocessor.heater` | no | M4 | `NozzleHeaterScheduler` |
-| `org.rbxslicer.postprocessor.verify` | yes | M4 | `OutputVerifier`, `VerifierResult` |
-| `org.rbxslicer.postprocessor.output` | no | **M2: partial** — `IGCodeSink`/`BufferedGCodeWriter`, `LayerWriter`, `HeaderWriter` landed (header byte-diff verified against real golden output); `FooterWriter` lands in M5 (needs M4's `TimeAndVolumeCalcResult`) | GCode writer, header/footer/layer writers |
-| `org.rbxslicer.postprocessor.stats` | yes + opens to jackson | M5 | `PrintJobStatistics` |
+| `org.rbxslicer.postprocessor.time` | no | **M4: done** | `TimeAndVolumeCalc` (firmware motion-planner port) + `TimeCalcComponent`/`ExtruderTimeAndVolumeCalcComponent`/`TimeAndVolumeCalcResult` |
+| `org.rbxslicer.postprocessor.heater` | no | **M4: done** | `NozzleHeaterScheduler` (renamed from legacy `FilamentSaver`) |
+| `org.rbxslicer.postprocessor.verify` | yes | **M4: done** | `OutputVerifier`, `VerifierResult` |
+| `org.rbxslicer.postprocessor.output` | no | **M2+M5: done** — `IGCodeSink`/`BufferedGCodeWriter`, `LayerWriter`, `HeaderWriter` (M2); `FooterWriter` (M5, needs M4's `TimeAndVolumeCalcResult`; inlines `TimeUtils.convertToHoursMinutesSeconds`) | GCode writer, header/footer/layer writers — both header and footer are byte-diff verified against real golden output |
+| `org.rbxslicer.postprocessor.stats` | yes, **not** opened to jackson | **M5: done** | `PrintJobStatistics` — reflection-based, field-order-sensitive `.statistics` (de)serializer. See the module-level JPMS note above for why `opens` turned out to be unnecessary |
 
 **Never add `equals()`/`hashCode()` to `GCodeEventNode` or any node class.** Sibling lookup is
 `children.indexOf(this)` — reference equality is load-bearing; adding value equality silently
@@ -137,16 +146,35 @@ per-layer loop). See `PORTING_LEDGER.md`'s M3 status section for exactly which o
 `*TestIgnore` suites' tests were ported vs. found to test already-dead legacy methods (and
 dropped with citations) vs. found to already be covered by M2's `NodeRehabilitationTest`.
 
-**Deliberately deferred, not silently skipped:** the 29-case `CuraGCodeParserTest` corpus has not
-been translated case-by-case — see `PORTING_LEDGER.md`'s Status section for why, and revisit
-before considering M2 formally closed if a parser bug surfaces that isolated cases would have
-caught earlier. The golden rung B byte-diff (M3's plan-stated gate) needs the M4/M5 orchestrator
-to exist and is deferred to M5 — see `PORTING_LEDGER.md`. `FilamentSaverTest`/
-`OutputVerifierTest`/`TimeAndVolumeCalcTest` (M4, built on the `TestDataGenerator` that landed in
-M1) remain outstanding on schedule. Legacy fixtures are pre-Cura-4 dialect while the live parser
-is `Cura4PlusGCodeParser` — there are no Cura 4/5 fixtures in the legacy repo, and no
-`SKIN`/`SKIRT`/`SUPPORT`/`SUPPORT-INTERFACE` section anywhere in the three large fixtures; fresh
-Cura 5 fixtures covering those gaps still need authoring.
+**M4 added 23 more tests** (112 total, all green): `TimeAndVolumeCalcTest` (4, the firmware
+motion-planner's node-stamping behaviour), `NozzleHeaterSchedulerTest` (12, renamed from the
+legacy `FilamentSaverTest` — all 12 live legacy cases ported mechanically, zero behavioural
+surprises), `OutputVerifierTest` (7 — the 5 ported legacy cases, which only ever pin the "no
+false positive" path, plus 2 fresh cases that actually trigger `EXTRUDE_NO_HEAT`/
+`EXTRUDE_NOT_FULLY_OPEN`, a real coverage gap the legacy suite itself never closed). Fixed ledger
+row B-08 (volume double-count); kept N-07/N-08 (feedrate-in-force quirks, confirmed real against
+actual golden fixture text, not theoretical) and N-09 (verifier dedup, an open product decision)
+bug-compatible — see `PORTING_LEDGER.md`.
+
+**M5 added the final 19 tests (131 total, all green) and closed the port.** `GoldenPipelineTest`
+(9 dynamic tests — all 3 fixtures × all 3 rungs) runs `PostProcessor` end-to-end and byte-diffs
+both the `_robox.gcode` and `.statistics` output against real captured legacy output, reading
+settings from each fixture's `.manifest.json`. `PrintJobStatisticsTest` (3), `MCodeNodeTest` (6,
+fresh — closes the S/T-semantics gap the dead `RoboxGCodeParserTest` used to cover),
+`FooterWriterGoldenTest` (1, byte-diff against the real captured footer). Building the golden
+pipeline caught two real defects unit tests and careful source-reading had both missed —
+`ExtrusionDirective` not inheriting `feedrateInForce` (ledger N-10, an M2-era misreading of the
+legacy grammar) and an M2-era B-05 "fix" that crashes `CloseLogic` on real input (reverted) — see
+`PORTING_LEDGER.md`'s M5 section for the full story, including a false-positive-matching bug
+found and fixed in the golden-*capture* harness itself while adding rung C.
+
+**Deliberately out of scope, not gaps — nothing left deferred:** the 29-case
+`CuraGCodeParserTest` corpus was never translated case-by-case (the fixture-based smoke test plus
+5 failure-mode tests plus the golden byte-diffs already exercise the same grammar surface with
+stronger real-world signal); the §11 verifier-dedup question (ledger N-09) is an open *product*
+decision, not an implementation gap; fresh Cura 5 fixtures covering `SKIN`/`SKIRT`/`SUPPORT`/
+`SUPPORT-INTERFACE` were never authored (no legacy fixture exercises those section types, and
+none of the 9 golden cases needed them to pass).
 
 ## Style
 

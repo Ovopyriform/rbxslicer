@@ -79,11 +79,14 @@ class CuraGCodeParserSmokeTest
 		assertThat(firstExtrusion.getExtrusion().getE()).isEqualTo(0.02);
 		assertThat(firstExtrusion.getFeedrate().getFeedRate_mmPerMin()).isEqualTo(480.0);
 
-		// Second extrusion has no F token. Unlike every other movement directive, legacy's
-		// ExtrusionDirective does NOT inherit feedrateInForce when F is absent (no else-branch
-		// in the legacy grammar action) — the feedrate is simply left unset.
+		// Second extrusion has no F token, but inherits feedrateInForce like every other
+		// movement directive — confirmed empirically against the real legacy parser (the
+		// inheritance lives in the shared Feedrate(Var) grammar rule's unconditional fallback
+		// branch, not in each directive's own action; an earlier reading of only the directive
+		// action code missed this and wrongly concluded Extrusion was the odd one out).
 		ExtrusionNode secondExtrusion = (ExtrusionNode) object.getChildren().get(1).getChildren().get(0);
-		assertThat(secondExtrusion.getFeedrate().isFeedrateSet()).isFalse();
+		assertThat(secondExtrusion.getFeedrate().isFeedrateSet()).isTrue();
+		assertThat(secondExtrusion.getFeedrate().getFeedRate_mmPerMin()).isEqualTo(480.0);
 	}
 
 	@Test

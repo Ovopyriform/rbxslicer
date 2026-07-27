@@ -698,14 +698,21 @@ public final class CuraGCodeParser
 		cursor.advance();
 		ExtrusionNode node = new ExtrusionNode();
 
-		// Note: unlike Retract/Unretract/Travel/LayerChange, legacy's ExtrusionDirective has NO
-		// else-branch inheriting feedrateInForce when F is absent — the node is left with no
-		// feedrate set at all (renders with no "F..." token). Verified against the legacy
-		// grammar source; preserved deliberately, not an oversight.
+		// Correction: an earlier pass claimed ExtrusionDirective has no else-branch inheriting
+		// feedrateInForce, based on reading only the directive's own action code. That's wrong -
+		// the actual inheritance lives one level down, in the shared Feedrate(Var) grammar rule
+		// every directive calls: FirstOf(match "F<n>" and update feedrateInForce, OR an
+		// unconditional fallback action that sets the var to the current feedrateInForce). That
+		// second alternative always succeeds, so fValue.isSet() is unconditionally true after
+		// calling it - every directive inherits when F is absent, Extrusion included, with zero
+		// exceptions. Confirmed empirically against the real legacy parser (not just re-reading
+		// the source): a 3-line scratch input with F only on the first line showed
+		// isFeedrateSet()==true / F==480.0 on all three parsed ExtrusionNodes. Matches
+		// Retract/Unretract/Travel/LayerChange's pattern exactly, just implemented differently.
 		Double f = numeric(gLine, 'F');
+		node.getFeedrate().setFeedRate_mmPerMin(f != null ? f : cursor.feedrateInForce);
 		if (f != null)
 		{
-			node.getFeedrate().setFeedRate_mmPerMin(f);
 			cursor.feedrateInForce = f;
 		}
 

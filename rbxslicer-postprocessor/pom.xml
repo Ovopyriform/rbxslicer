@@ -16,10 +16,7 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Documentation only for now — see GCODE_POSTPROCESSING.md and CLAUDE.md. No src/main/java
-	  and no module-info.java yet; both land with the first real class, at which point this
-	  module becomes modular (Java 25) like its siblings.
-	  GCode post processor library: will rewrite sliced Cura output into Robox-executable GCode
+	  GCode post processor library: rewrites sliced Cura output into Robox-executable GCode
 	  (valved-nozzle open/close, print-time estimation, output verification), ported from
 	  openautomaker-base's org.openautomaker.base.postprocessor.nouveau package. See
 	  GCODE_POSTPROCESSING.md for the full behavioural spec and porting verdicts.
@@ -35,6 +32,12 @@
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
 			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Jackson (M5: PrintJobStatistics) -->
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
 		</dependency>
 
 		<!-- Test -->

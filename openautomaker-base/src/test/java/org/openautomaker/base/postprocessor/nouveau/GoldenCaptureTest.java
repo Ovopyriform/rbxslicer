@@ -23,7 +23,10 @@ import org.openautomaker.base.configuration.fileRepresentation.HeadFile;
 import org.openautomaker.base.configuration.fileRepresentation.PrinterSettingsOverrides;
 import org.openautomaker.base.inject.BaseTestModule;
 import org.openautomaker.base.postprocessor.RoboxiserResult;
+import org.openautomaker.base.printerControl.model.Extruder;
+import org.openautomaker.base.printerControl.model.Printer;
 import org.openautomaker.base.services.camera.CameraTriggerData;
+import org.openautomaker.environment.PrinterType;
 import org.openautomaker.environment.Slicer;
 import org.openautomaker.environment.inject.EnvironmentModule;
 
@@ -31,6 +34,8 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 
 /**
@@ -50,9 +55,12 @@ import javafx.concurrent.Task;
  * <li><b>Rung B — SM valved</b> ({@code RBX01-SM}, {@code printer == null}): full close/open
  * logic runs. Random 16-hex IDs from {@code SystemUtils.generate16DigitID()} land in output as
  * node comments and are normalised to sequential aliases before being written as golden.</li>
+ * <li><b>Rung C — DM valved</b> ({@code RBX01-DM}, mocked {@link Printer} with both extruders
+ * fitted): dual-tool D/E remap, heater scheduler (DM-only path), dual-tool stats. Needs a real
+ * {@link Printer} (unlike A/B) because legacy's constructor dereferences
+ * {@code printer.extrudersProperty()} unconditionally for {@code DUAL_MATERIAL_HEAD} heads —
+ * {@code printer == null} with a DM head is a latent NPE in legacy, not a supported path.</li>
  * </ul>
- * Rung C (DM, dual-tool, needs a mocked {@link org.openautomaker.base.printerControl.model.Printer})
- * is deferred until the milestone that needs it (heater scheduling / final orchestrator).
  */
 @Disabled("Golden capture — run on demand to (re)generate golden files, never in CI")
 class GoldenCaptureTest
@@ -61,7 +69,14 @@ class GoldenCaptureTest
 	// on <SimpleDateFormat("EEE d MMM y HH:mm:ss", Locale.UK)>".
 	private static final Pattern HEADER_TIMESTAMP =
 			Pattern.compile("(?m)^; File post-processed by the CEL Tech Roboxiser on .*$");
-	private static final Pattern HEX_ID = Pattern.compile("[0-9a-fA-F]{16}");
+	// Bug found while capturing rung C: an unanchored {16} match false-positives inside the long
+	// raw-double JSON values in .statistics files (Jackson serializes doubles at full ~16-17
+	// significant-digit precision, unlike the .gcode renderers' fixed 2-5dp formatters) - e.g.
+	// "3.404920512441684" contains a 16-digit run that is entirely valid hex. The lookaround
+	// requires the match to be a *maximal* hex-char run of exactly 16 (not embedded in, or a
+	// slice of, a longer digit run) and not preceded by '.', which real ID usage sites
+	// ("copied node <...", "Elided-...") never are.
+	private static final Pattern HEX_ID = Pattern.compile("(?<![0-9a-fA-F.])[0-9a-fA-F]{16}(?![0-9a-fA-F])");
 
 	// BaseTestModule alone is missing a LocaleProvider binding (needed transitively by I18N ->
 	// PrintProfileSettingsContainer -> Cura4ConfigWriter, all pulled in by BaseModule.configure()
@@ -87,7 +102,7 @@ class GoldenCaptureTest
 
 		for (String fixture : FIXTURES)
 		{
-			capture(fixture, head, "Normal", "A_valveless");
+			capture(fixture, head, "Normal", "A_valveless", null);
 		}
 	}
 
@@ -100,11 +115,52 @@ class GoldenCaptureTest
 
 		for (String fixture : FIXTURES)
 		{
-			capture(fixture, head, "Normal", "B_sm_valved");
+			capture(fixture, head, "Normal", "B_sm_valved", null);
 		}
 	}
 
-	private void capture(String fixtureName, HeadFile head, String profileName, String rungDir) throws Exception
+	@Test
+	void captureRungC_dmValved() throws Exception
+	{
+		HeadContainer headContainer = injector.getInstance(HeadContainer.class);
+		HeadFile head = headContainer.getHeadByID("RBX01-DM");
+		assertNotNull(head, "RBX01-DM head must exist in the test environment");
+
+		Printer printer = buildMockedDmPrinter();
+
+		for (String fixture : FIXTURES)
+		{
+			capture(fixture, head, "Normal", "C_dm_valved", printer);
+		}
+	}
+
+	/**
+	 * A mocked {@link Printer} with both extruders fitted and the default printer's own
+	 * print-volume bounds (fetched from {@code PrinterContainer}, not invented) — the minimum
+	 * legacy {@code PostProcessor} needs for the DM/dual-tool path: {@code extrudersProperty()}
+	 * (mode derivation), {@code printerConfigurationProperty()} (parser bounds validation), and
+	 * {@code findPrinterType()} (resolved but, per the rbxslicer-postprocessor port, never
+	 * actually read downstream of that resolution).
+	 */
+	private Printer buildMockedDmPrinter()
+	{
+		var printerContainer = injector.getInstance(org.openautomaker.base.configuration.datafileaccessors.PrinterContainer.class);
+		var printerDef = printerContainer.getPrinterByID(
+				org.openautomaker.base.configuration.datafileaccessors.PrinterContainer.defaultPrinterID);
+
+		Extruder extruderE = new Extruder("E");
+		extruderE.isFittedProperty().set(true);
+		Extruder extruderD = new Extruder("D");
+		extruderD.isFittedProperty().set(true);
+
+		Printer printer = mock(Printer.class);
+		when(printer.extrudersProperty()).thenReturn(FXCollections.observableArrayList(extruderE, extruderD));
+		when(printer.printerConfigurationProperty()).thenReturn(new SimpleObjectProperty<>(printerDef));
+		when(printer.findPrinterType()).thenReturn(PrinterType.ROBOX_DUAL);
+		return printer;
+	}
+
+	private void capture(String fixtureName, HeadFile head, String profileName, String rungDir, Printer printer) throws Exception
 	{
 		RoboxProfileSettingsContainer profiles = injector.getInstance(RoboxProfileSettingsContainer.class);
 		RoboxProfile profile = profiles.getRoboxProfileWithName(profileName, Slicer.CURA_4, head.typeCode)
@@ -142,7 +198,7 @@ class GoldenCaptureTest
 				"GOLDEN-" + fixtureName,
 				"golden-" + fixtureName,
 				List.of(true, false),
-				null, // printer — the real "no printer connected" headless path
+				printer, // null for A/B (real "no printer connected" headless path); mocked for C
 				input,
 				output,
 				head,
@@ -217,7 +273,9 @@ class GoldenCaptureTest
 
 	/**
 	 * Dumps enough of the resolved settings that a module which cannot see {@code openautomaker-*}
-	 * can reconstruct the run: the 13 settings values, head fields, and the enabled feature set.
+	 * can reconstruct the run: all 13 {@code PostProcessorSettings} values (not just the 4 that
+	 * happened to be needed when this was first written - a real gap, closed here), head fields,
+	 * and the enabled feature set.
 	 */
 	private static void writeManifest(
 			Path manifestFile, HeadFile head, RoboxProfile profile, PostProcessorFeatureSet featureSet)
@@ -231,8 +289,17 @@ class GoldenCaptureTest
 		json.append("  \"profileName\": \"").append(profile.getName()).append("\",\n");
 		json.append("  \"numberOfPerimeters\": ").append(profile.getSpecificIntSetting("numberOfPerimeters")).append(",\n");
 		json.append("  \"perimeterExtrusionWidth_mm\": ").append(profile.getSpecificFloatSetting("perimeterExtrusionWidth_mm")).append(",\n");
+		json.append("  \"firstLayerNozzle\": ").append(profile.getSpecificIntSetting("firstLayerNozzle")).append(",\n");
+		json.append("  \"fillNozzle\": ").append(profile.getSpecificIntSetting("fillNozzle")).append(",\n");
+		json.append("  \"perimeterNozzle\": ").append(profile.getSpecificIntSetting("perimeterNozzle")).append(",\n");
+		json.append("  \"supportNozzle\": ").append(profile.getSpecificIntSetting("supportNozzle")).append(",\n");
+		json.append("  \"supportInterfaceNozzle\": ").append(profile.getSpecificIntSetting("supportInterfaceNozzle")).append(",\n");
+		json.append("  \"infill_before_walls\": ").append(profile.getSpecificBooleanSettingWithDefault("infill_before_walls", false)).append(",\n");
+		json.append("  \"support_after_model\": ").append(profile.getSpecificBooleanSettingWithDefault("support_after_model", false)).append(",\n");
 		json.append("  \"layerHeight_mm\": ").append(profile.getSpecificFloatSetting("layerHeight_mm")).append(",\n");
 		json.append("  \"maxClosesBeforeNozzleReselect\": ").append(profile.getSpecificIntSetting("maxClosesBeforeNozzleReselect")).append(",\n");
+		json.append("  \"infillLayerThickness\": \"").append(profile.getSpecificSettingAsStringWithDefault("infillLayerThickness", "")).append("\",\n");
+		json.append("  \"fillExtrusionWidth_mm\": \"").append(profile.getSpecificSettingAsStringWithDefault("fillExtrusionWidth_mm", "")).append("\",\n");
 		json.append("  \"nozzles\": [\n");
 		for (int i = 0; i < profile.getNozzleParameters().size(); i++)
 		{

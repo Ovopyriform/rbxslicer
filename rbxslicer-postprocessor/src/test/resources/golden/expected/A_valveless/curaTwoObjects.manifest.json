@@ -5,8 +5,17 @@
   "profileName": "Normal",
   "numberOfPerimeters": 2,
   "perimeterExtrusionWidth_mm": 0.4,
+  "firstLayerNozzle": 0,
+  "fillNozzle": 0,
+  "perimeterNozzle": 0,
+  "supportNozzle": 0,
+  "supportInterfaceNozzle": 0,
+  "infill_before_walls": false,
+  "support_after_model": false,
   "layerHeight_mm": 0.2,
   "maxClosesBeforeNozzleReselect": 10,
+  "infillLayerThickness": "1",
+  "fillExtrusionWidth_mm": "0.5",
   "nozzles": [
     {"ejectionVolumeMm3": 24.6, "partialBMinimum": 0.5}
   ],

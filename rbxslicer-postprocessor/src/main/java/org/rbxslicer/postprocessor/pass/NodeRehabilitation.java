@@ -176,10 +176,16 @@ public class NodeRehabilitation
 	 * sections a close may draw from, and (for valve-less heads) substitute a plain retract of
 	 * exactly the ejection volume.
 	 *
-	 * <p><b>Ledger B-05, fixed here:</b> legacy resets {@code sectionNodes} by copying it into a
-	 * new list of the <em>same contents</em> after each retract, rather than clearing it — so
-	 * candidate sections accumulate without bound across every retract within one tool-select.
-	 * Fixed by clearing the list instead.
+	 * <p><b>Ledger B-05, KEPT (reverted from an earlier FIXED attempt):</b> legacy resets
+	 * {@code sectionNodes} by copying it into a new list of the <em>same contents</em> after each
+	 * retract, rather than clearing it — so candidate sections accumulate without bound across
+	 * every retract within one tool-select. An earlier pass "fixed" this by clearing instead, on
+	 * the theory that unbounded accumulation was a pure bug with no output effect. It is not
+	 * output-invisible: running the M5 golden-rung-C pipeline with the clearing version crashes
+	 * in {@code CloseLogic.replaceOpenNozzleWithPartialOpen} ({@code List.get(-1)} on an empty
+	 * {@code InScopeEvents}) for a retract whose own since-last-retract section list is empty —
+	 * legacy's accumulation quirk is exactly what keeps that list non-empty in every real case.
+	 * Kept bug-compatible per decision 5; see {@code PORTING_LEDGER.md} row B-05.
 	 */
 	public void calculatePerRetractExtrusionAndNode(LayerNode layerNode)
 	{
@@ -228,9 +234,14 @@ public class NodeRehabilitation
 					retractNode.getExtrusion().setE(-nozzleInUse.getNozzleSettings().ejectionVolumeMm3());
 				}
 
-				// B-05 fix: clear, don't copy-forward — candidate sections must not accumulate
-				// across retracts within the same tool-select.
-				sectionNodes = new ArrayList<>();
+				// B-05, reverted to KEPT: an earlier pass "fixed" this to clear sectionNodes
+				// instead of copy-forward, believing unbounded accumulation across retracts was a
+				// pure bug. It isn't output-invisible - golden rung C's pipeline run crashes
+				// downstream in CloseLogic.replaceOpenNozzleWithPartialOpen (empty inScopeEvents,
+				// List.get(-1)) once a retract's own since-last-retract section list is allowed to
+				// be empty. Legacy's accumulation quirk is what keeps that list non-empty in
+				// practice. Kept bug-compatible per decision 5 - see PORTING_LEDGER.md.
+				sectionNodes = new ArrayList<>(sectionNodes);
 				extrusionInRetract = 0;
 
 				if (lastExtrusionNode != null)

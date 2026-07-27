@@ -138,7 +138,7 @@ class NodeRehabilitationTest
 	}
 
 	@Test
-	void calculatePerRetractExtrusionAndNode_bugFixB05_sectionsDoNotAccumulateAcrossRetracts()
+	void calculatePerRetractExtrusionAndNode_bugB05Kept_sectionsAccumulateAcrossRetracts()
 	{
 		LayerNode layer = new LayerNode(0);
 		ToolSelectNode toolSelect = new ToolSelectNode();
@@ -164,9 +164,12 @@ class NodeRehabilitationTest
 		new NodeRehabilitation(new PostProcessorFeatureSet(), nozzles)
 				.calculatePerRetractExtrusionAndNode(layer);
 
-		// Fixed behaviour: retract2 only sees section2, not [section1, section2].
+		// Ledger B-05, kept bug-compatible: retract2 accumulates section1 AND section2, not just
+		// section2 - legacy copies sectionNodes forward rather than clearing it per retract, and
+		// this accumulation is load-bearing (see CloseLogic's crash-without-it, in this class's
+		// javadoc and PORTING_LEDGER.md row B-05).
 		assertThat(retract1.getSectionsToConsider()).containsExactly(section1);
-		assertThat(retract2.getSectionsToConsider()).containsExactly(section2);
+		assertThat(retract2.getSectionsToConsider()).containsExactly(section1, section2);
 	}
 
 	@Test
