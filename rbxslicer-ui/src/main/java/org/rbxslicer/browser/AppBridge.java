@@ -38,6 +38,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private final Frame ownerFrame;
+	@SuppressWarnings("unused")
 	private final BrowserPanel browserPanel;
 
 	/** Set once {@link org.rbxslicer.shell.MainWindow} builds the menu bar (Rule M-3). */
