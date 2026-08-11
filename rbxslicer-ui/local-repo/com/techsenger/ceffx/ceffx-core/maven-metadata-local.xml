@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>com.techsenger.ceffx</groupId>
+  <artifactId>ceffx-core</artifactId>
+  <versioning>
+    <versions>
+      <version>1.0.0-SNAPSHOT</version>
+    </versions>
+    <lastUpdated>20260625162042</lastUpdated>
+  </versioning>
+</metadata>

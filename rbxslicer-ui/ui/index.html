@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rbxslicer</title>
+  <!--
+    Design tokens applied globally before any component renders.
+    Custom properties penetrate Shadow DOM — the correct theming mechanism (Rule L-4).
+  -->
+  <link rel="stylesheet" href="./src/app-theme.css" />
+</head>
+<!--
+  `dir` is set to ltr by default. If the Java side detects an RTL locale it
+  passes `?locale=...` as a query param and app-root.js updates `document.dir`
+  on connectedCallback (Rule I-4).
+-->
+<body>
+  <app-root></app-root>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,860 @@
+# Swing + JCEF + Lit.js Desktop UI Architecture
+
+**Version:** 1.0  
+**Status:** Reference
+
+**History:** Originally written for a JavaFX shell embedding CEF via CEFFX (a JavaFX-native binding).
+That combination was a dead end — a locally-built SNAPSHOT with no upstream release cadence — so the
+shell moved to Swing/AWT with stock JCEF (`org.cef.*`/`me.friwi:jcefmaven`), the same shape IntelliJ
+uses. This document reflects that Swing/AWT + JCEF architecture throughout.
+
+---
+
+## 1. Overview
+
+This document defines the architecture and development rules for building desktop applications using a Swing/AWT shell with an embedded Chromium browser pane (JCEF) rendering a Lit.js UI. It captures the rationale for each layer and provides binding rules for teams building on this stack.
+
+### 1.1 Core Principle
+
+The OS shell and native integration are the responsibility of Java. The user interface is the responsibility of the web layer. The bridge between them is narrow, explicit, and JSON-based. No layer should reach into another layer's domain.
+
+---
+
+## 2. Architecture Overview
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│                        Swing/AWT Shell                         │
+│                                                                │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ Native JMenuBar                                          │  │
+│  │ macOS screen menu / Windows & Linux window menu          │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│                                                                │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ JFrame (window chrome, resize, title)                    │  │
+│  │                                                          │  │
+│  │  ┌────────────────────────────────────────────────────┐  │  │
+│  │  │            JCEF Browser Panel (windowed)            │ │  │
+│  │  │                                                    │  │  │
+│  │  │  ┌──────────────────────────────────────────────┐  │  │  │
+│  │  │  │               Lit.js Application              │ │  │  │
+│  │  │  │                                              │  │  │  │
+│  │  │  │ Web Components (Shadow DOM)                  │  │  │  │
+│  │  │  │ CSS Grid / Flexbox layouts                   │  │  │  │
+│  │  │  │ State management (signals/                   │  │  │  │
+│  │  │  │ reactive controllers)                        │  │  │  │
+│  │  │  └──────────────────────────────────────────────┘  │  │  │
+│  │  │                                                    │  │  │
+│  │  └────────────────────────────────────────────────────┘  │  │
+│  │                                                          │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│                                                                │
+│ System Tray (java.awt.SystemTray + TrayIcon)                   │
+│ File Dialogs (java.awt.FileDialog, native)                     │
+│ OS Notifications                                               │
+└────────────────────────────────────────────────────────────────┘
+```
+
+### 2.1 Layer Responsibilities
+
+| Layer | Owns | Does Not Own |
+|---|---|---|
+| Swing/AWT Shell | Window chrome, native menus, file dialogs, system tray, OS notifications, keyboard shortcuts (global), drag-drop from OS, auto-update | Any UI layout or visual design |
+| JCEF Bridge | Message routing between Java and JS, thread marshalling, OSR vs windowed mode decision | Business logic, UI state |
+| Lit.js UI | All visual layout, component rendering, animations, in-app state, in-app routing | OS integration, file I/O, native dialogs |
+| Java Backend | Business logic, data access, background processing, persistence | UI concerns |
+
+---
+
+## 3. Technology Stack
+
+### 3.1 Java Layer
+
+| Component | Technology | Notes |
+|---|---|---|
+| Window management | Swing `JFrame` | Single primary frame |
+| Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS |
+| File dialogs | `java.awt.FileDialog` | Native OS file panel |
+| System tray | `java.awt.SystemTray` + `TrayIcon` | Absent on some Linux desktops (GNOME 3.26+ without a shell extension); guard on `SystemTray.isSupported()` |
+| Embedded browser | JCEF (Java Chromium Embedded Framework) | Windowed mode (see Section 5) |
+| JS bridge | JCEF CefMessageRouter | Named handler pattern |
+| Threading | `SwingUtilities.invokeLater()` for the EDT | `ExecutorService` for background work |
+| Build | Maven or Gradle | JCEF via `me.friwi:jcefmaven` (framework install + native-load + `CefApp` init) |
+
+### 3.2 Frontend Layer
+
+| Component | Technology | Notes |
+|---|---|---|
+| UI framework | Lit 3.x | Web Components, Shadow DOM |
+| Language | JavaScript (ES2020+, modules) | JSDoc annotations for editor type hints |
+| Build tool | Vite | Fast HMR for development |
+| CSS | CSS custom properties + Shadow DOM encapsulation | No CSS-in-JS |
+| State management | Lit Reactive Controllers or @lit-labs/context | No external state library required |
+| Component library | Custom (no third-party component library) | Design system owned by the project |
+
+---
+
+## 4. Project Structure
+
+```
+project-root/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/app/
+│       │       ├── App.java                 # Swing/AWT entry point; CefAppBuilder.build() before any window
+│       │       ├── shell/
+│       │       │   ├── MainWindow.java      # JFrame setup, layout, menu
+│       │       │   ├── MenuBarFactory.java  # Native menu construction
+│       │       │   ├── TrayManager.java     # System tray
+│       │       │   └── WindowStateStore.java # Persist/restore geometry
+│       │       ├── browser/
+│       │       │   ├── BrowserPanel.java    # JCEF client/browser creation, handlers, JPanel embedding
+│       │       │   ├── AppBridge.java       # CefMessageRouter handlers
+│       │       │   ├── BridgeContract.java  # Command names, version, payload records
+│       │       │   └── ClasspathResourceHandler.java # app:// resource handler (classpath-backed)
+│       │       ├── settings/
+│       │       │   └── SettingsStore.java   # Preferences, OS-appropriate dirs, migration
+│       │       ├── i18n/
+│       │       │   └── Messages.java        # ResourceBundle access
+│       │       └── service/
+│       │           └── ...                  # Business logic, data access
+│       └── resources/
+│           ├── ui/                          # Production Vite build output (embedded in JAR)
+│           │   ├── index.html
+│           │   ├── assets/
+│           │   └── ...
+│           └── i18n/                         # Java-side ResourceBundles
+│               └── messages_*.properties
+└── ui/                                      # Frontend source (separate workspace)
+    ├── src/
+    │   ├── components/
+    │   │   ├── app-root.js              # Top-level component
+    │   │   └── ...
+    │   ├── bridge/
+    │   │   ├── java-bridge.js           # All Java bridge calls encapsulated here
+    │   │   └── bridge-contract.js       # Command/payload definitions + BRIDGE_VERSION
+    │   ├── state/
+    │   │   └── app-state.js             # Shared reactive state
+    │   ├── locales/                     # @lit/localize message catalogues
+    │   └── main.js
+    ├── test/                            # web-test-runner component + bridge-mock tests
+    ├── index.html
+    ├── vite.config.js
+    └── jsconfig.json
+```
+
+---
+
+## 5. JCEF Configuration Rules
+
+### Rule J-1: Windowed Mode is the Default
+
+Use JCEF in **windowed mode** (`CefClient.createBrowser(url, false, false)`), not OSR (off-screen rendering, the third arg `true`). Windowed mode is simpler, has lower CPU cost, and handles GPU acceleration correctly — the browser owns a real native surface (`CefBrowserWr`), retrieved via `browser.getUIComponent()` and embedded directly into a Swing container. Windowed mode does mean mixing a heavyweight native surface with lightweight Swing components, which has one consequence worth calling out immediately: `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` must be set (in `App.main`, before any menu/dialog is shown) or menus and dialogs will render *behind* the browser surface instead of over it. Only use OSR if you have a specific requirement to apply pixel-level effects to the browser surface before compositing.
+
+### Rule J-2: Single Browser Instance
+
+Create one `CefBrowser` instance for the lifetime of the application. Do not create and destroy browser instances for navigation. Use JS-side routing (hash or history API) to change views.
+
+### Rule J-3: Initialise JCEF Before Building the Shell
+
+```java
+// In App.main, before any Swing/AWT window is created
+CefApp cefApp = new CefAppBuilder().build(); // install → native-load → startup → getInstance, in order
+CefClient client = cefApp.createClient();
+CefBrowser browser = client.createBrowser("about:blank", false, false);
+```
+
+### Rule J-4: Load UI via a Custom Scheme Handler, Not file:// in a JAR
+
+**Do not** load UI assets with a `file://` URL pointing inside the JAR. JCEF cannot reliably read resources nested in a JAR through `file://` (the `jar:file://...` form is not a navigable origin for Chromium, and a plain `file://` path does not exist on disk for an embedded resource). This is a correctness issue, not a preference — validate it on day one.
+
+Instead, register a **custom scheme** (e.g. `app://`) backed by a `CefResourceHandler` that streams resources from the classpath. This gives a stable, secure origin and works identically whether assets are on disk or in the JAR.
+
+```java
+// 1. Register the scheme as standard + secure, before CefApp init, via the app handler
+//    passed to CefAppBuilder (App.java):
+builder.setAppHandler(new MavenCefAppHandlerAdapter() {
+    @Override
+    public void onRegisterCustomSchemes(CefSchemeRegistrar registrar) {
+        registrar.addCustomScheme("app", true, false, false, true, true, false, true);
+    }
+});
+
+// 2. Serve app:// requests from a resource handler, wired into the client's request
+//    handler (BrowserPanel):
+client.addRequestHandler(new CefRequestHandlerAdapter() {
+    @Override
+    public CefResourceRequestHandler getResourceRequestHandler(CefBrowser browser,
+        CefFrame frame, CefRequest request, boolean isNavigation, boolean isDownload,
+        String requestInitiator, BoolRef disableDefaultHandling) {
+        if (!request.getURL().startsWith("app://"))
+            return null;
+        return new CefResourceRequestHandlerAdapter() {
+            @Override
+            public CefResourceHandler getResourceHandler(CefBrowser browser,
+                CefFrame frame, CefRequest request) {
+                return new ClasspathResourceHandler("/ui", request.getURL());
+            }
+        };
+    }
+});
+
+// ClasspathResourceHandler:
+//  - maps app://ui/index.html  -> classpath:/ui/index.html
+//  - sets a bare MIME type from the file extension — see the gotcha below
+//  - streams the resource bytes from getResourceAsStream
+//  - returns 404 for missing resources
+```
+
+**Gotcha, confirmed by running the app:** `CefResponse.setMimeType()` must be given a *bare* media type (`"text/html"`), not one with a charset parameter (`"text/html; charset=utf-8"`). With the charset suffix, stock JCEF/Chromium silently never issues the subresource requests for a document served that way — the page renders as unparsed literal markup instead of executing its `<script>` tags, with no error logged anywhere. Rely on the document's own `<meta charset>` tag instead.
+
+Load the app from the custom scheme in production:
+
+```java
+String prodUrl = "app://ui/index.html";
+String devUrl  = System.getProperty("dev.ui.url", null);
+String loadUrl = devUrl != null ? devUrl : prodUrl;
+CefBrowser browser = client.createBrowser(loadUrl, false, false);
+```
+
+Pass `-Ddev.ui.url=http://localhost:5173` during development for HMR.
+
+A single fixed origin (`app://ui/`) also makes the navigation allowlist in Rule S-1 and any future Content-Security-Policy straightforward to express.
+
+### Rule J-5: Shut Down JCEF Cleanly
+
+Tear down on the frame's close event, not on a raw process-kill signal — `WindowListener.windowClosing` is the single path both the window's close box and a menu Quit item should funnel through (menu Quit synthesizes the same `WINDOW_CLOSING` event rather than calling teardown directly, so there is exactly one close path to reason about):
+
+```java
+frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+frame.addWindowListener(new WindowAdapter() {
+    @Override
+    public void windowClosing(WindowEvent e) {
+        browser.close(true);
+        client.dispose();
+        cefApp.dispose();
+        System.exit(0);
+    }
+});
+```
+
+### Rule J-6: Recover from Render Process Crashes
+
+Chromium runs the renderer as a separate subprocess that can crash independently of the JVM. When it does, the pane goes blank but the JVM keeps running, so the app looks dead while appearing healthy. Always install a handler that detects the crash, logs it, and reloads.
+
+```java
+client.addRequestHandler(new CefRequestHandlerAdapter() {
+    @Override
+    public void onRenderProcessTerminated(CefBrowser browser,
+        TerminationStatus status, int errorCode, String errorDescription) {
+        log.error("Render process terminated: {}", status);
+        // JCEF callback threads are safe to call browser.reload() from directly —
+        // no EDT marshalling needed here (contrast Rule T-2, which is about touching
+        // Swing/AWT components, not CefBrowser calls).
+        browser.reload();
+    }
+});
+```
+
+Add a reload-loop guard: if the renderer crashes repeatedly within a short window, stop auto-reloading and surface a recoverable error state rather than spinning.
+
+### Rule J-7: Route JS Console Output into Java Logging
+
+JS `console.*`, native JCEF logs, and Java logs are three separate streams. In production you want one. Capture browser console messages and forward them to the Java logger so issues are diagnosable from a single log.
+
+```java
+client.addDisplayHandler(new CefDisplayHandlerAdapter() {
+    @Override
+    public boolean onConsoleMessage(CefBrowser browser, CefSettings.LogSeverity level,
+                                    String message, String source, int line) {
+        log.atLevel(mapSeverity(level)).log("[ui] {} ({}:{})", message, source, line);
+        return false; // also allow default handling in dev
+    }
+});
+```
+
+### Rule J-8: Suppress the Default Context Menu in Production
+
+Chromium's default right-click menu (Reload, Back, Inspect Element) will appear unless suppressed. Clear it in production; optionally allow it in dev.
+
+```java
+client.addContextMenuHandler(new CefContextMenuHandlerAdapter() {
+    @Override
+    public void onBeforeContextMenu(CefBrowser browser, CefFrame frame,
+                                    CefContextMenuParams params, CefMenuModel model) {
+        if (!isDev) model.clear();
+    }
+});
+```
+
+Any application context menus should be implemented in the Lit UI, not via Chromium's menu.
+
+### Rule J-9: Show a Loading State Until the Browser is Ready
+
+JCEF initialisation and first paint take from hundreds of milliseconds to a few seconds. Show a loading overlay, and remove it only when the first load completes. Detect readiness via `onLoadEnd`.
+
+```java
+client.addLoadHandler(new CefLoadHandlerAdapter() {
+    @Override
+    public void onLoadEnd(CefBrowser browser, CefFrame frame, int httpStatusCode) {
+        if (frame.isMain()) {
+            SwingUtilities.invokeLater(loadingOverlay::hideOverlay);
+        }
+    }
+});
+```
+
+The overlay itself must be a **heavyweight** window (`JWindow`), not a lightweight component layered in the same container as the browser panel — same reasoning as Rule J-1's popup gotcha: a lightweight overlay paints *behind* the heavyweight windowed browser surface instead of over it. Give it a timeout fallback so a load that never completes doesn't strand it on screen forever.
+
+---
+
+## 6. Java–JavaScript Bridge Rules
+
+### Rule B-1: All Bridge Calls Are Async
+
+The bridge is always asynchronous. JavaScript calls return a Promise. Java resolves or rejects it. Never block either thread waiting for the other.
+
+### Rule B-2: Use a Single Named Router
+
+Register one `CefMessageRouter` with the function name `javaCall`:
+
+```java
+CefMessageRouterConfig config = new CefMessageRouterConfig();
+config.jsQueryFunction = "javaCall";
+config.jsCancelFunction = "javaCallCancel";
+CefMessageRouter router = CefMessageRouter.create(config);
+client.addMessageRouter(router);
+router.addHandler(new AppBridge(this), true);
+```
+
+### Rule B-3: Route by Command Name
+
+All messages are JSON with a `command` field. The handler dispatches by command:
+
+```java
+// AppBridge.java
+public boolean onQuery(CefBrowser browser, CefFrame frame, long queryId,
+                       String request, boolean persistent,
+                       CefQueryCallback callback) {
+    try {
+        JsonObject msg = JsonParser.parseString(request).getAsJsonObject();
+        String command = msg.get("command").getAsString();
+        switch (command) {
+            case "openFile"      -> handleOpenFile(msg, callback);
+            case "saveData"      -> handleSaveData(msg, callback);
+            case "getAppState"   -> handleGetAppState(msg, callback);
+            default              -> callback.failure(404, "Unknown command: " + command);
+        }
+    } catch (Exception e) {
+        callback.failure(500, e.getMessage());
+    }
+    return true;
+}
+```
+
+### Rule B-4: Always Marshal to the EDT for UI Operations
+
+```java
+private void handleOpenFile(JsonObject msg, CefQueryCallback callback) {
+    SwingUtilities.invokeLater(() -> {
+        FileDialog dialog = new FileDialog(ownerFrame, "Open file", FileDialog.LOAD);
+        dialog.setVisible(true);
+        String fileName = dialog.getFile();
+        if (fileName != null) {
+            File file = new File(dialog.getDirectory(), fileName);
+            callback.success(gson.toJson(Map.of("path", file.getAbsolutePath())));
+        } else {
+            callback.failure(0, "cancelled");
+        }
+    });
+}
+```
+
+### Rule B-5: Encapsulate the Bridge on the JS Side
+
+All bridge calls in the UI must go through a single `java-bridge.js` module. No component calls `window.javaCall` directly.
+
+```javascript
+// bridge/java-bridge.js
+
+/**
+ * @param {string} command
+ * @param {object} [payload]
+ * @returns {Promise<any>}
+ */
+function call(command, payload) {
+  return new Promise((resolve, reject) => {
+    window.javaCall({
+      request: JSON.stringify({ command, ...payload }),
+      onSuccess: (response) => resolve(JSON.parse(response)),
+      onFailure: (_code, msg) => reject(new Error(msg)),
+    });
+  });
+}
+
+export const bridge = {
+  openFile: () => call('openFile'),
+  saveData: (data) => call('saveData', { data }),
+  getAppState: () => call('getAppState'),
+};
+```
+
+### Rule B-6: Java Pushes State Changes via executeJavaScript
+
+When Java-side events (background jobs, data changes) need to update the UI, Java pushes to JS, not the other way around:
+
+```java
+// Call from any thread — marshals correctly
+public void pushStateUpdate(String stateJson) {
+    browser.executeJavaScript(
+        "window.__appBridge.onStateUpdate(" + stateJson + ")",
+        browser.getURL(), 0
+    );
+}
+```
+
+On the JS side, expose a stable receiver on `window.__appBridge`:
+
+```javascript
+// In app-root.js connectedCallback
+window.__appBridge = {
+  onStateUpdate: (state) => {
+    appState.update(state);
+  }
+};
+```
+
+### Rule B-7: Define the Bridge Contract Once and Version It
+
+The `onQuery` switch and the JavaScript `bridge` object are two hand-maintained halves of the same contract. They drift: JS calls a command Java no longer handles, or a payload shape changes on one side only. Manage this deliberately.
+
+- **Single source of contract.** Maintain the command names, payload shapes, and response shapes in one place. At minimum, keep a paired `BridgeCommands.java` (records/enums) and `bridge-contract.js` (exported constants + JSDoc typedefs) reviewed together in the same change. Better: generate one from the other, or both from a shared schema (e.g. a small JSON Schema or a `.proto`-style definition).
+- **Version handshake on startup.** The UI sends its contract version as its first bridge call; Java compares against its own. On mismatch, fail loudly with a clear diagnostic rather than letting individual commands fail mysteriously later.
+
+```javascript
+// First call the UI makes after the bridge is available
+const { ok, javaVersion } = await bridge.handshake(BRIDGE_VERSION);
+if (!ok) showFatalError(`Bridge version mismatch: ui=${BRIDGE_VERSION}, java=${javaVersion}`);
+```
+
+```java
+case "handshake" -> {
+    int uiVersion = msg.get("version").getAsInt();
+    boolean ok = uiVersion == BridgeContract.VERSION;
+    callback.success(gson.toJson(Map.of("ok", ok, "javaVersion", BridgeContract.VERSION)));
+}
+```
+
+- **Unknown commands always fail closed.** Already required by Rule S-3; the handshake makes drift visible at startup instead of at the moment a feature is used.
+
+---
+
+## 7. Lit.js Rules
+
+### Rule L-1: Every Component Uses Shadow DOM
+
+All Lit components use the default `ShadowRoot`. Do not opt out with `createRenderRoot() { return this; }`. Shadow DOM is the style encapsulation boundary — honour it.
+
+### Rule L-2: Declare Bridge-Settable Data in static properties
+
+Data that Java may set directly on a component element must be declared in `static properties`:
+
+```javascript
+import { LitElement } from 'lit';
+
+class MyApp extends LitElement {
+  static properties = {
+    appState: { type: Object },
+  };
+
+  constructor() {
+    super();
+    this.appState = defaultState;
+  }
+}
+customElements.define('my-app', MyApp);
+```
+
+Java can then do:
+
+```java
+browser.executeJavaScript(
+    "document.querySelector('my-app').appState = " + stateJson,
+    browser.getURL(), 0
+);
+```
+
+### Rule L-3: Use Internal-Only Reactive State for Component-Private Data
+
+Data that is purely internal to a component is declared as a reactive property with `state: true`, which keeps it out of the element's attribute/property API:
+
+```javascript
+static properties = {
+  isExpanded: { state: true },
+};
+```
+
+### Rule L-4: CSS Custom Properties for Theming
+
+Define all design tokens as CSS custom properties on `:host` or `:root`. Shadow DOM does not block CSS custom properties — they penetrate the boundary and are the correct theming mechanism.
+
+```css
+/* app-theme.css — loaded in index.html */
+:root {
+  --color-primary: #1a73e8;
+  --color-surface: #ffffff;
+  --color-text: #202124;
+  --radius-md: 8px;
+  --spacing-md: 16px;
+  --font-body: 'Inter', sans-serif;
+}
+```
+
+### Rule L-5: No Direct DOM Manipulation
+
+Never use `document.querySelector`, `element.innerHTML`, or imperative DOM APIs inside Lit components. All DOM changes go through Lit's reactive render cycle (reactive properties, `state: true` fields, `requestUpdate()`).
+
+### Rule L-6: Shared State via Reactive Controllers or Context
+
+For state shared across unrelated components, use a Reactive Controller or `@lit-labs/context`. Do not use global variables or `window.*` for app state.
+
+```javascript
+// state/app-state.js
+export class AppStateController {
+  constructor(host) {
+    this.host = host;
+    this._state = defaultState;
+    host.addController(this);
+  }
+
+  get state() { return this._state; }
+
+  update(newState) {
+    this._state = { ...this._state, ...newState };
+    this.host.requestUpdate();
+  }
+
+  hostConnected() {}
+  hostDisconnected() {}
+}
+```
+
+### Rule L-7: Events for Child-to-Parent Communication
+
+Child components never hold references to parent components. Communication upward is via custom DOM events:
+
+```javascript
+// In a child component
+this.dispatchEvent(new CustomEvent('item-selected', {
+  detail: { id: this.itemId },
+  bubbles: true,
+  composed: true  // Required to cross Shadow DOM boundary
+}));
+```
+
+Note `composed: true` is required for events to cross the Shadow DOM boundary.
+
+### Rule L-8: Lazy Load Heavy Components
+
+Use dynamic imports for components that are not in the initial view:
+
+```javascript
+// In router or on demand
+await import('./components/heavy-report-view.js');
+```
+
+---
+
+## 8. Native Menu Integration Rules
+
+### Rule M-1: Menu Actions Call Into JS, Not Into Java Logic Directly
+
+Menu item handlers call the bridge to notify JS, which updates UI state. Business logic is then triggered from JS via bridge calls if needed. This keeps the UI state consistent with what the web layer expects.
+
+```java
+// MenuBarFactory.java
+JMenuItem openItem = new JMenuItem("Open...");
+openItem.addActionListener(e ->
+    bridge.pushMenuAction("file.open")  // pushes to JS
+);
+```
+
+```javascript
+// JS receives and handles
+window.__appBridge.onMenuAction = (action) => {
+  if (action === 'file.open') {
+    bridge.openFile().then(({ path }) => appState.loadFile(path));
+  }
+};
+```
+
+### Rule M-2: Keyboard Accelerators on Menu Items Only
+
+Global keyboard shortcuts are defined only on Swing `JMenuItem` objects using `KeyStroke`. Do not define application-level shortcuts in JS `keydown` event listeners — they are unreliable inside JCEF.
+
+```java
+int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(); // Cmd on macOS, Ctrl elsewhere
+openItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask));
+```
+
+### Rule M-3: Menu State Reflects JS State
+
+When JS state changes something that affects a menu item (e.g., "Save" should be enabled only when there are unsaved changes), JS notifies Java via the bridge:
+
+```javascript
+bridge.call('setMenuState', { 'file.save': hasUnsavedChanges });
+```
+
+```java
+case "setMenuState" -> {
+    boolean saveEnabled = msg.getAsJsonObject("state").get("file.save").getAsBoolean();
+    SwingUtilities.invokeLater(() -> saveMenuItem.setEnabled(saveEnabled));
+}
+```
+
+Keep the built menu items keyed by command id (e.g. `Map<String, JMenuItem>`) so this handler can look one up by the same id the JS layer sends, rather than hardcoding a field reference per command.
+
+---
+
+## 9. Threading Rules
+
+### Rule T-1: Swing/AWT UI Operations on the EDT Only
+
+All Swing/AWT component and frame operations must be called on the Event Dispatch Thread. Use `SwingUtilities.invokeLater()` when calling from JCEF callbacks or background threads.
+
+### Rule T-2: JCEF Callbacks Are Not on the EDT
+
+`CefMessageRouter` `onQuery` callbacks do not arrive on the EDT. Never touch Swing/AWT components directly in an `onQuery` implementation. Always wrap in `SwingUtilities.invokeLater()`.
+
+### Rule T-3: Long-Running Work on Background Threads
+
+Business logic, file I/O, and network calls must run on a background thread (`ExecutorService`). Call back to the EDT only to dispatch results to the UI.
+
+```java
+ExecutorService.submit(() -> {
+    String result = dataService.fetchData();  // background
+    SwingUtilities.invokeLater(() ->
+        bridge.pushStateUpdate(result)  // notifies JS, back on the EDT
+    );
+});
+```
+
+---
+
+## 10. Testing Rules
+
+### Rule TE-1: Lit Components Are Unit-Tested in a Browser Context
+
+Test Lit components with `@web/test-runner` (web-test-runner) running real components in a headless Chromium, not jsdom. Test rendering, property reactivity, and emitted events. jsdom does not implement Shadow DOM and custom elements faithfully enough.
+
+### Rule TE-2: The Bridge Boundary Is Mockable on Both Sides
+
+Rule B-5 (single `java-bridge.js` module) exists partly to make this possible. In UI tests, replace the bridge module with a mock that returns canned responses, so components are tested without a running JVM.
+
+```javascript
+// test setup — provide a fake before importing components,
+// e.g. via an import map / @web/test-runner that maps
+// 'bridge/java-bridge.js' to a stub module:
+export const bridge = {
+  openFile: async () => ({ path: '/tmp/test.dat' }),
+  getAppState: async () => fakeState,
+};
+```
+
+On the Java side, `AppBridge` command handlers take parsed input and a result callback, so they can be tested by invoking them with a fake `CefQueryCallback` that captures `success`/`failure` — no browser required.
+
+### Rule TE-3: One End-to-End Smoke Test Through the Real Stack
+
+Maintain at least one automated test that launches the real Swing + JCEF stack, waits for `onLoadEnd`, drives a round-trip bridge call, and asserts the result. This catches scheme-handler, packaging, and handshake regressions that unit tests on either side miss. Use the remote debugging port (dev only) plus a Chrome DevTools Protocol client, or AssertJ-Swing/FEST-Swing for driving the shell itself.
+
+### Rule TE-4: Contract Tests Guard the Bridge Version
+
+Add a test that fails when the Java `BridgeContract.VERSION` and the JavaScript `BRIDGE_VERSION` diverge without both being updated, and when command names in the two halves do not match. This operationalises Rule B-7.
+
+---
+
+## 11. Localisation Rules
+
+### Rule I-1: One Locale Source of Truth
+
+The Swing/AWT shell (native menus, dialogs, tray) and the Lit UI both display text and must never disagree on language. Define the active locale once, on the Java side, and pass it to the UI at startup (as a query parameter on the load URL, or as the first pushed state). The UI does not independently decide its locale.
+
+### Rule I-2: Translations Live With Their Layer, Keyed Consistently
+
+Menu and dialog strings are resolved from Java `ResourceBundle`s; UI strings are resolved from the UI's own message catalogue (e.g. `@lit/localize`). Use a shared key namespace and, where a string appears in both layers, a shared key, so a translator sees one canonical entry.
+
+### Rule I-3: Locale Changes Propagate Both Ways
+
+When the user changes language in-app, the UI notifies Java via the bridge; Java updates the menus/dialogs and re-pushes the locale so both layers switch together. A restart-free language switch must update both layers or neither.
+
+### Rule I-4: Respect OS Locale and Text Direction by Default
+
+On first run, default to the OS locale (`Locale.getDefault()`). Set the document `dir` attribute for RTL languages; Lit and CSS logical properties handle the rest if the UI is authored with logical (not physical) CSS properties.
+
+---
+
+## 12. Persistence and Settings Rules
+
+### Rule P-1: Java Owns All Persistence
+
+The UI is stateless across restarts. All durable state — window geometry, last-opened documents, user preferences, recent files — is owned and written by Java. The UI requests it via the bridge on startup and sends changes back to be persisted.
+
+### Rule P-2: Separate Window State, Preferences, and Application Data
+
+- **Window geometry** (size, position, maximised, monitor) — persisted by the shell, restored before the frame is shown. Validate against current monitor layout so a window saved on a now-absent monitor is not restored off-screen.
+- **User preferences** (theme, locale, toggles) — small key/values; the Java `Preferences` API or a settings file in the OS-appropriate config directory.
+- **Application data** (documents, larger state) — files in the OS-appropriate data directory, not mixed with preferences.
+
+### Rule P-3: Use OS-Appropriate Directories
+
+Write to platform conventions, not the install directory or home root: `%APPDATA%`/`%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `$XDG_CONFIG_HOME` / `$XDG_DATA_HOME` (with `~/.config`, `~/.local/share` fallbacks) on Linux.
+
+### Rule P-4: Persistence Is Versioned and Migratable
+
+Stamp a schema version into persisted settings/data. On load, migrate older versions forward. Never let a newer build silently corrupt or discard an older profile.
+
+---
+
+## 13. Display Scaling and Accessibility Rules
+
+### Rule A-1: Verify Consistent Scaling Across Shell and Pane
+
+Swing chrome and the JCEF pane can scale inconsistently on Windows and on mixed-DPI multi-monitor setups. Test on at least one HiDPI display and one mixed-DPI dual-monitor arrangement. Confirm JCEF reports the correct device scale factor and that dragging the window between monitors of different scale rescales the pane correctly.
+
+### Rule A-2: Author the UI in Scalable Units
+
+The Lit UI uses relative/logical CSS units (`rem`, `%`, `fr`, viewport units) rather than fixed pixels for layout, so OS scaling and user zoom behave predictably. Avoid hard-coded pixel dimensions for containers.
+
+### Rule A-3: State an Accessibility Position Explicitly
+
+Decide and document the target: at minimum, keyboard navigability and screen-reader support for primary workflows. Chromium exposes an accessibility tree, but it must be enabled and bridged to the OS accessibility APIs, and JCEF has known quirks here — validate with the actual OS screen reader (Narrator, VoiceOver, Orca) rather than assuming web ARIA alone suffices inside the embedded pane.
+
+### Rule A-4: Author Components Accessibly
+
+Lit components use semantic HTML, correct ARIA roles/states, visible focus indicators, and a managed focus order. Because Shadow DOM affects how assistive tech and focus traverse the tree, test focus movement across component boundaries, not just within a component.
+
+---
+
+## 14. Build and Deployment Rules
+
+### Rule D-1: Frontend Build Output is Embedded in the JAR
+
+The Vite production build output is placed in `src/main/resources/ui/`. The Maven/Gradle build runs `vite build` as a pre-compile step and includes the output in the JAR.
+
+```xml
+<!-- Maven: exec-maven-plugin runs vite build before compile -->
+<execution>
+  <id>build-ui</id>
+  <phase>generate-resources</phase>
+  <goals><goal>exec</goal></goals>
+  <configuration>
+    <workingDirectory>${project.basedir}/ui</workingDirectory>
+    <executable>npm</executable>
+    <arguments><argument>run</argument><argument>build</argument></arguments>
+  </configuration>
+</execution>
+```
+
+### Rule D-2: Development Mode Uses Vite Dev Server
+
+During development, JCEF loads from the Vite dev server (`http://localhost:5173`) to get Hot Module Replacement. Enabled via the `-Ddev.ui.url` system property. Production builds always load from the JAR.
+
+### Rule D-3: Single Deployable JAR with Bundled JCEF Natives
+
+Use `jcefmaven` which handles downloading and bundling JCEF natives per platform. The final distribution is a single JAR or a launcher + JAR, not a separate Chromium installation.
+
+### Rule D-4: Vite Base Path Must Match the Asset Origin
+
+Set `base: './'` in `vite.config.js` so all asset paths are relative. Absolute paths break when assets are served from the `app://ui/` custom scheme (Rule J-4).
+
+```javascript
+// vite.config.js
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  base: './',
+  build: {
+    outDir: '../src/main/resources/ui',
+    emptyOutDir: true,
+  }
+});
+```
+
+---
+
+## 15. Security Rules
+
+### Rule S-1: Disable Remote Content by Default
+
+JCEF should not load arbitrary external URLs. Restrict the browser to local content and known internal origins. Intercept navigation requests:
+
+```java
+client.addRequestHandler(new CefRequestHandlerAdapter() {
+    @Override
+    public boolean onBeforeBrowse(CefBrowser browser, CefFrame frame,
+                                   CefRequest request, boolean isRedirect) {
+        String url = request.getURL();
+        boolean isAllowed = url.startsWith("file://") ||
+                            url.startsWith("http://localhost");
+        return !isAllowed; // return true to CANCEL the navigation
+    }
+});
+```
+
+### Rule S-2: Sanitise All Data Passed to executeJavaScript
+
+Never interpolate raw user input or file content directly into an `executeJavaScript` string. Always serialise via a JSON library:
+
+```java
+// WRONG
+browser.executeJavaScript("setTitle('" + userInput + "')", ...);
+
+// CORRECT
+String json = gson.toJson(userInput);
+browser.executeJavaScript("setTitle(" + json + ")", ...);
+```
+
+### Rule S-3: Bridge Commands Are an Allowlist
+
+The `onQuery` handler must reject any unrecognised command with a failure response. There is no default pass-through.
+
+### Rule S-4: DevTools Disabled in Production
+
+```java
+CefSettings settings = new CefSettings();
+settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
+```
+
+---
+
+## 16. Decision Record
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| Shell toolkit | Swing/AWT (not JavaFX) | JCEF (stock `org.cef.*`) has a documented AWT/AppKit main-thread deadlock under JavaFX on macOS; the JavaFX-native CEFFX binding used to work around it was a locally-built SNAPSHOT with no upstream release cadence — a dead end. Swing/AWT is JCEF's native embedding target, the same shape IntelliJ uses |
+| Browser embedding | JCEF (not a toolkit WebView control) | Full Chromium — modern CSS Grid, Flexbox, current JS. Toolkit-bundled WebViews are too outdated for modern HTML mockups |
+| JCEF vs system WebView | JCEF | Consistent rendering across all platforms. System WebView version varies too much (especially Linux WebKitGTK) |
+| Frontend framework | Lit 3.x | Native Web Components, Shadow DOM encapsulation, no virtual DOM, minimal runtime (~6KB). SSR not needed for desktop |
+| Build tool | Vite | Fast HMR for embedded WebView dev workflow. Clean single-bundle production output |
+| Bridge pattern | CefMessageRouter | Async Promise-based JS API. Single named function, JSON routing by command |
+| JCEF mode | Windowed | Lower CPU cost than OSR; a real native surface via `getUIComponent()`. Requires `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` and a heavyweight loading overlay (Rules J-1, J-9) to avoid lightweight Swing content painting behind it |
+| State management | Lit Reactive Controllers | Sufficient for desktop app state. No need for Redux/Pinia/MobX overhead |
+| Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS; Swing-drawn under the system L&F on Windows/Linux. One code path, and (unlike `java.awt.MenuBar`) a real enable/disable API for the `setMenuState` bridge command |
+| Asset loading | Custom `app://` scheme handler | `file://` inside a JAR is unreliable in JCEF. A custom scheme gives a stable, secure origin and a clean allowlist/CSP target |
+| Persistence ownership | Java side only | Single source of durable state; UI stays stateless across restarts and testable without persistence |
+
+---
+
+## 17. Constraints and Known Limitations
+
+- **Single window only.** JCEF windowed mode does not support pop-out browser windows. Multi-window scenarios require additional Swing frames with separate JCEF instances, which adds complexity.
+- **Heavyweight/lightweight mixing.** The windowed browser surface is a heavyweight AWT component; ordinary lightweight Swing popups (menus, tooltips, combo-box dropdowns) painted in the same window draw *behind* it unless `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is set and overlays (Rule J-9) are heavyweight windows. Set this once, in `App.main`, before any menu or dialog is shown.
+- **Linux system tray.** GNOME 3.26+ removed system tray support; `java.awt.SystemTray.isSupported()` returns `false` there without a shell extension. Guard on it rather than assuming a tray icon always installs.
+- **JCEF native size.** The JCEF distribution adds ~150–200MB to the application. This is a known trade-off accepted in favour of rendering consistency.
+- **macOS threading — do NOT use `-XstartOnFirstThread`.** AWT manages the AppKit/NSApplication main run loop internally on macOS. Adding `-XstartOnFirstThread` prevents the AWT event loop from starting (window never shows). `CefAppBuilder.build()` must run before any Swing/AWT window is created (see Rule J-3) — it performs install, native-load, `CefApp.startup()`, and `getInstance()` internally, in that order; do not call `CefApp.startup()` yourself first, it throws `UnsatisfiedLinkError` because the natives are not loaded yet at that point. The mac Maven profile omits `-XstartOnFirstThread` and adds `--add-opens` for the `sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` internals `org.cef.browser.mac.CefBrowserWindowMac` reaches into reflectively.
+- **CEF version lag.** `jcefmaven` may trail the latest Chromium release. Pin a specific JCEF version in the build descriptor and upgrade deliberately.
+- **Render process is a separate subprocess.** It can crash independently of the JVM, leaving a blank pane while the app appears healthy. Rule J-6 mandates crash detection and reload; treat a blank pane as a recoverable error state, not an impossible one.
+- **Startup latency.** JCEF init and first paint are not instant (hundreds of ms to seconds). The loading state in Rule J-9 is required, not optional, for acceptable perceived startup.
+- **Multi-monitor / mixed-DPI.** Scaling consistency between the Swing chrome and the JCEF pane must be verified on real hardware (Rule A-1); it cannot be assumed correct.

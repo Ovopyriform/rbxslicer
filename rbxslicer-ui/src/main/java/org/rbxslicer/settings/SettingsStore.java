@@ -1,0 +1,119 @@
+package org.rbxslicer.settings;
+
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Application user preferences (theme, locale, feature toggles).
+ *
+ * <p>Separate from {@link org.rbxslicer.shell.WindowStateStore} per Rule P-2:
+ * window geometry and user preferences are distinct concerns.
+ *
+ * <p>Written to the OS-appropriate config location via {@link Preferences}
+ * (Rule P-3). A schema version enables forward migration (Rule P-4).
+ *
+ * <p>The UI is stateless across restarts — all durable state is owned here
+ * by Java and pushed to the UI on startup via the bridge (Rule P-1).
+ */
+public class SettingsStore
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private static final int SCHEMA_VERSION = 1;
+	private static final String PREF_NODE = "/org/rbxslicer/settings";
+
+	private static final String KEY_SCHEMA = "schema";
+	private static final String KEY_THEME = "theme";
+	private static final String KEY_LOCALE = "locale";
+
+	// Default values
+	public static final String THEME_SYSTEM = "system";
+	public static final String THEME_LIGHT = "light";
+	public static final String THEME_DARK = "dark";
+
+	private final Preferences prefs;
+
+	public SettingsStore()
+	{
+		this.prefs = Preferences.userRoot().node(PREF_NODE);
+		migrate();
+	}
+
+	// -------------------------------------------------------------------------
+	// Public accessors
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @return the active theme name: {@code "system"}, {@code "light"}, or {@code "dark"}
+	 */
+	public String getTheme()
+	{
+		return prefs.get(KEY_THEME, THEME_SYSTEM);
+	}
+
+	/** Persists the chosen theme. */
+	public void setTheme(String theme)
+	{
+		prefs.put(KEY_THEME, theme);
+		flush();
+	}
+
+	/**
+	 * @return BCP-47 locale tag (e.g. {@code "en"}, {@code "de"}), or {@code null}
+	 *         meaning "use OS default"
+	 */
+	public String getLocale()
+	{
+		return prefs.get(KEY_LOCALE, null);
+	}
+
+	/** Persists the chosen locale tag. Pass {@code null} to reset to OS default. */
+	public void setLocale(String localeTag)
+	{
+		if (localeTag == null)
+			prefs.remove(KEY_LOCALE);
+		else
+			prefs.put(KEY_LOCALE, localeTag);
+		flush();
+	}
+
+	// -------------------------------------------------------------------------
+	// Schema migration (Rule P-4)
+	// -------------------------------------------------------------------------
+
+	private void migrate()
+	{
+		int stored = prefs.getInt(KEY_SCHEMA, 0);
+		if (stored == SCHEMA_VERSION)
+			return;
+
+		if (stored == 0)
+		{
+			// Fresh install — stamp the version and leave defaults
+			LOGGER.debug("First run — writing settings schema version {}", SCHEMA_VERSION);
+		}
+		else
+		{
+			// Future: migrate stored < SCHEMA_VERSION forward here
+			LOGGER.info("Settings schema migration: {} → {}", stored, SCHEMA_VERSION);
+		}
+
+		prefs.putInt(KEY_SCHEMA, SCHEMA_VERSION);
+		flush();
+	}
+
+	private void flush()
+	{
+		try
+		{
+			prefs.flush();
+		}
+		catch (BackingStoreException e)
+		{
+			LOGGER.warn("Failed to flush settings preferences", e);
+		}
+	}
+}

@@ -1,0 +1,326 @@
+package org.rbxslicer.browser;
+
+import java.awt.BorderLayout;
+import java.awt.Frame;
+import java.util.Map;
+
+import javax.swing.JMenuItem;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.cef.CefApp;
+import org.cef.CefClient;
+import org.cef.CefSettings.LogSeverity;
+import org.cef.browser.CefBrowser;
+import org.cef.browser.CefFrame;
+import org.cef.browser.CefMessageRouter;
+import org.cef.browser.CefMessageRouter.CefMessageRouterConfig;
+import org.cef.handler.CefContextMenuHandlerAdapter;
+import org.cef.handler.CefDisplayHandlerAdapter;
+import org.cef.handler.CefLoadHandlerAdapter;
+import org.cef.handler.CefRequestHandler;
+import org.cef.handler.CefRequestHandlerAdapter;
+import org.cef.handler.CefResourceHandler;
+import org.cef.handler.CefResourceRequestHandler;
+import org.cef.handler.CefResourceRequestHandlerAdapter;
+import org.cef.callback.CefContextMenuParams;
+import org.cef.callback.CefMenuModel;
+import org.cef.misc.BoolRef;
+import org.cef.network.CefRequest;
+
+/**
+ * Swing panel hosting the JCEF browser (windowed / heavyweight rendering).
+ *
+ * <p>Architectural rules honoured:
+ * <ul>
+ *   <li>J-1: windowed mode ({@code windowless_rendering_enabled = false}), set in
+ *       {@link org.rbxslicer.App}; JCEF renders natively and delivers a ready-to-use
+ *       AWT {@link java.awt.Component} via {@link CefBrowser#getUIComponent()}
+ *   <li>J-2: single browser instance per app lifetime
+ *   <li>J-3: CEF singleton built before this panel; {@link CefApp} calls run on the EDT
+ *   <li>J-4: {@code app://} scheme served via {@link CefResourceRequestHandler#getResourceHandler}
+ *   <li>J-5: clean shutdown via {@link #dispose()}
+ *   <li>J-6: render-process crash recovery with reload-loop guard
+ *   <li>J-7: JS console forwarded to Java logger
+ *   <li>J-8: default context menu suppressed in production
+ *   <li>J-9: loading overlay hidden on {@code onLoadEnd}
+ *   <li>B-2: single named {@code javaCall} router
+ *   <li>S-1: navigation allowlist (app:// + localhost)
+ *   <li>S-4: remote DevTools only in dev mode
+ * </ul>
+ *
+ * <p>Browser creation happens synchronously on the EDT in the constructor — JCEF's
+ * {@code CefBrowser} calls are thread-safe and do not require deferring to a separate
+ * CEF thread the way the previous CEFFX binding did.
+ */
+public class BrowserPanel extends JPanel
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	/** Guard against infinite crash-reload loops (Rule J-6). */
+	private static final int MAX_CRASH_RELOADS = 3;
+	private static final long CRASH_WINDOW_MS = 10_000;
+
+	private final CefClient client;
+	private final CefBrowser browser;
+	private final AppBridge appBridge;
+	private final boolean isDev;
+
+	private int crashCount = 0;
+	private long lastCrashTimeMs = 0;
+
+	/**
+	 * Creates the panel and its browser.
+	 *
+	 * @param cefApp         the already-initialised {@link CefApp} singleton (see {@code App.java})
+	 * @param ownerFrame     used by bridge commands that open native dialogs
+	 * @param loadUrl        URL to load (production: {@code app://ui/index.html};
+	 *                       dev: {@code http://localhost:5173})
+	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
+	 */
+	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, Runnable loadingOverlay)
+	{
+		super(new BorderLayout());
+		this.isDev = loadUrl.startsWith("http://");
+
+		LOGGER.info("Creating client for {}", loadUrl);
+		client = cefApp.createClient();
+
+		wireDisplayHandler();
+		wireLoadHandler(loadingOverlay);
+		wireRequestHandler();
+		wireContextMenuHandler();
+		appBridge = wireMessageRouter(ownerFrame);
+
+		// windowed browser — false = not OSR (Rule J-1)
+		browser = client.createBrowser(loadUrl, false, false);
+		LOGGER.info("Browser created: {}", browser);
+
+		add(browser.getUIComponent(), BorderLayout.CENTER);
+	}
+
+	// -------------------------------------------------------------------------
+	// Public API
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Pushes a menu action to the JS layer (Rule M-1).
+	 * Safe to call from any thread.
+	 */
+	public void pushMenuAction(String action)
+	{
+		LOGGER.debug("Pushing menu action to JS: {}", action);
+		browser.executeJavaScript(
+			BridgeContract.PUSH_MENU_ACTION + "(" + quote(action) + ")",
+			browser.getURL(), 0);
+	}
+
+	/**
+	 * Pushes a state update JSON to the JS layer (Rule B-6).
+	 * Safe to call from any thread.
+	 *
+	 * @param stateJson a JSON string (serialise via Jackson — never raw user input, Rule S-2)
+	 */
+	public void pushStateUpdate(String stateJson)
+	{
+		LOGGER.debug("Pushing state update to JS");
+		browser.executeJavaScript(
+			BridgeContract.PUSH_STATE_UPDATE + "(" + stateJson + ")",
+			browser.getURL(), 0);
+	}
+
+	/** Wires built menu items into the bridge so JS {@code setMenuState} calls can reach them (Rule M-3). */
+	public void setMenuItems(Map<String, JMenuItem> menuItems)
+	{
+		appBridge.setMenuItems(menuItems);
+	}
+
+	/**
+	 * Disposes the browser and client cleanly (Rule J-5).
+	 * The owning {@link CefApp} is disposed separately by the caller (see {@code App.java}).
+	 */
+	public void dispose()
+	{
+		LOGGER.info("BrowserPanel disposing CEF resources");
+		browser.close(true);
+		client.dispose();
+	}
+
+	// -------------------------------------------------------------------------
+	// Handler wiring
+	// -------------------------------------------------------------------------
+
+	/** Forwards browser console output to the Java logger (Rule J-7). */
+	private void wireDisplayHandler()
+	{
+		client.addDisplayHandler(new CefDisplayHandlerAdapter()
+		{
+			@Override
+			public boolean onConsoleMessage(CefBrowser browser, LogSeverity level,
+				String message, String source, int line)
+			{
+				String loc = source != null ? source + ":" + line : "?";
+				switch (level)
+				{
+					case LOGSEVERITY_ERROR -> LOGGER.error("[ui] {} ({})", message, loc);
+					case LOGSEVERITY_WARNING -> LOGGER.warn("[ui] {} ({})", message, loc);
+					case LOGSEVERITY_INFO -> LOGGER.info("[ui] {} ({})", message, loc);
+					default -> LOGGER.debug("[ui] {} ({})", message, loc);
+				}
+				return false;
+			}
+		});
+	}
+
+	/** Hides the loading overlay on first successful load (Rule J-9). */
+	private void wireLoadHandler(Runnable loadingOverlay)
+	{
+		client.addLoadHandler(new CefLoadHandlerAdapter()
+		{
+			@Override
+			public void onLoadStart(CefBrowser browser, CefFrame frame,
+				CefRequest.TransitionType transitionType)
+			{
+				if (frame.isMain())
+					LOGGER.info("Browser load started: {}", browser.getURL());
+			}
+
+			@Override
+			public void onLoadEnd(CefBrowser browser, CefFrame frame, int httpStatusCode)
+			{
+				if (frame.isMain())
+				{
+					LOGGER.info("Browser load completed (status={})", httpStatusCode);
+					SwingUtilities.invokeLater(loadingOverlay);
+				}
+			}
+
+			@Override
+			public void onLoadError(CefBrowser browser, CefFrame frame,
+				CefLoadHandlerAdapter.ErrorCode errorCode, String errorText, String failedUrl)
+			{
+				if (frame.isMain())
+					LOGGER.error("Browser load error: {} — {} ({})", errorCode, errorText, failedUrl);
+			}
+		});
+	}
+
+	/**
+	 * Navigation allowlist + {@code app://} resource handler + render-process crash
+	 * recovery (Rule S-1 / Rule J-4 / Rule J-6).
+	 */
+	private void wireRequestHandler()
+	{
+		client.addRequestHandler(new CefRequestHandlerAdapter()
+		{
+			@Override
+			public boolean onBeforeBrowse(CefBrowser browser, CefFrame frame,
+				CefRequest request, boolean userGesture, boolean isRedirect)
+			{
+				String url = request.getURL();
+				boolean allowed = url.startsWith("app://")
+					|| url.startsWith("http://localhost")
+					|| url.startsWith("about:");
+				LOGGER.info("onBeforeBrowse: {} allowed={}", url, allowed);
+				if (!allowed)
+					LOGGER.warn("Navigation blocked: {}", url);
+				return !allowed; // return true to CANCEL (Rule S-1)
+			}
+
+			@Override
+			public CefResourceRequestHandler getResourceRequestHandler(CefBrowser browser,
+				CefFrame frame, CefRequest request, boolean isNavigation, boolean isDownload,
+				String requestInitiator, BoolRef disableDefaultHandling)
+			{
+				LOGGER.debug("getResourceRequestHandler: {}", request.getURL());
+				if (!request.getURL().startsWith("app://"))
+					return null;
+
+				return new CefResourceRequestHandlerAdapter()
+				{
+					@Override
+					public CefResourceHandler getResourceHandler(CefBrowser browser,
+						CefFrame frame, CefRequest request)
+					{
+						return new ClasspathResourceHandler("/ui", request.getURL());
+					}
+				};
+			}
+
+			@Override
+			public void onRenderProcessTerminated(CefBrowser browser,
+				CefRequestHandler.TerminationStatus status, int errorCode, String errorDescription)
+			{
+				LOGGER.error("Render process terminated: {} ({}: {})", status, errorCode, errorDescription);
+
+				long now = System.currentTimeMillis();
+				if (now - lastCrashTimeMs < CRASH_WINDOW_MS)
+					crashCount++;
+				else
+					crashCount = 1;
+				lastCrashTimeMs = now;
+
+				if (crashCount <= MAX_CRASH_RELOADS)
+				{
+					LOGGER.warn("Reloading after crash (attempt {}/{})", crashCount, MAX_CRASH_RELOADS);
+					browser.reload();
+				}
+				else
+				{
+					LOGGER.error("Too many render crashes — not reloading automatically");
+				}
+			}
+		});
+	}
+
+	/** Suppresses Chromium's default context menu in production (Rule J-8). */
+	private void wireContextMenuHandler()
+	{
+		client.addContextMenuHandler(new CefContextMenuHandlerAdapter()
+		{
+			@Override
+			public void onBeforeContextMenu(CefBrowser browser, CefFrame frame,
+				CefContextMenuParams params, CefMenuModel model)
+			{
+				if (!isDev)
+					model.clear();
+			}
+		});
+	}
+
+	/** Registers the single {@code javaCall} message router (Rule B-2). */
+	private AppBridge wireMessageRouter(Frame ownerFrame)
+	{
+		CefMessageRouterConfig config = new CefMessageRouterConfig();
+		config.jsQueryFunction = "javaCall";
+		config.jsCancelFunction = "javaCallCancel";
+
+		AppBridge bridge = new AppBridge(ownerFrame, this);
+		CefMessageRouter router = CefMessageRouter.create(config);
+		router.addHandler(bridge, true);
+		client.addMessageRouter(router);
+		return bridge;
+	}
+
+	// -------------------------------------------------------------------------
+	// Helpers
+	// -------------------------------------------------------------------------
+
+	/** Returns a JSON-safe quoted string. Use Jackson for any user-supplied input (Rule S-2). */
+	private static String quote(String value)
+	{
+		try
+		{
+			return MAPPER.writeValueAsString(value);
+		}
+		catch (Exception e)
+		{
+			return "\"" + value.replace("\"", "\\\"") + "\"";
+		}
+	}
+}

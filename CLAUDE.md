@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 OpenAutoMaker is a Java/JavaFX desktop application for controlling Robox 3D printers. It is a modernized rebuild of the legacy AutoMaker software with current Java/Maven standards. The app handles serial communication with printers, GCode generation, 3D model visualization, and slicer integration (Cura 5).
 
-A ground-up reimplementation is underway in the `rbxslicer-*` modules (`org.rbxslicer`) — a JavaFX shell hosting an embedded Chromium browser (CEFFX) rendering a Lit.js web UI, backed by a standalone printer-discovery library. New feature work targets rbxslicer; `openautomaker-*` remains the current shipping app. See [RBXSlicer (reimplementation)](#rbxslicer-reimplementation) below.
+A ground-up reimplementation is underway in the `rbxslicer-*` modules (`org.rbxslicer`) — a Swing/AWT shell hosting an embedded Chromium browser (JCEF) rendering a Lit.js web UI, backed by a standalone printer-discovery library. New feature work targets rbxslicer; `openautomaker-*` remains the current shipping app. See [RBXSlicer (reimplementation)](#rbxslicer-reimplementation) below.
 
 ## Build Commands
 
@@ -74,7 +74,7 @@ openautomaker (main app)
 
 ## RBXSlicer (reimplementation)
 
-Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25 / JavaFX 26. **Not part of the `openautomaker-parent` reactor.**
+Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25. The library modules use JavaFX 26 (`javafx.graphics`/`javafx.controls` for async plumbing and debug harnesses); `rbxslicer-ui` does not — its shell is Swing/AWT. **Not part of the `openautomaker-parent` reactor.**
 
 The library modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing the six). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. `rbxslicer-ui` is intentionally **not** a child of `rbxslicer-parent` — it stays fully standalone. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
 
@@ -91,7 +91,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (metadata, bed placements, model manifest, per-printer gcode cache) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
-| `rbxslicer-ui` | JavaFX shell + embedded CEFFX browser rendering the Lit.js web UI |
+| `rbxslicer-ui` | Swing/AWT shell + embedded JCEF browser rendering the Lit.js web UI |
 
 ### Build Commands
 
@@ -137,7 +137,7 @@ mvn test
 # shell + web UI (requires Node/npm on PATH)
 cd rbxslicer-ui
 mvn clean install         # runs npm install + vite build, then Java build
-mvn javafx:run            # launches org.rbxslicer.App
+mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
 # web dev loop:
 cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http://localhost:5173
 ```
@@ -147,8 +147,8 @@ cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http:
 Three layers, each owning a distinct responsibility:
 
 ```
-JavaFX Shell (window, native menus, tray, settings)
-  └─ CEFFX browser pane (embedded Chromium, JavaFX-native)
+Swing/AWT Shell (window, native menus, tray, settings)
+  └─ JCEF browser panel (embedded Chromium, windowed/heavyweight)
       └─ Lit.js + Vite web UI (all visual components)
 ```
 
@@ -194,21 +194,21 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Port decisions resolved (doc §17/§19): hand-written parser (no parboiled), small local 2D geometry types (no commons-math3) — no new `rbxslicer-parent` `dependencyManagement` entries needed
 
 **`rbxslicer-ui` internals:**
-- `org.rbxslicer.App` — entry point; CEF must fully init before `Application.launch` to avoid AppKit contention
-- `browser.*` — `BrowserPane`, `AppBridge`, `BridgeContract`, `ClasspathResourceHandler`
-- `shell.*` — `MainWindow`, `MenuBarFactory`, `TrayManager`, `WindowStateStore`
+- `org.rbxslicer.App` — entry point; `CefAppBuilder.build()` drives the full JCEF init sequence (install/native-load/`CefApp.startup()`/`getInstance()`) internally, then a Swing `MainWindow` is created via `SwingUtilities.invokeLater`
+- `browser.*` — `BrowserPanel` (windowed/heavyweight JCEF browser in a `JPanel`), `AppBridge`, `BridgeContract`, `ClasspathResourceHandler`
+- `shell.*` — `MainWindow` (`JFrame`), `MenuBarFactory` (`JMenuBar`, keyed items for Rule M-3), `AppMenus`, `TrayManager` (`java.awt.SystemTray`), `WindowStateStore`
 - `settings.SettingsStore`, `i18n.Messages`
-- Frontend: `ui/` — Lit 3 + Vite 6; tested with `@web/test-runner` (Playwright). Maven runs `npm install` + `npm run build` at `generate-resources`, emitting into `src/main/resources/ui/`.
+- Frontend: `ui/` — Lit 3 + Vite 6; tested with `@web/test-runner` (Playwright). Maven runs `npm install` + `npm run build` at `generate-resources`, emitting into `src/main/resources/ui/`. Unaffected by the Java-side shell/embedding choice — the bridge contract (`window.javaCall`) is the same shape under JCEF as it was under CEFFX.
 
 ### Stack Notes
 
-**CEFFX vs JCEF:** `rbxslicer-ui` uses `com.techsenger.ceffx` (a JavaFX-native CEF binding) instead of Swing-based JCEF to avoid the AWT/AppKit main-thread deadlock on macOS. `jcefmaven` is retained only as the CEF framework provisioner (`~/.cache/jcef-bundle`). CEFFX artifacts (`ceffx-core`, `ceffx-natives`) are sourced from an in-project local Maven repo at `rbxslicer-ui/local-repo` (built from a separate `ceffx` workspace and installed via `mvn install:install-file`).
+**JCEF, not CEFFX:** `rbxslicer-ui` embeds Chromium via stock `me.friwi:jcefmaven`/`org.cef.*` (JCEF) with a Swing/AWT shell — the same shape IntelliJ uses. It previously used `com.techsenger.ceffx`, a JavaFX-native CEF binding, to avoid JCEF's AWT/AppKit main-thread contention under JavaFX; that combination was a dead end (locally-built SNAPSHOT, no upstream release cadence), so the shell moved off JavaFX entirely instead. Windowed (heavyweight) rendering is used, not OSR; `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is required so lightweight Swing popups don't draw behind the heavyweight browser surface. `CefResponse.setMimeType()` must be given a bare media type — a `"; charset=utf-8"` suffix causes stock JCEF to silently never issue subresource requests for the document (confirmed by running the app; the page renders as unparsed literal markup instead of executing its scripts).
 
-**Architecture doc caveat:** `rbxslicer-ui/javafx-jcef-lit-architecture.md` is the authoritative rules/binding document but was written against JCEF — the embedding layer description does not reflect the current CEFFX implementation. All other rules (bridge contract, layer boundaries, frontend conventions) apply directly.
+`rbxslicer-ui/javafx-jcef-lit-architecture.md` is the authoritative rules/binding document and reflects the current Swing/AWT + JCEF shell throughout (retitled from its original JavaFX framing; see its own `**History**` note for the CEFFX → JCEF migration story).
 
 ### Reference Docs
 
-- `rbxslicer-ui/javafx-jcef-lit-architecture.md` — architecture rules and binding contracts (see caveat above)
+- `rbxslicer-ui/javafx-jcef-lit-architecture.md` — architecture rules and binding contracts
 - `rbxslicer-ui/mockup/CLAUDE.md` — product/design brief: domain model, 5-mode IA (Workspace / Library / Materials / History / Settings), design tokens
 - `rbxslicer-printer/docs/robox-serial-protocol.md` — Robox wire protocol reference underpinning `rbxslicer-printer/.../protocol/*`
 - `rbxslicer-project/RBXPROJ_FORMAT.md` — `.rbxproj` wire-format spec (archive layout, JSON schemas, field tables)

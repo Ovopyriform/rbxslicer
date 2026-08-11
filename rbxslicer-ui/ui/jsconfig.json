@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "checkJs": true,
+    "strict": false,
+    "noUnusedLocals": false,
+    "paths": {
+      "bridge/*": ["./src/bridge/*"],
+      "state/*": ["./src/state/*"],
+      "components/*": ["./src/components/*"]
+    }
+  },
+  "include": ["src/**/*.js", "test/**/*.js"],
+  "exclude": ["node_modules"]
+}
