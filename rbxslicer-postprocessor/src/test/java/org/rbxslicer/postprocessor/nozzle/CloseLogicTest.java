@@ -9,14 +9,12 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
-import org.rbxslicer.postprocessor.PostProcessorFeature;
 import org.rbxslicer.postprocessor.PostProcessorFeatureSet;
 import org.rbxslicer.postprocessor.node.ExtrusionNode;
 import org.rbxslicer.postprocessor.node.FillSectionNode;
 import org.rbxslicer.postprocessor.node.InnerPerimeterSectionNode;
 import org.rbxslicer.postprocessor.node.LayerNode;
 import org.rbxslicer.postprocessor.node.NodeProcessingException;
-import org.rbxslicer.postprocessor.node.OuterPerimeterSectionNode;
 import org.rbxslicer.postprocessor.node.SectionNode;
 import org.rbxslicer.postprocessor.node.ToolSelectNode;
 import org.rbxslicer.postprocessor.settings.NozzleSettings;

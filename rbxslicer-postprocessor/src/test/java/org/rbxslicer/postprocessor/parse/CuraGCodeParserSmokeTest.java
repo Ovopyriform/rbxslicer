@@ -13,7 +13,6 @@ import org.rbxslicer.postprocessor.node.ObjectDelineationNode;
 import org.rbxslicer.postprocessor.node.OrphanObjectDelineationNode;
 import org.rbxslicer.postprocessor.node.OuterPerimeterSectionNode;
 import org.rbxslicer.postprocessor.node.RetractNode;
-import org.rbxslicer.postprocessor.node.TravelNode;
 import org.rbxslicer.postprocessor.settings.PrinterInfo;
 
 /**

@@ -4,6 +4,7 @@ module org.rbxslicer.postprocessor
 	requires com.fasterxml.jackson.databind;
 
 	exports org.rbxslicer.postprocessor;
+	exports org.rbxslicer.postprocessor.geometry;
 	exports org.rbxslicer.postprocessor.settings;
 	exports org.rbxslicer.postprocessor.node;
 	exports org.rbxslicer.postprocessor.node.provider;
