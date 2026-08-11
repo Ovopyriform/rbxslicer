@@ -3,25 +3,25 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 
-	<groupId>org.rbxslicer</groupId>
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
 	<artifactId>rbxslicer-ui</artifactId>
-	<version>1.0-SNAPSHOT</version>
 	<packaging>jar</packaging>
 	<name>rbxslicer-ui</name>
 
 	<!--
-	  Standalone build, independent of openautomaker-parent.
 	  Swing/AWT shell (no JavaFX) hosting a windowed (heavyweight) JCEF browser —
 	  the same shape IntelliJ uses. Native menus/dialogs/tray come from the JDK
 	  desktop APIs. See App.java for CEF init ordering.
 	-->
 
 	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<maven.compiler.release>25</maven.compiler.release>
 		<jcefmaven.version>146.0.10</jcefmaven.version>
-		<jackson.version>2.21.2</jackson.version>
-		<log4j.version>2.25.4</log4j.version>
 	</properties>
 
 	<dependencies>
@@ -46,7 +46,6 @@
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
-			<version>${jackson.version}</version>
 		</dependency>
 
 		<!-- Logging — JCEF logs via java.util.logging; route to Log4j2 -->
@@ -59,12 +58,10 @@
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
 			<artifactId>log4j-api</artifactId>
-			<version>${log4j.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
 			<artifactId>log4j-core</artifactId>
-			<version>${log4j.version}</version>
 			<scope>runtime</scope>
 		</dependency>
 
@@ -72,15 +69,6 @@
 
 	<build>
 		<plugins>
-
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-compiler-plugin</artifactId>
-				<version>3.15.0</version>
-				<configuration>
-					<release>25</release>
-				</configuration>
-			</plugin>
 
 			<!--
 			  exec-maven-plugin serves two purposes:

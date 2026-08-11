@@ -10,10 +10,8 @@
 	<name>rbxslicer Build Parent</name>
 
 	<!--
-	  Shared version/plugin management for the rbxslicer-* library modules
-	  (material, printhead, printer, model, project, postprocessor). Independent of
-	  openautomaker-parent. rbxslicer-ui is not a child here (see module CLAUDE.md) — it stays
-	  standalone.
+	  Shared version/plugin management for the rbxslicer-* modules (material, printhead,
+	  printer, model, project, postprocessor, ui). Independent of openautomaker-parent.
 	-->
 
 	<modules>
@@ -23,6 +21,7 @@
 		<module>../rbxslicer-model</module>
 		<module>../rbxslicer-project</module>
 		<module>../rbxslicer-postprocessor</module>
+		<module>../rbxslicer-ui</module>
 	</modules>
 
 	<properties>

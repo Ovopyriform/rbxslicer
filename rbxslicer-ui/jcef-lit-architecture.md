@@ -240,6 +240,8 @@ frame.addWindowListener(new WindowAdapter() {
 });
 ```
 
+**Build `CefApp` on the same thread that will later call `dispose()`.** `CefAppBuilder.build()` pins CEF's internal UI-thread identity to whichever thread calls it. If that's a different thread than the one `dispose()` is later called from (e.g. building on `main` but disposing on the Swing EDT in `windowClosing`), CEF's native shutdown path can close an internal helper `NSWindow` (`TempWindowMac`, part of its windowed-rendering setup) off Cocoa's designated UI thread — Cocoa traps (`SIGTRAP`/`EXC_BREAKPOINT`) instead of erroring cleanly, and the OS reports "quit unexpectedly." Confirmed via macOS crash report (`~/Library/Logs/DiagnosticReports/java-*.ips`): faulting thread `AWT-EventQueue-0`, `Context::Destroy()` → `TempWindowMac::~TempWindowMac()` → `-[NSWindow _close]` → `_NSWMOrderWindow`. Fix: call `builder.build()` from inside the same `SwingUtilities.invokeLater` that creates the window (`App.java`), not from `main`, so `CefApp`'s UI-thread identity matches the EDT throughout.
+
 ### Rule J-6: Recover from Render Process Crashes
 
 Chromium runs the renderer as a separate subprocess that can crash independently of the JVM. When it does, the pane goes blank but the JVM keeps running, so the app looks dead while appearing healthy. Always install a handler that detects the crash, logs it, and reloads.

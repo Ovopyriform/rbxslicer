@@ -39,34 +39,52 @@ public class App
 		// heavyweight windowed CEF surface unless popups are forced heavyweight.
 		JPopupMenu.setDefaultLightWeightPopupEnabled(false);
 
-		LOGGER.info("Building CefApp");
-		CefAppBuilder builder = new CefAppBuilder();
-		builder.setInstallDir(new File(System.getProperty("user.home"), ".cache/jcef-bundle"));
-		builder.getCefSettings().windowless_rendering_enabled = false;
-		builder.setAppHandler(new MavenCefAppHandlerAdapter()
-		{
-			@Override
-			public void onRegisterCustomSchemes(CefSchemeRegistrar registrar)
-			{
-				// Register app:// as standard + secure so Chromium treats it like https:
-				// fetch(), CORS, and secure-context APIs all work (Rule J-4).
-				registrar.addCustomScheme("app", true, false, false, true, true, false, true);
-				LOGGER.debug("Custom scheme 'app' registered");
-			}
-
-			@Override
-			public void stateHasChanged(CefApp.CefAppState state)
-			{
-				LOGGER.info("CefApp state → {}", state);
-			}
-		});
-
-		CefApp cefApp = builder.build();
-		LOGGER.info("CefApp startup complete");
-
 		boolean isDev = System.getProperty("dev.ui.url") != null;
 		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
 
-		SwingUtilities.invokeLater(() -> new MainWindow(cefApp, loadUrl).show());
+		// CefAppBuilder.build() pins CEF's internal UI-thread identity to whichever thread
+		// calls it. Building on the Swing EDT (rather than main) keeps that identity aligned
+		// with the thread that later creates the browser and disposes CEF in
+		// MainWindow.onClose() — a mismatch there crashes macOS on shutdown: CEF's native
+		// TempWindowMac cleanup (entered from CefApp.dispose()) closes an NSWindow directly on
+		// whichever thread called dispose(), and Cocoa traps (SIGTRAP) if that isn't the
+		// thread CEF's UI-thread was pinned to at startup.
+		SwingUtilities.invokeLater(() ->
+		{
+			LOGGER.info("Building CefApp");
+			CefAppBuilder builder = new CefAppBuilder();
+			builder.setInstallDir(new File(System.getProperty("user.home"), ".cache/jcef-bundle"));
+			builder.getCefSettings().windowless_rendering_enabled = false;
+			builder.setAppHandler(new MavenCefAppHandlerAdapter()
+			{
+				@Override
+				public void onRegisterCustomSchemes(CefSchemeRegistrar registrar)
+				{
+					// Register app:// as standard + secure so Chromium treats it like https:
+					// fetch(), CORS, and secure-context APIs all work (Rule J-4).
+					registrar.addCustomScheme("app", true, false, false, true, true, false, true);
+					LOGGER.debug("Custom scheme 'app' registered");
+				}
+
+				@Override
+				public void stateHasChanged(CefApp.CefAppState state)
+				{
+					LOGGER.info("CefApp state → {}", state);
+				}
+			});
+
+			CefApp cefApp;
+			try
+			{
+				cefApp = builder.build();
+			}
+			catch (Exception e)
+			{
+				throw new RuntimeException(e);
+			}
+			LOGGER.info("CefApp startup complete");
+
+			new MainWindow(cefApp, loadUrl).show();
+		});
 	}
 }
