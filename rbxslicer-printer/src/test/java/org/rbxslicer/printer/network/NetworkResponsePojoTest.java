@@ -2,8 +2,6 @@ package org.rbxslicer.printer.network;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.rbxslicer.printer.network.discovery.ListPrintersResponse;
 import org.rbxslicer.printer.network.discovery.WhoAreYouResponse;

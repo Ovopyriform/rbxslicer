@@ -1,16 +1,17 @@
 module org.rbxslicer.printer
 {
-	requires org.rbxslicer.material;
+	requires transitive org.rbxslicer.material;
 	requires transitive org.rbxslicer.printhead;
 	requires java.desktop;
 	requires com.fazecast.jSerialComm;
-	requires com.fasterxml.jackson.databind;
+	requires transitive com.fasterxml.jackson.databind;
 	requires java.prefs;
 	requires org.apache.commons.lang3;
 	requires org.apache.logging.log4j;
 	requires org.apache.logging.log4j.core;
 
 	exports org.rbxslicer.printer;
+	exports org.rbxslicer.printer.direct;
 	exports org.rbxslicer.printer.manager;
 	exports org.rbxslicer.printer.definition;
 	exports org.rbxslicer.printer.state;
@@ -20,6 +21,7 @@ module org.rbxslicer.printer
 	exports org.rbxslicer.printer.protocol.packet.tx;
 	exports org.rbxslicer.printer.protocol.packet.rx;
 	exports org.rbxslicer.printer.protocol.domain;
+	exports org.rbxslicer.printer.protocol.json;
 
 	opens org.rbxslicer.printer to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.manager to com.fasterxml.jackson.databind;

@@ -8,8 +8,6 @@ import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.rbxslicer.printer.protocol.domain.PrinterIDDataStructure;
 import org.rbxslicer.printer.protocol.json.CeltechCommandCodec;
-import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
-import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacketFactory;
 
 class PrinterIDResponseTest
 {

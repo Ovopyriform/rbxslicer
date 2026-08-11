@@ -1,6 +1,6 @@
 module org.rbxslicer.project
 {
-	requires com.fasterxml.jackson.databind;
+	requires transitive com.fasterxml.jackson.databind;
 	requires org.apache.logging.log4j;
 
 	// .rbxproj archives are read/written via the NIO ZIP FileSystem provider (java.util.zip's

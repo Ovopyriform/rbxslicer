@@ -3,7 +3,6 @@ package org.rbxslicer.printer.network.discovery;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
-import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 

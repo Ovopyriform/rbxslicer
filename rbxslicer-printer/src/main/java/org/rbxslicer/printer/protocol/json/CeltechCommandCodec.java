@@ -8,7 +8,8 @@ import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonTypeInfo.As;
 import com.fasterxml.jackson.annotation.JsonTypeInfo.Id;
-import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonTypeIdResolver;
 
@@ -61,10 +62,13 @@ public final class CeltechCommandCodec implements CommandCodec
 	 */
 	public CeltechCommandCodec(ObjectMapper base)
 	{
-		this.mapper = base.copy()
+		JsonFactory factory = base.getFactory().rebuild()
+				.configure(JsonWriteFeature.ESCAPE_NON_ASCII, true)
+				.build();
+
+		this.mapper = base.copyWith(factory)
 				.addMixIn(RoboxTxPacket.class, CeltechTxMixin.class)
-				.addMixIn(RoboxRxPacket.class, CeltechRxMixin.class)
-				.configure(JsonGenerator.Feature.ESCAPE_NON_ASCII, true);
+				.addMixIn(RoboxRxPacket.class, CeltechRxMixin.class);
 	}
 
 	/**

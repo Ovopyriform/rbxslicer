@@ -19,13 +19,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.rbxslicer.printer.ConnectionStatus;
-import org.rbxslicer.printer.network.discovery.DiscoveredServer;
-import org.rbxslicer.printer.network.discovery.HeartbeatResult;
-import org.rbxslicer.printer.network.discovery.RegisteredServer;
-import org.rbxslicer.printer.network.discovery.ServerConnection;
-import org.rbxslicer.printer.network.discovery.ServerConnectionException;
-import org.rbxslicer.printer.network.discovery.ServerManager;
-import org.rbxslicer.printer.network.discovery.ServerTarget;
 
 /**
  * Unit tests for {@link ServerManager}.

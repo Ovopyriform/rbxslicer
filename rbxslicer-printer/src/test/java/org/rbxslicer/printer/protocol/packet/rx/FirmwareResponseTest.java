@@ -5,11 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.rbxslicer.printer.protocol.exceptions.InvalidCommandByteException;
-import org.rbxslicer.printer.protocol.exceptions.UnableToGenerateRoboxPacketException;
 import org.rbxslicer.printer.protocol.exceptions.UnknownPacketTypeException;
-import org.rbxslicer.printer.protocol.packet.rx.FirmwareResponse;
-import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
-import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacketFactory;
 
 class FirmwareResponseTest
 {

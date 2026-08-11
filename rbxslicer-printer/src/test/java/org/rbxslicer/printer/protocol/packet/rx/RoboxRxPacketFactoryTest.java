@@ -12,18 +12,6 @@ import org.rbxslicer.printer.protocol.domain.HeaterMode;
 import org.rbxslicer.printer.protocol.domain.PauseStatus;
 import org.rbxslicer.printer.protocol.exceptions.InvalidCommandByteException;
 import org.rbxslicer.printer.protocol.exceptions.UnknownPacketTypeException;
-import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
-import org.rbxslicer.printer.protocol.packet.rx.DebugDataResponse;
-import org.rbxslicer.printer.protocol.packet.rx.FirmwareError;
-import org.rbxslicer.printer.protocol.packet.rx.GCodeDataResponse;
-import org.rbxslicer.printer.protocol.packet.rx.HoursCounterResponse;
-import org.rbxslicer.printer.protocol.packet.rx.ListFilesResponseImpl;
-import org.rbxslicer.printer.protocol.packet.rx.NullPacket;
-import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
-import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacketFactory;
-import org.rbxslicer.printer.protocol.packet.rx.RxPacketTypeEnum;
-import org.rbxslicer.printer.protocol.packet.rx.SendFile;
-import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
 
 /**
  * Verifies that {@link RoboxRxPacketFactory} parses common response types correctly.

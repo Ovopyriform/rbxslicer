@@ -3,22 +3,6 @@ package org.rbxslicer.printer.protocol.packet.tx;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
-import org.rbxslicer.printer.protocol.packet.tx.AbortPrint;
-import org.rbxslicer.printer.protocol.packet.tx.ListFiles;
-import org.rbxslicer.printer.protocol.packet.tx.PausePrint;
-import org.rbxslicer.printer.protocol.packet.tx.ReadHoursCounter;
-import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
-import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
-import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
-import org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour;
-import org.rbxslicer.printer.protocol.packet.tx.SetEFeedRateMultiplier;
-import org.rbxslicer.printer.protocol.packet.tx.SetTemperatures;
-import org.rbxslicer.printer.protocol.packet.tx.StatusRequest;
-import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
-import org.rbxslicer.printer.protocol.packet.tx.WriteHeadEEPROM;
-import org.rbxslicer.printer.protocol.packet.tx.WritePrinterID;
-import org.rbxslicer.printer.protocol.packet.tx.WriteReel0EEPROM;
-import org.rbxslicer.printer.protocol.packet.tx.WriteReel1EEPROM;
 
 /**
  * Verifies that {@link RoboxTxPacketFactory} returns the correct concrete class for every
