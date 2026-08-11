@@ -160,6 +160,7 @@ public abstract class GCodeEventNode
 	{
 		IIteratorWithOrigin<GCodeEventNode> it = new IIteratorWithOrigin<GCodeEventNode>()
 		{
+			@SuppressWarnings("unused")
 			private GCodeEventNode originNode;
 			private int currentIndex;
 
@@ -198,6 +199,7 @@ public abstract class GCodeEventNode
 	{
 		IIteratorWithOrigin<GCodeEventNode> it = new IIteratorWithOrigin<GCodeEventNode>()
 		{
+			@SuppressWarnings("unused")
 			private GCodeEventNode originNode;
 			private int currentIndex;
 
@@ -236,6 +238,7 @@ public abstract class GCodeEventNode
 	{
 		IIteratorWithOrigin<GCodeEventNode> it = new IIteratorWithOrigin<GCodeEventNode>()
 		{
+			@SuppressWarnings("unused")
 			private GCodeEventNode originNode;
 			private int currentIndex;
 
