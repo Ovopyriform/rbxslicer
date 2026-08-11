@@ -33,12 +33,6 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
-		<!-- ProjectManager's project list follows RegisteredPrinter's own ObservableList/FilteredList convention -->
-		<dependency>
-			<groupId>org.openjfx</groupId>
-			<artifactId>javafx-base</artifactId>
-		</dependency>
-
 		<!-- JSON serialization — the rbxproj data classes <-> project.json/placements.json/manifest.json -->
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>

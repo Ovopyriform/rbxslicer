@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -17,13 +18,11 @@ import org.rbxslicer.printer.protocol.packet.tx.ReadPrinterID;
 
 import com.fazecast.jSerialComm.SerialPort;
 
-import javafx.concurrent.Task;
-
 /**
- * JavaFX {@link Task} that performs one USB printer scan tick for {@link UsbPrinterMonitor}.
+ * Performs one USB printer scan tick for {@link UsbPrinterMonitor}.
  *
- * <p>Created by {@link UsbPrinterMonitor#createTask()}; do not instantiate directly.
- * Runs on a background thread managed by the service.
+ * <p>Created by {@link UsbPrinterMonitor}'s scheduled tick; do not instantiate directly. Runs on
+ * the monitor's background scheduler thread.
  *
  * <p>Scan algorithm:
  * <ol>
@@ -39,7 +38,7 @@ import javafx.concurrent.Task;
  *   <li>Always close each newly-probed port in a {@code finally} block.</li>
  * </ol>
  */
-class UsbPrinterScanTask extends Task<List<DiscoveredPrinter>>
+class UsbPrinterScanTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 	private static final int BAUD_RATE = 115200;
@@ -52,8 +51,11 @@ class UsbPrinterScanTask extends Task<List<DiscoveredPrinter>>
 		this.cache = cache;
 	}
 
-	@Override
-	protected List<DiscoveredPrinter> call()
+	/**
+	 * @param cancelled polled cooperatively between ports; probing stops early once it returns
+	 *                  {@code true}
+	 */
+	List<DiscoveredPrinter> call(BooleanSupplier cancelled)
 	{
 		SerialPort[] candidates = findRoboxPorts();
 		LOGGER.debug("USB scan: {} Robox candidate port(s)", candidates.length);
@@ -67,29 +69,21 @@ class UsbPrinterScanTask extends Task<List<DiscoveredPrinter>>
 		cache.keySet().retainAll(presentPaths);
 
 		// Handshake any new ports not already in the cache.
-		int i = 0;
 		for (SerialPort port : candidates)
 		{
-			if (isCancelled())
+			if (cancelled.getAsBoolean())
 				break;
 
 			String portPath = port.getSystemPortPath();
-			i++;
 
 			if (cache.containsKey(portPath))
 				continue; // already known, skip serial I/O
 
-			updateProgress(i, candidates.length);
-			updateMessage("Probing " + portPath);
 			LOGGER.debug("New port — probing: {}", portPath);
-
 			probeAndCache(portPath);
 		}
 
-		updateProgress(candidates.length, candidates.length);
-
 		List<DiscoveredPrinter> results = new ArrayList<>(cache.values());
-		updateMessage("USB scan complete: " + results.size() + " printer(s)");
 		LOGGER.debug("USB scan complete: {} printer(s)", results.size());
 		return results;
 	}

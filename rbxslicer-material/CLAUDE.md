@@ -9,7 +9,7 @@ Standalone material (filament) library. Part of the `rbxslicer-*` reimplementati
 `.roboxfilament` format, defines a new JSON `.rbxmaterial` format, and ships a bundled default
 set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
 version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
-still builds standalone from this directory, Java 25 / JavaFX 26.
+still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.material`) is committed
 and live — the real Maven build compiles under it, not just the classpath. Exports
@@ -26,7 +26,7 @@ cd rbxslicer-material
 mvn clean install
 mvn test
 mvn -Dtest=SomeTest test          # single test class
-mvn javafx:run                    # MaterialLibraryTestApp debug UI
+mvn exec:exec                      # MaterialLibraryTestApp debug UI
 ```
 
 ## Package Structure
@@ -35,14 +35,14 @@ mvn javafx:run                    # MaterialLibraryTestApp debug UI
 |---|---|
 | `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials) |
 | `org.rbxslicer.material.migrate` | `LegacyFilamentMigrator` — one-time tool that converts a directory of `.roboxfilament` files to `.rbxmaterial` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — JavaFX debug harness, `mvn javafx:run` |
+| `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — Swing debug harness, `mvn exec:exec` |
 
 ## The `.rbxmaterial` Format
 
 JSON, UTF-8. One material per file. Field names are a stable on-disk/wire contract (see
 `RbxMaterial` javadoc) — renaming one is a breaking change for every bundled file and any user
 material saved by an older build. Colour is stored as a bare `"RRGGBB"` hex string (no `#`,
-no JavaFX dependency in this module's data model) — parse it in the consuming UI layer.
+no JavaFX or Swing dependency in this module's data model) — parse it in the consuming UI layer.
 
 ## Bundled Default Materials
 

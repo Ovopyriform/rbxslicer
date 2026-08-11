@@ -10,7 +10,7 @@ archive format that holds a catalog of model files (mesh bytes stored opaquely �
 never parses geometry) plus catalog metadata, and ships a bundled sample set in that same
 format. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from
 `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this
-directory, Java 25 / JavaFX 26.
+directory, Java 25.
 
 Unlike `rbxslicer-material`/`rbxslicer-printhead`, there is no legacy catalog to migrate from —
 no `Legacy*Reader` and no `migrate` package here. The bundled seed is built directly from raw
@@ -35,7 +35,7 @@ cd rbxslicer-model
 mvn clean install
 mvn test
 mvn -Dtest=SomeTest test          # single test class
-mvn javafx:run                    # ModelLibraryTestApp debug UI
+mvn exec:exec                      # ModelLibraryTestApp debug UI
 ```
 
 ## Package Structure
@@ -44,7 +44,7 @@ mvn javafx:run                    # ModelLibraryTestApp debug UI
 |---|---|
 | `org.rbxslicer.model` | `RbxModel` (a model's catalog metadata), `RbxmlibManifest` (`manifest.json` — version + all `RbxModel`s), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`), `ModelLibraryManager` (loads the bundled sample archive + a user archive) |
 | `org.rbxslicer.model.seed` | `SeedArchiveBuilder` — one-time tool that packs a directory of sample model files into a `.rbxmlib`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.model.debug` | `ModelLibraryTestApp` — JavaFX debug harness, `mvn javafx:run` |
+| `org.rbxslicer.model.debug` | `ModelLibraryTestApp` — Swing debug harness, `mvn exec:exec` |
 
 ## The `.rbxmlib` Format
 

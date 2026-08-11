@@ -1,10 +1,11 @@
 package org.rbxslicer.printer.network.discovery;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.protocol.json.PrinterServerProtocol;
-
-import javafx.beans.property.ReadOnlyObjectProperty;
-import javafx.beans.property.SimpleObjectProperty;
 
 /**
  * A Robox Root print server that has been (or is being) connected by the user.
@@ -33,13 +34,12 @@ public class RegisteredServer
 	private volatile ServerConnection connection;
 
 	/**
-	 * Volatile mirror of the {@link #status} property value. Read by heartbeat background threads;
-	 * {@link SimpleObjectProperty#get()} is non-volatile so cannot be safely read off the FX thread.
+	 * Current status; safe to read from any thread without synchronization.
 	 */
 	private volatile ConnectionStatus statusValue = ConnectionStatus.DISCONNECTED;
 
-	private final SimpleObjectProperty<ConnectionStatus> status =
-			new SimpleObjectProperty<>(ConnectionStatus.DISCONNECTED);
+	/** Listeners notified (with the new value) each time {@link #setStatus} changes it. */
+	private final List<Consumer<ConnectionStatus>> statusListeners = new CopyOnWriteArrayList<>();
 
 	RegisteredServer(String identity, DiscoveredServer info, String pin, ServerConnection connection,
 			PrinterServerProtocol protocol)
@@ -69,10 +69,20 @@ public class RegisteredServer
 	/** @return current connection status; safe to call from any thread */
 	public ConnectionStatus getStatus() { return statusValue; }
 
-	/** @return live status property, suitable for UI binding */
-	public ReadOnlyObjectProperty<ConnectionStatus> statusProperty()
+	/**
+	 * Registers a listener notified (with the new status) on every status change.
+	 *
+	 * @param listener called synchronously on whatever thread {@link #setStatus} runs on
+	 */
+	public void addStatusListener(Consumer<ConnectionStatus> listener)
 	{
-		return status;
+		statusListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addStatusListener}. */
+	public void removeStatusListener(Consumer<ConnectionStatus> listener)
+	{
+		statusListeners.remove(listener);
 	}
 
 	// -------------------------------------------------------------------------
@@ -82,7 +92,8 @@ public class RegisteredServer
 	void setStatus(ConnectionStatus s)
 	{
 		this.statusValue = s;
-		status.set(s);
+		for (Consumer<ConnectionStatus> listener : statusListeners)
+			listener.accept(s);
 	}
 
 	void updateInfo(DiscoveredServer newInfo) { this.info = newInfo; }

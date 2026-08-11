@@ -3,26 +3,25 @@ package org.rbxslicer.printer.manager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import org.rbxslicer.printer.ConnectionStatus;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import javafx.concurrent.Task;
-
 /**
- * JavaFX {@link Task} that performs one heartbeat tick for {@link PrinterHeartbeatService}.
+ * Performs one heartbeat tick for {@link PrinterHeartbeatService}.
  *
- * <p>Created by {@link PrinterHeartbeatService#createTask()}; do not instantiate directly.
- * Runs on a background thread managed by the service.
+ * <p>Created by {@link PrinterHeartbeatService}'s scheduled tick; do not instantiate directly.
+ * Runs on the service's background scheduler thread.
  *
  * <p>Calls {@link PrinterCommsChannel#isAlive()} for each {@link ConnectionStatus#CONNECTED}
  * printer in the snapshot and returns the identities of those that did not respond. Routed through
  * the channel (rather than the raw connection) so the probe serializes with any concurrent status
  * poll or user command instead of racing them on the port.
  */
-class PrinterHeartbeatTask extends Task<List<String>>
+class PrinterHeartbeatTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -36,14 +35,14 @@ class PrinterHeartbeatTask extends Task<List<String>>
 		this.snapshot = snapshot;
 	}
 
-	@Override
-	protected List<String> call()
+	/** @param cancelled polled cooperatively between printers */
+	List<String> call(BooleanSupplier cancelled)
 	{
 		List<String> failed = new ArrayList<>();
 
 		for (RegisteredPrinter p : snapshot)
 		{
-			if (isCancelled())
+			if (cancelled.getAsBoolean())
 				break;
 
 			if (p.getStatus() != ConnectionStatus.CONNECTED)

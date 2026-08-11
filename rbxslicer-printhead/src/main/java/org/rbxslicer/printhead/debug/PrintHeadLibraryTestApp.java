@@ -1,103 +1,89 @@
 package org.rbxslicer.printhead.debug;
 
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
+
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.table.AbstractTableModel;
 
 import org.rbxslicer.printhead.PrintHeadEntry;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.PrintHeadOrigin;
 import org.rbxslicer.printhead.RbxPrintHead;
 
-import javafx.application.Application;
-import javafx.beans.property.SimpleIntegerProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.geometry.Insets;
-import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.stage.Stage;
-
 /**
  * Debug harness for browsing the loaded print head library, and exercising the override/reset
  * feature: "Save as override" writes an edited copy of the selected head back with the same id
  * (shadowing a default), "Reset / delete" removes the user file behind the selection. Run via
- * {@code mvn javafx:run}.
+ * {@code mvn exec:exec}.
  */
-public class PrintHeadLibraryTestApp extends Application
+public class PrintHeadLibraryTestApp
 {
-	private PrintHeadLibraryManager manager;
-	private TableView<PrintHeadEntry> table;
-	private Label status;
+	private static final String[] COLUMNS =
+			{"Name", "ID", "Type", "Valves", "Origin", "Nozzles", "Z Reduction (mm)"};
 
-	@Override
-	public void start(Stage stage) throws IOException
+	private PrintHeadLibraryManager manager;
+	private EntryTableModel tableModel;
+	private JTable table;
+	private JLabel status;
+
+	private void start(JFrame frame) throws IOException
 	{
 		manager = new PrintHeadLibraryManager(Files.createTempDirectory("rbxprinthead-debug"));
 
-		table = new TableView<>();
+		tableModel = new EntryTableModel();
+		table = new JTable(tableModel);
 		refresh();
 
-		TableColumn<PrintHeadEntry, String> nameColumn = new TableColumn<>("Name");
-		nameColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getHead().getName()));
+		JButton saveOverrideButton = new JButton("Save as override");
+		saveOverrideButton.addActionListener(e -> saveOverrideOfSelected());
 
-		TableColumn<PrintHeadEntry, String> idColumn = new TableColumn<>("ID");
-		idColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getHead().getId()));
+		JButton resetButton = new JButton("Reset / delete");
+		resetButton.addActionListener(e -> resetSelected());
 
-		TableColumn<PrintHeadEntry, String> typeColumn = new TableColumn<>("Type");
-		typeColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getHead().getType().name()));
+		JButton copyButton = new JButton("Copy");
+		copyButton.addActionListener(e -> copySelected());
 
-		TableColumn<PrintHeadEntry, String> valvesColumn = new TableColumn<>("Valves");
-		valvesColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getHead().getValves().name()));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		buttons.add(saveOverrideButton);
+		buttons.add(resetButton);
+		buttons.add(copyButton);
 
-		TableColumn<PrintHeadEntry, String> originColumn = new TableColumn<>("Origin");
-		originColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getOrigin().name()));
+		status = new JLabel();
 
-		TableColumn<PrintHeadEntry, Number> nozzlesColumn = new TableColumn<>("Nozzles");
-		nozzlesColumn.setCellValueFactory(data
-				-> new SimpleIntegerProperty(data.getValue().getHead().getNozzles().size()));
+		JPanel root = new JPanel(new BorderLayout());
+		root.add(buttons, BorderLayout.NORTH);
+		root.add(new JScrollPane(table), BorderLayout.CENTER);
+		root.add(status, BorderLayout.SOUTH);
 
-		TableColumn<PrintHeadEntry, Number> zReductionColumn = new TableColumn<>("Z Reduction (mm)");
-		zReductionColumn.setCellValueFactory(data
-				-> new javafx.beans.property.SimpleFloatProperty(data.getValue().getHead().getZReductionMm()));
+		frame.setTitle("Print Head Library — Debug");
+		frame.setContentPane(root);
+		frame.setPreferredSize(new Dimension(900, 600));
+		frame.pack();
+		frame.setLocationRelativeTo(null);
+		frame.setVisible(true);
+	}
 
-		table.getColumns().addAll(nameColumn, idColumn, typeColumn, valvesColumn, originColumn, nozzlesColumn, zReductionColumn);
-
-		Button saveOverrideButton = new Button("Save as override");
-		saveOverrideButton.setOnAction(e -> saveOverrideOfSelected());
-
-		Button resetButton = new Button("Reset / delete");
-		resetButton.setOnAction(e -> resetSelected());
-
-		Button copyButton = new Button("Copy");
-		copyButton.setOnAction(e -> copySelected());
-
-		HBox buttons = new HBox(8, saveOverrideButton, resetButton, copyButton);
-		buttons.setPadding(new Insets(8));
-
-		status = new Label();
-		BorderPane root = new BorderPane(table);
-		root.setTop(buttons);
-		root.setBottom(status);
-		BorderPane.setMargin(status, new Insets(8));
-
-		stage.setTitle("Print Head Library — Debug");
-		stage.setScene(new Scene(root, 900, 600));
-		stage.show();
+	private PrintHeadEntry selectedEntry()
+	{
+		int row = table.getSelectedRow();
+		return row < 0 ? null : tableModel.entryAt(table.convertRowIndexToModel(row));
 	}
 
 	private void saveOverrideOfSelected()
 	{
-		PrintHeadEntry selected = table.getSelectionModel().getSelectedItem();
+		PrintHeadEntry selected = selectedEntry();
 		if (selected == null)
 			return;
 
@@ -112,13 +98,14 @@ public class PrintHeadLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to save override: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to save override: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void resetSelected()
 	{
-		PrintHeadEntry selected = table.getSelectionModel().getSelectedItem();
+		PrintHeadEntry selected = selectedEntry();
 		if (selected == null || !selected.isDeletable())
 			return;
 
@@ -129,13 +116,14 @@ public class PrintHeadLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to delete: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to delete: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void copySelected()
 	{
-		PrintHeadEntry selected = table.getSelectionModel().getSelectedItem();
+		PrintHeadEntry selected = selectedEntry();
 		if (selected == null)
 			return;
 
@@ -146,13 +134,14 @@ public class PrintHeadLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to copy: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to copy: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void refresh()
 	{
-		table.getItems().setAll(manager.getEntries());
+		tableModel.setEntries(manager.getEntries());
 		if (status != null)
 		{
 			long overridden = manager.getEntries().stream().filter(e -> e.getOrigin() == PrintHeadOrigin.OVERRIDDEN).count();
@@ -162,8 +151,68 @@ public class PrintHeadLibraryTestApp extends Application
 		}
 	}
 
+	private static final class EntryTableModel extends AbstractTableModel
+	{
+		private List<PrintHeadEntry> entries = List.of();
+
+		void setEntries(List<PrintHeadEntry> entries)
+		{
+			this.entries = entries;
+			fireTableDataChanged();
+		}
+
+		PrintHeadEntry entryAt(int row)
+		{
+			return entries.get(row);
+		}
+
+		@Override public int getRowCount() { return entries.size(); }
+		@Override public int getColumnCount() { return COLUMNS.length; }
+		@Override public String getColumnName(int column) { return COLUMNS[column]; }
+
+		@Override
+		public Class<?> getColumnClass(int columnIndex)
+		{
+			return switch (columnIndex)
+			{
+				case 5 -> Integer.class;
+				case 6 -> Float.class;
+				default -> String.class;
+			};
+		}
+
+		@Override
+		public Object getValueAt(int rowIndex, int columnIndex)
+		{
+			RbxPrintHead h = entries.get(rowIndex).getHead();
+			return switch (columnIndex)
+			{
+				case 0 -> h.getName();
+				case 1 -> h.getId();
+				case 2 -> h.getType().name();
+				case 3 -> h.getValves().name();
+				case 4 -> entries.get(rowIndex).getOrigin().name();
+				case 5 -> h.getNozzles().size();
+				case 6 -> h.getZReductionMm();
+				default -> null;
+			};
+		}
+	}
+
 	public static void main(String[] args)
 	{
-		launch(args);
+		SwingUtilities.invokeLater(() ->
+		{
+			JFrame frame = new JFrame();
+			frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+			try
+			{
+				new PrintHeadLibraryTestApp().start(frame);
+			}
+			catch (IOException ex)
+			{
+				throw new RuntimeException(ex);
+			}
+		});
 	}
 }

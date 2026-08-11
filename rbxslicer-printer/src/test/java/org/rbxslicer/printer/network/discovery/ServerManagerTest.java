@@ -31,7 +31,7 @@ import org.rbxslicer.printer.network.discovery.ServerTarget;
  * Unit tests for {@link ServerManager}.
  *
  * <p>Uses a {@link TestableRootServerManager} that overrides {@code createConnection()} to return
- * a mock, an inline executor, and an inline FX dispatcher — all synchronous, no JavaFX runtime.
+ * a mock, an inline executor, and an inline event dispatcher — all synchronous.
  * Heartbeat is driven directly via {@link ServerManager#onHeartbeatResult(HeartbeatResult)}.
  */
 @ExtendWith(MockitoExtension.class)

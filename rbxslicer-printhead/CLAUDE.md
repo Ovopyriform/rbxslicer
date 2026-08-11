@@ -9,7 +9,7 @@ Standalone print head library. Part of the `rbxslicer-*` reimplementation (see r
 `.roboxhead` format, defines a new JSON `.rbxprinthead` format, and ships a bundled default
 set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
 version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
-still builds standalone from this directory, Java 25 / JavaFX 26.
+still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.printhead`) is committed
 and live — the real Maven build compiles under it, not just the classpath. Exports
@@ -26,7 +26,7 @@ cd rbxslicer-printhead
 mvn clean install
 mvn test
 mvn -Dtest=SomeTest test          # single test class
-mvn javafx:run                    # PrintHeadLibraryTestApp debug UI
+mvn exec:exec                      # PrintHeadLibraryTestApp debug UI
 ```
 
 ## Package Structure
@@ -35,7 +35,7 @@ mvn javafx:run                    # PrintHeadLibraryTestApp debug UI
 |---|---|
 | `org.rbxslicer.printhead` | `RbxPrintHead` (the `.rbxprinthead` JSON model), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec` (JSON read/write for `.rbxprinthead`), `PrintHeadLibraryManager` (loads bundled defaults + user print heads) |
 | `org.rbxslicer.printhead.migrate` | `LegacyHeadMigrator` — one-time tool that converts a directory of `.roboxhead` files to `.rbxprinthead` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.printhead.debug` | `PrintHeadLibraryTestApp` — JavaFX debug harness, `mvn javafx:run` |
+| `org.rbxslicer.printhead.debug` | `PrintHeadLibraryTestApp` — Swing debug harness, `mvn exec:exec` |
 
 ## The `.rbxprinthead` Format
 

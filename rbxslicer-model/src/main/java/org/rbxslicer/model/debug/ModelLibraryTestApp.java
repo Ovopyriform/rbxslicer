@@ -1,103 +1,97 @@
 package org.rbxslicer.model.debug;
 
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
-import java.util.Optional;
+
+import javax.swing.JButton;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.table.AbstractTableModel;
 
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
 
-import javafx.application.Application;
-import javafx.beans.property.SimpleLongProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.geometry.Insets;
-import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
-import javafx.scene.control.TextInputDialog;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.stage.FileChooser;
-import javafx.stage.Stage;
-
 /**
  * Debug harness for browsing the loaded model library, and exercising add/remove/edit: "Add
- * file…" imports a model via a {@link FileChooser}, "Remove" deletes the selected user model,
- * "Edit description…" edits a user model's description in place. Run via {@code mvn javafx:run}.
+ * file…" imports a model via a {@link JFileChooser}, "Remove" deletes the selected user model,
+ * "Edit description…" edits a user model's description in place. Run via {@code mvn exec:exec}.
  */
-public class ModelLibraryTestApp extends Application
+public class ModelLibraryTestApp
 {
-	private ModelLibraryManager manager;
-	private TableView<ModelEntry> table;
-	private Label status;
-	private Stage stage;
+	private static final String[] COLUMNS =
+			{"Name", "ID", "Origin", "Format", "Size (bytes)", "Date Added", "Categories"};
 
-	@Override
-	public void start(Stage stage) throws IOException
+	private ModelLibraryManager manager;
+	private EntryTableModel tableModel;
+	private JTable table;
+	private JLabel status;
+	private JFrame frame;
+
+	private void start(JFrame frame) throws IOException
 	{
-		this.stage = stage;
+		this.frame = frame;
 		manager = new ModelLibraryManager(Files.createTempDirectory("rbxmodel-debug"));
 
-		table = new TableView<>();
+		tableModel = new EntryTableModel();
+		table = new JTable(tableModel);
 		refresh();
 
-		TableColumn<ModelEntry, String> nameColumn = new TableColumn<>("Name");
-		nameColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getModel().getDisplayName()));
+		JButton addButton = new JButton("Add file…");
+		addButton.addActionListener(e -> addSelected());
 
-		TableColumn<ModelEntry, String> idColumn = new TableColumn<>("ID");
-		idColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getModel().getId()));
+		JButton removeButton = new JButton("Remove");
+		removeButton.addActionListener(e -> removeSelected());
 
-		TableColumn<ModelEntry, String> originColumn = new TableColumn<>("Origin");
-		originColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getOrigin().name()));
+		JButton editButton = new JButton("Edit description…");
+		editButton.addActionListener(e -> editSelected());
 
-		TableColumn<ModelEntry, String> formatColumn = new TableColumn<>("Format");
-		formatColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getModel().getFormat()));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		buttons.add(addButton);
+		buttons.add(removeButton);
+		buttons.add(editButton);
 
-		TableColumn<ModelEntry, Number> sizeColumn = new TableColumn<>("Size (bytes)");
-		sizeColumn.setCellValueFactory(data -> new SimpleLongProperty(data.getValue().getModel().getFileSizeBytes()));
+		status = new JLabel();
 
-		TableColumn<ModelEntry, String> addedColumn = new TableColumn<>("Date Added");
-		addedColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getModel().getDateAdded()));
+		JPanel root = new JPanel(new BorderLayout());
+		root.add(buttons, BorderLayout.NORTH);
+		root.add(new JScrollPane(table), BorderLayout.CENTER);
+		root.add(status, BorderLayout.SOUTH);
 
-		TableColumn<ModelEntry, String> categoriesColumn = new TableColumn<>("Categories");
-		categoriesColumn.setCellValueFactory(data -> new SimpleStringProperty(String.join(", ", data.getValue().getModel().getCategories())));
+		frame.setTitle("Model Library — Debug");
+		frame.setContentPane(root);
+		frame.setPreferredSize(new Dimension(900, 600));
+		frame.pack();
+		frame.setLocationRelativeTo(null);
+		frame.setVisible(true);
+	}
 
-		table.getColumns().addAll(nameColumn, idColumn, originColumn, formatColumn, sizeColumn, addedColumn, categoriesColumn);
-
-		Button addButton = new Button("Add file…");
-		addButton.setOnAction(e -> addSelected());
-
-		Button removeButton = new Button("Remove");
-		removeButton.setOnAction(e -> removeSelected());
-
-		Button editButton = new Button("Edit description…");
-		editButton.setOnAction(e -> editSelected());
-
-		HBox buttons = new HBox(8, addButton, removeButton, editButton);
-		buttons.setPadding(new Insets(8));
-
-		status = new Label();
-		BorderPane root = new BorderPane(table);
-		root.setTop(buttons);
-		root.setBottom(status);
-		BorderPane.setMargin(status, new Insets(8));
-
-		stage.setTitle("Model Library — Debug");
-		stage.setScene(new Scene(root, 900, 600));
-		stage.show();
+	private ModelEntry selectedEntry()
+	{
+		int row = table.getSelectedRow();
+		return row < 0 ? null : tableModel.entryAt(table.convertRowIndexToModel(row));
 	}
 
 	private void addSelected()
 	{
-		FileChooser chooser = new FileChooser();
-		chooser.setTitle("Select a model file");
-		java.io.File file = chooser.showOpenDialog(stage);
+		JFileChooser chooser = new JFileChooser();
+		chooser.setDialogTitle("Select a model file");
+		if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION)
+			return;
+
+		File file = chooser.getSelectedFile();
 		if (file == null)
 			return;
 
@@ -108,13 +102,14 @@ public class ModelLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to add model: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to add model: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void removeSelected()
 	{
-		ModelEntry selected = table.getSelectionModel().getSelectedItem();
+		ModelEntry selected = selectedEntry();
 		if (selected == null || !selected.isDeletable())
 			return;
 
@@ -125,38 +120,38 @@ public class ModelLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to remove model: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to remove model: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void editSelected()
 	{
-		ModelEntry selected = table.getSelectionModel().getSelectedItem();
+		ModelEntry selected = selectedEntry();
 		if (selected == null || !selected.isMutable())
 			return;
 
 		RbxModel m = selected.getModel();
-		TextInputDialog dialog = new TextInputDialog(m.getDescription() == null ? "" : m.getDescription());
-		dialog.setTitle("Edit description");
-		dialog.setHeaderText(m.getDisplayName());
-		Optional<String> result = dialog.showAndWait();
-		if (result.isEmpty())
+		String result = JOptionPane.showInputDialog(table, m.getDisplayName() + " — description:",
+				m.getDescription() == null ? "" : m.getDescription());
+		if (result == null)
 			return;
 
 		try
 		{
-			manager.updateMetadata(m.getId(), m.getDisplayName(), result.get(), m.getCategories());
+			manager.updateMetadata(m.getId(), m.getDisplayName(), result, m.getCategories());
 			refresh();
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to update model: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to update model: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void refresh()
 	{
-		table.getItems().setAll(manager.getEntries());
+		tableModel.setEntries(manager.getEntries());
 		if (status != null)
 		{
 			long user = manager.getEntries().stream().filter(e -> e.getOrigin() == ModelOrigin.USER).count();
@@ -164,8 +159,63 @@ public class ModelLibraryTestApp extends Application
 		}
 	}
 
+	private static final class EntryTableModel extends AbstractTableModel
+	{
+		private List<ModelEntry> entries = List.of();
+
+		void setEntries(List<ModelEntry> entries)
+		{
+			this.entries = entries;
+			fireTableDataChanged();
+		}
+
+		ModelEntry entryAt(int row)
+		{
+			return entries.get(row);
+		}
+
+		@Override public int getRowCount() { return entries.size(); }
+		@Override public int getColumnCount() { return COLUMNS.length; }
+		@Override public String getColumnName(int column) { return COLUMNS[column]; }
+
+		@Override
+		public Class<?> getColumnClass(int columnIndex)
+		{
+			return columnIndex == 4 ? Long.class : String.class;
+		}
+
+		@Override
+		public Object getValueAt(int rowIndex, int columnIndex)
+		{
+			RbxModel m = entries.get(rowIndex).getModel();
+			return switch (columnIndex)
+			{
+				case 0 -> m.getDisplayName();
+				case 1 -> m.getId();
+				case 2 -> entries.get(rowIndex).getOrigin().name();
+				case 3 -> m.getFormat();
+				case 4 -> m.getFileSizeBytes();
+				case 5 -> m.getDateAdded();
+				case 6 -> String.join(", ", m.getCategories());
+				default -> null;
+			};
+		}
+	}
+
 	public static void main(String[] args)
 	{
-		launch(args);
+		SwingUtilities.invokeLater(() ->
+		{
+			JFrame frame = new JFrame();
+			frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+			try
+			{
+				new ModelLibraryTestApp().start(frame);
+			}
+			catch (IOException ex)
+			{
+				throw new RuntimeException(ex);
+			}
+		});
 	}
 }

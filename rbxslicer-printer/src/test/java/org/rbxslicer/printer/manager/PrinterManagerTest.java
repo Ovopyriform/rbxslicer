@@ -34,8 +34,7 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
  * Unit tests for {@link PrinterManager}.
  *
  * <p>Uses an inline executor (runs submitted tasks immediately on the calling thread) and an
- * inline FX dispatcher (runs runnables immediately inline). No JavaFX Application Thread or
- * real hardware is required.
+ * inline event dispatcher (runs runnables immediately inline). No real hardware is required.
  */
 @ExtendWith(MockitoExtension.class)
 class PrinterManagerTest

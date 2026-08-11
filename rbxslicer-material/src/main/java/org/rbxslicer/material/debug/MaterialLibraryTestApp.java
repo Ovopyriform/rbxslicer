@@ -1,116 +1,91 @@
 package org.rbxslicer.material.debug;
 
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
+
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.table.AbstractTableModel;
 
 import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.MaterialOrigin;
 import org.rbxslicer.material.RbxMaterial;
 
-import javafx.application.Application;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.geometry.Insets;
-import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
-import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Rectangle;
-import javafx.stage.Stage;
-
 /**
  * Debug harness for browsing the loaded material library, and exercising the override/reset
  * feature: "Save as override" writes an edited copy of the selected material back with the same
  * id (shadowing a default), "Reset / delete" removes the user file behind the selection. Run via
- * {@code mvn javafx:run}.
+ * {@code mvn exec:exec}.
  */
-public class MaterialLibraryTestApp extends Application
+public class MaterialLibraryTestApp
 {
-	private MaterialLibraryManager manager;
-	private TableView<MaterialEntry> table;
-	private Label status;
+	private static final String[] COLUMNS =
+			{"Name", "Material", "ID", "Origin", "Colour", "Nozzle °C", "Bed °C"};
 
-	@Override
-	public void start(Stage stage) throws IOException
+	private MaterialLibraryManager manager;
+	private EntryTableModel tableModel;
+	private JTable table;
+	private JLabel status;
+
+	private void start(JFrame frame) throws IOException
 	{
 		manager = new MaterialLibraryManager(Files.createTempDirectory("rbxmaterial-debug"));
 
-		table = new TableView<>();
+		tableModel = new EntryTableModel();
+		table = new JTable(tableModel);
+		table.setDefaultRenderer(Color.class, new ColourSwatchRenderer());
 		refresh();
 
-		TableColumn<MaterialEntry, String> nameColumn = new TableColumn<>("Name");
-		nameColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getMaterial().getName()));
+		JButton saveOverrideButton = new JButton("Save as override");
+		saveOverrideButton.addActionListener(e -> saveOverrideOfSelected());
 
-		TableColumn<MaterialEntry, String> materialColumn = new TableColumn<>("Material");
-		materialColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getMaterial().getMaterial().getFriendlyName()));
+		JButton resetButton = new JButton("Reset / delete");
+		resetButton.addActionListener(e -> resetSelected());
 
-		TableColumn<MaterialEntry, String> idColumn = new TableColumn<>("ID");
-		idColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getMaterial().getId()));
+		JButton copyButton = new JButton("Copy");
+		copyButton.addActionListener(e -> copySelected());
 
-		TableColumn<MaterialEntry, String> originColumn = new TableColumn<>("Origin");
-		originColumn.setCellValueFactory(data
-				-> new SimpleStringProperty(data.getValue().getOrigin().name()));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		buttons.add(saveOverrideButton);
+		buttons.add(resetButton);
+		buttons.add(copyButton);
 
-		TableColumn<MaterialEntry, Rectangle> colourColumn = new TableColumn<>("Colour");
-		colourColumn.setCellValueFactory(data ->
-		{
-			Rectangle swatch = new Rectangle(16, 16);
-			try
-			{
-				swatch.setFill(Color.web("#" + data.getValue().getMaterial().getDisplayColourHex()));
-			}
-			catch (IllegalArgumentException e)
-			{
-				swatch.setFill(Color.TRANSPARENT);
-			}
-			return new javafx.beans.property.SimpleObjectProperty<>(swatch);
-		});
+		status = new JLabel();
 
-		TableColumn<MaterialEntry, Number> nozzleColumn = new TableColumn<>("Nozzle °C");
-		nozzleColumn.setCellValueFactory(data
-				-> new javafx.beans.property.SimpleIntegerProperty(data.getValue().getMaterial().getNozzleTemperatureC()));
+		JPanel root = new JPanel(new BorderLayout());
+		root.add(buttons, BorderLayout.NORTH);
+		root.add(new JScrollPane(table), BorderLayout.CENTER);
+		root.add(status, BorderLayout.SOUTH);
 
-		TableColumn<MaterialEntry, Number> bedColumn = new TableColumn<>("Bed °C");
-		bedColumn.setCellValueFactory(data
-				-> new javafx.beans.property.SimpleIntegerProperty(data.getValue().getMaterial().getBedTemperatureC()));
+		frame.setTitle("Material Library — Debug");
+		frame.setContentPane(root);
+		frame.setPreferredSize(new Dimension(900, 600));
+		frame.pack();
+		frame.setLocationRelativeTo(null);
+		frame.setVisible(true);
+	}
 
-		table.getColumns().addAll(nameColumn, materialColumn, idColumn, originColumn, colourColumn, nozzleColumn, bedColumn);
-
-		Button saveOverrideButton = new Button("Save as override");
-		saveOverrideButton.setOnAction(e -> saveOverrideOfSelected());
-
-		Button resetButton = new Button("Reset / delete");
-		resetButton.setOnAction(e -> resetSelected());
-
-		Button copyButton = new Button("Copy");
-		copyButton.setOnAction(e -> copySelected());
-
-		HBox buttons = new HBox(8, saveOverrideButton, resetButton, copyButton);
-		buttons.setPadding(new Insets(8));
-
-		status = new Label();
-		BorderPane root = new BorderPane(table);
-		root.setTop(buttons);
-		root.setBottom(status);
-		BorderPane.setMargin(status, new Insets(8));
-
-		stage.setTitle("Material Library — Debug");
-		stage.setScene(new Scene(root, 900, 600));
-		stage.show();
+	private MaterialEntry selectedEntry()
+	{
+		int row = table.getSelectedRow();
+		return row < 0 ? null : tableModel.entryAt(table.convertRowIndexToModel(row));
 	}
 
 	private void saveOverrideOfSelected()
 	{
-		MaterialEntry selected = table.getSelectionModel().getSelectedItem();
+		MaterialEntry selected = selectedEntry();
 		if (selected == null)
 			return;
 
@@ -128,13 +103,14 @@ public class MaterialLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to save override: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to save override: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void resetSelected()
 	{
-		MaterialEntry selected = table.getSelectionModel().getSelectedItem();
+		MaterialEntry selected = selectedEntry();
 		if (selected == null || !selected.isDeletable())
 			return;
 
@@ -145,13 +121,14 @@ public class MaterialLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to delete: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to delete: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void copySelected()
 	{
-		MaterialEntry selected = table.getSelectionModel().getSelectedItem();
+		MaterialEntry selected = selectedEntry();
 		if (selected == null)
 			return;
 
@@ -162,13 +139,14 @@ public class MaterialLibraryTestApp extends Application
 		}
 		catch (IOException ex)
 		{
-			new Alert(Alert.AlertType.ERROR, "Failed to copy: " + ex.getMessage()).showAndWait();
+			JOptionPane.showMessageDialog(table, "Failed to copy: " + ex.getMessage(),
+					"Error", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private void refresh()
 	{
-		table.getItems().setAll(manager.getEntries());
+		tableModel.setEntries(manager.getEntries());
 		if (status != null)
 		{
 			long overridden = manager.getEntries().stream().filter(e -> e.getOrigin() == MaterialOrigin.OVERRIDDEN).count();
@@ -178,8 +156,87 @@ public class MaterialLibraryTestApp extends Application
 		}
 	}
 
+	private static final class EntryTableModel extends AbstractTableModel
+	{
+		private List<MaterialEntry> entries = List.of();
+
+		void setEntries(List<MaterialEntry> entries)
+		{
+			this.entries = entries;
+			fireTableDataChanged();
+		}
+
+		MaterialEntry entryAt(int row)
+		{
+			return entries.get(row);
+		}
+
+		@Override public int getRowCount() { return entries.size(); }
+		@Override public int getColumnCount() { return COLUMNS.length; }
+		@Override public String getColumnName(int column) { return COLUMNS[column]; }
+
+		@Override
+		public Class<?> getColumnClass(int columnIndex)
+		{
+			return switch (columnIndex)
+			{
+				case 4 -> Color.class;
+				case 5, 6 -> Integer.class;
+				default -> String.class;
+			};
+		}
+
+		@Override
+		public Object getValueAt(int rowIndex, int columnIndex)
+		{
+			RbxMaterial m = entries.get(rowIndex).getMaterial();
+			return switch (columnIndex)
+			{
+				case 0 -> m.getName();
+				case 1 -> m.getMaterial().getFriendlyName();
+				case 2 -> m.getId();
+				case 3 -> entries.get(rowIndex).getOrigin().name();
+				case 4 -> swatchColour(m.getDisplayColourHex());
+				case 5 -> m.getNozzleTemperatureC();
+				case 6 -> m.getBedTemperatureC();
+				default -> null;
+			};
+		}
+
+		private static Color swatchColour(String hex)
+		{
+			try { return Color.decode("#" + hex); }
+			catch (NumberFormatException ex) { return null; }
+		}
+	}
+
+	/** Paints a solid colour swatch cell; a {@code null} value (unparsable colour) renders blank. */
+	private static final class ColourSwatchRenderer extends JPanel implements javax.swing.table.TableCellRenderer
+	{
+		@Override
+		public java.awt.Component getTableCellRendererComponent(JTable tbl, Object value, boolean isSelected,
+				boolean hasFocus, int row, int column)
+		{
+			setBackground(value instanceof Color c ? c : tbl.getBackground());
+			setOpaque(true);
+			return this;
+		}
+	}
+
 	public static void main(String[] args)
 	{
-		launch(args);
+		SwingUtilities.invokeLater(() ->
+		{
+			JFrame frame = new JFrame();
+			frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+			try
+			{
+				new MaterialLibraryTestApp().start(frame);
+			}
+			catch (IOException ex)
+			{
+				throw new RuntimeException(ex);
+			}
+		});
 	}
 }

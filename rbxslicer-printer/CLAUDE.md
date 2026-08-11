@@ -4,7 +4,7 @@ Guidance for Claude Code when working in `rbxslicer-printer`.
 
 ## What This Is
 
-Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25 / JavaFX 26.
+Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.printer`) is committed
 and live — the real Maven build compiles under it, not just the classpath; the surefire `argLine`
@@ -39,7 +39,7 @@ cd rbxslicer-printer
 mvn clean install
 mvn test
 mvn -Dtest=SomeTest test          # single test class
-mvn javafx:run                    # PrinterManagerTestApp debug UI
+mvn exec:exec                      # PrinterManagerTestApp debug UI
 ```
 
 ## Package Structure
@@ -47,7 +47,7 @@ mvn javafx:run                    # PrinterManagerTestApp debug UI
 | Package | Purpose |
 |---|---|
 | `org.rbxslicer.printer` | `DiscoveredPrinter` (JSON DTO for the bridge), `ConnectionStatus` |
-| `org.rbxslicer.printer.direct` | USB/serial path: jSerialComm, VID/PID enumeration (`0x16D0`/`0x081B`), `UsbPrinterMonitor` (polling `ScheduledService`), `UsbPrinterConnection`, `RoboxSerialExchange` (115200 8N1 handshake) |
+| `org.rbxslicer.printer.direct` | USB/serial path: jSerialComm, VID/PID enumeration (`0x16D0`/`0x081B`), `UsbPrinterMonitor` (polling on a `ScheduledExecutorService`), `UsbPrinterConnection`, `RoboxSerialExchange` (115200 8N1 handshake) |
 | `org.rbxslicer.printer.network` | Per-printer HTTP session over a Root server (`NetworkPrinterConnection`), `NetworkPrinterDiscoveryService`, scan task |
 | `org.rbxslicer.printer.network.discovery` | Root-server discovery: UDP broadcast + `/api/discovery/whoareyou` (`ServerDiscoveryService`), `RootHttpClient`, `ServerManager`, heartbeat, `ServerProtocol` (multicast addr/port, HTTP port, probe/response message consts — single source of truth shared by discovery + connection). `RegisteredServerStore` / `PreferencesRegisteredServerStore` / `PersistedServer` persist the tracked Root set (including PIN — see security note on `PersistedServer`) across restarts |
 | `org.rbxslicer.printer.protocol.packet.tx` / `.rx` | Robox binary packet protocol (request/response types + factories) — see `docs/robox-serial-protocol.md` in this module |
@@ -59,7 +59,7 @@ mvn javafx:run                    # PrinterManagerTestApp debug UI
 | `org.rbxslicer.printer.manager` | `PrinterManager` (owns tracked-printer set, lifecycle, reconnect), `PrinterConnectionFactory` (builds `IPrinterConnection` per transport), `IPrinterConnection` (transport-agnostic session interface), `RegisteredPrinter`, `ConnectionType`, heartbeat service. `RegisteredPrinterStore` / `PreferencesRegisteredPrinterStore` / `PersistedPrinter` persist the tracked printer set (USB/NETWORK/VIRTUAL) across restarts — see `PrinterManager.restore`/`persistPrinters` in Architecture Notes below |
 | `org.rbxslicer.printer.definition` | `RbxPrinter` (the `.rbxprinter` JSON printer hardware definition model), `RbxPrinterEdition`, `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec` (JSON read/write), `PrinterDefinitionLibrary` (loads the bundled default set; immutable — no user-override layer, unlike `rbxslicer-material`/`rbxslicer-printhead`) |
 | `org.rbxslicer.printer.definition.migrate` | `LegacyPrinterMigrator` — one-time tool that converts a directory of `.roboxprinter` files to `.rbxprinter` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.printer.debug` | `PrinterManagerTestApp` — JavaFX debug harness, `mvn javafx:run`; `UiLogAppender` |
+| `org.rbxslicer.printer.debug` | `PrinterManagerTestApp` — Swing debug harness, `mvn exec:exec`; `UiLogAppender` |
 
 ## Architecture Notes
 
@@ -71,7 +71,7 @@ mvn javafx:run                    # PrinterManagerTestApp debug UI
 
 Read the class doc on `PrinterManager` before touching it — it specifies exact status transitions per event (USB reappear vs network reconnect vs heartbeat failure) and is easy to get subtly wrong by symmetric-izing the two paths.
 
-**Threading.** `PrinterManager` mutates its tracked-printer map only under `synchronized(this)`; blocking I/O (`open()`, `close()`, `isAlive()`) runs on a daemon worker executor, and results are marshalled back via an injectable FX dispatcher (`Platform::runLater` in production, inline in tests). When adding a new mutation path, follow the existing pattern — synchronized mutator, `submitConnect`/`submitDisconnect`/`submitClose` helpers dispatch the blocking part off the FX thread. Don't add an unsynchronized read of `byIdentity`.
+**Threading.** `PrinterManager` mutates its tracked-printer map only under `synchronized(this)`; blocking I/O (`open()`, `close()`, `isAlive()`) runs on a daemon worker executor, and results are marshalled back via an injectable event dispatcher (a single-thread daemon executor by default in production — `rbxslicer-ui` should inject `SwingUtilities::invokeLater` instead; inline in tests). When adding a new mutation path, follow the existing pattern — synchronized mutator, `submitConnect`/`submitDisconnect`/`submitClose` helpers dispatch the blocking part off the event-dispatch thread. Don't add an unsynchronized read of `byIdentity`.
 
 **Identity.** Printers are keyed by serial number where available (unifies the same physical printer seen over USB and network), falling back to a transport-prefixed address (`identityFor` in `PrinterManager`). USB printers have a real serial at discovery time. Network printers don't (see below) — `PrinterManager` re-keys the `byIdentity` entry once the real serial is learned post-connect (`reidentify`). If that identity collides with a printer already tracked separately (e.g. the same printer already connected via USB), the collision is logged and both entries are kept — actual USB/network coalescing (merging into one entry) isn't implemented.
 
@@ -87,7 +87,7 @@ Read the class doc on `PrinterManager` before touching it — it specifies exact
 
 ## Testing
 
-JUnit 5 + Mockito + AssertJ. `PrinterConnectionFactory` is the primary seam for testing `PrinterManager` — inject a factory returning mock `IPrinterConnection`s rather than touching real hardware/network. `PrinterManager` has a package-visible test constructor (inline executor + dispatcher, synchronous) plus package-visible `onUsbDiscovery`/`onHeartbeatResult` for driving scenarios without a real JavaFX runtime; a further overload adds `MaterialLibraryManager`/`RegisteredPrinterStore` for persistence tests (see `PrinterManagerPersistenceTest`). `ServerManager` similarly has a package-visible test constructor taking `RegisteredServerStore` (see `ServerManagerPersistenceTest`). `Preferences`-backed store tests use a real (but throwaway) `Preferences` node, removed in `@AfterEach` — never touch the real `/org/rbxslicer/printers` or `/org/rbxslicer/servers` nodes from a test without cleaning up. Surefire runs with `--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm` for jSerialComm (named modules, not `ALL-UNNAMED` — see JPMS status above).
+JUnit 5 + Mockito + AssertJ. `PrinterConnectionFactory` is the primary seam for testing `PrinterManager` — inject a factory returning mock `IPrinterConnection`s rather than touching real hardware/network. `PrinterManager` has a package-visible test constructor (inline executor + dispatcher, synchronous) plus package-visible `onUsbDiscovery`/`onHeartbeatResult` for driving scenarios synchronously, with no scheduler thread involved; a further overload adds `MaterialLibraryManager`/`RegisteredPrinterStore` for persistence tests (see `PrinterManagerPersistenceTest`). `ServerManager` similarly has a package-visible test constructor taking `RegisteredServerStore` (see `ServerManagerPersistenceTest`). `Preferences`-backed store tests use a real (but throwaway) `Preferences` node, removed in `@AfterEach` — never touch the real `/org/rbxslicer/printers` or `/org/rbxslicer/servers` nodes from a test without cleaning up. Surefire runs with `--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm` for jSerialComm (named modules, not `ALL-UNNAMED` — see JPMS status above).
 
 ## Style
 

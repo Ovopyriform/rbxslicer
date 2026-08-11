@@ -1,11 +1,37 @@
 package org.rbxslicer.printer.debug;
 
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
+import java.util.function.Function;
+
+import javax.swing.BoxLayout;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
@@ -37,47 +63,25 @@ import org.rbxslicer.printhead.RbxPrintHead;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import javafx.application.Application;
-import javafx.application.Platform;
-import javafx.beans.binding.Bindings;
-import javafx.beans.value.ChangeListener;
-import javafx.collections.FXCollections;
-import javafx.collections.ListChangeListener;
-import javafx.collections.ObservableList;
-import javafx.geometry.Insets;
-import javafx.geometry.Orientation;
-import javafx.scene.Scene;
-import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Dialog;
-import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
-import javafx.scene.control.SplitPane;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
-import javafx.stage.Stage;
-
 /**
  * Debug / manual test harness for {@link PrinterManager} and {@link ServerManager}.
  *
- * <p>Not for production use. Launches with {@code mvn javafx:run} from the
+ * <p>Not for production use. Launches with {@code mvn exec:exec} from the
  * {@code rbxslicer-printer} directory.
  *
  * <h3>Layout (top to bottom)</h3>
  * <ol>
  *   <li><b>Root servers</b> — discovered Roots (broadcast, unauthenticated) | registered Roots.</li>
  *   <li><b>Printers</b> — discovered network printers (polled from connected Roots) + USB auto-connected | all registered printers.</li>
+ *   <li><b>Command</b> — send a read-only command to the selected printer and view the transcript.</li>
  *   <li><b>Log</b> — live Log4j2 output from background threads.</li>
  * </ol>
+ *
+ * <p>All manager callbacks (discovery ticks, status/state changes) may arrive on a background
+ * thread; every UI mutation here is explicitly hopped onto the Swing event thread via
+ * {@link SwingUtilities#invokeLater}.
  */
-public class PrinterManagerTestApp extends Application
+public class PrinterManagerTestApp
 {
 	/**
 	 * Read/query/report packet types offered in the debug send combo — all parameterless, so the
@@ -113,21 +117,23 @@ public class PrinterManagerTestApp extends Application
 	private NetworkPrinterDiscoveryService networkPrinterDiscoveryService;
 
 	private UiLogAppender logAppender;
-	private TextArea logArea;
+	private JTextArea logArea;
 
-	/** Discovered Roots not already connected. */
-	private final ObservableList<DiscoveredServer> discoveredRoots = FXCollections.observableArrayList();
+	private final DefaultListModel<DiscoveredServer> discoveredRootsModel = new DefaultListModel<>();
+	private final DefaultListModel<RegisteredServer> registeredRootsModel = new DefaultListModel<>();
+	private final DefaultListModel<DiscoveredPrinter> discoveredNetworkPrintersModel = new DefaultListModel<>();
+	private final DefaultListModel<RegisteredPrinter> registeredPrintersModel = new DefaultListModel<>();
 
-	/** Discovered network printers not already in the connected list. */
-	private final ObservableList<DiscoveredPrinter> discoveredNetworkPrinters =
-			FXCollections.observableArrayList();
+	private JList<DiscoveredServer> discoveredRootsList;
+	private JList<RegisteredServer> registeredRootsList;
+	private JList<DiscoveredPrinter> discoveredPrintersList;
+	private JList<RegisteredPrinter> registeredPrintersList;
 
 	// -------------------------------------------------------------------------
 	// Application lifecycle
 	// -------------------------------------------------------------------------
 
-	@Override
-	public void start(Stage stage)
+	private void start(JFrame frame)
 	{
 		logArea = buildLogArea();
 		logAppender = UiLogAppender.install(line -> appendLog(logArea, line));
@@ -141,12 +147,13 @@ public class PrinterManagerTestApp extends Application
 		rootManager = new ServerManager(objectMapper, serverStore);
 
 		rootDiscoveryService = new ServerDiscoveryService(objectMapper);
-		rootDiscoveryService.setOnSucceeded(e -> refreshDiscoveredRoots(rootDiscoveryService.getValue()));
-		rootManager.getRegisteredRoots().addListener((ListChangeListener<RegisteredServer>) c ->
+		rootDiscoveryService.setOnResult(this::refreshDiscoveredRoots);
+		rootManager.addChangeListener(() -> SwingUtilities.invokeLater(() ->
 		{
-			refreshDiscoveredRoots(rootDiscoveryService.getValue());
-			refreshDiscoveredNetworkPrinters(networkPrinterDiscoveryService.getValue());
-		});
+			refreshRegisteredRoots();
+			refreshDiscoveredRootsFromModel();
+			refreshDiscoveredPrintersFromModel();
+		}));
 
 		// Printer subsystem — connection holds live RegisteredServer ref; no PIN lookup needed
 		factory = new PrinterConnectionFactory();
@@ -173,28 +180,37 @@ public class PrinterManagerTestApp extends Application
 
 		networkPrinterDiscoveryService =
 				new NetworkPrinterDiscoveryService(rootManager::connectedTargets, objectMapper);
-		networkPrinterDiscoveryService.setOnSucceeded(
-				e -> refreshDiscoveredNetworkPrinters(networkPrinterDiscoveryService.getValue()));
+		networkPrinterDiscoveryService.setOnResult(this::refreshDiscoveredNetworkPrinters);
 
 		// When connected printers change, re-filter the discovered list
-		printerManager.getRegisteredPrinters().addListener(
-				(ListChangeListener<RegisteredPrinter>) c ->
-						refreshDiscoveredNetworkPrinters(networkPrinterDiscoveryService.getValue()));
+		printerManager.addChangeListener(() -> SwingUtilities.invokeLater(() ->
+		{
+			refreshRegisteredPrinters();
+			refreshDiscoveredPrintersFromModel();
+		}));
 
-		Scene scene = new Scene(buildRoot(logArea), 1100, 800);
-		stage.setTitle("PrinterManager — debug");
-		stage.setScene(scene);
-		stage.show();
+		frame.setTitle("PrinterManager — debug");
+		frame.setContentPane(buildRoot(logArea));
+		frame.setPreferredSize(new Dimension(1100, 800));
+		frame.pack();
+		frame.setLocationRelativeTo(null);
+		frame.addWindowListener(new java.awt.event.WindowAdapter()
+		{
+			@Override
+			public void windowClosing(java.awt.event.WindowEvent e)
+			{
+				stop();
+			}
+		});
+		frame.setVisible(true);
 
-		// start() requires FX thread
 		rootManager.start();
 		rootDiscoveryService.start();
 		printerManager.start();
 		networkPrinterDiscoveryService.start();
 	}
 
-	@Override
-	public void stop()
+	private void stop()
 	{
 		rootDiscoveryService.cancel();
 		rootManager.stop();
@@ -205,137 +221,153 @@ public class PrinterManagerTestApp extends Application
 
 	public static void main(String[] args)
 	{
-		launch(args);
+		SwingUtilities.invokeLater(() ->
+		{
+			JFrame frame = new JFrame();
+			frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+			new PrinterManagerTestApp().start(frame);
+		});
 	}
 
 	// -------------------------------------------------------------------------
 	// UI construction
 	// -------------------------------------------------------------------------
 
-	private BorderPane buildRoot(TextArea logArea)
+	private JPanel buildRoot(JTextArea logArea)
 	{
-		ListView<RegisteredPrinter> registeredPrintersList =
-				new ListView<>(printerManager.getRegisteredPrinters());
-		registeredPrintersList.setCellFactory(lv -> new RegisteredPrinterCell());
-		VBox.setVgrow(registeredPrintersList, Priority.ALWAYS);
+		registeredPrintersList = new JList<>(registeredPrintersModel);
+		registeredPrintersList.setCellRenderer(new RegisteredPrinterRenderer());
 
-		SplitPane split = new SplitPane(
-				buildRootsRow(),
-				buildPrintersRow(registeredPrintersList),
-				buildCommandPanel(registeredPrintersList),
-				buildLogPanel(logArea));
-		split.setOrientation(Orientation.VERTICAL);
-		split.setDividerPositions(0.25, 0.5, 0.75);
+		JSplitPane bottomSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+				buildCommandPanel(registeredPrintersList), buildLogPanel(logArea));
+		bottomSplit.setResizeWeight(0.5);
 
-		return new BorderPane(split);
+		JSplitPane midSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+				buildPrintersRow(registeredPrintersList), bottomSplit);
+		midSplit.setResizeWeight(0.34);
+
+		JSplitPane topSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildRootsRow(), midSplit);
+		topSplit.setResizeWeight(0.25);
+
+		JPanel root = new JPanel(new BorderLayout());
+		root.add(topSplit, BorderLayout.CENTER);
+		return root;
 	}
 
 	// --- Roots row ---
 
-	private HBox buildRootsRow()
+	private JPanel buildRootsRow()
 	{
-		HBox row = new HBox(12, buildDiscoveredRootsPanel(), buildRegisteredRootsPanel());
-		HBox.setHgrow(row.getChildren().get(0), Priority.ALWAYS);
-		HBox.setHgrow(row.getChildren().get(1), Priority.ALWAYS);
-		row.setPadding(new Insets(8, 12, 4, 12));
+		JPanel row = new JPanel(new java.awt.GridLayout(1, 2, 12, 0));
+		row.add(buildDiscoveredRootsPanel());
+		row.add(buildRegisteredRootsPanel());
+		row.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 12, 4, 12));
 		return row;
 	}
 
-	private VBox buildDiscoveredRootsPanel()
+	private JPanel buildDiscoveredRootsPanel()
 	{
-		Label heading = sectionHeading("Discovered Root Servers");
+		JLabel heading = sectionHeading("Discovered Root Servers");
 
-		ListView<DiscoveredServer> list = new ListView<>(discoveredRoots);
-		list.setCellFactory(lv -> new DiscoveredRootCell());
-		VBox.setVgrow(list, Priority.ALWAYS);
+		discoveredRootsList = new JList<>(discoveredRootsModel);
+		discoveredRootsList.setCellRenderer(PrinterManagerTestApp.<DiscoveredServer>labelRenderer(item ->
+				item.getName() + "  @" + item.getServerAddress() + "  v" + item.getServerVersion()
+						+ "  [" + item.getPrinterCount() + " printer(s)]"));
 
-		TextField pinField = new TextField("0000");
-		pinField.setPrefColumnCount(6);
-		pinField.setPromptText("PIN");
+		JTextField pinField = new JTextField("0000", 6);
 
-		Button connectBtn = new Button("Connect");
-		connectBtn.setDisable(true);
+		JButton connectBtn = new JButton("Connect");
+		connectBtn.setEnabled(false);
 
-		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
-				connectBtn.setDisable(sel == null));
+		discoveredRootsList.addListSelectionListener(e ->
+				connectBtn.setEnabled(discoveredRootsList.getSelectedValue() != null));
 
-		connectBtn.setOnAction(e ->
+		connectBtn.addActionListener(e ->
 		{
-			DiscoveredServer sel = list.getSelectionModel().getSelectedItem();
+			DiscoveredServer sel = discoveredRootsList.getSelectedValue();
 			if (sel != null)
 				rootManager.connectRoot(sel, pinField.getText());
 		});
 
-		HBox controls = new HBox(8, new Label("PIN:"), pinField, connectBtn);
-		return new VBox(4, heading, list, controls);
+		JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		controls.add(new JLabel("PIN:"));
+		controls.add(pinField);
+		controls.add(connectBtn);
+
+		return verticalPanel(heading, new JScrollPane(discoveredRootsList), controls);
 	}
 
-	private VBox buildRegisteredRootsPanel()
+	private JPanel buildRegisteredRootsPanel()
 	{
-		Label heading = sectionHeading("Registered Root Servers");
+		JLabel heading = sectionHeading("Registered Root Servers");
 
-		ListView<RegisteredServer> list = new ListView<>(rootManager.getRegisteredRoots());
-		list.setCellFactory(lv -> new ConnectedRootCell());
-		VBox.setVgrow(list, Priority.ALWAYS);
+		registeredRootsList = new JList<>(registeredRootsModel);
+		registeredRootsList.setCellRenderer(PrinterManagerTestApp.<RegisteredServer>labelRenderer(item ->
+				item.getDiscoveredRoot().getName() + "  @" + item.getDiscoveredRoot().getServerAddress()
+						+ "  —  " + item.getStatus()));
 
-		Button disconnectBtn = new Button("Disconnect");
-		Button forgetBtn = new Button("Forget");
-		disconnectBtn.setDisable(true);
-		forgetBtn.setDisable(true);
+		JButton disconnectBtn = new JButton("Disconnect");
+		JButton forgetBtn = new JButton("Forget");
+		disconnectBtn.setEnabled(false);
+		forgetBtn.setEnabled(false);
 
-		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
+		registeredRootsList.addListSelectionListener(e ->
 		{
-			boolean hasSel = sel != null;
-			disconnectBtn.setDisable(!hasSel);
-			forgetBtn.setDisable(!hasSel);
+			boolean hasSel = registeredRootsList.getSelectedValue() != null;
+			disconnectBtn.setEnabled(hasSel);
+			forgetBtn.setEnabled(hasSel);
 		});
 
-		disconnectBtn.setOnAction(e ->
+		disconnectBtn.addActionListener(e ->
 		{
-			RegisteredServer sel = list.getSelectionModel().getSelectedItem();
+			RegisteredServer sel = registeredRootsList.getSelectedValue();
 			if (sel != null)
 				rootManager.disconnect(sel);
 		});
 
-		forgetBtn.setOnAction(e ->
+		forgetBtn.addActionListener(e ->
 		{
-			RegisteredServer sel = list.getSelectionModel().getSelectedItem();
+			RegisteredServer sel = registeredRootsList.getSelectedValue();
 			if (sel != null)
 				rootManager.forgetRoot(sel);
 		});
 
-		HBox buttons = new HBox(8, disconnectBtn, forgetBtn);
-		return new VBox(4, heading, list, buttons);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		buttons.add(disconnectBtn);
+		buttons.add(forgetBtn);
+
+		return verticalPanel(heading, new JScrollPane(registeredRootsList), buttons);
 	}
 
 	// --- Printers row ---
 
-	private HBox buildPrintersRow(ListView<RegisteredPrinter> registeredPrintersList)
+	private JPanel buildPrintersRow(JList<RegisteredPrinter> registeredPrintersList)
 	{
-		HBox row = new HBox(12, buildDiscoveredPrintersPanel(), buildRegisteredPrintersPanel(registeredPrintersList));
-		HBox.setHgrow(row.getChildren().get(0), Priority.ALWAYS);
-		HBox.setHgrow(row.getChildren().get(1), Priority.ALWAYS);
-		row.setPadding(new Insets(4, 12, 4, 12));
+		JPanel row = new JPanel(new java.awt.GridLayout(1, 2, 12, 0));
+		row.add(buildDiscoveredPrintersPanel());
+		row.add(buildRegisteredPrintersPanel(registeredPrintersList));
+		row.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 12, 4, 12));
 		return row;
 	}
 
-	private VBox buildDiscoveredPrintersPanel()
+	private JPanel buildDiscoveredPrintersPanel()
 	{
-		Label heading = sectionHeading("Discovered Network Printers");
+		JLabel heading = sectionHeading("Discovered Network Printers");
 
-		ListView<DiscoveredPrinter> list = new ListView<>(discoveredNetworkPrinters);
-		list.setCellFactory(lv -> new DiscoveredPrinterCell());
-		VBox.setVgrow(list, Priority.ALWAYS);
+		discoveredPrintersList = new JList<>(discoveredNetworkPrintersModel);
+		discoveredPrintersList.setCellRenderer(PrinterManagerTestApp.<DiscoveredPrinter>labelRenderer(item ->
+				item.getFriendlyName() + "  @" + item.getServerAddress()
+						+ "  [" + item.getSerialNumber() + "]"));
 
-		Button connectBtn = new Button("Connect");
-		connectBtn.setDisable(true);
+		JButton connectBtn = new JButton("Connect");
+		connectBtn.setEnabled(false);
 
-		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
-				connectBtn.setDisable(sel == null));
+		discoveredPrintersList.addListSelectionListener(e ->
+				connectBtn.setEnabled(discoveredPrintersList.getSelectedValue() != null));
 
-		connectBtn.setOnAction(e ->
+		connectBtn.addActionListener(e ->
 		{
-			DiscoveredPrinter sel = list.getSelectionModel().getSelectedItem();
+			DiscoveredPrinter sel = discoveredPrintersList.getSelectedValue();
 			if (sel != null)
 			{
 				RegisteredServer via = rootManager.connectedRootForAddress(sel.getServerAddress());
@@ -343,40 +375,50 @@ public class PrinterManagerTestApp extends Application
 			}
 		});
 
-		return new VBox(4, heading, list, connectBtn);
+		return verticalPanel(heading, new JScrollPane(discoveredPrintersList), connectBtn);
 	}
 
-	private VBox buildRegisteredPrintersPanel(ListView<RegisteredPrinter> list)
+	private JPanel buildRegisteredPrintersPanel(JList<RegisteredPrinter> list)
 	{
-		Label heading = sectionHeading("Registered Printers");
-		VBox.setVgrow(list, Priority.ALWAYS);
+		JLabel heading = sectionHeading("Registered Printers");
 
-		Button addVirtualBtn = new Button("Add Virtual Printer…");
-		Button disconnectBtn = new Button("Disconnect");
-		Button forgetBtn = new Button("Forget (network/virtual)");
-		disconnectBtn.setDisable(true);
-		forgetBtn.setDisable(true);
+		JButton addVirtualBtn = new JButton("Add Virtual Printer…");
+		JButton showStateBtn = new JButton("Show State…");
+		JButton disconnectBtn = new JButton("Disconnect");
+		JButton forgetBtn = new JButton("Forget (network/virtual)");
+		showStateBtn.setEnabled(false);
+		disconnectBtn.setEnabled(false);
+		forgetBtn.setEnabled(false);
 
-		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
+		list.addListSelectionListener(e ->
 		{
+			RegisteredPrinter sel = list.getSelectedValue();
 			boolean hasSel = sel != null;
-			disconnectBtn.setDisable(!hasSel || sel.getType() == ConnectionType.VIRTUAL);
-			forgetBtn.setDisable(!hasSel
-					|| (sel.getType() != ConnectionType.NETWORK && sel.getType() != ConnectionType.VIRTUAL));
+			showStateBtn.setEnabled(hasSel);
+			disconnectBtn.setEnabled(hasSel && sel.getType() != ConnectionType.VIRTUAL);
+			forgetBtn.setEnabled(hasSel
+					&& (sel.getType() == ConnectionType.NETWORK || sel.getType() == ConnectionType.VIRTUAL));
 		});
 
-		addVirtualBtn.setOnAction(e -> showAddVirtualPrinterDialog());
+		addVirtualBtn.addActionListener(e -> showAddVirtualPrinterDialog(SwingUtilities.getWindowAncestor(list)));
 
-		disconnectBtn.setOnAction(e ->
+		showStateBtn.addActionListener(e ->
 		{
-			RegisteredPrinter sel = list.getSelectionModel().getSelectedItem();
+			RegisteredPrinter sel = list.getSelectedValue();
+			if (sel != null)
+				showStatusDialog(sel, SwingUtilities.getWindowAncestor(list));
+		});
+
+		disconnectBtn.addActionListener(e ->
+		{
+			RegisteredPrinter sel = list.getSelectedValue();
 			if (sel != null)
 				printerManager.disconnect(sel);
 		});
 
-		forgetBtn.setOnAction(e ->
+		forgetBtn.addActionListener(e ->
 		{
-			RegisteredPrinter sel = list.getSelectionModel().getSelectedItem();
+			RegisteredPrinter sel = list.getSelectedValue();
 			if (sel == null)
 				return;
 			if (sel.getType() == ConnectionType.VIRTUAL)
@@ -385,161 +427,162 @@ public class PrinterManagerTestApp extends Application
 				printerManager.forgetNetwork(sel);
 		});
 
-		HBox buttons = new HBox(8, addVirtualBtn, disconnectBtn, forgetBtn);
-		return new VBox(4, heading, list, buttons);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		buttons.add(addVirtualBtn);
+		buttons.add(showStateBtn);
+		buttons.add(disconnectBtn);
+		buttons.add(forgetBtn);
+
+		return verticalPanel(heading, new JScrollPane(list), buttons);
 	}
 
 	/** Dialog to pick a model + reel materials and add a virtual printer via {@link PrinterManager#connectVirtual}. */
-	private void showAddVirtualPrinterDialog()
+	private void showAddVirtualPrinterDialog(java.awt.Window owner)
 	{
-		ComboBox<RbxPrinter> modelCombo = new ComboBox<>(
-				FXCollections.observableArrayList(printerDefinitions.getAll()));
-		modelCombo.setConverter(new javafx.util.StringConverter<>()
-		{
-			@Override public String toString(RbxPrinter p) { return p == null ? "" : p.getName() + " (" + p.getId() + ")"; }
-			@Override public RbxPrinter fromString(String s) { return null; }
-		});
-		modelCombo.getSelectionModel().selectFirst();
+		JComboBox<RbxPrinter> modelCombo = new JComboBox<>(
+				new DefaultComboBoxModel<>(new java.util.Vector<>(printerDefinitions.getAll())));
+		modelCombo.setRenderer(PrinterManagerTestApp.<RbxPrinter>comboRenderer(p -> p == null ? "" : p.getName() + " (" + p.getId() + ")"));
+		if (modelCombo.getItemCount() > 0)
+			modelCombo.setSelectedIndex(0);
 
 		// First entry is a null "(none)" choice — an empty reel.
-		ObservableList<RbxMaterial> materialChoices = FXCollections.observableArrayList();
+		java.util.Vector<RbxMaterial> materialChoices = new java.util.Vector<>();
 		materialChoices.add(null);
 		materialChoices.addAll(materialLibrary.getMaterials());
-		javafx.util.StringConverter<RbxMaterial> materialConverter = new javafx.util.StringConverter<>()
-		{
-			@Override public String toString(RbxMaterial m) { return m == null ? "(none)" : m.getName(); }
-			@Override public RbxMaterial fromString(String s) { return null; }
-		};
+		DefaultListCellRenderer materialRenderer = PrinterManagerTestApp.<RbxMaterial>comboRenderer(m -> m == null ? "(none)" : m.getName());
 
-		ComboBox<RbxMaterial> reel0Combo = new ComboBox<>(materialChoices);
-		reel0Combo.setConverter(materialConverter);
-		reel0Combo.getSelectionModel().selectFirst();
+		JComboBox<RbxMaterial> reel0Combo = new JComboBox<>(new DefaultComboBoxModel<>(materialChoices));
+		reel0Combo.setRenderer(materialRenderer);
+		reel0Combo.setSelectedIndex(0);
 
-		ComboBox<RbxMaterial> reel1Combo = new ComboBox<>(materialChoices);
-		reel1Combo.setConverter(materialConverter);
-		reel1Combo.getSelectionModel().selectFirst();
+		JComboBox<RbxMaterial> reel1Combo = new JComboBox<>(new DefaultComboBoxModel<>(materialChoices));
+		reel1Combo.setRenderer(materialRenderer);
+		reel1Combo.setSelectedIndex(0);
 
 		// First entry is a null "(none)" choice — no head attached.
-		ObservableList<RbxPrintHead> headChoices = FXCollections.observableArrayList();
+		java.util.Vector<RbxPrintHead> headChoices = new java.util.Vector<>();
 		headChoices.add(null);
 		headChoices.addAll(printHeadLibrary.getPrintHeads());
-		ComboBox<RbxPrintHead> headCombo = new ComboBox<>(headChoices);
-		headCombo.setConverter(new javafx.util.StringConverter<>()
-		{
-			@Override public String toString(RbxPrintHead h) { return h == null ? "(none)" : h.getName(); }
-			@Override public RbxPrintHead fromString(String s) { return null; }
-		});
-		RbxPrinter initialModel = modelCombo.getSelectionModel().getSelectedItem();
+		JComboBox<RbxPrintHead> headCombo = new JComboBox<>(new DefaultComboBoxModel<>(headChoices));
+		headCombo.setRenderer(PrinterManagerTestApp.<RbxPrintHead>comboRenderer(h -> h == null ? "(none)" : h.getName()));
+		RbxPrinter initialModel = (RbxPrinter) modelCombo.getSelectedItem();
 		RbxPrintHead defaultHead = initialModel == null || initialModel.getCompatibleHeads().isEmpty()
 				? null
 				: printHeadLibrary.findById(initialModel.getCompatibleHeads().get(0)).orElse(null);
-		headCombo.getSelectionModel().select(defaultHead);
+		headCombo.setSelectedItem(defaultHead);
 
-		TextField serialField = new TextField("VP" + System.currentTimeMillis() % 100000);
-		TextField nameField = new TextField("Virtual Printer");
+		JTextField serialField = new JTextField("VP" + System.currentTimeMillis() % 100000);
+		JTextField nameField = new JTextField("Virtual Printer");
 
-		GridPane grid = new GridPane();
-		grid.setHgap(8);
-		grid.setVgap(8);
-		grid.addRow(0, new Label("Model:"), modelCombo);
-		grid.addRow(1, new Label("Serial:"), serialField);
-		grid.addRow(2, new Label("Name:"), nameField);
-		grid.addRow(3, new Label("Head:"), headCombo);
-		grid.addRow(4, new Label("Reel 0:"), reel0Combo);
-		grid.addRow(5, new Label("Reel 1:"), reel1Combo);
+		JPanel grid = new JPanel(new GridBagLayout());
+		GridBagConstraints gbc = new GridBagConstraints();
+		gbc.insets = new Insets(4, 4, 4, 4);
+		gbc.fill = GridBagConstraints.HORIZONTAL;
+		addFormRow(grid, gbc, 0, "Model:", modelCombo);
+		addFormRow(grid, gbc, 1, "Serial:", serialField);
+		addFormRow(grid, gbc, 2, "Name:", nameField);
+		addFormRow(grid, gbc, 3, "Head:", headCombo);
+		addFormRow(grid, gbc, 4, "Reel 0:", reel0Combo);
+		addFormRow(grid, gbc, 5, "Reel 1:", reel1Combo);
 
-		Dialog<Void> dialog = new Dialog<>();
-		dialog.setTitle("Add Virtual Printer");
-		dialog.getDialogPane().setContent(grid);
-		dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+		int result = JOptionPane.showConfirmDialog(owner, grid, "Add Virtual Printer",
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+		if (result != JOptionPane.OK_OPTION)
+			return;
 
-		dialog.setResultConverter(button ->
+		RbxPrinter model = (RbxPrinter) modelCombo.getSelectedItem();
+		if (model == null)
+			return;
+
+		VirtualPrinterConfig config = new VirtualPrinterConfig(
+				model.getId(), serialField.getText(), nameField.getText(), "FF8800",
+				(RbxPrintHead) headCombo.getSelectedItem(),
+				(RbxMaterial) reel0Combo.getSelectedItem(),
+				(RbxMaterial) reel1Combo.getSelectedItem());
+		printerManager.connectVirtual(config);
+	}
+
+	private static void addFormRow(JPanel grid, GridBagConstraints gbc, int row, String label, Component field)
+	{
+		gbc.gridx = 0;
+		gbc.gridy = row;
+		gbc.weightx = 0;
+		grid.add(new JLabel(label), gbc);
+		gbc.gridx = 1;
+		gbc.weightx = 1;
+		grid.add(field, gbc);
+	}
+
+	/** Non-modal window live-updated from the printer's polled state; unbinds its listener on close. */
+	private void showStatusDialog(RegisteredPrinter printer, java.awt.Window owner)
+	{
+		JTextArea stateArea = new JTextArea(printer.getState().toString());
+		stateArea.setEditable(false);
+		stateArea.setLineWrap(true);
+		stateArea.setWrapStyleWord(true);
+		stateArea.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 11));
+
+		java.util.function.Consumer<PrinterState> listener =
+				newState -> SwingUtilities.invokeLater(() -> stateArea.setText(newState.toString()));
+		printer.addStateListener(listener);
+
+		JDialog dialog = new JDialog(owner, "Printer state — " + printer.getIdentity());
+		dialog.setContentPane(new JScrollPane(stateArea));
+		dialog.setPreferredSize(new Dimension(480, 360));
+		dialog.addWindowListener(new java.awt.event.WindowAdapter()
 		{
-			if (button != ButtonType.OK)
-				return null;
-
-			RbxPrinter model = modelCombo.getSelectionModel().getSelectedItem();
-			if (model == null)
-				return null;
-
-			VirtualPrinterConfig config = new VirtualPrinterConfig(
-					model.getId(), serialField.getText(), nameField.getText(), "FF8800",
-					headCombo.getSelectionModel().getSelectedItem(),
-					reel0Combo.getSelectionModel().getSelectedItem(),
-					reel1Combo.getSelectionModel().getSelectedItem());
-			printerManager.connectVirtual(config);
-			return null;
+			@Override
+			public void windowClosed(java.awt.event.WindowEvent e)
+			{
+				printer.removeStateListener(listener);
+			}
 		});
-
-		dialog.showAndWait();
+		dialog.pack();
+		dialog.setLocationRelativeTo(owner);
+		dialog.setVisible(true);
 	}
 
 	// --- Command panel ---
 
-	private VBox buildCommandPanel(ListView<RegisteredPrinter> list)
+	private JPanel buildCommandPanel(JList<RegisteredPrinter> list)
 	{
-		Label heading = sectionHeading("Send Command");
+		JLabel heading = sectionHeading("Send Command");
 
-		ComboBox<TxPacketTypeEnum> commandCombo = new ComboBox<>(
-				FXCollections.observableArrayList(INFORMATIONAL_PACKET_TYPES));
-		commandCombo.getSelectionModel().selectFirst();
+		JComboBox<TxPacketTypeEnum> commandCombo = new JComboBox<>(
+				new java.util.Vector<>(INFORMATIONAL_PACKET_TYPES));
+		commandCombo.setSelectedIndex(0);
 
-		Button sendBtn = new Button("Send");
-		sendBtn.setDisable(true);
+		JButton sendBtn = new JButton("Send");
+		sendBtn.setEnabled(false);
 
-		TextArea transcriptArea = new TextArea();
+		JTextArea transcriptArea = new JTextArea();
 		transcriptArea.setEditable(false);
-		transcriptArea.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;");
-		transcriptArea.setPromptText("Sent commands and responses will appear here");
-		VBox.setVgrow(transcriptArea, Priority.ALWAYS);
+		transcriptArea.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 11));
 
-		Button clearTranscriptBtn = new Button("Clear");
-		clearTranscriptBtn.setOnAction(e -> transcriptArea.clear());
-
-		// Holder for the per-printer status listener so it can be removed on selection change
-		@SuppressWarnings("unchecked")
-		ChangeListener<ConnectionStatus>[] statusListenerHolder = new ChangeListener[1];
+		JButton clearTranscriptBtn = new JButton("Clear");
+		clearTranscriptBtn.addActionListener(e -> transcriptArea.setText(""));
 
 		Runnable updateSendEnabled = () ->
 		{
-			RegisteredPrinter sel = list.getSelectionModel().getSelectedItem();
-			sendBtn.setDisable(
-					sel == null
-					|| sel.getStatus() != ConnectionStatus.CONNECTED
-					|| commandCombo.getSelectionModel().getSelectedItem() == null);
+			RegisteredPrinter sel = list.getSelectedValue();
+			sendBtn.setEnabled(sel != null
+					&& sel.getStatus() == ConnectionStatus.CONNECTED
+					&& commandCombo.getSelectedItem() != null);
 		};
 
-		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) ->
+		list.addListSelectionListener(e -> updateSendEnabled.run());
+		commandCombo.addActionListener(e -> updateSendEnabled.run());
+		// Status changes on any tracked printer (including the selected one) re-fire this.
+		printerManager.addChangeListener(() -> SwingUtilities.invokeLater(updateSendEnabled));
+
+		sendBtn.addActionListener(e ->
 		{
-			// Remove status listener from the previously selected printer
-			if (old != null && statusListenerHolder[0] != null)
-			{
-				old.statusProperty().removeListener(statusListenerHolder[0]);
-				statusListenerHolder[0] = null;
-			}
-
-			// Watch the newly selected printer's status so Send re-enables on connect/disconnect
-			if (sel != null)
-			{
-				ChangeListener<ConnectionStatus> listener = (o, oldStatus, newStatus) -> updateSendEnabled.run();
-				statusListenerHolder[0] = listener;
-				sel.statusProperty().addListener(listener);
-			}
-
-			updateSendEnabled.run();
-		});
-
-		commandCombo.getSelectionModel().selectedItemProperty().addListener(
-				(obs, old, sel) -> updateSendEnabled.run());
-
-		sendBtn.setOnAction(e ->
-		{
-			RegisteredPrinter printer = list.getSelectionModel().getSelectedItem();
-			TxPacketTypeEnum type = commandCombo.getSelectionModel().getSelectedItem();
+			RegisteredPrinter printer = list.getSelectedValue();
+			TxPacketTypeEnum type = (TxPacketTypeEnum) commandCombo.getSelectedItem();
 			if (printer == null || type == null)
 				return;
 
-			sendBtn.setDisable(true);
+			sendBtn.setEnabled(false);
 
 			RoboxTxPacket tx = RoboxTxPacketFactory.createPacket(type);
 			String requestLine = String.format(
@@ -577,7 +620,7 @@ public class PrinterManagerTestApp extends Application
 				}
 
 				final String finalResponseLine = responseLine;
-				Platform.runLater(() ->
+				SwingUtilities.invokeLater(() ->
 				{
 					appendLog(transcriptArea, finalResponseLine);
 					appendLog(logArea, finalResponseLine);
@@ -586,17 +629,28 @@ public class PrinterManagerTestApp extends Application
 			});
 		});
 
-		HBox sendRow = new HBox(8, new Label("Command:"), commandCombo, sendBtn);
-		HBox transcriptHeader = new HBox(8, sectionHeading("Transcript"), clearTranscriptBtn);
+		JPanel sendRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		sendRow.add(new JLabel("Command:"));
+		sendRow.add(commandCombo);
+		sendRow.add(sendBtn);
 
-		VBox panel = new VBox(4, heading, sendRow, transcriptHeader, transcriptArea);
-		panel.setPadding(new Insets(4, 12, 4, 12));
+		JPanel transcriptHeader = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		transcriptHeader.add(sectionHeading("Transcript"));
+		transcriptHeader.add(clearTranscriptBtn);
+
+		JPanel panel = new JPanel();
+		panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+		panel.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 12, 4, 12));
+		panel.add(heading);
+		panel.add(sendRow);
+		panel.add(transcriptHeader);
+		panel.add(new JScrollPane(transcriptArea));
 		return panel;
 	}
 
 	/**
-	 * Recovers the original failure message from a {@link PrinterConnectionException} wrapped in
-	 * the {@link CompletionException} that {@code PrinterCommsChannel} completes futures with.
+	 * Recovers the original failure message from a {@link org.rbxslicer.printer.manager.PrinterConnectionException}
+	 * wrapped in the {@link CompletionException} that {@code PrinterCommsChannel} completes futures with.
 	 */
 	private static String errorMessage(Throwable ex)
 	{
@@ -619,55 +673,88 @@ public class PrinterManagerTestApp extends Application
 
 	// --- Log panel ---
 
-	private static TextArea buildLogArea()
+	private static JTextArea buildLogArea()
 	{
-		TextArea area = new TextArea();
+		JTextArea area = new JTextArea();
 		area.setEditable(false);
-		area.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;");
-		area.setWrapText(false);
+		area.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 11));
+		area.setLineWrap(false);
 		return area;
 	}
 
-	private static VBox buildLogPanel(TextArea logArea)
+	private static JPanel buildLogPanel(JTextArea logArea)
 	{
-		Label heading = sectionHeading("Log");
-		Button clearBtn = new Button("Clear");
-		clearBtn.setOnAction(e -> logArea.clear());
+		JLabel heading = sectionHeading("Log");
+		JButton clearBtn = new JButton("Clear");
+		clearBtn.addActionListener(e -> logArea.setText(""));
 
-		HBox header = new HBox(8, heading, clearBtn);
-		VBox.setVgrow(logArea, Priority.ALWAYS);
+		JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		header.add(heading);
+		header.add(clearBtn);
 
-		VBox panel = new VBox(4, header, logArea);
-		panel.setPadding(new Insets(4, 12, 12, 12));
+		JPanel panel = new JPanel(new BorderLayout(4, 4));
+		panel.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 12, 12, 12));
+		panel.add(header, BorderLayout.NORTH);
+		panel.add(new JScrollPane(logArea), BorderLayout.CENTER);
 		return panel;
 	}
 
-	private static Label sectionHeading(String text)
+	private static JLabel sectionHeading(String text)
 	{
-		Label lbl = new Label(text);
-		lbl.setStyle("-fx-font-weight: bold; -fx-font-size: 13px;");
+		JLabel lbl = new JLabel(text);
+		lbl.setFont(lbl.getFont().deriveFont(java.awt.Font.BOLD, 13f));
 		return lbl;
 	}
 
-	/** Appends a line; trims from top beyond ~100k chars to avoid unbounded growth. */
-	private static void appendLog(TextArea area, String line)
+	private static JPanel verticalPanel(Component... children)
 	{
-		String current = area.getText();
-		if (current.length() > 100_000)
+		JPanel panel = new JPanel();
+		panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+		for (Component c : children)
+			panel.add(c);
+		return panel;
+	}
+
+	/** Appends a line; trims from top beyond ~100k chars to avoid unbounded growth. */
+	private static void appendLog(JTextArea area, String line)
+	{
+		area.append(line);
+		int length = area.getDocument().getLength();
+		if (length > 100_000)
 		{
-			int cut = current.indexOf('\n', current.length() - 90_000);
-			area.setText(cut < 0 ? line : current.substring(cut + 1) + line);
+			try
+			{
+				area.getDocument().remove(0, length - 90_000);
+			}
+			catch (javax.swing.text.BadLocationException ignored) {}
 		}
-		else
-		{
-			area.appendText(line);
-		}
-		area.setScrollTop(Double.MAX_VALUE);
+		area.setCaretPosition(area.getDocument().getLength());
 	}
 
 	// -------------------------------------------------------------------------
-	// Filter helpers
+	// Filter / model refresh helpers
 	// -------------------------------------------------------------------------
+
+	private List<DiscoveredServer> lastDiscoveredRoots = List.of();
+	private List<DiscoveredPrinter> lastDiscoveredNetworkPrinters = List.of();
+
+	private void refreshRegisteredRoots()
+	{
+		Object sel = registeredRootsList.getSelectedValue();
+		registeredRootsModel.clear();
+		for (RegisteredServer r : rootManager.getRegisteredRoots())
+			registeredRootsModel.addElement(r);
+		registeredRootsList.setSelectedValue(sel, false);
+	}
+
+	private void refreshRegisteredPrinters()
+	{
+		Object sel = registeredPrintersList.getSelectedValue();
+		registeredPrintersModel.clear();
+		for (RegisteredPrinter p : printerManager.getRegisteredPrinters())
+			registeredPrintersModel.addElement(p);
+		registeredPrintersList.setSelectedValue(sel, false);
+	}
 
 	/**
 	 * Refreshes discovered Roots excluding any already registered (regardless of status).
@@ -676,14 +763,20 @@ public class PrinterManagerTestApp extends Application
 	{
 		if (latest == null)
 			return;
+		lastDiscoveredRoots = latest;
+		SwingUtilities.invokeLater(this::refreshDiscoveredRootsFromModel);
+	}
 
+	private void refreshDiscoveredRootsFromModel()
+	{
 		Set<String> registeredAddresses = new HashSet<>();
 		for (RegisteredServer r : rootManager.getRegisteredRoots())
 			registeredAddresses.add(r.getDiscoveredRoot().getServerAddress());
 
-		discoveredRoots.setAll(latest.stream()
-				.filter(r -> !registeredAddresses.contains(r.getServerAddress()))
-				.toList());
+		discoveredRootsModel.clear();
+		for (DiscoveredServer r : lastDiscoveredRoots)
+			if (!registeredAddresses.contains(r.getServerAddress()))
+				discoveredRootsModel.addElement(r);
 	}
 
 	/**
@@ -699,7 +792,12 @@ public class PrinterManagerTestApp extends Application
 	{
 		if (latest == null)
 			return;
+		lastDiscoveredNetworkPrinters = latest;
+		SwingUtilities.invokeLater(this::refreshDiscoveredPrintersFromModel);
+	}
 
+	private void refreshDiscoveredPrintersFromModel()
+	{
 		Set<String> registeredSerials = new HashSet<>();
 		for (RegisteredPrinter p : printerManager.getRegisteredPrinters())
 		{
@@ -708,142 +806,75 @@ public class PrinterManagerTestApp extends Application
 				registeredSerials.add(serial);
 		}
 
-		discoveredNetworkPrinters.setAll(latest.stream()
-				.filter(dp ->
-				{
-					boolean rootRegistered = rootManager.getRegisteredRoots().stream()
-							.anyMatch(r -> r.getDiscoveredRoot().getServerAddress().equals(dp.getServerAddress()));
-					if (!rootRegistered)
-						return false;
-					String serial = dp.getSerialNumber();
-					return serial == null || serial.isBlank() || !registeredSerials.contains(serial);
-				})
-				.toList());
+		discoveredNetworkPrintersModel.clear();
+		for (DiscoveredPrinter dp : lastDiscoveredNetworkPrinters)
+		{
+			boolean rootRegistered = rootManager.getRegisteredRoots().stream()
+					.anyMatch(r -> r.getDiscoveredRoot().getServerAddress().equals(dp.getServerAddress()));
+			if (!rootRegistered)
+				continue;
+			String serial = dp.getSerialNumber();
+			if (serial == null || serial.isBlank() || !registeredSerials.contains(serial))
+				discoveredNetworkPrintersModel.addElement(dp);
+		}
 	}
 
 	// -------------------------------------------------------------------------
-	// List cells
+	// Renderers
 	// -------------------------------------------------------------------------
 
-	private static final class DiscoveredRootCell extends ListCell<DiscoveredServer>
+	private static <T> DefaultListCellRenderer labelRenderer(Function<T, String> format)
 	{
-		@Override
-		protected void updateItem(DiscoveredServer item, boolean empty)
+		return new DefaultListCellRenderer()
 		{
-			super.updateItem(item, empty);
-			if (empty || item == null)
+			@Override
+			@SuppressWarnings("unchecked")
+			public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+					boolean isSelected, boolean cellHasFocus)
 			{
-				setText(null);
-				return;
+				String text = value == null ? null : format.apply((T) value);
+				return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
 			}
-			setText(item.getName()
-					+ "  @" + item.getServerAddress()
-					+ "  v" + item.getServerVersion()
-					+ "  [" + item.getPrinterCount() + " printer(s)]");
-		}
+		};
 	}
 
-	private static final class ConnectedRootCell extends ListCell<RegisteredServer>
+	private static <T> DefaultListCellRenderer comboRenderer(Function<T, String> format)
 	{
-		@Override
-		protected void updateItem(RegisteredServer item, boolean empty)
+		return new DefaultListCellRenderer()
 		{
-			super.updateItem(item, empty);
-			textProperty().unbind();
-			if (empty || item == null)
+			@Override
+			@SuppressWarnings("unchecked")
+			public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+					boolean isSelected, boolean cellHasFocus)
 			{
-				setText(null);
-				return;
+				String text = format.apply((T) value);
+				return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
 			}
-			textProperty().bind(Bindings.createStringBinding(
-					() -> item.getDiscoveredRoot().getName()
-							+ "  @" + item.getDiscoveredRoot().getServerAddress()
-							+ "  —  " + item.getStatus(),
-					item.statusProperty()));
-		}
+		};
 	}
 
-	private static final class DiscoveredPrinterCell extends ListCell<DiscoveredPrinter>
+	private final class RegisteredPrinterRenderer extends DefaultListCellRenderer
 	{
 		@Override
-		protected void updateItem(DiscoveredPrinter item, boolean empty)
+		public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+				boolean isSelected, boolean cellHasFocus)
 		{
-			super.updateItem(item, empty);
-			if (empty || item == null)
+			String text = null;
+			if (value instanceof RegisteredPrinter item)
 			{
-				setText(null);
-				return;
+				DiscoveredPrinter dp = item.getDiscoveredPrinter();
+				String definitionName = item.getDefinition()
+						.map(RbxPrinter::getName)
+						.orElse("unknown model: " + dp.getModel());
+				String serial = dp.getSerialNumber();
+				String label = (serial != null && !serial.isBlank()) ? serial : item.getIdentity();
+				text = label
+						+ "  [" + item.getType() + "]"
+						+ "  " + dp.getFriendlyName()
+						+ "  (" + definitionName + ")"
+						+ "  —  " + item.getStatus();
 			}
-			setText(item.getFriendlyName()
-					+ "  @" + item.getServerAddress()
-					+ "  [" + item.getSerialNumber() + "]");
-		}
-	}
-
-	private static final class RegisteredPrinterCell extends ListCell<RegisteredPrinter>
-	{
-		private final Label label = new Label();
-		private final Button statusBtn = new Button("Status…");
-		private final HBox graphic = new HBox(8, label, statusBtn);
-
-		RegisteredPrinterCell()
-		{
-			HBox.setHgrow(label, Priority.ALWAYS);
-			statusBtn.setOnAction(e ->
-			{
-				RegisteredPrinter item = getItem();
-				if (item != null)
-					showStatusDialog(item);
-			});
-		}
-
-		@Override
-		protected void updateItem(RegisteredPrinter item, boolean empty)
-		{
-			super.updateItem(item, empty);
-			label.textProperty().unbind();
-			if (empty || item == null)
-			{
-				setGraphic(null);
-				return;
-			}
-			label.textProperty().bind(Bindings.createStringBinding(
-					() ->
-					{
-						DiscoveredPrinter dp = item.getDiscoveredPrinter();
-						String definitionName = item.getDefinition()
-								.map(RbxPrinter::getName)
-								.orElse("unknown model: " + dp.getModel());
-						String serial = dp.getSerialNumber();
-						String label = (serial != null && !serial.isBlank()) ? serial : item.getIdentity();
-						return label
-								+ "  [" + item.getType() + "]"
-								+ "  " + dp.getFriendlyName()
-								+ "  (" + definitionName + ")"
-								+ "  —  " + item.getStatus();
-					},
-					item.statusProperty()));
-			setGraphic(graphic);
-		}
-
-		/** Modal dialog live-bound to the printer's polled state; unbinds its listener on close. */
-		private static void showStatusDialog(RegisteredPrinter printer)
-		{
-			TextArea stateArea = new TextArea(printer.getState().toString());
-			stateArea.setEditable(false);
-			stateArea.setWrapText(true);
-			stateArea.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;");
-			stateArea.setPrefSize(480, 360);
-
-			ChangeListener<PrinterState> listener = (obs, old, sel) -> stateArea.setText(sel.toString());
-			printer.stateProperty().addListener(listener);
-
-			Dialog<Void> dialog = new Dialog<>();
-			dialog.setTitle("Printer state — " + printer.getIdentity());
-			dialog.getDialogPane().setContent(stateArea);
-			dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-			dialog.setOnHidden(e -> printer.stateProperty().removeListener(listener));
-			dialog.show();
+			return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
 		}
 	}
 }

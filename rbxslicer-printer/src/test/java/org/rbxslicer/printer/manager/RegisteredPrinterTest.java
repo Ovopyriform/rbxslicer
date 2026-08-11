@@ -52,11 +52,31 @@ class RegisteredPrinterTest
 	}
 
 	@Test
-	void statusPropertyReflectsCurrentStatus()
+	void statusListenerFiresWithNewStatus()
 	{
 		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.List<ConnectionStatus> seen = new java.util.ArrayList<>();
+		p.addStatusListener(seen::add);
+
 		p.setStatus(ConnectionStatus.CONNECTED);
-		assertThat(p.statusProperty().get()).isEqualTo(ConnectionStatus.CONNECTED);
+
+		assertThat(seen).containsExactly(ConnectionStatus.CONNECTED);
+		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void removedStatusListenerStopsReceivingUpdates()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.List<ConnectionStatus> seen = new java.util.ArrayList<>();
+		java.util.function.Consumer<ConnectionStatus> listener = seen::add;
+		p.addStatusListener(listener);
+		p.setStatus(ConnectionStatus.CONNECTING);
+		p.removeStatusListener(listener);
+
+		p.setStatus(ConnectionStatus.CONNECTED);
+
+		assertThat(seen).containsExactly(ConnectionStatus.CONNECTING);
 	}
 
 	@Test
@@ -118,7 +138,7 @@ class RegisteredPrinterTest
 		assertThat(id).isEqualTo("net:192.168.1.5");
 	}
 
-	/** Runs submitted tasks synchronously on the calling thread — no JavaFX runtime required. */
+	/** Runs submitted tasks synchronously on the calling thread. */
 	private static final class InlineExecutor implements ExecutorService
 	{
 		@Override public void execute(Runnable command) { command.run(); }

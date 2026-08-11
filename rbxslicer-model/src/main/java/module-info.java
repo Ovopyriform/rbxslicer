@@ -1,7 +1,6 @@
 module org.rbxslicer.model
 {
-	requires javafx.graphics;
-	requires javafx.controls;
+	requires java.desktop;
 	requires com.fasterxml.jackson.databind;
 	requires org.apache.logging.log4j;
 
@@ -14,9 +13,4 @@ module org.rbxslicer.model
 	exports org.rbxslicer.model;
 
 	opens org.rbxslicer.model to com.fasterxml.jackson.databind;
-
-	// javafx.graphics' LauncherImpl reflectively constructs the Application subclass — without
-	// this, mvn javafx:run fails with IllegalAccessException even though debug/ is deliberately
-	// unexported to every other module.
-	opens org.rbxslicer.model.debug to javafx.graphics;
 }

@@ -2,15 +2,15 @@ package org.rbxslicer.printer.debug;
 
 import java.util.function.Consumer;
 
+import javax.swing.SwingUtilities;
+
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import org.apache.logging.log4j.core.layout.PatternLayout;
 
-import javafx.application.Platform;
-
 /**
- * Log4j2 appender that forwards formatted log lines to the debug UI on the FX thread.
+ * Log4j2 appender that forwards formatted log lines to the debug UI on the Swing event thread.
  *
  * <p>Registered programmatically — no XML config required. Removed on {@link #stop()}.
  * Only used by {@link PrinterManagerTestApp}.
@@ -33,7 +33,7 @@ class UiLogAppender extends AbstractAppender
 		// PatternLayout.toSerializable returns String; cast is safe for this layout type.
 		byte[] bytes = getLayout().toByteArray(event);
 		String line = new String(bytes);
-		Platform.runLater(() -> sink.accept(line));
+		SwingUtilities.invokeLater(() -> sink.accept(line));
 	}
 
 	private static PatternLayout buildLayout()

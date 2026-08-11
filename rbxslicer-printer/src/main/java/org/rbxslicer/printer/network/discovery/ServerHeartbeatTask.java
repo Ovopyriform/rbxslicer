@@ -2,18 +2,17 @@ package org.rbxslicer.printer.network.discovery;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.ConnectionStatus;
 
-import javafx.concurrent.Task;
-
 /**
- * JavaFX {@link Task} that performs one heartbeat tick for {@link ServerHeartbeatService}.
+ * Performs one heartbeat tick for {@link ServerHeartbeatService}.
  *
- * <p>Created by {@link ServerHeartbeatService#createTask()}; do not instantiate directly. Runs on
- * a background thread managed by the service.
+ * <p>Created by {@link ServerHeartbeatService}'s scheduled tick; do not instantiate directly. Runs
+ * on the service's background scheduler thread.
  *
  * <p>For each root in the snapshot:
  * <ul>
@@ -25,7 +24,7 @@ import javafx.concurrent.Task;
  *   <li>{@link ConnectionStatus#ERROR} — skipped; PIN was rejected, requires user action.</li>
  * </ul>
  */
-class ServerHeartbeatTask extends Task<HeartbeatResult>
+class ServerHeartbeatTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -36,15 +35,15 @@ class ServerHeartbeatTask extends Task<HeartbeatResult>
 		this.snapshot = snapshot;
 	}
 
-	@Override
-	protected HeartbeatResult call()
+	/** @param cancelled polled cooperatively between Roots */
+	HeartbeatResult call(BooleanSupplier cancelled)
 	{
 		List<String> failed = new ArrayList<>();
 		List<String> recovered = new ArrayList<>();
 
 		for (RegisteredServer root : snapshot)
 		{
-			if (isCancelled())
+			if (cancelled.getAsBoolean())
 				break;
 
 			ConnectionStatus status = root.getStatus();

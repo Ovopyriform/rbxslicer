@@ -16,25 +16,13 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX 26.
+	  Modular (see src/main/java/module-info.java) — Java 25.
 	  Model library: defines the ZIP-container .rbxmlib format (a model library archive holding
 	  many models + a JSON manifest) and ships a bundled sample set migrated into that format.
-	  Includes a debug app (org.rbxslicer.model.debug.ModelLibraryTestApp) runnable via mvn javafx:run.
+	  Includes a debug app (org.rbxslicer.model.debug.ModelLibraryTestApp) runnable via mvn exec:exec.
 	-->
 
 	<dependencies>
-
-		<!--
-		  javafx-graphics/controls: TableView-based debug app only.
-		-->
-		<dependency>
-			<groupId>org.openjfx</groupId>
-			<artifactId>javafx-graphics</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.openjfx</groupId>
-			<artifactId>javafx-controls</artifactId>
-		</dependency>
 
 		<!-- JSON serialization — RbxModel/RbxmlibManifest <-> manifest.json inside .rbxmlib -->
 		<dependency>
@@ -84,12 +72,17 @@
 				<artifactId>maven-surefire-plugin</artifactId>
 			</plugin>
 
-			<!-- Debug app: mvn javafx:run -->
+			<!-- Debug app: mvn exec:exec -->
 			<plugin>
-				<groupId>org.openjfx</groupId>
-				<artifactId>javafx-maven-plugin</artifactId>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
 				<configuration>
-					<mainClass>org.rbxslicer.model.debug.ModelLibraryTestApp</mainClass>
+					<executable>java</executable>
+					<arguments>
+						<argument>-cp</argument>
+						<classpath/>
+						<argument>org.rbxslicer.model.debug.ModelLibraryTestApp</argument>
+					</arguments>
 				</configuration>
 			</plugin>
 

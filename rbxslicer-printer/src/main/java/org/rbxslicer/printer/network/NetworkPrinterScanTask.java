@@ -3,6 +3,7 @@ package org.rbxslicer.printer.network;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -14,14 +15,12 @@ import org.rbxslicer.printer.network.discovery.WhoAreYouResponse;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import javafx.concurrent.Task;
-
 /**
- * JavaFX {@link Task} that performs one authenticated network-printer discovery tick for
+ * Performs one authenticated network-printer discovery tick for
  * {@link NetworkPrinterDiscoveryService}.
  *
- * <p>Created by {@link NetworkPrinterDiscoveryService#createTask()}; do not instantiate directly.
- * Runs on a background thread managed by the service.
+ * <p>Created by {@link NetworkPrinterDiscoveryService}'s scheduled tick; do not instantiate
+ * directly. Runs on the service's background scheduler thread.
  *
  * <p>Iterates the provided list of {@link ServerTarget}s (CONNECTED Root servers with their PINs)
  * and for each calls the authenticated {@code /api/discovery/listPrinters} endpoint. A {@code 401}
@@ -30,7 +29,7 @@ import javafx.concurrent.Task;
  *
  * <p>HTTP transport is delegated to {@link RootHttpClient}.
  */
-class NetworkPrinterScanTask extends Task<List<DiscoveredPrinter>>
+class NetworkPrinterScanTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -43,24 +42,19 @@ class NetworkPrinterScanTask extends Task<List<DiscoveredPrinter>>
 		this.targets = targets;
 	}
 
-	@Override
-	protected List<DiscoveredPrinter> call() throws Exception
+	/** @param cancelled polled cooperatively between Root targets */
+	List<DiscoveredPrinter> call(BooleanSupplier cancelled)
 	{
-		updateMessage("Querying connected Root servers for printers…");
 		LOGGER.debug("Network printer scan: {} connected Root(s)", targets.size());
 
 		List<DiscoveredPrinter> results = new ArrayList<>();
-		int i = 0;
 		for (ServerTarget target : targets)
 		{
-			if (isCancelled())
+			if (cancelled.getAsBoolean())
 				break;
-			updateProgress(++i, targets.size());
 			results.addAll(queryServer(target));
 		}
 
-		updateProgress(targets.size(), targets.size());
-		updateMessage("Network printer scan complete: " + results.size() + " printer(s)");
 		LOGGER.debug("Network printer scan complete: {} printer(s)", results.size());
 		return results;
 	}
@@ -129,16 +123,16 @@ class NetworkPrinterScanTask extends Task<List<DiscoveredPrinter>>
 	 * printer's model.
 	 */
 	/**
-	 * Converts a JavaFX {@code Color.toString()} colour ({@code "0xRRGGBBAA"}, as sent in
-	 * {@link WhoAreYouResponse#getPrinterColours()}) to a plain RRGGBB hex string, matching
+	 * Converts a "0xRRGGBBAA" colour string, as sent in
+	 * {@link WhoAreYouResponse#getPrinterColours()}, to a plain RRGGBB hex string, matching
 	 * {@link DiscoveredPrinter#getColourHex()}'s documented format. Returns the input unchanged
 	 * if it isn't in the expected {@code "0x"}-prefixed form.
 	 */
-	private static String toPlainHex(String javafxColour)
+	private static String toPlainHex(String colour)
 	{
-		if (javafxColour != null && javafxColour.startsWith("0x") && javafxColour.length() >= 8)
-			return javafxColour.substring(2, 8).toUpperCase();
-		return javafxColour != null ? javafxColour : "";
+		if (colour != null && colour.startsWith("0x") && colour.length() >= 8)
+			return colour.substring(2, 8).toUpperCase();
+		return colour != null ? colour : "";
 	}
 
 	static DiscoveredPrinter parseNetworkPrinter(

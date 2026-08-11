@@ -5,10 +5,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -18,10 +20,6 @@ import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.ProjectMetadata;
-
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.collections.transformation.FilteredList;
 
 /**
  * Opens, creates, and tracks {@code .rbxproj} projects in the context of a
@@ -47,8 +45,8 @@ public class ProjectManager {
 	private final RbxprojWriter projectWriter;
 	private final ProjectRegistryStore store;
 
-	private final ObservableList<ProjectSummary> projects = FXCollections.observableArrayList();
-	private final ObservableList<ProjectSummary> unmodifiableProjects = FXCollections.unmodifiableObservableList(projects);
+	private final List<ProjectSummary> projects = new CopyOnWriteArrayList<>();
+	private final List<ProjectSummary> unmodifiableProjects = Collections.unmodifiableList(projects);
 
 	/** Current summary for every in-memory {@link IProject} created/opened via this manager. */
 	private final Map<IProject, ProjectSummary> liveProjects = new IdentityHashMap<>();
@@ -178,14 +176,14 @@ public class ProjectManager {
 	}
 
 	/** @return unmodifiable view of every known project, across all printers */
-	public ObservableList<ProjectSummary> getAllProjects() {
+	public List<ProjectSummary> getAllProjects() {
 		return unmodifiableProjects;
 	}
 
-	/** @return live-filtered view of {@code printer}'s known projects */
-	public FilteredList<ProjectSummary> getProjectsForPrinter(RegisteredPrinter printer) {
+	/** @return snapshot of {@code printer}'s known projects at the time of the call */
+	public List<ProjectSummary> getProjectsForPrinter(RegisteredPrinter printer) {
 		String printerId = printer.getIdentity();
-		return new FilteredList<>(unmodifiableProjects, summary -> summary.getPrinterId().equals(printerId));
+		return unmodifiableProjects.stream().filter(summary -> summary.getPrinterId().equals(printerId)).toList();
 	}
 
 	private ProjectSummary requireTracked(IProject project) {

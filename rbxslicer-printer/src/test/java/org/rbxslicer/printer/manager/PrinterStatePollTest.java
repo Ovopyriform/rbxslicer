@@ -297,7 +297,7 @@ class PrinterStatePollTest
 		return org.mockito.ArgumentMatchers.argThat(tx -> tx != null && tx.getPacketType() == type);
 	}
 
-	/** Runs submitted tasks synchronously on the calling thread — no JavaFX runtime required. */
+	/** Runs submitted tasks synchronously on the calling thread. */
 	private static final class InlineExecutor implements ExecutorService
 	{
 		@Override public void execute(Runnable command) { command.run(); }

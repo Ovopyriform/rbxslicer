@@ -1,6 +1,7 @@
 package org.rbxslicer.printer.manager;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.BiFunction;
@@ -30,11 +32,6 @@ import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
-
-import javafx.application.Platform;
-import javafx.beans.Observable;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
 
 /**
  * Manages the set of connected Robox printers.
@@ -61,13 +58,13 @@ import javafx.collections.ObservableList;
  * the dead serial port, and on replug the monitor re-probes and the manager reconnects.
  *
  * <h3>Threading</h3>
- * Collection and status mutations happen on the JavaFX Application Thread. Heartbeat and state-poll
- * results arrive via {@link PrinterHeartbeatService} / {@link PrinterStatePollService}'s callbacks,
- * dispatched onto the FX thread. All blocking I/O to a printer ({@link IPrinterConnection#open()},
- * {@code close()}, {@code isAlive()}, {@code send()}) runs on that printer's own
- * {@link PrinterCommsChannel} — a single dedicated thread per tracked printer, so no two exchanges
- * to the same printer can ever interleave on the wire. Results are marshalled back to the FX thread
- * via an injectable dispatcher (defaults to {@link Platform#runLater}).
+ * Collection and status mutations happen on the injected event-dispatch thread. Heartbeat and
+ * state-poll results arrive via {@link PrinterHeartbeatService} / {@link PrinterStatePollService}'s
+ * callbacks, dispatched onto that thread. All blocking I/O to a printer
+ * ({@link IPrinterConnection#open()}, {@code close()}, {@code isAlive()}, {@code send()}) runs on
+ * that printer's own {@link PrinterCommsChannel} — a single dedicated thread per tracked printer,
+ * so no two exchanges to the same printer can ever interleave on the wire. Results are marshalled
+ * back via an injectable dispatcher (defaults to a single-thread daemon executor).
  * The tracked-printer map itself is guarded by the instance monitor (all mutators are
  * {@code synchronized}) so background threads can safely snapshot it for heartbeat/poll ticks and
  * {@link #stop()} without waiting for the FX thread.
@@ -101,7 +98,7 @@ public class PrinterManager
 	/** Builds the serializing comms channel for a newly-created printer's connection. */
 	private final BiFunction<String, IPrinterConnection, PrinterCommsChannel> channelFactory;
 
-	/** {@link Executor} view of the injected FX dispatcher, for {@code whenCompleteAsync} chaining. */
+	/** {@link Executor} view of the injected event dispatcher, for {@code whenCompleteAsync} chaining. */
 	private final Executor fxExecutor;
 
 	/**
@@ -122,11 +119,20 @@ public class PrinterManager
 	 */
 	private final Map<String, RegisteredPrinter> byIdentity = new HashMap<>();
 
-	private final ObservableList<RegisteredPrinter> registeredPrinters =
-			FXCollections.observableArrayList(p -> new Observable[]{p.statusProperty()});
+	private final CopyOnWriteArrayList<RegisteredPrinter> registeredPrinters = new CopyOnWriteArrayList<>();
 
-	private final ObservableList<RegisteredPrinter> registeredPrintersReadOnly =
-			FXCollections.unmodifiableObservableList(registeredPrinters);
+	private final List<RegisteredPrinter> registeredPrintersReadOnly =
+			Collections.unmodifiableList(registeredPrinters);
+
+	/** Listeners notified whenever the tracked set or any member's status changes. */
+	private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
+
+	/**
+	 * Shared across every tracked printer so {@link #removeFromRegistered} can remove the exact
+	 * listener instance {@link #addToRegistered} registered — mirrors the JavaFX
+	 * {@code ObservableList} extractor's "re-fire on member property change" semantics.
+	 */
+	private final Consumer<ConnectionStatus> onPrinterStatusChanged = status -> fireChange();
 
 	// -------------------------------------------------------------------------
 	// Construction
@@ -172,7 +178,7 @@ public class PrinterManager
 					t.setDaemon(true);
 					return t;
 				})),
-				Platform::runLater,
+				defaultEventDispatcher(),
 				null /* heartbeatService/statePollService set below after field init */);
 	}
 
@@ -247,22 +253,38 @@ public class PrinterManager
 		return new ArrayList<>(byIdentity.values());
 	}
 
+	/**
+	 * Default event dispatcher for the production constructor: a single-thread daemon executor,
+	 * serializing every collection/status mutation the same way a single JavaFX Application Thread
+	 * used to. A GUI host (e.g. {@code rbxslicer-ui}) should inject {@code SwingUtilities::invokeLater}
+	 * instead so mutations land on its own event thread.
+	 */
+	private static Consumer<Runnable> defaultEventDispatcher()
+	{
+		java.util.concurrent.ExecutorService executor = Executors.newSingleThreadExecutor(r ->
+		{
+			Thread t = new Thread(r, "printer-manager-events");
+			t.setDaemon(true);
+			return t;
+		});
+		return executor::execute;
+	}
+
 	// -------------------------------------------------------------------------
 	// Lifecycle
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Start USB monitoring, the heartbeat service, and the state-poll service. Must be called on
-	 * the JavaFX Application Thread (required by {@link javafx.concurrent.ScheduledService#start()}).
+	 * Start USB monitoring, the heartbeat service, and the state-poll service.
 	 */
 	public void start()
 	{
-		usbMonitor.setOnSucceeded(e -> onUsbDiscovery(usbMonitor.getValue()));
+		usbMonitor.setOnResult(this::onUsbDiscovery);
 		usbMonitor.start();
 
 		if (heartbeatService != null)
 		{
-			heartbeatService.setOnSucceeded(e -> onHeartbeatResult(heartbeatService.getValue()));
+			heartbeatService.setOnResult(this::onHeartbeatResult);
 			heartbeatService.start();
 		}
 
@@ -274,9 +296,6 @@ public class PrinterManager
 
 	/**
 	 * Stop USB monitoring, cancel the heartbeat and state poll, and close all live connections.
-	 * Must be called on the JavaFX Application Thread (required by
-	 * {@link javafx.concurrent.ScheduledService#cancel()}) — the connection-close fan-out itself
-	 * is thread-agnostic, but the {@code cancel()} calls above it are not.
 	 */
 	public void stop()
 	{
@@ -313,14 +332,53 @@ public class PrinterManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Observable list of all tracked printers (connected and disconnected).
-	 * Suitable for JavaFX UI binding.
+	 * All tracked printers (connected and disconnected).
 	 *
-	 * @return unmodifiable observable list; mutations are driven by the manager
+	 * @return unmodifiable live view; mutations are driven by the manager
 	 */
-	public ObservableList<RegisteredPrinter> getRegisteredPrinters()
+	public List<RegisteredPrinter> getRegisteredPrinters()
 	{
 		return registeredPrintersReadOnly;
+	}
+
+	/**
+	 * Registers a listener notified whenever the tracked set changes (add/remove) or any tracked
+	 * printer's status changes — mirrors the change signal a JavaFX {@code ObservableList} extractor
+	 * would have fired.
+	 *
+	 * @param listener called synchronously on whatever thread the change happened on
+	 */
+	public void addChangeListener(Runnable listener)
+	{
+		changeListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addChangeListener}. */
+	public void removeChangeListener(Runnable listener)
+	{
+		changeListeners.remove(listener);
+	}
+
+	private void fireChange()
+	{
+		for (Runnable listener : changeListeners)
+			listener.run();
+	}
+
+	/** Adds {@code p} to the tracked collection and wires status-change → {@link #fireChange()}. */
+	private void addToRegistered(RegisteredPrinter p)
+	{
+		registeredPrinters.add(p);
+		p.addStatusListener(onPrinterStatusChanged);
+		fireChange();
+	}
+
+	/** Removes {@code p} from the tracked collection and unwires its status-change listener. */
+	private void removeFromRegistered(RegisteredPrinter p)
+	{
+		registeredPrinters.remove(p);
+		p.removeStatusListener(onPrinterStatusChanged);
+		fireChange();
 	}
 
 	/**
@@ -364,7 +422,7 @@ public class PrinterManager
 		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.create(dp)),
 				resolveDefinition(dp));
 		byIdentity.put(id, tracked);
-		registeredPrinters.add(tracked);
+		addToRegistered(tracked);
 		LOGGER.info("Restored USB printer (disconnected): {}", id);
 	}
 
@@ -378,7 +436,7 @@ public class PrinterManager
 		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, resolveDefinition(dp), ConnectionType.NETWORK,
 				pp.getOwningServerIdentity());
 		byIdentity.put(id, tracked);
-		registeredPrinters.add(tracked);
+		addToRegistered(tracked);
 		LOGGER.info("Restored network printer (detached, awaiting Root {}): {}",
 				pp.getOwningServerIdentity(), id);
 	}
@@ -473,7 +531,7 @@ public class PrinterManager
 					resolveDefinition(dp), connectedVia);
 			tracked.setStatus(ConnectionStatus.CONNECTING);
 			byIdentity.put(id, tracked);
-			registeredPrinters.add(tracked);
+			addToRegistered(tracked);
 			LOGGER.info("Network printer added: {}", id);
 			submitConnect(tracked);
 		}
@@ -525,7 +583,7 @@ public class PrinterManager
 			tracked.setVirtualConfig(config);
 			tracked.setStatus(ConnectionStatus.CONNECTING);
 			byIdentity.put(id, tracked);
-			registeredPrinters.add(tracked);
+			addToRegistered(tracked);
 			LOGGER.info("Virtual printer added: {}", id);
 			submitConnect(tracked);
 		}
@@ -598,7 +656,7 @@ public class PrinterManager
 
 		LOGGER.info("Forgetting network printer: {}", printer.getIdentity());
 		byIdentity.remove(printer.getIdentity());
-		registeredPrinters.remove(printer);
+		removeFromRegistered(printer);
 		submitClose(printer);
 		persistPrinters();
 	}
@@ -625,7 +683,7 @@ public class PrinterManager
 
 		LOGGER.info("Forgetting virtual printer: {}", printer.getIdentity());
 		byIdentity.remove(printer.getIdentity());
-		registeredPrinters.remove(printer);
+		removeFromRegistered(printer);
 		submitClose(printer);
 		persistPrinters();
 	}
@@ -724,7 +782,7 @@ public class PrinterManager
 			LOGGER.info("Root {} forgotten — forgetting printer {}", server.getIdentity(),
 					p.getIdentity());
 			byIdentity.remove(p.getIdentity());
-			registeredPrinters.remove(p);
+			removeFromRegistered(p);
 			submitClose(p);
 		}
 		if (!toForget.isEmpty())
@@ -765,7 +823,7 @@ public class PrinterManager
 						resolveDefinition(dp));
 				tracked.setStatus(ConnectionStatus.CONNECTING);
 				byIdentity.put(id, tracked);
-				registeredPrinters.add(tracked);
+				addToRegistered(tracked);
 				LOGGER.info("USB printer discovered, auto-connecting: {}", id);
 				submitConnect(tracked);
 				persistPrinters();

@@ -16,25 +16,13 @@
 
 	<!--
 	  Standalone build, independent of openautomaker-parent.
-	  Modular (see src/main/java/module-info.java) — Java 25 / JavaFX 26.
+	  Modular (see src/main/java/module-info.java) — Java 25.
 	  Material (filament) library: reads legacy .roboxfilament files, defines the JSON
 	  .rbxmaterial format, and ships a bundled default set migrated from the legacy catalog.
-	  Includes a debug app (org.rbxslicer.material.debug.MaterialLibraryTestApp) runnable via mvn javafx:run.
+	  Includes a debug app (org.rbxslicer.material.debug.MaterialLibraryTestApp) runnable via mvn exec:exec.
 	-->
 
 	<dependencies>
-
-		<!--
-		  javafx-graphics/controls: TableView-based debug app only.
-		-->
-		<dependency>
-			<groupId>org.openjfx</groupId>
-			<artifactId>javafx-graphics</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.openjfx</groupId>
-			<artifactId>javafx-controls</artifactId>
-		</dependency>
 
 		<!-- JSON serialization — RbxMaterial <-> .rbxmaterial -->
 		<dependency>
@@ -84,12 +72,17 @@
 				<artifactId>maven-surefire-plugin</artifactId>
 			</plugin>
 
-			<!-- Debug app: mvn javafx:run -->
+			<!-- Debug app: mvn exec:exec -->
 			<plugin>
-				<groupId>org.openjfx</groupId>
-				<artifactId>javafx-maven-plugin</artifactId>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
 				<configuration>
-					<mainClass>org.rbxslicer.material.debug.MaterialLibraryTestApp</mainClass>
+					<executable>java</executable>
+					<arguments>
+						<argument>-cp</argument>
+						<classpath/>
+						<argument>org.rbxslicer.material.debug.MaterialLibraryTestApp</argument>
+					</arguments>
 				</configuration>
 			</plugin>
 

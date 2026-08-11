@@ -16,9 +16,6 @@ module org.rbxslicer.project
 	// directly, so downstream consumers need readability to it too.
 	requires transitive org.rbxslicer.printer;
 
-	// ObservableList/FilteredList for ProjectManager's project registry.
-	requires javafx.base;
-
 	exports org.rbxslicer.project;
 	exports org.rbxslicer.project.api;
 	exports org.rbxslicer.project.data;

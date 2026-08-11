@@ -12,9 +12,9 @@ cached GCode. Not part of the `openautomaker-parent` reactor. Inherits version/p
 management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds
 standalone from this directory, Java 25.
 
-Depends on `rbxslicer-printer` (for `RegisteredPrinter`) and `javafx-base` (for
-`ObservableList`/`FilteredList`) — added for `org.rbxslicer.project.manager.ProjectManager`,
-which scopes every project to the registered printer it was created/opened against, per the
+Depends on `rbxslicer-printer` (for `RegisteredPrinter`) — added for
+`org.rbxslicer.project.manager.ProjectManager`, which scopes every project to the registered
+printer it was created/opened against, per the
 product brief's rule: "Each printer has its own projects list. Opening a project always happens
 in the context of a specific printer. Projects can't float free." (`rbxslicer-ui/mockup/CLAUDE.md`).
 This is the only cross-`rbxslicer-*`-module dependency in this library beyond the JDK/Jackson/log4j
@@ -52,9 +52,8 @@ provider `RbxprojReader`/`RbxprojWriter` depend on (`FileSystems.newFileSystem(P
 lives in the JDK platform module `jdk.zipfs`, not `java.base`. Without this `requires`, opening
 a `.rbxproj` throws `ProviderNotFoundException` under JPMS — the classpath/unnamed-module case
 gets it for free, masking the problem in ad-hoc runs; a real `mvn -o test` is what actually
-proves this works. Also `requires java.prefs` (`PreferencesProjectRegistryStore`), `requires
-javafx.base` (`ObservableList`/`FilteredList` in `ProjectManager`), and `requires transitive
-org.rbxslicer.printer` (`RegisteredPrinter` appears in `ProjectManager`'s public API, so
+proves this works. Also `requires java.prefs` (`PreferencesProjectRegistryStore`) and `requires
+transitive org.rbxslicer.printer` (`RegisteredPrinter` appears in `ProjectManager`'s public API, so
 downstream consumers need readability to it too — same reasoning `rbxslicer-printer` itself uses
 for its own `requires transitive org.rbxslicer.printhead`). When adding a new package or a
 dependency on a JDK/third-party module, update this file and verify with a real `mvn -o compile`

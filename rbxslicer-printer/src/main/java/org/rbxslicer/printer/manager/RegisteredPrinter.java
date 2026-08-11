@@ -1,7 +1,10 @@
 package org.rbxslicer.printer.manager;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -11,9 +14,6 @@ import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
-
-import javafx.beans.property.ReadOnlyObjectProperty;
-import javafx.beans.property.SimpleObjectProperty;
 
 /**
  * A Robox printer that is tracked by {@link PrinterManager}.
@@ -87,22 +87,21 @@ public class RegisteredPrinter
 	private volatile RegisteredServer connectedVia;
 
 	/**
-	 * Volatile mirror of the {@link #status} property value. Read by heartbeat background threads;
-	 * {@link SimpleObjectProperty#get()} is non-volatile so cannot be safely read off the FX thread.
+	 * Current status; safe to read from any thread without synchronization.
 	 */
 	private volatile ConnectionStatus statusValue = ConnectionStatus.DISCONNECTED;
 
-	private final SimpleObjectProperty<ConnectionStatus> status =
-			new SimpleObjectProperty<>(ConnectionStatus.DISCONNECTED);
+	/** Listeners notified (with the new value) each time {@link #setStatus} changes it. */
+	private final List<Consumer<ConnectionStatus>> statusListeners = new CopyOnWriteArrayList<>();
 
 	/**
-	 * Volatile mirror of the {@link #state} property value, following the same pattern as
-	 * {@link #statusValue}. Refreshed by {@code PrinterStatePoll} via {@link #updateState}.
+	 * Current runtime state; safe to read from any thread without synchronization. Refreshed by
+	 * {@code PrinterStatePoll} via {@link #updateState}.
 	 */
 	private volatile PrinterState stateValue = PrinterState.UNKNOWN;
 
-	private final SimpleObjectProperty<PrinterState> state =
-			new SimpleObjectProperty<>(PrinterState.UNKNOWN);
+	/** Listeners notified (with the new value) each time {@link #updateState} changes it. */
+	private final List<Consumer<PrinterState>> stateListeners = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Guards against {@code PrinterStatePoll} tick pile-up: {@code true} while a poll sequence
@@ -253,13 +252,19 @@ public class RegisteredPrinter
 	}
 
 	/**
-	 * Observable property for UI binding.
+	 * Registers a listener notified (with the new status) on every status change.
 	 *
-	 * @return read-only view of the status property
+	 * @param listener called synchronously on whatever thread {@link #setStatus} runs on
 	 */
-	public ReadOnlyObjectProperty<ConnectionStatus> statusProperty()
+	public void addStatusListener(Consumer<ConnectionStatus> listener)
 	{
-		return status;
+		statusListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addStatusListener}. */
+	public void removeStatusListener(Consumer<ConnectionStatus> listener)
+	{
+		statusListeners.remove(listener);
 	}
 
 	/** Package-private — only {@link PrinterManager} drives status transitions. */
@@ -267,7 +272,8 @@ public class RegisteredPrinter
 	{
 		LOGGER.debug("{}: {} → {}", identity, statusValue, newStatus);
 		this.statusValue = newStatus;
-		status.set(newStatus);
+		for (Consumer<ConnectionStatus> listener : statusListeners)
+			listener.accept(newStatus);
 	}
 
 	/** Package-private — only {@link PrinterManager} refreshes discovery info between ticks. */
@@ -302,20 +308,27 @@ public class RegisteredPrinter
 	}
 
 	/**
-	 * Observable property for UI binding.
+	 * Registers a listener notified (with the new state) on every state change.
 	 *
-	 * @return read-only view of the state property
+	 * @param listener called synchronously on whatever thread {@link #updateState} runs on
 	 */
-	public ReadOnlyObjectProperty<PrinterState> stateProperty()
+	public void addStateListener(Consumer<PrinterState> listener)
 	{
-		return state;
+		stateListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addStateListener}. */
+	public void removeStateListener(Consumer<PrinterState> listener)
+	{
+		stateListeners.remove(listener);
 	}
 
 	/** Package-private — only {@code PrinterStatePoll} refreshes polled runtime state. */
 	void updateState(PrinterState newState)
 	{
 		this.stateValue = newState;
-		state.set(newState);
+		for (Consumer<PrinterState> listener : stateListeners)
+			listener.accept(newState);
 	}
 
 	/**

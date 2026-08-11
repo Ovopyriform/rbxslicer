@@ -74,7 +74,7 @@ openautomaker (main app)
 
 ## RBXSlicer (reimplementation)
 
-Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25. The library modules use JavaFX 26 (`javafx.graphics`/`javafx.controls` for async plumbing and debug harnesses); `rbxslicer-ui` does not — its shell is Swing/AWT. **Not part of the `openautomaker-parent` reactor.**
+Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25, no JavaFX anywhere in the reactor — async plumbing uses plain `java.util.concurrent` (`ScheduledExecutorService`/`CompletableFuture`) and debug harnesses are Swing, matching `rbxslicer-ui`'s Swing/AWT shell. **Not part of the `openautomaker-parent` reactor.**
 
 All seven modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all seven). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
 
@@ -104,25 +104,25 @@ mvn clean install
 cd rbxslicer-printer
 mvn clean install
 mvn test
-mvn javafx:run            # PrinterManagerTestApp debug UI
+mvn exec:exec              # PrinterManagerTestApp debug UI
 
 # material library + debug app
 cd rbxslicer-material
 mvn clean install
 mvn test
-mvn javafx:run            # MaterialLibraryTestApp debug UI
+mvn exec:exec              # MaterialLibraryTestApp debug UI
 
 # print head library + debug app
 cd rbxslicer-printhead
 mvn clean install
 mvn test
-mvn javafx:run            # PrintHeadLibraryTestApp debug UI
+mvn exec:exec              # PrintHeadLibraryTestApp debug UI
 
 # model library + debug app
 cd rbxslicer-model
 mvn clean install
 mvn test
-mvn javafx:run            # ModelLibraryTestApp debug UI
+mvn exec:exec              # ModelLibraryTestApp debug UI
 
 # project library (no debug app)
 cd rbxslicer-project
@@ -160,26 +160,26 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `org.rbxslicer.printer.protocol.packet.tx|rx.*` — Robox binary packet protocol + factories
 - `org.rbxslicer.printer.manager.*` — `PrinterManager`, `PrinterConnectionFactory`, heartbeat services
 - `org.rbxslicer.printer.definition.*` — `RbxPrinter` (`.rbxprinter` JSON printer hardware definition model), `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec`, `PrinterDefinitionLibrary` (loads the bundled default set; immutable, no user-override layer). `PrinterManager` attaches each `RegisteredPrinter`'s definition by resolving `DiscoveredPrinter.getModel()` against the library.
-- Async via JavaFX `Service`/`Task`; Jackson serializes discovery results → JSON for the bridge
+- Async via `java.util.concurrent` (`ScheduledExecutorService`-backed pollers, `CompletableFuture` chains); Jackson serializes discovery results → JSON for the bridge
 - Tests: JUnit 5 + Mockito + AssertJ
 
 **`rbxslicer-material` internals:**
 - `org.rbxslicer.material` — `RbxMaterial` (`.rbxmaterial` JSON model), `MaterialType` (material family + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec`, `MaterialLibraryManager` (loads bundled defaults + user materials)
 - `org.rbxslicer.material.migrate.LegacyFilamentMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/materials` from the legacy `.roboxfilament` catalog; not run at build time
-- `org.rbxslicer.material.debug.MaterialLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- `org.rbxslicer.material.debug.MaterialLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-printhead` internals:**
 - `org.rbxslicer.printhead` — `RbxPrintHead` (`.rbxprinthead` JSON model), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec`, `PrintHeadLibraryManager` (loads bundled defaults + user print heads)
 - `org.rbxslicer.printhead.migrate.LegacyHeadMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/printheads` from the legacy `.roboxhead` catalog; not run at build time
-- `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-model` internals:**
 - `org.rbxslicer.model` — `RbxModel` (a model's catalog metadata: original file name, display name, description, categories, format, size, date added, reserved thumbnail path), `RbxmlibManifest` (the `manifest.json` entry), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container via the NIO ZIP FileSystem provider), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`, no override layer), `ModelLibraryManager` (loads the bundled sample archive + a user archive)
 - One `.rbxmlib` archive holds the *whole* library (not one archive per model); mesh bytes are stored opaquely — no geometry parsing
 - `org.rbxslicer.model.seed.SeedArchiveBuilder` — one-time tool that produced the committed bundled sample set at `src/main/resources/models/models.rbxmlib`; not run at build time (no legacy catalog exists for this module, unlike material/printhead)
-- `org.rbxslicer.model.debug.ModelLibraryTestApp` — JavaFX debug harness (`mvn javafx:run`)
+- `org.rbxslicer.model.debug.ModelLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-project` internals:**
@@ -204,11 +204,11 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 **JCEF, not CEFFX:** `rbxslicer-ui` embeds Chromium via stock `me.friwi:jcefmaven`/`org.cef.*` (JCEF) with a Swing/AWT shell — the same shape IntelliJ uses. It previously used `com.techsenger.ceffx`, a JavaFX-native CEF binding, to avoid JCEF's AWT/AppKit main-thread contention under JavaFX; that combination was a dead end (locally-built SNAPSHOT, no upstream release cadence), so the shell moved off JavaFX entirely instead. Windowed (heavyweight) rendering is used, not OSR; `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is required so lightweight Swing popups don't draw behind the heavyweight browser surface. `CefResponse.setMimeType()` must be given a bare media type — a `"; charset=utf-8"` suffix causes stock JCEF to silently never issue subresource requests for the document (confirmed by running the app; the page renders as unparsed literal markup instead of executing its scripts).
 
-`rbxslicer-ui/javafx-jcef-lit-architecture.md` is the authoritative rules/binding document and reflects the current Swing/AWT + JCEF shell throughout (retitled from its original JavaFX framing; see its own `**History**` note for the CEFFX → JCEF migration story).
+`rbxslicer-ui/jcef-lit-architecture.md` is the authoritative rules/binding document and reflects the current Swing/AWT + JCEF shell throughout (retitled from its original JavaFX framing; see its own `**History**` note for the CEFFX → JCEF migration story).
 
 ### Reference Docs
 
-- `rbxslicer-ui/javafx-jcef-lit-architecture.md` — architecture rules and binding contracts
+- `rbxslicer-ui/jcef-lit-architecture.md` — architecture rules and binding contracts
 - `rbxslicer-ui/mockup/CLAUDE.md` — product/design brief: domain model, 5-mode IA (Workspace / Library / Materials / History / Settings), design tokens
 - `rbxslicer-printer/docs/robox-serial-protocol.md` — Robox wire protocol reference underpinning `rbxslicer-printer/.../protocol/*`
 - `rbxslicer-project/RBXPROJ_FORMAT.md` — `.rbxproj` wire-format spec (archive layout, JSON schemas, field tables)

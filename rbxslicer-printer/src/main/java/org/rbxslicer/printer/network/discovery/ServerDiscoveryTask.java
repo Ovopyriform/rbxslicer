@@ -12,20 +12,18 @@ import java.nio.channels.DatagramChannel;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import javafx.concurrent.Task;
-
 /**
- * JavaFX {@link Task} that performs one Root-server discovery scan tick for
- * {@link ServerDiscoveryService}.
+ * Performs one Root-server discovery scan tick for {@link ServerDiscoveryService}.
  *
- * <p>Created by {@link ServerDiscoveryService#createTask()}; do not instantiate directly. Runs on
- * a background thread managed by the service.
+ * <p>Created by {@link ServerDiscoveryService}'s scheduled tick; do not instantiate directly. Runs
+ * on the service's background scheduler thread.
  *
  * <p>Protocol:
  * <ol>
@@ -39,7 +37,7 @@ import javafx.concurrent.Task;
  * <p>Extracted from {@code NetworkPrinterScanTask} which previously fused Root discovery with
  * printer enumeration.
  */
-class ServerDiscoveryTask extends Task<List<DiscoveredServer>>
+class ServerDiscoveryTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -50,33 +48,31 @@ class ServerDiscoveryTask extends Task<List<DiscoveredServer>>
 
 	private final ObjectMapper mapper;
 
+	private BooleanSupplier cancelled = () -> false;
+
 	ServerDiscoveryTask(ObjectMapper mapper)
 	{
 		this.mapper = mapper;
 	}
 
-	@Override
-	protected List<DiscoveredServer> call() throws Exception
+	/** @param cancelled polled cooperatively during the UDP wait and between Root queries */
+	List<DiscoveredServer> call(BooleanSupplier cancelled) throws IOException, InterruptedException
 	{
-		updateMessage("Scanning network for Robox Root servers…");
+		this.cancelled = cancelled;
 
 		List<InetAddress> servers = discoverServers();
 		LOGGER.debug("Root discovery: {} server(s) found via UDP", servers.size());
 
 		List<DiscoveredServer> results = new ArrayList<>();
-		int i = 0;
 		for (InetAddress addr : servers)
 		{
-			if (isCancelled())
+			if (cancelled.getAsBoolean())
 				break;
-			updateProgress(++i, servers.size());
 			DiscoveredServer root = queryRoot(addr);
 			if (root != null)
 				results.add(root);
 		}
 
-		updateProgress(servers.size(), servers.size());
-		updateMessage("Root discovery complete: " + results.size() + " server(s)");
 		LOGGER.debug("Root discovery complete: {} server(s)", results.size());
 		return results;
 	}
@@ -111,7 +107,7 @@ class ServerDiscoveryTask extends Task<List<DiscoveredServer>>
 			LOGGER.debug("Sent UDP discovery probe to {}", group);
 
 			long deadline = System.currentTimeMillis() + UDP_WAIT_MS;
-			while (System.currentTimeMillis() < deadline && !isCancelled())
+			while (System.currentTimeMillis() < deadline && !cancelled.getAsBoolean())
 			{
 				ByteBuffer buf = ByteBuffer.allocate(100);
 				InetSocketAddress from = (InetSocketAddress) channel.receive(buf);

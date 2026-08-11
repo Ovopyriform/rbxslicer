@@ -1,26 +1,28 @@
 package org.rbxslicer.printer.network.discovery;
 
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import javafx.concurrent.ScheduledService;
-import javafx.concurrent.Task;
-import javafx.util.Duration;
-
 /**
- * JavaFX {@link ScheduledService} that periodically probes connected Root servers for liveness.
+ * Periodically probes connected Root servers for liveness, on a background
+ * {@link ScheduledExecutorService}.
  *
  * <p>Each tick calls {@link ServerConnection#isAlive()} (unauthenticated {@code whoareyou}) for
  * every {@link org.rbxslicer.printer.ConnectionStatus#CONNECTED} Root and returns the
  * identities of those that did not respond. The owning {@link ServerManager} wires
- * {@code setOnSucceeded} to handle the result.
+ * {@link #setOnResult} to handle the result.
  *
  * <p>Mirrors {@link org.rbxslicer.printer.manager.PrinterHeartbeatService}.
  */
-class ServerHeartbeatService extends ScheduledService<HeartbeatResult>
+class ServerHeartbeatService
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -28,18 +30,59 @@ class ServerHeartbeatService extends ScheduledService<HeartbeatResult>
 
 	private final Supplier<List<RegisteredServer>> rootSnapshot;
 
+	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+	{
+		Thread t = new Thread(r, "root-heartbeat");
+		t.setDaemon(true);
+		return t;
+	});
+
+	private final AtomicBoolean running = new AtomicBoolean();
+
+	private volatile Consumer<HeartbeatResult> onResult = result -> {};
+
 	ServerHeartbeatService(Supplier<List<RegisteredServer>> rootSnapshot)
 	{
 		this.rootSnapshot = rootSnapshot;
-		setPeriod(Duration.seconds(PERIOD_SECONDS));
-		setDelay(Duration.seconds(PERIOD_SECONDS));
 	}
 
-	@Override
-	protected Task<HeartbeatResult> createTask()
+	/**
+	 * Sets the callback invoked with the result of each tick.
+	 *
+	 * @param onResult receives the failed/recovered identities after each tick
+	 */
+	void setOnResult(Consumer<HeartbeatResult> onResult)
 	{
-		List<RegisteredServer> snapshot = rootSnapshot.get();
-		LOGGER.debug("Root heartbeat tick — {} Root(s) in snapshot", snapshot.size());
-		return new ServerHeartbeatTask(snapshot);
+		this.onResult = onResult != null ? onResult : (result -> {});
+	}
+
+	/** Starts periodic heartbeats. No-op if already started. */
+	void start()
+	{
+		if (!running.compareAndSet(false, true))
+			return;
+		scheduler.scheduleWithFixedDelay(this::tick, PERIOD_SECONDS, PERIOD_SECONDS, TimeUnit.SECONDS);
+	}
+
+	/** Stops periodic heartbeats and shuts down the background scheduler. */
+	void cancel()
+	{
+		running.set(false);
+		scheduler.shutdownNow();
+	}
+
+	private void tick()
+	{
+		try
+		{
+			List<RegisteredServer> snapshot = rootSnapshot.get();
+			LOGGER.debug("Root heartbeat tick — {} Root(s) in snapshot", snapshot.size());
+			HeartbeatResult result = new ServerHeartbeatTask(snapshot).call(() -> !running.get());
+			onResult.accept(result);
+		}
+		catch (Throwable t)
+		{
+			LOGGER.error("Root heartbeat tick failed", t);
+		}
 	}
 }

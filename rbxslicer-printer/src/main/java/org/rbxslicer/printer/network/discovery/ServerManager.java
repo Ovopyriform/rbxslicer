@@ -1,9 +1,11 @@
 package org.rbxslicer.printer.network.discovery;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -14,11 +16,6 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.protocol.json.PrinterServerProtocol;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import javafx.application.Platform;
-import javafx.beans.Observable;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
 
 /**
  * Manages the set of connected Robox Root print servers.
@@ -34,10 +31,10 @@ import javafx.collections.ObservableList;
  * network-printer scan skips non-CONNECTED Roots so their printers disappear automatically.
  *
  * <h3>Threading</h3>
- * Collection and status mutations happen on the JavaFX Application Thread. Heartbeat results
- * arrive via {@link ServerHeartbeatService}'s {@code setOnSucceeded} (FX thread). Blocking I/O
- * ({@link ServerConnection#open()}, {@link ServerConnection#close()}) runs on a worker executor;
- * results are marshalled back via an FX dispatcher.
+ * Collection and status mutations happen on the injected event-dispatch thread. Heartbeat results
+ * arrive via {@link ServerHeartbeatService}'s {@link ServerHeartbeatService#setOnResult} callback.
+ * Blocking I/O ({@link ServerConnection#open()}, {@link ServerConnection#close()}) runs on a worker
+ * executor; results are marshalled back via the event dispatcher.
  *
  * <h3>Guice-readiness</h3>
  * Constructor injection, no static state. Add {@code @Singleton} + {@code @Inject} + module
@@ -83,11 +80,20 @@ public class ServerManager
 
 	private final Map<String, RegisteredServer> byIdentity = new HashMap<>();
 
-	private final ObservableList<RegisteredServer> registeredRoots =
-			FXCollections.observableArrayList(s -> new Observable[]{s.statusProperty()});
+	private final CopyOnWriteArrayList<RegisteredServer> registeredRoots = new CopyOnWriteArrayList<>();
 
-	private final ObservableList<RegisteredServer> registeredRootsReadOnly =
-			FXCollections.unmodifiableObservableList(registeredRoots);
+	private final List<RegisteredServer> registeredRootsReadOnly =
+			Collections.unmodifiableList(registeredRoots);
+
+	/** Listeners notified whenever the tracked set or any member's status changes. */
+	private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
+
+	/**
+	 * Shared across every tracked Root so {@link #removeFromRegistered} can remove the exact
+	 * listener instance {@link #addToRegistered} registered — mirrors the JavaFX
+	 * {@code ObservableList} extractor's "re-fire on member property change" semantics.
+	 */
+	private final Consumer<ConnectionStatus> onRootStatusChanged = status -> fireChange();
 
 	// -------------------------------------------------------------------------
 	// Construction
@@ -128,7 +134,7 @@ public class ServerManager
 					t.setDaemon(true);
 					return t;
 				}),
-				Platform::runLater,
+				defaultEventDispatcher(),
 				objectMapper,
 				store,
 				null /* heartbeatService initialised below */);
@@ -182,18 +188,35 @@ public class ServerManager
 		});
 	}
 
+	/**
+	 * Default event dispatcher for the production constructor: a single-thread daemon executor,
+	 * serializing every collection/status mutation the same way a single JavaFX Application Thread
+	 * used to. A GUI host (e.g. {@code rbxslicer-ui}) should inject {@code SwingUtilities::invokeLater}
+	 * instead so mutations land on its own event thread.
+	 */
+	private static Consumer<Runnable> defaultEventDispatcher()
+	{
+		ExecutorService executor = Executors.newSingleThreadExecutor(r ->
+		{
+			Thread t = new Thread(r, "server-manager-events");
+			t.setDaemon(true);
+			return t;
+		});
+		return executor::execute;
+	}
+
 	// -------------------------------------------------------------------------
 	// Lifecycle
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Start the heartbeat service. Must be called on the JavaFX Application Thread.
+	 * Start the heartbeat service.
 	 */
 	public void start()
 	{
 		if (heartbeatService != null)
 		{
-			heartbeatService.setOnSucceeded(e -> onHeartbeatResult(heartbeatService.getValue()));
+			heartbeatService.setOnResult(this::onHeartbeatResult);
 			heartbeatService.start();
 		}
 		LOGGER.info("RootServerManager started");
@@ -232,14 +255,53 @@ public class ServerManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Observable list of all tracked Roots (connected and disconnected).
-	 * Suitable for JavaFX UI binding.
+	 * All tracked Roots (connected and disconnected).
 	 *
-	 * @return unmodifiable observable list; mutations are driven by the manager
+	 * @return unmodifiable live view; mutations are driven by the manager
 	 */
-	public ObservableList<RegisteredServer> getRegisteredRoots()
+	public List<RegisteredServer> getRegisteredRoots()
 	{
 		return registeredRootsReadOnly;
+	}
+
+	/**
+	 * Registers a listener notified whenever the tracked set changes (add/remove) or any tracked
+	 * Root's status changes — mirrors the change signal a JavaFX {@code ObservableList} extractor
+	 * would have fired.
+	 *
+	 * @param listener called synchronously on whatever thread the change happened on
+	 */
+	public void addChangeListener(Runnable listener)
+	{
+		changeListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addChangeListener}. */
+	public void removeChangeListener(Runnable listener)
+	{
+		changeListeners.remove(listener);
+	}
+
+	private void fireChange()
+	{
+		for (Runnable listener : changeListeners)
+			listener.run();
+	}
+
+	/** Adds {@code root} to the tracked collection and wires status-change → {@link #fireChange()}. */
+	private void addToRegistered(RegisteredServer root)
+	{
+		registeredRoots.add(root);
+		root.addStatusListener(onRootStatusChanged);
+		fireChange();
+	}
+
+	/** Removes {@code root} from the tracked collection and unwires its status-change listener. */
+	private void removeFromRegistered(RegisteredServer root)
+	{
+		registeredRoots.remove(root);
+		root.removeStatusListener(onRootStatusChanged);
+		fireChange();
 	}
 
 	/**
@@ -264,7 +326,7 @@ public class ServerManager
 			RegisteredServer root = new RegisteredServer(id, ps.getDiscovered(), ps.getPin(),
 					createConnection(ps.getDiscovered().getServerAddress(), ps.getPin()), ps.getProtocol());
 			byIdentity.put(id, root);
-			registeredRoots.add(root);
+			addToRegistered(root);
 			LOGGER.info("Restored Root (disconnected): {}", id);
 		}
 	}
@@ -368,7 +430,7 @@ public class ServerManager
 						PrinterServerProtocol.detect(discovered.getServerVersion()));
 			tracked.setStatus(ConnectionStatus.CONNECTING);
 			byIdentity.put(id, tracked);
-			registeredRoots.add(tracked);
+			addToRegistered(tracked);
 			LOGGER.info("Root added, connecting: {}", id);
 			submitConnect(tracked);
 		}
@@ -423,7 +485,7 @@ public class ServerManager
 
 		LOGGER.info("Forgetting Root: {}", root.getIdentity());
 		byIdentity.remove(root.getIdentity());
-		registeredRoots.remove(root);
+		removeFromRegistered(root);
 		onRootForgotten.accept(root);
 		submitClose(root);
 		persistServers();
