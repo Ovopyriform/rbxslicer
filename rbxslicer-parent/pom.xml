@@ -72,6 +72,17 @@
 				<artifactId>rbxslicer-postprocessor</artifactId>
 				<version>${project.version}</version>
 			</dependency>
+			<!--
+			  Not in <modules> above — rbxslicer-curaengine drives a Conan/C++ build and must
+			  stay out of the default `mvn clean install` of this Java reactor. Build it
+			  standalone (cd rbxslicer-curaengine && mvn install); this entry only gives
+			  consumers its version for free once installed.
+			-->
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-curaengine</artifactId>
+				<version>${project.version}</version>
+			</dependency>
 
 			<dependency>
 				<groupId>com.fasterxml.jackson.core</groupId>

@@ -1,0 +1,276 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-curaengine</artifactId>
+	<packaging>jar</packaging>
+	<name>rbxslicer-curaengine</name>
+
+	<!--
+	  Standalone build, independent of openautomaker-parent.
+	  Modular (see src/main/java/module-info.java) — Java 25.
+
+	  Clones Ultimaker/CuraEngine at a pinned ref, builds it via Conan 2, relocates the
+	  resulting binary + shared libs so it is redistributable (no ~/.conan2 paths baked
+	  in), and packages the result as a natives-<classifier> jar / dist-<classifier> zip
+	  plus a small Java extraction API (org.rbxslicer.curaengine.CuraEngineDistribution).
+
+	  Built with enable_arcus=True, enable_plugins=False: plugins pulls in
+	  curaengine_grpc_definitions -> grpc/1.54.3, which fails to compile against modern
+	  Clang (Xcode 16+/apple-clang 21) — a known grpc/1.54.3 vs. new-Clang incompatibility,
+	  not fixable via flags. Arcus alone (protobuf, no grpc) has no such issue. Robox only
+	  drives the `slice` CLI, so plugins support is not needed functionally.
+
+	  NOT listed in rbxslicer-parent's <modules> — a native/Conan build must not sit in the
+	  default `mvn clean install` of the Java reactor. Build standalone:
+	    cd rbxslicer-curaengine && mvn clean install
+	  See CLAUDE.md for prerequisites (Conan 2, CMake, Ninja, a C++20 toolchain).
+	-->
+
+	<properties>
+		<!-- Pinned CuraEngine source ref (tag/branch/sha). Override: -Dcuraengine.ref=5.12.1 -->
+		<curaengine.ref>5.13.0</curaengine.ref>
+		<curaengine.repo>https://github.com/Ultimaker/CuraEngine.git</curaengine.repo>
+		<!-- Reuse an existing target/dist/<classifier> instead of re-running clone/conan/relocate -->
+		<curaengine.skipBuild>false</curaengine.skipBuild>
+		<curaengine.classifier>${os.detected.name}-${os.detected.arch}</curaengine.classifier>
+
+		<maven-assembly-plugin.version>3.7.1</maven-assembly-plugin.version>
+		<maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
+		<maven-failsafe-plugin.version>3.5.5</maven-failsafe-plugin.version>
+	</properties>
+
+	<dependencies>
+
+		<!-- Logging -->
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Test -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for the dist classifier -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+		<plugins>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+			<!--
+			  Build orchestrator (src/build/java/BuildCuraEngine.java) — a Java 25 single-file
+			  source program (JEP 330), launched directly with `java BuildCuraEngine.java <phase> ...`.
+			  No separate compile step, one implementation for macOS/Linux/Windows.
+			-->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>curaengine-clone</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildCuraEngine.java</argument>
+								<argument>clone</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${curaengine.ref}</argument>
+								<argument>${curaengine.repo}</argument>
+								<argument>${curaengine.classifier}</argument>
+								<argument>${curaengine.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>curaengine-build</id>
+						<phase>compile</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildCuraEngine.java</argument>
+								<argument>build</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${curaengine.ref}</argument>
+								<argument>${curaengine.repo}</argument>
+								<argument>${curaengine.classifier}</argument>
+								<argument>${curaengine.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>curaengine-relocate</id>
+						<phase>process-classes</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildCuraEngine.java</argument>
+								<argument>relocate</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${curaengine.ref}</argument>
+								<argument>${curaengine.repo}</argument>
+								<argument>${curaengine.classifier}</argument>
+								<argument>${curaengine.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>curaengine-verify</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildCuraEngine.java</argument>
+								<argument>verify</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${curaengine.ref}</argument>
+								<argument>${curaengine.repo}</argument>
+								<argument>${curaengine.classifier}</argument>
+								<argument>${curaengine.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+
+					<!-- Debug: rerun any single phase manually, e.g. mvn exec:exec@curaengine-relocate -->
+				</executions>
+			</plugin>
+
+			<!-- Attaches CuraEngine[.exe] + lib/* + manifest.properties + LICENSE as a natives jar -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>${maven-jar-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>natives-jar</id>
+						<phase>package</phase>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>natives-${curaengine.classifier}</classifier>
+							<classesDirectory>${project.build.directory}/dist</classesDirectory>
+							<includes>
+								<include>curaengine/${curaengine.classifier}/**</include>
+							</includes>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Attaches the same tree as a dist-<classifier> zip, for jpackage/installer consumption -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-assembly-plugin</artifactId>
+				<version>${maven-assembly-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>dist-zip</id>
+						<phase>package</phase>
+						<goals>
+							<goal>single</goal>
+						</goals>
+						<configuration>
+							<descriptors>
+								<descriptor>${project.basedir}/src/main/resources/assembly/dist.xml</descriptor>
+							</descriptors>
+							<appendAssemblyId>false</appendAssemblyId>
+							<finalName>${project.artifactId}-${project.version}-dist-${curaengine.classifier}</finalName>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- CuraEngineSmokeIT — runs the real relocated binary. mvn verify -Pnative -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
+				<version>${maven-failsafe-plugin.version}</version>
+				<configuration>
+					<systemPropertyVariables>
+						<curaengine.nativesJar>${project.build.directory}/${project.build.finalName}-natives-${curaengine.classifier}.jar</curaengine.nativesJar>
+						<curaengine.testClassifier>${curaengine.classifier}</curaengine.testClassifier>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+
+		</plugins>
+	</build>
+
+	<profiles>
+		<profile>
+			<id>native</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<executions>
+							<execution>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
+
+</project>
