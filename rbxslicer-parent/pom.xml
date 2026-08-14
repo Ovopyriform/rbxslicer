@@ -17,6 +17,7 @@
 	<modules>
 		<module>../rbxslicer-material</module>
 		<module>../rbxslicer-printhead</module>
+		<module>../rbxslicer-printprofile</module>
 		<module>../rbxslicer-printer</module>
 		<module>../rbxslicer-model</module>
 		<module>../rbxslicer-project</module>
@@ -50,6 +51,11 @@
 			<dependency>
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-printhead</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-printprofile</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>

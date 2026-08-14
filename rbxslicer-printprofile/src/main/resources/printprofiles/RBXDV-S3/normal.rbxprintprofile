@@ -1,0 +1,8 @@
+{
+  "id" : "normal",
+  "name" : "Normal",
+  "headType" : "RBXDV-S3",
+  "settings" : { },
+  "extruderSettings" : [ ],
+  "roboxSettings" : { }
+}

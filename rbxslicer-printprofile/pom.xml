@@ -1,0 +1,105 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-printprofile</artifactId>
+	<packaging>jar</packaging>
+	<name>rbxslicer-printprofile</name>
+
+	<!--
+	  Standalone build, independent of openautomaker-parent.
+	  Modular (see src/main/java/module-info.java) — Java 25.
+	  Print profile library: Cura-native slicer settings per (head type, quality), migrated
+	  from the legacy .roboxprofile catalog, with a schema distilled from Cura's own
+	  fdmprinter.def.json/fdmextruder.def.json. Depends on rbxslicer-printhead for head-type ids.
+	  Includes a debug app (org.rbxslicer.printprofile.debug.PrintProfileLibraryTestApp) runnable
+	  via mvn exec:exec.
+	-->
+
+	<dependencies>
+
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printhead</artifactId>
+		</dependency>
+
+		<!-- org.rbxslicer.printprofile.postprocessor's PostProcessorSettingsAdapter target type -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-postprocessor</artifactId>
+		</dependency>
+
+		<!-- JSON serialization — RbxPrintProfile <-> .rbxprintprofile, distilled schema resources -->
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+		</dependency>
+
+		<!-- Logging -->
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Test -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<plugins>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+			<!-- Debug app: mvn exec:exec -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<configuration>
+					<executable>java</executable>
+					<arguments>
+						<argument>-cp</argument>
+						<classpath/>
+						<argument>org.rbxslicer.printprofile.debug.PrintProfileLibraryTestApp</argument>
+					</arguments>
+				</configuration>
+			</plugin>
+
+		</plugins>
+	</build>
+
+</project>

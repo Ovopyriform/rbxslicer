@@ -1,0 +1,8 @@
+{
+  "id" : "normal",
+  "name" : "Normal",
+  "headType" : "RBX01-SM",
+  "settings" : { },
+  "extruderSettings" : [ ],
+  "roboxSettings" : { }
+}

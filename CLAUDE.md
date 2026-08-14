@@ -76,11 +76,11 @@ openautomaker (main app)
 
 Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25, no JavaFX anywhere in the reactor — async plumbing uses plain `java.util.concurrent` (`ScheduledExecutorService`/`CompletableFuture`) and debug harnesses are Swing, matching `rbxslicer-ui`'s Swing/AWT shell. **Not part of the `openautomaker-parent` reactor.**
 
-All seven modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all seven). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
+All eight modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all seven). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
 
 `rbxslicer-curaengine` also inherits version/plugin management from `rbxslicer-parent` (a `dependencyManagement` entry, so consumers get its version for free) but is **deliberately not in `rbxslicer-parent`'s `<modules>` aggregator** — it drives a Conan/C++ build (clone + compile CuraEngine + OS-specific binary relocation), and a native build must not sit in the default `mvn clean install` of the Java reactor. Always build it standalone: `cd rbxslicer-curaengine && mvn install`.
 
-Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, and `rbxslicer-ui` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and its port is complete (M1-M5) — see its own CLAUDE.md for what landed milestone by milestone. `rbxslicer-ui`'s module (`org.rbxslicer.ui`) exports nothing — it's a terminal application module — and still runs on the classpath (`exec-maven-plugin`'s `-cp`, not `--module-path`), so the descriptor is compile-time enforcement only, not a runtime module-path switch. Check each module's own CLAUDE.md for its current status.
+Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, and `rbxslicer-ui` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and its port is complete (M1-M5) — see its own CLAUDE.md for what landed milestone by milestone. `rbxslicer-ui`'s module (`org.rbxslicer.ui`) exports nothing — it's a terminal application module — and still runs on the classpath (`exec-maven-plugin`'s `-cp`, not `--module-path`), so the descriptor is compile-time enforcement only, not a runtime module-path switch. Check each module's own CLAUDE.md for its current status.
 
 ### Modules
 
@@ -90,6 +90,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-printer` | Robox printer discovery + comms library consumed over the CEF bridge |
 | `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
+| `rbxslicer-printprofile` | Print profile library: legacy `.roboxprofile` catalog migrated to a Cura-native JSON `.rbxprintprofile` format (base + quality-delta per head type), a distilled Cura setting schema, and adapters for `rbxslicer-postprocessor`/CuraEngine config emission |
 | `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (metadata, bed placements, model manifest, per-printer gcode cache) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
@@ -120,6 +121,12 @@ cd rbxslicer-printhead
 mvn clean install
 mvn test
 mvn exec:exec              # PrintHeadLibraryTestApp debug UI
+
+# print profile library + debug app (depends on rbxslicer-printhead, rbxslicer-postprocessor)
+cd rbxslicer-printprofile
+mvn clean install
+mvn test
+mvn exec:exec              # PrintProfileLibraryTestApp debug UI
 
 # model library + debug app
 cd rbxslicer-model
@@ -185,6 +192,15 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ
 
+**`rbxslicer-printprofile` internals:**
+- `org.rbxslicer.printprofile` — `RbxPrintProfile` (the `.rbxprintprofile` JSON model, settings keyed under Cura's own setting ids), `RbxPrintProfileCodec`, `PrintProfileLibraryManager` (loads bundled defaults + user profiles, keyed by `(headType, id)` rather than a single id), `ProfileResolver` (merges a head's base profile with a quality delta), `CuraSettingDefinition`/`CuraSettingSchema` (the distilled Cura setting schema, 736 entries)
+- `org.rbxslicer.printprofile.curaengine.CuraConfigEmitter` — resolved profile → flat Cura setting map
+- `org.rbxslicer.printprofile.postprocessor.PostProcessorSettingsAdapter` — resolved profile → `rbxslicer-postprocessor`'s `PostProcessorSettings`/`NozzleSettings`, including the legacy percent→fraction `partialBMinimum` conversion
+- `org.rbxslicer.printprofile.migrate.{LegacyProfileMigrator, RoboxKeyMapping, CuraSchemaDistiller}` — one-time tools that produced the committed bundled set under `src/main/resources/printprofiles` from the legacy `Cura5` catalog (Cura 4 confirmed a strict subset, not migrated) and the committed `cura-settings.json` schema from Cura's own `fdmprinter.def.json`/`fdmextruder.def.json`; not run at build time
+- `org.rbxslicer.printprofile.debug.PrintProfileLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
+- Legacy settings were stored under Robox-invented key names translated to Cura's own ids at slice time via `slicermapping.dat`'s expression DSL; `.rbxprintprofile` stores Cura's ids directly instead, and that DSL is not carried forward — see `rbxslicer-printprofile/RBXPRINTPROFILE_FORMAT.md`. The migration surfaced real legacy defects (two typos, a dead duplicate key, one mapped Cura setting id that doesn't exist anywhere, ~15 silently-orphaned keys) — all fixed, each recorded in `rbxslicer-printprofile/PORTING_LEDGER.md`
+- Tests: JUnit 5 + AssertJ
+
 **`rbxslicer-model` internals:**
 - `org.rbxslicer.model` — `RbxModel` (a model's catalog metadata: original file name, display name, description, categories, format, size, date added, reserved thumbnail path), `RbxmlibManifest` (the `manifest.json` entry), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container via the NIO ZIP FileSystem provider), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`, no override layer), `ModelLibraryManager` (loads the bundled sample archive + a user archive)
 - One `.rbxmlib` archive holds the *whole* library (not one archive per model); mesh bytes are stored opaquely — no geometry parsing
@@ -224,6 +240,8 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `rbxslicer-project/RBXPROJ_FORMAT.md` — `.rbxproj` wire-format spec (archive layout, JSON schemas, field tables)
 - `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` — GCode post-processing behavioural spec, ported from the legacy `nouveau` pipeline with keep/fix/drop verdicts per behaviour
 - `rbxslicer-postprocessor/PORTING_LEDGER.md` — per-behaviour fidelity record for the port (FIXED/KEPT/DEFERRED/DROPPED, legacy citation, golden-diff impact, pinning test)
+- `rbxslicer-printprofile/RBXPRINTPROFILE_FORMAT.md` — `.rbxprintprofile` format spec: shape, base/quality-delta merge rule, why settings are keyed by Cura's own setting ids rather than the legacy Robox vocabulary
+- `rbxslicer-printprofile/PORTING_LEDGER.md` — per-key fidelity record for the profile migration (FIXED/RENAMED/DROPPED/DEFERRED, legacy citation, pinning test)
 
 ## Key Technology
 

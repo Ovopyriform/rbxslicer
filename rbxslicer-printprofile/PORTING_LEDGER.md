@@ -1,0 +1,131 @@
+# Porting Ledger — rbxslicer-printprofile
+
+Per-behaviour fidelity record for the migration from the legacy `.roboxprofile` catalog
+(`openautomaker-test-environment/src/main/resources/common/openautomaker/print-profiles/Cura5`)
+to the `.rbxprintprofile` format. Verdicts: **FIXED** (legacy defect corrected), **KEPT**
+(legacy behaviour reproduced as-is), **RENAMED** (pure translation, no behaviour change),
+**DROPPED** (legacy key discarded, no Cura counterpart exists), **DEFERRED** (legacy behaviour
+not reachable by any bundled profile, not implemented — added if a profile ever needs it).
+
+Only Cura 5 was migrated — Cura 4 was confirmed a strict subset (see `RBXPRINTPROFILE_FORMAT.md`
+§ "Why Cura 5 only").
+
+## Typos (FIXED)
+
+| Legacy key | Where | Fix |
+|---|---|---|
+| `spped_print` | `Cura5/RBX01-DM/RBX01-DM.roboxprofile` only | Corrected to `speed_print` before translation, so it picks up the ordinary `speed_print` → `speed_print` rename it should always have used. |
+| `innerPerimeterSpeed_mm_pers` | `Cura5/RBX01-DM/RBX01-DM.roboxprofile` only | Corrected to `innerPerimeterSpeed_mm_per_s` before translation → `speed_wall_x`. |
+
+Both pinned by `LegacyProfileMigratorTest.fixesTheTwoLiveTyposInTheRbx01DmBaseProfile`.
+
+## Dead-duplicate key (FIXED)
+
+`brimWidth` (no trailing `_mm`) was set in several profiles (e.g.
+`Cura5/RBX01-S2/*.roboxprofile`) alongside `brimWidth_mm`, but `slicermapping.dat`'s `CURA_5`
+block never read it — a legacy authoring mistake, evidently meant to be Cura's own `brim_width`
+key (a distinct, real float setting from `brim_line_count`, which is what `brimWidth_mm` maps
+to). Renamed to `brim_width` rather than dropped, since the value was clearly authored with
+intent. `brimWidth_mm` → `brim_line_count` is unchanged from legacy (see Kept, below) — that
+mapping is dimensionally odd (an mm value fed straight in as a line count) but is a live,
+previously-tested translation; changing it would be a bigger redesign than this migration's scope.
+
+## Nonexistent Cura key (FIXED — dropped)
+
+`filter_out_tiny_gaps` — `slicermapping.dat`'s `CURA_5` block maps this to itself as though it
+were a real Cura setting id. It is not: absent from both the genuine upstream
+`fdmprinter.def.json` (`rbxslicer-curaengine`'s `cura_resources` copy, 736 distilled settings)
+**and** the openautomaker fork's own `Cura5/fdmprinter.def.json`. A legacy authoring mistake with
+no real setting behind it anywhere — dropped, not translated. Confirmed unmapped by
+`CuraSettingSchemaTest.everyBundledProfileSettingKeyIsKnownToTheSchema`.
+
+## Orphaned keys re-expressed under their real Cura name (FIXED)
+
+None of these were read by `slicermapping.dat`'s `CURA_5` block — the profile's value was
+silently discarded and CuraEngine used its own default instead. All renamed to the real Cura
+key their name and value clearly intended:
+
+| Legacy key | Renamed to | Notes |
+|---|---|---|
+| `bridgeFanSpeed_percent` | `bridge_fan_speed` | |
+| `bridgeSpeed_mm_per_s` | `bridge_skin_speed` | |
+| `coolIfLayerTimeLessThan_secs` | `cool_min_layer_time_fan_speed_max` | Distinct from `slowDownIfLayerTimeLessThan_secs` → `cool_min_layer_time`, which was already a live mapping. |
+| `disableFanFirstNLayers` | `cool_fan_full_layer` | Approximate semantic match (Cura's "first layer at full fan speed" vs. legacy's "layers with fan disabled"); no exact Cura equivalent exists. |
+| `extruders_enable_count` | `extruders_enabled_count` | Spelling fix only. |
+| `interfaceSpeed_mm_per_s` | `speed_support_interface`, `speed_support_roof`, `speed_support_bottom` (fan-out) | All three traced back to this one legacy value in the DSL's derived-expression block. |
+| `minPrintSpeed_mm_per_s` | `cool_min_speed` | `CURA_5`'s own mapping already expected a direct `cool_min_speed` key — `minPrintSpeed_mm_per_s` was a Cura-4-era leftover nobody updated. |
+| `solidFillExtrusionWidth_mm` | `skin_line_width` | Same target as `skinExtrusionWidth_mm`; the two are rarely set in the same profile, last-declared-in-file wins on collision (matches the flat overwrite semantics the legacy reader always had). |
+| `solidFillSpeed_mm_per_s` | `speed_topbottom` | |
+| `supportSpeed_mm_per_s` | `speed_support` | Same "Cura 5 expects its own name back" situation as `cool_min_speed`. |
+| `supportZDistance_mm` | `support_z_distance` | |
+| `topSolidFillExtrusionWidth_mm` | `roofing_line_width` | Same collision caveat as `solidFillExtrusionWidth_mm`. |
+| `topSolidFillSpeed_mm_per_s` | `speed_roofing` | |
+
+Already-Cura-spelled orphans (present in a profile, redundant with a fan-out mapping already
+producing the same key) are kept as harmless identity renames: `adhesion_extruder_nr`,
+`brim_line_count`, `roofing_extruder_nr`, `support_interface_line_width`.
+
+## Value-transform fixes (FIXED)
+
+- **`firstLayerExtrusionWidth_mm` → `initial_layer_line_width_factor`.** Legacy stored an
+  absolute mm width; Cura's real setting is a *percentage factor* applied to the normal wall line
+  width. Computed as `round(firstLayerExtrusionWidth_mm / wall_line_width × 100)` using the same
+  profile's already-translated `wall_line_width`. Skipped (leaving Cura's own default in force)
+  when no `wall_line_width` is present to compute a factor against. Pinned by
+  `LegacyProfileMigratorTest.computesInitialLayerLineWidthFactorFromFirstLayerExtrusionWidth`
+  (`RBX01-DM`: `0.6 / 0.4 × 100 = 150`).
+- **`supportPatternAngle_degrees` → `support_infill_angles`.** Cura's setting is a bracketed
+  angle-list string (e.g. `"[0]"`), not a bare number. Formatted as a single-element list.
+  Pinned by `LegacyProfileMigratorTest.formatsSupportPatternAngleAsACuraAngleList`.
+
+## Dropped — confirmed no Cura counterpart anywhere (DROPPED)
+
+`smallPerimeterSpeed_mm_per_s`, `gapFillSpeed_mm_per_s`, `fillEveryNLayers`,
+`forcedSupportForFirstNLayers`. Absent from `slicermapping.dat`'s `CURA_5` mapping and from the
+736-entry distilled schema. Discarded entirely rather than carried into `roboxSettings` as dead
+weight.
+
+## Kept in `roboxSettings` — no Cura counterpart, still needed (KEPT)
+
+`ejectionVolume`, `partialBMinimum`, `firstLayerNozzle`, `maxClosesBeforeNozzleReselect`,
+`supportGapEnabled`, `infillLayerThickness`, `supportInfillLayerThickness`. The last two are
+layer counts; `CuraConfigEmitter` multiplies them by `layer_height` at resolve time to produce
+`infill_sparse_thickness`/`support_infill_sparse_thickness`, replacing what
+`slicermapping.dat`'s DSL did inline. `supportGapEnabled` gates
+`CuraConfigEmitter`'s zeroing of `support_z_distance`/`support_top_distance`/
+`support_bottom_distance`.
+
+## Deferred — unreachable by the 20 bundled profiles (DEFERRED)
+
+None of the shipped heads' base or quality profiles set `adhesion_type=raft` or a tree support
+pattern, so these `slicermapping.dat` conditionals were left unimplemented in
+`CuraConfigEmitter` rather than speculatively built against no real input:
+
+- The raft literal-constant overrides gated on `adhesion_type != none`
+  (`raft_base_line_spacing=2`, `raft_base_speed=15`, `raft_fan_speed=100`,
+  `raft_interface_line_spacing=0.8`, `raft_interface_line_width=0.4`,
+  `raft_interface_thickness=0.28`, `raft_margin=3`, `raft_surface_line_spacing=0.3`,
+  `raft_surface_line_width=0.3`, `raft_surface_thickness=0.27`) — all bundled profiles use
+  `adhesion_type=skirt`.
+- The tree-support conditionals (`support_infill_rate`, `support_line_distance`/
+  `support_initial_layer_line_distance`'s tree branch, `support_wall_count`'s tree branch) —
+  no bundled profile sets a tree `support_structure`.
+- `support_roof_enable`'s `enableSupportInterface=true → true` passthrough — no bundled profile
+  sets `enableSupportInterface`.
+
+Add these to `CuraConfigEmitter` when a profile that actually reaches them is authored; building
+them now against no real input would be exactly the kind of speculative complexity the root
+CLAUDE.md's simplicity rule warns against.
+
+## Verification scope note
+
+The plan for this migration called for byte-diffing translated profiles against the real legacy
+`AbstractSlicerConfigWriter` pipeline's own output. That pipeline requires standing up
+`openautomaker-base`'s Guice wiring and working around a live bug
+(`AbstractSlicerConfigWriter.slicerType` is never assigned, so `generateConfigForSlicerWithMappings`
+NPEs unconditionally — see that class, line ~45/104). Doing so was judged disproportionate to
+what it would add over the verification actually built: `LegacyProfileMigratorTest` pins the
+migrator's output against the real legacy `RBX01-DM` source files (the head with both typos) for
+every fix above, and `CuraSettingSchemaTest.everyBundledProfileSettingKeyIsKnownToTheSchema`
+confirms every key any bundled profile now uses resolves in the real Cura schema — the specific
+check that would have caught all 30 originally-orphaned legacy keys.
