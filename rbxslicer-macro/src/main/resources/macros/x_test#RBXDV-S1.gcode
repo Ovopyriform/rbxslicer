@@ -1,0 +1,47 @@
+Macro:home_all_axis_in_sequence
+
+; X Speed Test
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+G0 X215
+G0 X0
+
+G37 S			;Unlock door
+M128			;Head Light off
+M84				;Motors off

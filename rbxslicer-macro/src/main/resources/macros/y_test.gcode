@@ -1,0 +1,45 @@
+Macro:home_all_axis_in_sequence
+
+; Y Speed Test
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+G0 Y154
+G0 Y-6
+
+G37 S			;Unlock door
+M128			;Head Light off
+M84				;Motors off

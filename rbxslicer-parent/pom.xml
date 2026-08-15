@@ -22,6 +22,7 @@
 		<module>../rbxslicer-model</module>
 		<module>../rbxslicer-project</module>
 		<module>../rbxslicer-postprocessor</module>
+		<module>../rbxslicer-macro</module>
 		<module>../rbxslicer-ui</module>
 	</modules>
 
@@ -76,6 +77,11 @@
 			<dependency>
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-postprocessor</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-macro</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<!--
