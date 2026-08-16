@@ -1,0 +1,120 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in `rbxslicer-workflow`.
+
+## What This Is
+
+Standalone slice-pipeline orchestrator. Part of the `rbxslicer-*` reimplementation (see root
+`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Wires together every pipeline-stage
+library that already existed as an island — `rbxslicer-mesh` (geometry), `rbxslicer-project` (the
+`.rbxproj` format), `rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead` (slice-time
+settings inputs), `rbxslicer-macro` (`before_print`/`after_print` expansion),
+`rbxslicer-postprocessor` (valved-nozzle gcode rewrite), `rbxslicer-curaengine` (the engine binary
++ Arcus client), `rbxslicer-printer` (`RegisteredPrinter`/`PrinterState` hardware inputs) — into
+`project + materials + print profile -> CuraEngine (over Arcus) -> rbxslicer-postprocessor -> Robox
+gcode written back into the .rbxproj`. Replaces the legacy `GCodeGeneratorTask`/`SlicerTask`/
+`PostProcessorTask` chain (`openautomaker-base/.../services/gcodegenerator/`,`.../slicer/`,
+`.../postProcessor/`) with no JavaFX anywhere — plain `java.util.concurrent`-friendly signatures
+(`SliceWorkflow.run` takes a `BooleanSupplier`/`DoubleConsumer`, never throws a checked exception).
+Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from
+`rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this
+directory, Java 25.
+
+**`rbxslicer-curaengine` is not in `rbxslicer-parent`'s `<modules>`** (native Conan build, by
+design — see that module's CLAUDE.md). A reactor build of `rbxslicer-parent` therefore requires a
+prior standalone `cd rbxslicer-curaengine && mvn install` before this module (or any reactor build
+including it) will resolve. **If that install is stale** (built before this module existed, or
+before `rbxslicer-parent`'s own `dependencyManagement` gained the `protobuf-java`/mesh/workflow
+entries it now has), the symptom is a confusing one: `mvn compile` succeeds but `mvn test` fails at
+JVM boot with `java.lang.module.FindException: Module com.google.protobuf not found, required by
+org.rbxslicer.curaengine` — Maven silently drops `rbxslicer-curaengine`'s own dependencies from
+this module's resolved graph rather than erroring at resolve time, because the *installed*
+`rbxslicer-curaengine` POM's parent lookup (by GAV, not `relativePath`, since it's a
+already-installed dependency here, not a reactor sibling) resolved to a stale
+`rbxslicer-parent` POM in `~/.m2` with no `protobuf-java` entry. Fix: reinstall both, in order —
+`cd rbxslicer-curaengine && mvn install` then `cd rbxslicer-parent && mvn -N install` (or just
+rebuild the whole reactor from `rbxslicer-parent`) — before touching this module.
+
+**Building `SliceWorkflowIT` (the real-engine integration test) surfaced and fixed a real bug in
+`rbxslicer-curaengine`'s `ArcusClient`, not just in this module** — worth knowing since it means
+`rbxslicer-curaengine` itself needs to be reasonably current, not just resolvable. `ArcusClient.slice`
+was calling `process.waitFor()` on the spawned `CuraEngine connect` process *before* closing the
+Arcus connection; CuraEngine's own `connect` mode waits for either another `Slice` message or the
+client disconnecting and has no other way to know a caller is done, so the old ordering hung
+forever once slicing finished. Fixed (close the connection first, then wait with a bounded
+timeout + `destroyForcibly()` fallback) and covered by that module's own test suite — see its
+CLAUDE.md and `ArcusClientTest`. A `rbxslicer-curaengine` install older than this fix will hang
+`SliceWorkflowIT` indefinitely rather than failing fast; the `native` profile's
+`forkedProcessTimeoutInSeconds` safety net in this module's own `pom.xml` bounds that to ~2 minutes
+regardless.
+
+**JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.workflow`) exports
+`org.rbxslicer.workflow`, `.settings`, `.postprocess`, `.project`. `requires transitive` on
+`org.rbxslicer.project`, `.printer`, `.printprofile`, `.material`, `.printhead`,
+`.postprocessor`, `.curaengine` — each appears in this module's own public API (`SliceJob`,
+`PrintContext`, `SliceOutcome`, `ISliceEngine`); `requires` (non-transitive) on `.mesh` and
+`.macro` — both used only internally (mesh geometry while assembling a `SliceRequest`, the macro
+library inside `PostProcessorFactory`), never exposed on this module's own public types.
+`requires jdk.zipfs` — `ProjectArchiveFacts` reads `placements.json`/`models/manifest.json`/
+`gcode/settings.json` straight out of the `.rbxproj` archive via the NIO ZIP FileSystem provider,
+same real risk every zipfs-touching sibling module's CLAUDE.md flags (`ProviderNotFoundException`
+under JPMS without this). `requires java.desktop` for the Swing debug app only. No `opens` —
+nothing here is `@JsonCreator`-based; every record/class in this module is constructed directly by
+Java code, never by Jackson reflection. When adding a new package or a dependency on a JDK/
+third-party module, update this file and verify with a real `mvn -o compile` — IDE diagnostics can
+disagree with the actual build.
+
+## Build Commands
+
+```bash
+cd rbxslicer-curaengine && mvn install    # prerequisite — not in rbxslicer-parent's reactor
+cd rbxslicer-workflow
+mvn clean install
+mvn test
+mvn -Dtest=SomeTest test          # single test class
+mvn exec:exec                      # SliceWorkflowTestApp debug UI
+mvn verify -Pnative                # + SliceWorkflowIT against a real CuraEngine binary
+```
+
+## Package Structure
+
+| Package | Purpose |
+|---|---|
+| `org.rbxslicer.workflow` | `SliceWorkflow` (the four-phase orchestrator — PREPARE/SLICE/POSTPROCESS/WRITE), `SliceJob` (per-run inputs), `PrintContext` (hardware inputs, decoupled from live printer comms — see `PrintContext.fromRegisteredPrinter`), `SliceOutcome`/`SliceStatus`/`SlicePhase`, `ISliceEngine` (the seam to CuraEngine) + `ArcusSliceEngine` (the real implementation, over `rbxslicer-curaengine`'s `ArcusClient`) |
+| `org.rbxslicer.workflow.settings` | `CuraSettingsAssembler` (project + resolved profile + `PrintContext` -> a fully-resolved `SliceRequest` — every setting CuraEngine's `connect` mode could look up, since that mode has no defaults fallback), `CuraValueFormatter` (typed Cura value -> the exact wire string CuraEngine's own `Settings::get<T>` parses — confirmed against the real CuraEngine source, not guessed), `MachineSettings` (printer/nozzle hardware -> `machine_*`/`mesh_position_*` settings), `MaterialSettingsOverlay` (material -> `material_*` settings, plus the two legacy material hacks) |
+| `org.rbxslicer.workflow.postprocess` | `PostProcessorFactory` (resolved profile + `PrintContext` + project -> a fully-constructed `PostProcessor`), `JobIdGenerator` (16-digit job ids), `FileGCodeSink` (package-private `IGCodeSink` over a `Writer` — `rbxslicer-postprocessor`'s own `output.BufferedGCodeWriter` equivalent isn't exported from that module, so this module carries its own tiny copy; reach it via `PostProcessorFactory.sinkFor`) |
+| `org.rbxslicer.workflow.project` | `ProjectArchiveFacts` (archive-level reads `IProject` doesn't expose — geometry hash, cached gcode settings), `GcodeSettingsBuilder` (`PrintContext` + resolved profile + geometry hash -> the `GcodeSettingsData` snapshot staleness is judged against), `StalenessCheck` |
+| `org.rbxslicer.workflow.debug` | `SliceWorkflowTestApp` — Swing debug harness, `mvn exec:exec` |
+
+## Reference Docs
+
+`SLICE_WORKFLOW.md` in this directory is the behavioural spec: the four-phase pipeline in detail,
+why global/per-extruder settings layer the way they do (confirmed against CuraEngine's own source,
+not assumed), the mesh coordinate convention, and every adapter this module owns because no other
+`rbxslicer-*` module had a natural home for it. `PORTING_LEDGER.md` is the per-behaviour fidelity
+record against the legacy `GCodeGeneratorTask`/`PostProcessorTask` chain — verdicts, legacy
+citations, and which real bugs were fixed rather than carried forward.
+
+## Testing
+
+JUnit 5 + Mockito + AssertJ. `SliceWorkflowTest` is the core end-to-end proof: a fake `ISliceEngine`
+returns a real captured Cura gcode fixture (`src/test/resources/golden/cura_2_colour_dice.gcode`,
+copied from `rbxslicer-postprocessor`'s own golden harness — see that file's provenance note in
+`SLICE_WORKFLOW.md`) driving a real `PostProcessor` run end to end with no native CuraEngine
+needed; it covers first-run success (gcode + `;#Statistics:` written into the archive), a second
+run without `force` reporting `NOT_STALE` without invoking the engine again, `force` re-slicing
+regardless, and an empty project failing PREPARE without ever calling the engine.
+`CuraSettingsAssemblerTest` pins global/per-extruder settings layering (every schema default with
+a literal value lands in the global map, `machine_extruder_count` lands in global not per-extruder,
+nested-group transform composition). `CuraValueFormatterTest`/`MaterialSettingsOverlayTest` pin the
+per-type wire format and the two legacy material hacks (including the ABS-raft copy-paste bug
+fixed, not carried forward — see `PORTING_LEDGER.md`). `PrintContextTest`, `JobIdGeneratorTest`,
+`PostProcessorFactoryTest` (object-to-nozzle mapping, stylus suppression) round out the unit layer.
+`SliceWorkflowIT` (native profile only, `mvn verify -Pnative`) is the one test that drives a real
+CuraEngine binary end to end — see `SLICE_WORKFLOW.md` for what it proves that the fake-engine test
+above cannot.
+
+## Style
+
+Follows the conventions in the root CLAUDE.md (tabs, Allman braces, guard clauses, `LOGGER` field,
+no Lombok in this module).

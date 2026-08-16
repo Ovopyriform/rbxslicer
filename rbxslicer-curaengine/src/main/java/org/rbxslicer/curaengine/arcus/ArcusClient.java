@@ -10,6 +10,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleConsumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -38,6 +39,9 @@ public final class ArcusClient
 
 	private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
 
+	/** How long to wait for the child process to exit after the Arcus connection is closed, before forcing termination. */
+	private static final Duration EXIT_TIMEOUT = Duration.ofSeconds(10);
+
 	private final Path curaEngineExecutable;
 
 	public ArcusClient(Path curaEngineExecutable)
@@ -65,8 +69,14 @@ public final class ArcusClient
 			serverSocket.setSoTimeout((int) ACCEPT_TIMEOUT.toMillis());
 			int port = serverSocket.getLocalPort();
 
+			// CuraEngine logs heavily to stdout/stderr via spdlog. Nothing here reads either
+			// stream, so an unredirected child fills the OS pipe buffer and blocks on write(),
+			// deadlocking this method forever (confirmed: a real slice hangs indefinitely without
+			// this). DISCARD (Java 9+) sends both straight to the null device with no draining
+			// thread needed.
 			Process process = new ProcessBuilder(curaEngineExecutable.toString(), "connect", "127.0.0.1:" + port)
-					.redirectErrorStream(false)
+					.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+					.redirectError(ProcessBuilder.Redirect.DISCARD)
 					.start();
 
 			try
@@ -96,13 +106,34 @@ public final class ArcusClient
 			throw new IOException("CuraEngine never connected back within " + ACCEPT_TIMEOUT, e);
 		}
 
+		SliceResult result;
 		try (ArcusConnection connection = new ArcusConnection(socket, new ArcusMessageTypeRegistry()))
 		{
 			connection.send(buildSliceMessage(request));
-			SliceResult result = receiveUntilFinished(connection, progressListener);
-			int exitCode = process.waitFor();
-			return new SliceResult(result.gcode(), result.estimates(), exitCode);
+			result = receiveUntilFinished(connection, progressListener);
 		}
+		// Connection (and socket) closed above, before waiting for the process — CuraEngine's
+		// `connect` mode stays alive waiting for either another Slice message or the client
+		// disconnecting; waiting for it to exit *before* closing our end left it with nothing to
+		// react to and hung this method forever (confirmed with a thread dump against the real
+		// binary, not assumed). The bounded wait below is a second, independent safety net: even
+		// with the connection closed first, a real subprocess exiting on its own time deserves a
+		// timeout rather than another unbounded block.
+		int exitCode = waitForExit(process);
+		return new SliceResult(result.gcode(), result.estimates(), exitCode);
+	}
+
+	private static int waitForExit(Process process) throws InterruptedException
+	{
+		if (process.waitFor(EXIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS))
+		{
+			return process.exitValue();
+		}
+
+		LOGGER.warn("CuraEngine did not exit within {} of the connection closing — forcing termination", EXIT_TIMEOUT);
+		process.destroyForcibly();
+		process.waitFor(EXIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+		return process.isAlive() ? -1 : process.exitValue();
 	}
 
 	private SliceResult receiveUntilFinished(ArcusConnection connection, DoubleConsumer progressListener) throws IOException

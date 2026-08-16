@@ -1,0 +1,161 @@
+# Slice Workflow — Behavioural Spec
+
+Ported from the legacy `GCodeGeneratorTask`/`SlicerTask`/`PostProcessorTask` chain
+(`openautomaker-base/.../services/gcodegenerator/`, `.../slicer/`, `.../postProcessor/`). See
+`PORTING_LEDGER.md` for the per-behaviour fidelity record; this document is the shape of the
+pipeline itself.
+
+## The four phases
+
+`SliceWorkflow.run(SliceJob, BooleanSupplier isCancelled, DoubleConsumer progress)` never throws —
+every failure becomes a `SliceOutcome.failed(phase, message)` instead. Progress is weighted
+PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.md` W-08).
+
+### 1. PREPARE
+
+1. `ProjectProfileCatalog.resolveSelected` resolves `project.getSelectedProfile()` against the
+   profile library — base + quality delta (or a project-local delta).
+2. `ProfileValidator.validate` on the resolved profile — a required-key failure aborts here, before
+   anything is written.
+3. `RbxprojWriter.write(project, rbxprojPath)` — persists the project's *current* state
+   (metadata/placements/profiles/models) unconditionally. This has to happen before staleness can
+   even be checked: `GeometryHasher.hash` needs the raw `PlacementsData`/`ModelsManifest` the
+   writer stores, not a reconstruction from the in-memory `IProject` tree (a reconstruction that
+   drifts from what the writer actually wrote would produce a permanent false "stale" —
+   `ProjectArchiveFacts`'s javadoc). This `write` call never touches `gcode/` — only
+   `updateGcode` (phase 4) does — so a previously cached slice survives it untouched.
+4. `ProjectArchiveFacts.geometryHash` reads the just-written archive; `GcodeSettingsBuilder.build`
+   assembles the full candidate `GcodeSettingsData` snapshot (printer/head/profile ids, geometry
+   hash, per-extruder material provenance, engine version, safety-features flag).
+5. `StalenessCheck.isStale` compares the candidate against whatever `gcode/settings.json` already
+   says (if anything). Not stale and not `SliceJob.force()` → return `SliceOutcome.notStale`
+   immediately; the engine is never invoked.
+6. `CuraSettingsAssembler.assemble` builds the full `SliceRequest` — see "Settings assembly" below.
+   No printable geometry → `SliceOutcome.failed(PREPARE, ...)`.
+
+### 2. SLICE
+
+`ISliceEngine.slice(request, progressListener)` — `ArcusSliceEngine` in production (a thin wrapper
+over `rbxslicer-curaengine`'s `ArcusClient`), a test double in tests. Progress arrives as a
+fraction in `[0,1]` (see `ArcusClient`'s own javadoc) and is remapped into the 10-60% band. A
+non-zero exit code or empty gcode is a `SliceOutcome.failed(SLICE, ...)`.
+
+### 3. POSTPROCESS
+
+`PostProcessorFactory.create` builds a `PostProcessor` from the resolved profile + `PrintContext`
++ project (see "Adapters this module owns" below). `PostProcessor.processInput` reads the sliced
+gcode from an in-memory `StringReader` and writes to a real file via `FileGCodeSink` (this
+module's own tiny `IGCodeSink`, since `rbxslicer-postprocessor`'s own writer package isn't
+exported — see this module's CLAUDE.md). Progress arrives as a percent in `[0,100]` (see
+`PostProcessor.processInput`'s own inline comment) and is remapped into the 60-95% band.
+`RoboxiserResult.isSuccess() == false` (the output verifier rejected something) is a
+`SliceOutcome.failed(POSTPROCESS, ...)` — nothing is written to the archive.
+
+**Statistics are appended manually** — `PostProcessor` only *returns*
+`RoboxiserResult.getPrintJobStatistics()`; it never writes the `;#Statistics:` block into the sink
+itself (`PORTING_LEDGER.md` W-11). `SliceWorkflow` calls
+`roboxiserResult.getPrintJobStatistics().writeStatisticsToFile(sink)` right after `processInput`
+returns, while the sink is still open, so the block lands in the same file that becomes
+`gcode/output.gcode`.
+
+### 4. WRITE
+
+`RbxprojWriter.updateGcode(rbxprojPath, postProcessedGcode, candidateSettings, resolvedProfile)` —
+replaces the archive's cached slice (gcode + settings + resolved profile) atomically-ish, per that
+method's own contract. Returns `SliceOutcome.succeeded`.
+
+## Settings assembly
+
+`CuraSettingsAssembler.assemble` builds every setting CuraEngine's `connect` mode could look up —
+that mode has **no settings-default fallback** at all (confirmed against the real CuraEngine source
+in `rbxslicer-curaengine`'s CLAUDE.md), unlike the CLI's `-j` flag.
+
+**Global vs. per-extruder is not a duplication choice.** Confirmed directly against
+`ArcusCommunicationPrivate.cpp:readExtruderSettingsMessage` (pulled locally post-build, see
+`rbxslicer-curaengine`'s CLAUDE.md): each `ExtruderTrain`'s `Settings` is constructed with the
+scene's global `Settings` as its *parent*
+(`slice->scene.extruders.emplace_back(extruder_nr, &slice->scene.settings)`), and `Settings::get`
+walks up that parent chain on a miss. So:
+
+- **Global map** = every `CuraSettingSchema` entry with a literal default (all but
+  `reset_flow_duration`, which has none) → the resolved profile's own `CuraConfigEmitter`-emitted
+  global settings → `MachineSettings.global` (bed dimensions, `machine_extruder_count` — which
+  **must** be global, since the engine reads it from `scene.settings` before constructing the
+  extruder list at all) → the two material hacks (`MaterialSettingsOverlay.applyPlaCoolingHack`/
+  `applyAbsRaftHack`) → `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` (see
+  `PORTING_LEDGER.md` W-13).
+- **Per-extruder maps** = only genuine per-extruder overrides: the resolved profile's own
+  `extruderSettings[i]`, `MachineSettings.perExtruder` (nozzle size/offset/id), and
+  `MaterialSettingsOverlay.perExtruder` (diameter/flow/temperatures) for that extruder's material.
+  Nothing here duplicates the schema defaults — they're already reachable via the parent chain.
+
+**Value formatting** (`CuraValueFormatter`) is typed off `CuraSettingSchema`, not the Java runtime
+type of the value alone (a JSON-sourced `Integer/Double` can't reliably distinguish
+`int`/`extruder`/`float`). Confirmed against the real `Settings.cpp`: `bool` is parsed by a
+case/word list, `int`/`extruder`/`optional_extruder` by `atoi` (which truncates fractional values,
+so this formatter rounds first), everything else numeric by `atof` (tolerant of scientific
+notation), and `[int]`-shaped lists by a regex tolerant of whitespace around each comma-separated
+element.
+
+**Mesh coordinate convention.** `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` stay in the
+`.rbxproj` format's own local frame (`X`=bed width, `Y`=height/"drop-to-bed", `Z`=bed depth — see
+`RBXPROJ_FORMAT.md`). CuraEngine's own engine-internal frame is `X`=width, `Y`=depth, `Z`=height/
+build direction — confirmed by reading `MeshGroup.cpp`'s `mesh_position_x/y/z` handling (a plain
+`Point3LL(x, y, z)` offset, no relabeling). `CuraSettingsAssembler.toEngineFrame` swaps local
+`Y`/`Z` into CuraEngine's `Y`/`Z` before building each `ArcusMesh` — and, since swapping two axes
+mirrors the mesh (determinant -1), also swaps the last two vertices of each triangle to restore
+correct outward winding in the new frame. Real-engine testing was decisive twice over here, not
+just once: an axis-swap-only fix still parsed but produced a garbage, far-oversized bounding box
+(inside-out winding), and separately, `mesh_position_x`/`y` — copied from legacy's
+`Cura4PlusConfigConvertor` convention on the untested assumption a corner-origin mesh needs
+manual recentring — turned out to be unnecessary and actively harmful once the axis bug was fixed
+(see `PORTING_LEDGER.md` W-12): CuraEngine already placed a single mesh group's footprint
+reasonably with no offset at all. Neither the winding fix nor the "drop the offset entirely" fix
+is the kind of thing a unit test (or reasoning about the C++ source alone) can be trusted to get
+right — see `SliceWorkflowIT` and `PORTING_LEDGER.md` W-09/W-12/W-13 for the full story of what
+shipped wrong past 32 passing unit/fake-engine tests, and what real-engine testing actually caught.
+
+**Per-mesh settings.** Each `ArcusMesh` carries one setting, `extruder_nr`, from the owning leaf
+model's `IProjectModel.getExtruder()` — the direct replacement for legacy's per-mesh `-e{N}` CLI
+argument (`SlicerTask.java:180-186`), with no index inversion needed (`PORTING_LEDGER.md` W-07).
+
+## Adapters this module owns
+
+Nothing else in `rbxslicer-*` had a natural home for these — see the root CLAUDE.md's module
+table and each sibling's own CLAUDE.md for confirmation none of them own this conversion:
+
+| Adapter | From | To |
+|---|---|---|
+| `CuraValueFormatter` | `Map<String,Object>` (profile/schema values) | `Map<String,String>` (Arcus wire format) |
+| `MachineSettings` | `RbxPrinter`/`Nozzle` | `machine_*` Cura settings |
+| `MaterialSettingsOverlay` | `RbxMaterial` | `material_*` Cura settings + the two legacy hacks |
+| `PrintContext.fromRegisteredPrinter` | `RegisteredPrinter`/`PrinterState` | the hardware-only `PrintContext` record |
+| `PostProcessorFactory` (head-type mapping) | `printhead.HeadType` (3 constants) | `postprocessor.settings.HeadType` (a deliberately separate 3-constant duplicate — keeps `rbxslicer-postprocessor` dependency-free) |
+| `PostProcessorFactory.buildObjectToNozzleNumberMap` | leaf model extruder assignment | tool-number → nozzle-index map |
+| `GcodeSettingsBuilder` | `PrintContext` + resolved profile + geometry hash | `GcodeSettingsData` (the staleness-comparison snapshot) |
+| `ProjectArchiveFacts` | raw `.rbxproj` archive entries | `GeometryHasher` inputs, cached `GcodeSettingsData` |
+
+## Known limits (not gaps — see `PORTING_LEDGER.md`'s closing note)
+
+- No print-job spool directory and no transfer-to-printer — the plan's "End boundary" decision
+  stops at gcode + statistics written into the `.rbxproj`.
+- `CameraTriggerInfo` has no producer anywhere yet — `SliceWorkflow` always passes
+  `PostProcessorFactory.NO_CAMERA_TRIGGER`. A future caller wanting camera control points needs to
+  thread a real `CameraTriggerInfo` through `SliceJob` or `PrintContext`.
+- Object-number inference (`PORTING_LEDGER.md` W-10) is proven correct for a single-object slice
+  by `SliceWorkflowIT`; no multi-object real-engine fixture exists yet to confirm ordering holds
+  when CuraEngine's own internal mesh-group processing reorders anything (no evidence it does, but
+  untested against the real engine).
+- `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` (`PORTING_LEDGER.md` W-13) only forces
+  per-feature extruder consistency when every mesh in a project shares one extruder. A genuinely
+  multi-extruder (dual-material) project is untested against the real engine — `SliceWorkflowIT`'s
+  fixture is single-extruder — so a real `RBX01-DM` slice may still need explicit per-feature
+  extruder overrides in the bundled profiles (`infill_extruder_nr`, `wall_x_extruder_nr`, …) that
+  don't exist yet, since `rbxslicer-printprofile`'s Robox-vocabulary profiles have no counterpart
+  for those Cura-specific settings.
+- The distilled `CuraSettingSchema`'s literal defaults (used as the settings floor for every key
+  `connect` mode won't otherwise resolve) were never individually validated against a real print —
+  only that a full 736-key default set plus a resolved profile is *sufficient* for CuraEngine to
+  slice successfully (which `SliceWorkflowIT` now confirms), not that every default is the value a
+  real Robox print should actually use. Tuning individual defaults for print quality is out of
+  scope for this module.

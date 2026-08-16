@@ -1,0 +1,77 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-mesh</artifactId>
+	<packaging>jar</packaging>
+	<name>rbxslicer-mesh</name>
+
+	<!--
+	  Standalone build, independent of openautomaker-parent.
+	  Modular (see src/main/java/module-info.java) — Java 25.
+	  Mesh library: a binary/ASCII STL reader producing a flat interleaved triangle-soup
+	  TriangleMesh, a ModelTransformData -> TriangleMesh applier, and the first implementations
+	  anywhere in rbxslicer of rbxslicer-project's IProject/IProjectModel/IProjectFactory/
+	  IModelLoader seams (org.rbxslicer.mesh.project). rbxslicer-project's own CLAUDE.md
+	  deliberately left mesh importing unported ("rbxslicer handles model display differently");
+	  this module is that consumer. Depends on rbxslicer-project for the seams it implements.
+	-->
+
+	<dependencies>
+
+		<!-- IProject/IProjectModel/IProjectFactory/IModelLoader seams this module implements,
+		     plus RbxprojReader/RbxprojWriter for the round-trip test -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-project</artifactId>
+		</dependency>
+
+		<!-- Logging -->
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Test -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<plugins>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+		</plugins>
+	</build>
+
+</project>

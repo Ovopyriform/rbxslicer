@@ -1,0 +1,120 @@
+package org.rbxslicer.mesh.project;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ProfileRef;
+
+/**
+ * The one {@link IProject} implementation this module offers — a plain in-memory bean, no scene
+ * graph or UI coupling. Constructed by {@link MeshProjectFactory#create()}.
+ */
+public final class MeshProject implements IProject
+{
+	private String projectName = "Untitled";
+	private Path projectPath;
+	private String printerModelId;
+	private ProfileRef selectedProfile;
+	private List<MaterialType> recommendedMaterials = new ArrayList<>();
+	private List<RbxPrintProfile> profiles = new ArrayList<>();
+	private final List<IProjectModel> topLevelModels = new ArrayList<>();
+
+	@Override
+	public String getProjectName()
+	{
+		return projectName;
+	}
+
+	@Override
+	public void setProjectName(String name)
+	{
+		this.projectName = name;
+	}
+
+	@Override
+	public Path getProjectPath()
+	{
+		return projectPath;
+	}
+
+	@Override
+	public void setProjectPath(Path projectPath)
+	{
+		this.projectPath = projectPath;
+	}
+
+	@Override
+	public String getPrinterModelId()
+	{
+		return printerModelId;
+	}
+
+	@Override
+	public void setPrinterModelId(String printerModelId)
+	{
+		this.printerModelId = printerModelId;
+	}
+
+	@Override
+	public ProfileRef getSelectedProfile()
+	{
+		return selectedProfile;
+	}
+
+	@Override
+	public void setSelectedProfile(ProfileRef selectedProfile)
+	{
+		this.selectedProfile = selectedProfile;
+	}
+
+	@Override
+	public List<MaterialType> getRecommendedMaterials()
+	{
+		return recommendedMaterials;
+	}
+
+	@Override
+	public void setRecommendedMaterials(List<MaterialType> recommendedMaterials)
+	{
+		this.recommendedMaterials = recommendedMaterials != null ? recommendedMaterials : new ArrayList<>();
+	}
+
+	@Override
+	public List<RbxPrintProfile> getProfiles()
+	{
+		return profiles;
+	}
+
+	@Override
+	public void setProfiles(List<RbxPrintProfile> profiles)
+	{
+		this.profiles = profiles != null ? profiles : new ArrayList<>();
+	}
+
+	@Override
+	public List<IProjectModel> getTopLevelModels()
+	{
+		return topLevelModels;
+	}
+
+	@Override
+	public void addModel(IProjectModel model)
+	{
+		topLevelModels.add(model);
+	}
+
+	@Override
+	public String toString()
+	{
+		return "MeshProject{"
+				+ "projectName='" + projectName + '\''
+				+ ", printerModelId='" + printerModelId + '\''
+				+ ", topLevelModels=" + topLevelModels.size()
+				+ '}';
+	}
+}

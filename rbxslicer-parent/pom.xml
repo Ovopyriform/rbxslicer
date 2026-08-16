@@ -23,6 +23,8 @@
 		<module>../rbxslicer-project</module>
 		<module>../rbxslicer-postprocessor</module>
 		<module>../rbxslicer-macro</module>
+		<module>../rbxslicer-mesh</module>
+		<module>../rbxslicer-workflow</module>
 		<module>../rbxslicer-ui</module>
 	</modules>
 
@@ -83,6 +85,16 @@
 			<dependency>
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-macro</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-mesh</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-workflow</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<!--

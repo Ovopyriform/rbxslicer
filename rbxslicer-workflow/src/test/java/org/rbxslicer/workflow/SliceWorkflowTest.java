@@ -1,0 +1,227 @@
+package org.rbxslicer.workflow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleConsumer;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.rbxslicer.curaengine.arcus.SliceRequest;
+import org.rbxslicer.curaengine.arcus.SliceResult;
+import org.rbxslicer.macro.MacroLibrary;
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
+import org.rbxslicer.mesh.project.MeshProjectFactory;
+import org.rbxslicer.mesh.project.StlModelLoader;
+import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
+import org.rbxslicer.printer.definition.RbxPrinter;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
+import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.project.RbxprojReader;
+import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
+import org.rbxslicer.project.data.ProfileRef;
+import org.rbxslicer.workflow.postprocess.PostProcessorFactory;
+
+/**
+ * End-to-end pipeline test using a fake {@link ISliceEngine} (satisfying the "fake engine" test
+ * requirement) whose canned {@link SliceResult#gcode()} is a real captured Cura gcode fixture
+ * shared with {@code rbxslicer-postprocessor}'s own golden harness ({@code cura_2_colour_dice.gcode},
+ * the {@code B_sm_valved}/RBX01-SM rung — see this module's CLAUDE.md "Testing" section for why
+ * that exact combination was chosen) — proving {@link SliceWorkflow} drives a real
+ * {@link org.rbxslicer.postprocessor.PostProcessor} run end to end without needing the native
+ * CuraEngine binary (that's {@code SliceWorkflowIT}'s job, under the {@code native} profile).
+ */
+class SliceWorkflowTest
+{
+	private static final String GOLDEN_GCODE_RESOURCE = "/golden/cura_2_colour_dice.gcode";
+
+	private PrintProfileLibraryManager profileLibrary;
+	private PostProcessorFactory postProcessorFactory;
+	private PrintContext printContext;
+
+	@BeforeEach
+	void setUp()
+	{
+		profileLibrary = new PrintProfileLibraryManager(null);
+		postProcessorFactory = new PostProcessorFactory(new MacroLibrary());
+
+		RbxPrinter printer = new PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
+		RbxPrintHead head = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();
+		RbxMaterial material = new MaterialLibraryManager(null).getMaterials().stream().findFirst().orElseThrow();
+
+		printContext = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+	}
+
+	@Test
+	void firstRunSlicesAndWritesGcodeIntoTheArchive(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
+
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+
+		SliceOutcome outcome = workflow.run(job, () -> false, noopProgress());
+
+		assertThat(outcome.status()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(outcome.roboxiserResult()).isNotNull();
+		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
+		assertThat(engine.callCount()).isEqualTo(1);
+
+		RbxprojReader reader = new RbxprojReader(new MeshProjectFactory(), List.of(new StlModelLoader()), tempDir);
+		assertThat(reader.readGcode(rbxprojPath)).isPresent();
+		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
+		String written = Files.readString(extractedGcode);
+		assertThat(written).contains(";#Statistics:");
+	}
+
+	@Test
+	void secondRunWithoutForceIsNotStaleAndDoesNotInvokeTheEngineAgain(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
+
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+
+		SliceOutcome first = workflow.run(job, () -> false, noopProgress());
+		assertThat(first.status()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(engine.callCount()).isEqualTo(1);
+
+		// A fresh IProjectModel tree with identical placements — same as re-opening the project.
+		IProject sameProjectAgain = buildProject(tempDir);
+		SliceJob rerun = new SliceJob(sameProjectAgain, rbxprojPath, printContext, tempDir.resolve("work"), false);
+		SliceOutcome second = workflow.run(rerun, () -> false, noopProgress());
+
+		assertThat(second.status()).isEqualTo(SliceStatus.NOT_STALE);
+		assertThat(engine.callCount()).isEqualTo(1); // unchanged — engine was not invoked again
+	}
+
+	@Test
+	void forceReSlicesEvenWhenNotStale(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+
+		workflow.run(new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+		assertThat(engine.callCount()).isEqualTo(1);
+
+		IProject sameProjectAgain = buildProject(tempDir);
+		SliceOutcome second = workflow.run(
+				new SliceJob(sameProjectAgain, rbxprojPath, printContext, tempDir.resolve("work"), true), () -> false, noopProgress());
+
+		assertThat(second.status()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(engine.callCount()).isEqualTo(2);
+	}
+
+	@Test
+	void aProjectWithNoModelsFailsPrepareWithoutInvokingTheEngine(@TempDir Path tempDir)
+	{
+		IProject project = new MeshProjectFactory().create();
+		project.setProjectName("Empty");
+		project.setPrinterModelId("RBX01");
+		project.setSelectedProfile(new ProfileRef("RBX01-SM", "normal"));
+
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+		SliceJob job = new SliceJob(project, tempDir.resolve("empty.rbxproj"), printContext, tempDir.resolve("work"), false);
+
+		SliceOutcome outcome = workflow.run(job, () -> false, noopProgress());
+
+		assertThat(outcome.status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(outcome.failedPhase()).isEqualTo(SlicePhase.PREPARE);
+		assertThat(engine.callCount()).isZero();
+	}
+
+	private IProject buildProject(Path tempDir) throws IOException
+	{
+		Path stlPath = tempDir.resolve("cube-" + System.nanoTime() + ".stl");
+		if (!Files.exists(stlPath))
+			Files.write(stlPath, binaryStlTriangle());
+
+		MeshProjectFactory factory = new MeshProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Test Project");
+		project.setPrinterModelId("RBX01");
+		project.setSelectedProfile(new ProfileRef("RBX01-SM", "normal"));
+
+		IProjectModel model = new StlModelLoader().load(stlPath);
+		model.setExtruder(0);
+		model.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		project.addModel(model);
+
+		return project;
+	}
+
+	private static byte[] binaryStlTriangle()
+	{
+		java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(80 + 4 + 50).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+		buffer.position(80);
+		buffer.putInt(1);
+		buffer.putFloat(0f).putFloat(0f).putFloat(0f);
+		for (float v : new float[] { 0, 0, 0, 10, 0, 0, 0, 10, 0 })
+			buffer.putFloat(v);
+		buffer.putShort((short) 0);
+		return buffer.array();
+	}
+
+	private static String realGcode()
+	{
+		try (InputStream in = SliceWorkflowTest.class.getResourceAsStream(GOLDEN_GCODE_RESOURCE))
+		{
+			if (in == null)
+				throw new IllegalStateException("Missing test fixture: " + GOLDEN_GCODE_RESOURCE);
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static DoubleConsumer noopProgress()
+	{
+		return value -> { };
+	}
+
+	/** A fake {@link ISliceEngine} that returns a canned {@link SliceResult} and counts invocations. */
+	private static final class CountingEngine implements ISliceEngine
+	{
+		private final String gcode;
+		private final AtomicInteger calls = new AtomicInteger();
+
+		CountingEngine(String gcode)
+		{
+			this.gcode = gcode;
+		}
+
+		@Override
+		public SliceResult slice(SliceRequest request, DoubleConsumer progressListener)
+		{
+			calls.incrementAndGet();
+			progressListener.accept(1.0);
+			return new SliceResult(gcode, null, 0);
+		}
+
+		int callCount()
+		{
+			return calls.get();
+		}
+	}
+}

@@ -1,0 +1,136 @@
+package org.rbxslicer.workflow.postprocess;
+
+import java.io.Writer;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.rbxslicer.postprocessor.IGCodeSink;
+
+import org.rbxslicer.macro.MacroLibrary;
+import org.rbxslicer.macro.postprocessor.MacroSourceAdapter;
+import org.rbxslicer.postprocessor.IMacroSource;
+import org.rbxslicer.postprocessor.PostProcessor;
+import org.rbxslicer.postprocessor.PostProcessorFeature;
+import org.rbxslicer.postprocessor.PostProcessorFeatureSet;
+import org.rbxslicer.postprocessor.settings.CameraTriggerInfo;
+import org.rbxslicer.postprocessor.settings.PostProcessorSettings;
+import org.rbxslicer.postprocessor.settings.PrinterInfo;
+import org.rbxslicer.printhead.Nozzle;
+import org.rbxslicer.printhead.RbxPrintHead;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.printprofile.postprocessor.PostProcessorSettingsAdapter;
+import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.workflow.PrintContext;
+import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
+
+/**
+ * Builds a {@link PostProcessor} — the fourteen-argument constructor call legacy's
+ * {@code PostProcessorTask} assembles piecemeal
+ * ({@code openautomaker-base/.../postProcessor/PostProcessorTask.java:67-157}), gathered here from
+ * a resolved profile and a {@link PrintContext}.
+ */
+public final class PostProcessorFactory
+{
+	/** No camera-trigger info supplied — every field disabled/zero. */
+	public static final CameraTriggerInfo NO_CAMERA_TRIGGER = new CameraTriggerInfo(false, false, 0, 0);
+
+	/**
+	 * Wraps {@code writer} as an {@link IGCodeSink} — {@code rbxslicer-postprocessor}'s own
+	 * {@code output.BufferedGCodeWriter} isn't exported (see {@link FileGCodeSink}'s javadoc), so
+	 * {@link org.rbxslicer.workflow.SliceWorkflow} reaches the local equivalent through here.
+	 */
+	public static IGCodeSink sinkFor(Writer writer)
+	{
+		return new FileGCodeSink(writer);
+	}
+
+	private final MacroLibrary macroLibrary;
+
+	public PostProcessorFactory(MacroLibrary macroLibrary)
+	{
+		this.macroLibrary = macroLibrary;
+	}
+
+	public PostProcessor create(RbxPrintProfile resolvedProfile, PrintContext printContext, IProject project,
+			String printJobUUID, CameraTriggerInfo cameraTriggerInfo)
+	{
+		RbxPrintHead head = printContext.head();
+		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(resolvedProfile);
+		PostProcessorFeatureSet featureSet = buildFeatureSet(head);
+		org.rbxslicer.postprocessor.settings.HeadType headType = mapHeadType(head.getType());
+		List<String> associatedExtruders = head.getNozzles().stream().map(Nozzle::getAssociatedExtruder).toList();
+		PrinterInfo printerInfo = new PrinterInfo(
+				printContext.printer().getPrintVolumeWidthMm(), printContext.printer().getPrintVolumeDepthMm(),
+				printContext.printer().getPrintVolumeHeightMm(), printContext.eFitted(), printContext.dFitted());
+		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(project, head);
+		IMacroSource macroSource = new MacroSourceAdapter(macroLibrary, printContext.printerModelId());
+
+		return new PostProcessor(printJobUUID, project.getProjectName(), resolvedProfile.getName(), featureSet,
+				settings, headType, head.getId(), associatedExtruders, printerInfo, objectToNozzleNumberMap,
+				cameraTriggerInfo, printContext.safetyFeaturesRequired(), macroSource, JobIdGenerator.asSupplier());
+	}
+
+	/**
+	 * Maps each leaf model's {@code extruder} assignment (0/1) to its printing nozzle number, keyed
+	 * by object index in {@link CuraSettingsAssembler#leafModelsInGcodeOrder} order — the direct
+	 * replacement for legacy's per-model {@code HeadFile.getNozzleNumberForExtruderNumber} loop
+	 * ({@code PostProcessorTask.java:113-125}). Extruder-number-to-letter follows legacy's own
+	 * fixed convention ({@code Extruder.getExtruderLetterForNumber}: {@code 0 -> "E"},
+	 * {@code 1 -> "D"}).
+	 *
+	 * <p><b>Object numbering is an inference, not a value CuraEngine reports:</b> the Arcus
+	 * protocol never echoes back which object index a mesh landed at — {@code CuraGCodeParser}
+	 * assigns object numbers by parsing the gcode's own {@code ;MESH:} markers, which CuraEngine
+	 * writes in the same order the {@code Slice} message's object list was received. Since this
+	 * module builds that object list in exactly this same order (see
+	 * {@link CuraSettingsAssembler#leafModelsInGcodeOrder}), positional index is a reliable proxy —
+	 * confirmed end-to-end only by the real-engine integration test (see this module's CLAUDE.md).
+	 */
+	static Map<Integer, Integer> buildObjectToNozzleNumberMap(IProject project, RbxPrintHead head)
+	{
+		Map<Integer, Integer> map = new LinkedHashMap<>();
+		List<IProjectModel> leaves = CuraSettingsAssembler.leafModelsInGcodeOrder(project);
+		for (int i = 0; i < leaves.size(); i++)
+		{
+			String extruderLetter = leaves.get(i).getExtruder() == 1 ? "D" : "E";
+			int nozzleIndex = head.getNozzleIndexForExtruder(extruderLetter).orElse(0);
+			map.put(i, nozzleIndex);
+		}
+		return map;
+	}
+
+	/**
+	 * Only the three features the legacy pipeline ever actually enables are turned on here —
+	 * {@code rbxslicer-postprocessor}'s own CLAUDE.md confirms the rest have "no enabling code
+	 * anywhere" in the ported pipeline, so setting them would be a no-op. Stylus-head suppression
+	 * of nozzle open/close mirrors {@code PostProcessorTask.java:87-107} — gated on
+	 * {@link org.rbxslicer.printhead.HeadType#STYLUS_HEAD} itself rather than legacy's literal
+	 * {@code "RBX01-SL"}/{@code "RBX01-DL"} id list, since neither id (nor any
+	 * {@code STYLUS_HEAD}-typed head at all) exists in {@code rbxslicer-printhead}'s current
+	 * bundled default set — gating on the structural type is correct regardless of which id a
+	 * stylus head ships under.
+	 */
+	static PostProcessorFeatureSet buildFeatureSet(RbxPrintHead head)
+	{
+		PostProcessorFeatureSet featureSet = new PostProcessorFeatureSet();
+		featureSet.enableFeature(PostProcessorFeature.REMOVE_ALL_UNRETRACTS);
+		featureSet.enableFeature(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS);
+
+		if (head.getType() != org.rbxslicer.printhead.HeadType.STYLUS_HEAD)
+			featureSet.enableFeature(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES);
+
+		return featureSet;
+	}
+
+	private static org.rbxslicer.postprocessor.settings.HeadType mapHeadType(org.rbxslicer.printhead.HeadType type)
+	{
+		return switch (type)
+		{
+			case STYLUS_HEAD -> org.rbxslicer.postprocessor.settings.HeadType.STYLUS_HEAD;
+			case SINGLE_MATERIAL_HEAD -> org.rbxslicer.postprocessor.settings.HeadType.SINGLE_MATERIAL_HEAD;
+			case DUAL_MATERIAL_HEAD -> org.rbxslicer.postprocessor.settings.HeadType.DUAL_MATERIAL_HEAD;
+		};
+	}
+}

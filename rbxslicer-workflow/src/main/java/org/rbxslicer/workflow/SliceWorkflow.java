@@ -1,0 +1,193 @@
+package org.rbxslicer.workflow;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.DoubleConsumer;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.rbxslicer.curaengine.CuraEngineManifest;
+import org.rbxslicer.curaengine.arcus.SliceRequest;
+import org.rbxslicer.curaengine.arcus.SliceResult;
+import org.rbxslicer.postprocessor.IGCodeSink;
+import org.rbxslicer.postprocessor.PostProcessor;
+import org.rbxslicer.postprocessor.RoboxiserResult;
+import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printprofile.ProfileValidator;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.ProjectProfileCatalog;
+import org.rbxslicer.project.RbxprojWriter;
+import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.workflow.postprocess.JobIdGenerator;
+import org.rbxslicer.workflow.postprocess.PostProcessorFactory;
+import org.rbxslicer.workflow.project.GcodeSettingsBuilder;
+import org.rbxslicer.workflow.project.ProjectArchiveFacts;
+import org.rbxslicer.workflow.project.StalenessCheck;
+import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
+
+/**
+ * Orchestrates the full slice pipeline: project + materials + print profile -&gt; CuraEngine (over
+ * Arcus) -&gt; {@code rbxslicer-postprocessor} -&gt; Robox gcode written back into the {@code .rbxproj}.
+ * Replaces the legacy {@code GCodeGeneratorTask}/{@code SlicerTask}/{@code PostProcessorTask}
+ * chain — see this module's CLAUDE.md and {@code SLICE_WORKFLOW.md} for the full behavioural
+ * mapping.
+ *
+ * <p>One instance is reusable across many {@link #run} calls — the collaborators given to the
+ * constructor (profile library, post-processor factory, slice engine) are shared; only
+ * {@link SliceJob} varies per call. Not thread-safe for concurrent {@link #run} calls against the
+ * <em>same</em> {@code .rbxproj} path (both the archive write and the engine process are
+ * exclusive per job) — serialize calls per project at the caller.
+ */
+public final class SliceWorkflow
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private final PrintProfileLibraryManager profileLibrary;
+	private final PostProcessorFactory postProcessorFactory;
+	private final ISliceEngine engine;
+	private final CuraEngineManifest engineManifest;
+
+	/**
+	 * @param profileLibrary resolves {@code project.getSelectedProfile()} against the library's
+	 *        bundled/user profiles, and validates the write of {@code project}'s own profiles
+	 * @param postProcessorFactory builds the {@link PostProcessor} for each run
+	 * @param engine drives the actual slice — {@link ArcusSliceEngine#resolveDefault()} in
+	 *        production, a test double in tests
+	 * @param engineManifest the CuraEngine build {@code engine} runs, recorded into each slice's
+	 *        cached {@link GcodeSettingsData#engine()}; {@code null} if unknown (e.g. a test double)
+	 */
+	public SliceWorkflow(PrintProfileLibraryManager profileLibrary, PostProcessorFactory postProcessorFactory,
+			ISliceEngine engine, CuraEngineManifest engineManifest)
+	{
+		this.profileLibrary = profileLibrary;
+		this.postProcessorFactory = postProcessorFactory;
+		this.engine = engine;
+		this.engineManifest = engineManifest;
+	}
+
+	/**
+	 * Runs one slice job to completion. Never throws — every failure mode (an unresolvable
+	 * profile, an I/O error writing the archive, the engine failing, the post processor's verifier
+	 * rejecting the output) becomes a {@link SliceOutcome#failed} result instead, so callers never
+	 * need a {@code try/catch} around this call.
+	 *
+	 * <p>Progress is weighted PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% — see
+	 * {@link SlicePhase}.
+	 */
+	public SliceOutcome run(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress)
+	{
+		try
+		{
+			return runOrThrow(job, isCancelled, progress);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			return SliceOutcome.cancelled(SlicePhase.SLICE);
+		}
+		catch (IOException e)
+		{
+			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
+			return SliceOutcome.failed(SlicePhase.PREPARE, "I/O error: " + e.getMessage());
+		}
+	}
+
+	private SliceOutcome runOrThrow(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress)
+			throws IOException, InterruptedException
+	{
+		if (isCancelled.getAsBoolean())
+			return SliceOutcome.cancelled(SlicePhase.PREPARE);
+		progress.accept(0.0);
+
+		// ---- PREPARE ----
+		Optional<RbxPrintProfile> resolved = ProjectProfileCatalog.resolveSelected(
+				profileLibrary, job.project(), job.project().getSelectedProfile());
+		if (resolved.isEmpty())
+			return SliceOutcome.failed(SlicePhase.PREPARE,
+					"Could not resolve selected profile " + job.project().getSelectedProfile());
+		RbxPrintProfile resolvedProfile = resolved.get();
+
+		ProfileValidator.ValidationResult validation = ProfileValidator.validate(resolvedProfile);
+		if (!validation.isValid())
+			return SliceOutcome.failed(SlicePhase.PREPARE,
+					"Resolved profile failed validation: " + String.join("; ", validation.errors()));
+
+		RbxprojWriter writer = new RbxprojWriter(profileLibrary);
+		writer.write(job.project(), job.rbxprojPath());
+
+		String geometryHash = ProjectArchiveFacts.geometryHash(job.rbxprojPath());
+		GcodeSettingsData candidateSettings = GcodeSettingsBuilder.build(
+				job.printContext(), resolvedProfile, geometryHash, engineManifest);
+
+		if (!job.force() && !StalenessCheck.isStale(job.rbxprojPath(), candidateSettings))
+		{
+			progress.accept(1.0);
+			return SliceOutcome.notStale(resolvedProfile);
+		}
+
+		String curaVersion = engineManifest != null ? engineManifest.version() : "unknown";
+		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(job.project(), resolvedProfile, job.printContext(), curaVersion);
+		if (sliceRequest.meshes().isEmpty())
+			return SliceOutcome.failed(SlicePhase.PREPARE, "Project has no printable geometry");
+
+		progress.accept(0.10);
+		if (isCancelled.getAsBoolean())
+			return SliceOutcome.cancelled(SlicePhase.PREPARE);
+
+		// ---- SLICE ----
+		SliceResult sliceResult = engine.slice(sliceRequest, fraction -> progress.accept(0.10 + fraction * 0.50));
+
+		if (sliceResult.exitCode() != 0)
+			return SliceOutcome.failed(SlicePhase.SLICE, "CuraEngine exited with code " + sliceResult.exitCode());
+		if (sliceResult.gcode() == null || sliceResult.gcode().isBlank())
+			return SliceOutcome.failed(SlicePhase.SLICE, "CuraEngine produced no gcode");
+
+		progress.accept(0.60);
+		if (isCancelled.getAsBoolean())
+			return SliceOutcome.cancelled(SlicePhase.SLICE);
+
+		// ---- POSTPROCESS ----
+		String printJobUUID = JobIdGenerator.generate();
+		PostProcessor postProcessor = postProcessorFactory.create(
+				resolvedProfile, job.printContext(), job.project(), printJobUUID, PostProcessorFactory.NO_CAMERA_TRIGGER);
+
+		Files.createDirectories(job.workDir());
+		Path postProcessedGcode = job.workDir().resolve(printJobUUID + "_robox.gcode");
+
+		RoboxiserResult roboxiserResult;
+		try (BufferedReader reader = new BufferedReader(new StringReader(sliceResult.gcode()));
+				IGCodeSink sink = PostProcessorFactory.sinkFor(Files.newBufferedWriter(postProcessedGcode)))
+		{
+			roboxiserResult = postProcessor.processInput(reader, sink, isCancelled,
+					percent -> progress.accept(0.60 + (percent / 100.0) * 0.35));
+
+			// PostProcessor only populates RoboxiserResult.getPrintJobStatistics() — it never
+			// writes the ";#Statistics:" block into the sink itself (that's the caller's job,
+			// matching legacy's PostProcessorTask.java:150-154, which writes it to a separate
+			// .statistics sidecar file). This project format has no such sidecar slot — see
+			// SLICE_WORKFLOW.md's "End boundary" decision — so the statistics block is appended
+			// straight onto the same gcode that becomes gcode/output.gcode, while the sink is
+			// still open.
+			if (roboxiserResult.isSuccess())
+				roboxiserResult.getPrintJobStatistics().writeStatisticsToFile(sink);
+		}
+
+		if (isCancelled.getAsBoolean())
+			return SliceOutcome.cancelled(SlicePhase.POSTPROCESS);
+		if (!roboxiserResult.isSuccess())
+			return SliceOutcome.failed(SlicePhase.POSTPROCESS, "Post-processing output verification failed", roboxiserResult);
+
+		progress.accept(0.95);
+
+		// ---- WRITE ----
+		writer.updateGcode(job.rbxprojPath(), postProcessedGcode, candidateSettings, resolvedProfile);
+		progress.accept(1.0);
+
+		return SliceOutcome.succeeded(resolvedProfile, roboxiserResult);
+	}
+}

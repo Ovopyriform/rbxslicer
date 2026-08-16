@@ -76,11 +76,13 @@ openautomaker (main app)
 
 Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25, no JavaFX anywhere in the reactor — async plumbing uses plain `java.util.concurrent` (`ScheduledExecutorService`/`CompletableFuture`) and debug harnesses are Swing, matching `rbxslicer-ui`'s Swing/AWT shell. **Not part of the `openautomaker-parent` reactor.**
 
-All nine modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-macro`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all eight). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
+All eleven modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-macro`, `rbxslicer-mesh`, `rbxslicer-workflow`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-parent` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all ten). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-parent` installs to the local repo first the same way `openautomaker-parent` does. A future distributable module (name: `rbxslicer`) will depend on the libraries and own jlink/jpackage; it does not exist yet.
+
+**`rbxslicer-curaengine` is not in `rbxslicer-parent`'s `<modules>`** (see below), so a fresh `rbxslicer-parent` reactor build does not build it — but `rbxslicer-workflow` depends on it. Build `rbxslicer-curaengine` standalone first (`cd rbxslicer-curaengine && mvn install`) before a reactor build that includes `rbxslicer-workflow`, and keep both that install and `rbxslicer-parent`'s own installed POM (`cd rbxslicer-parent && mvn -N install`) fresh — a stale install of either is a real trap: `mvn compile` succeeds but `mvn test` fails at JVM boot with `Module com.google.protobuf not found` (see `rbxslicer-workflow/CLAUDE.md`'s "What This Is" section for the full failure mode and fix).
 
 `rbxslicer-curaengine` also inherits version/plugin management from `rbxslicer-parent` (a `dependencyManagement` entry, so consumers get its version for free) but is **deliberately not in `rbxslicer-parent`'s `<modules>` aggregator** — it drives a Conan/C++ build (clone + compile CuraEngine + OS-specific binary relocation), and a native build must not sit in the default `mvn clean install` of the Java reactor. Always build it standalone: `cd rbxslicer-curaengine && mvn install`.
 
-Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, and `rbxslicer-ui` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and its port is complete (M1-M5) — see its own CLAUDE.md for what landed milestone by milestone. `rbxslicer-macro` has a committed `module-info.java` and its port is complete — see its own CLAUDE.md and `rbxslicer-macro/PORTING_LEDGER.md`. `rbxslicer-ui`'s module (`org.rbxslicer.ui`) exports nothing — it's a terminal application module — and still runs on the classpath (`exec-maven-plugin`'s `-cp`, not `--module-path`), so the descriptor is compile-time enforcement only, not a runtime module-path switch. Check each module's own CLAUDE.md for its current status.
+Migrating to JPMS module-by-module (`module-info.java` per module, real module names `org.rbxslicer.*`). `rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, and `rbxslicer-ui` each have a committed `module-info.java` that the real Maven build compiles under and enforces (verify with `mvn -o compile`, not just IDE diagnostics — the two can disagree). `rbxslicer-postprocessor` has a committed `module-info.java` and its port is complete (M1-M5) — see its own CLAUDE.md for what landed milestone by milestone. `rbxslicer-macro` has a committed `module-info.java` and its port is complete — see its own CLAUDE.md and `rbxslicer-macro/PORTING_LEDGER.md`. `rbxslicer-mesh` has a committed `module-info.java` — the first implementation anywhere in `rbxslicer` of `rbxslicer-project`'s `IProject`/`IProjectModel`/`IProjectFactory`/`IModelLoader` seams, plus binary/ASCII STL reading — see its own CLAUDE.md. `rbxslicer-workflow` has a committed `module-info.java` and orchestrates every pipeline-stage library above into the actual `project -> CuraEngine -> post processor -> gcode` slice pipeline (M1-M5 complete, including a real-CuraEngine integration test) — see its own CLAUDE.md, `SLICE_WORKFLOW.md`, and `PORTING_LEDGER.md`. `rbxslicer-ui`'s module (`org.rbxslicer.ui`) exports nothing — it's a terminal application module — and still runs on the classpath (`exec-maven-plugin`'s `-cp`, not `--module-path`), so the descriptor is compile-time enforcement only, not a runtime module-path switch. Check each module's own CLAUDE.md for its current status.
 
 ### Modules
 
@@ -95,7 +97,9 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (identity, printer/profile references, this project's own print profiles, a nested model/group bed-placement tree, model manifest, one cached gcode slice) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
 | `rbxslicer-macro` | GCode macro library: read-only bundled set of the legacy `.gcode` macro catalog (printer/head/nozzle/safety variant resolution via a deterministic ladder, recursive `Macro:` directive expansion), and the first production `IMacroSource` implementation for `rbxslicer-postprocessor`. Port complete — see `rbxslicer-macro/CLAUDE.md` and `rbxslicer-macro/PORTING_LEDGER.md` |
-| `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API. Not in `rbxslicer-parent`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
+| `rbxslicer-mesh` | Mesh library: binary/ASCII STL reader producing a flat triangle-soup `TriangleMesh`, a `ModelTransformData` bed-placement applier, and the first `IProject`/`IProjectModel`/`IProjectFactory`/`IModelLoader` implementations anywhere in `rbxslicer` (`rbxslicer-project` deliberately shipped those seams with no implementation) — see `rbxslicer-mesh/CLAUDE.md` |
+| `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API + an Arcus protocol client (`ArcusClient`/`SliceRequest`/`SliceResult`). Not in `rbxslicer-parent`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
+| `rbxslicer-workflow` | Slice-pipeline orchestrator: wires `rbxslicer-mesh`/`rbxslicer-project`/`rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead`/`rbxslicer-macro`/`rbxslicer-postprocessor`/`rbxslicer-curaengine`/`rbxslicer-printer` together into `project + materials + profile -> CuraEngine (Arcus) -> post processor -> gcode written back into the .rbxproj`, replacing the legacy `GCodeGeneratorTask`/`SlicerTask`/`PostProcessorTask` chain. Port complete (M1-M5, including a real-CuraEngine integration test) — see `rbxslicer-workflow/CLAUDE.md`, `SLICE_WORKFLOW.md`, `PORTING_LEDGER.md` |
 | `rbxslicer-ui` | Swing/AWT shell + embedded JCEF browser rendering the Lit.js web UI |
 
 ### Build Commands
@@ -151,12 +155,25 @@ mvn clean install
 mvn test
 mvn exec:exec              # MacroLibraryTestApp debug UI
 
+# mesh library (no debug app)
+cd rbxslicer-mesh
+mvn clean install
+mvn test
+
 # redistributable CuraEngine (not in rbxslicer-parent's <modules> — always standalone;
 # needs Conan 2.7+, CMake, Ninja, a C++20 toolchain — see rbxslicer-curaengine/CLAUDE.md)
 cd rbxslicer-curaengine
 mvn clean install
 mvn install -Dcuraengine.ref=5.12.1        # build a different pinned ref
 mvn verify -Pnative                         # + run the smoke IT against the packaged natives jar
+
+# slice-pipeline orchestrator + debug app (depends on rbxslicer-curaengine — build that
+# standalone first; see rbxslicer-workflow/CLAUDE.md if `mvn test` fails at JVM boot)
+cd rbxslicer-workflow
+mvn clean install
+mvn test
+mvn exec:exec              # SliceWorkflowTestApp debug UI
+mvn verify -Pnative        # + SliceWorkflowIT against a real CuraEngine binary
 
 # shell + web UI (requires Node/npm on PATH)
 cd rbxslicer-ui

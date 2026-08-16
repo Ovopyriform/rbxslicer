@@ -1,0 +1,214 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-workflow</artifactId>
+	<packaging>jar</packaging>
+	<name>rbxslicer-workflow</name>
+
+	<!--
+	  Standalone build, independent of openautomaker-parent.
+	  Modular (see src/main/java/module-info.java) — Java 25.
+	  Orchestrates the full slice pipeline: project + materials + print profile -> CuraEngine
+	  (over Arcus) -> rbxslicer-postprocessor -> Robox gcode written back into the .rbxproj.
+	  Replaces the legacy GCodeGeneratorTask/SlicerTask/PostProcessorTask chain
+	  (openautomaker-base's org.openautomaker.base.services.gcodegenerator/slicer/postProcessor
+	  packages) with no JavaFX — plain java.util.concurrent throughout, per root CLAUDE.md.
+	  Depends on every rbxslicer-* pipeline-stage library: rbxslicer-mesh (geometry + the
+	  IProject/IProjectModel/IProjectFactory/IModelLoader implementations), rbxslicer-project
+	  (the .rbxproj format itself), rbxslicer-printprofile/rbxslicer-material/rbxslicer-printhead
+	  (slice-time settings inputs), rbxslicer-macro (before_print/after_print expansion),
+	  rbxslicer-postprocessor (valved-nozzle gcode rewrite), rbxslicer-curaengine (the engine
+	  binary + Arcus client), rbxslicer-printer (RegisteredPrinter/PrinterState hardware inputs).
+	  Includes a debug app (org.rbxslicer.workflow.debug.SliceWorkflowTestApp) runnable via
+	  mvn exec:exec.
+	-->
+
+	<properties>
+		<!-- Classifier of the locally-built rbxslicer-curaengine natives jar this build/test run
+		     against — matches os-maven-plugin's naming (osx-aarch_64, osx-x86_64,
+		     windows-x86_64, linux-x86_64/aarch_64). Override with -Dcuraengine.classifier=...
+		     on a machine where auto-detection guesses wrong. -->
+		<curaengine.classifier>${os.detected.name}-${os.detected.arch}</curaengine.classifier>
+	</properties>
+
+	<dependencies>
+
+		<!-- Geometry + the IProject/IProjectModel/IProjectFactory/IModelLoader implementations -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-mesh</artifactId>
+		</dependency>
+
+		<!-- .rbxproj read/write, ProjectProfileCatalog, GeometryHasher -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-project</artifactId>
+		</dependency>
+
+		<!-- RbxPrintProfile/ProfileResolver/ProfileValidator/CuraConfigEmitter/CuraSettingSchema/
+		     PostProcessorSettingsAdapter — already reachable transitively via rbxslicer-project,
+		     declared directly since the use is direct. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printprofile</artifactId>
+		</dependency>
+
+		<!-- RbxMaterial/MaterialType for material overlay settings and GcodeMaterialRecord -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-material</artifactId>
+		</dependency>
+
+		<!-- RbxPrintHead/Nozzle/HeadType for machine-settings + associatedExtruders/nozzle-map adapters -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printhead</artifactId>
+		</dependency>
+
+		<!-- MacroLibrary/MacroSourceAdapter — the IMacroSource PostProcessor needs -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-macro</artifactId>
+		</dependency>
+
+		<!-- PostProcessor — the valved-nozzle gcode rewrite stage -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-postprocessor</artifactId>
+		</dependency>
+
+		<!-- CuraEngineDistribution + the Arcus client — not in rbxslicer-parent's <modules>,
+		     build standalone first: cd rbxslicer-curaengine && mvn install -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-curaengine</artifactId>
+		</dependency>
+
+		<!-- RegisteredPrinter/PrinterState/RbxPrinter — hardware inputs for PrintContext -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printer</artifactId>
+		</dependency>
+
+		<!-- Logging -->
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.logging.log4j</groupId>
+			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Test -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for curaengine.classifier,
+			     same as rbxslicer-curaengine itself uses for its dist classifier. -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+		<plugins>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+			<!-- Debug app: mvn exec:exec -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<configuration>
+					<executable>java</executable>
+					<arguments>
+						<argument>-cp</argument>
+						<classpath/>
+						<argument>org.rbxslicer.workflow.debug.SliceWorkflowTestApp</argument>
+					</arguments>
+				</configuration>
+			</plugin>
+
+		</plugins>
+	</build>
+
+	<profiles>
+		<profile>
+			<!-- Real-CuraEngine integration test: requires a locally-built
+			     rbxslicer-curaengine natives-<classifier> jar (cd rbxslicer-curaengine &&
+			     mvn install). Not run by default — mvn verify -Pnative. -->
+			<id>native</id>
+			<dependencies>
+				<!-- dependencyManagement's rbxslicer-curaengine entry has no classifier, so it
+				     doesn't cover this differently-classified artifact — version given explicitly. -->
+				<dependency>
+					<groupId>org.rbxslicer</groupId>
+					<artifactId>rbxslicer-curaengine</artifactId>
+					<version>${project.version}</version>
+					<classifier>natives-${curaengine.classifier}</classifier>
+					<scope>test</scope>
+				</dependency>
+			</dependencies>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<version>${maven-surefire-plugin.version}</version>
+						<configuration>
+							<!-- A real CuraEngine subprocess is involved — a genuine hang (e.g. an
+							     unread child stdout/stderr pipe filling and blocking the engine's
+							     write(), the exact bug this module's own ArcusClient.slice fix
+							     addresses) must not wedge a CI run forever. -->
+							<forkedProcessTimeoutInSeconds>120</forkedProcessTimeoutInSeconds>
+						</configuration>
+						<executions>
+							<execution>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
+
+</project>

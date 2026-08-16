@@ -187,6 +187,20 @@ computation entirely and loop waiting for the next `Slice` — no response at al
 `Layer`/`LayerOptimized` (3D layer-preview polygon data) are registered and decoded but currently
 dropped with a debug log — no consumer needs them yet.
 
+**`SlicingFinished` does not make the process exit — the connection must be closed first.** After
+sending `SlicingFinished`, `connect` mode keeps the process alive waiting for either another
+`Slice` message or the client dropping the connection; it has no other way to learn a caller is
+done. `ArcusClient.sliceOverAcceptedConnection` closes the Arcus connection (`try`-with-resources
+around `ArcusConnection`) before calling `Process.waitFor` — closing first, not after — plus a
+bounded `waitFor(timeout, unit)` + `destroyForcibly()` fallback as a second, independent safety
+net. Getting the ordering backwards (waiting for the process to exit while the connection it's
+waiting on is still open) hangs `slice()` forever; this was found and fixed via a real end-to-end
+slice through `rbxslicer-workflow`'s `SliceWorkflowIT`, not by this module's own test suite —
+`ArcusClientTest`'s `FakeCuraEngineMain` exits promptly on its own regardless of connection state,
+so it can't reproduce the real binary's behaviour here. `ArcusClientTest` was re-verified green
+after this fix; no new test was needed since the fix is entirely in call ordering, not protocol
+behaviour.
+
 **Testing**: `ArcusWireProtocolTest`/`ArcusMessageTypeRegistryTest` are pure unit tests.
 `ArcusConnectionTest` drives the frame codec over a real loopback `Socket` pair (simpler and more
 honest than mocking streams for something this small). `ArcusClientTest` drives `ArcusClient`
