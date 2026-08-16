@@ -129,7 +129,7 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("existing.rbxproj");
 		Files.createFile(path);
 		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
-				new ProjectMetadata(1, "Existing", "2026-01-01T00:00:00Z", null)));
+				new ProjectMetadata(2, "Existing", "2026-01-01T00:00:00Z", "RBX01", null, null)));
 
 		manager.registerExistingProject(path, printerA);
 		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);

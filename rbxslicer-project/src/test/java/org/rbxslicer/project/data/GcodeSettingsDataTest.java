@@ -2,7 +2,11 @@ package org.rbxslicer.project.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+
 import org.junit.jupiter.api.Test;
+import org.rbxslicer.material.MaterialType;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
@@ -11,36 +15,63 @@ class GcodeSettingsDataTest {
 	private final ObjectMapper mapper = new ObjectMapper()
 			.configure(SerializationFeature.INDENT_OUTPUT, true);
 
+	private static GcodeSettingsData sample() {
+		return new GcodeSettingsData(1, "2026-08-16T09:14:00Z", "RBX01", "RBX01-DM", "P7F3A9C21D4E8B6",
+				"sha256:4a1f", Arrays.asList(
+						new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox", MaterialType.PLA, "F0F0F0"),
+						null),
+				true, new EngineInfo("5.13.0", "a3f9c21"));
+	}
+
 	@Test
 	void roundTrip_preservesAllFields() throws Exception {
-		PrintSettingsData ps = new PrintSettingsData(
-				"RBXFF-000A", "NULL", "Draft", "FINE", 3, 0.35f, true, true, "MATERIAL_2", true, false);
-
-		GcodeSettingsData original = new GcodeSettingsData("RBX02", "DUAL_MATERIAL_HEAD", ps);
+		GcodeSettingsData original = sample();
 		String json = mapper.writeValueAsString(original);
 		GcodeSettingsData restored = mapper.readValue(json, GcodeSettingsData.class);
 
-		assertThat(restored.printerTypeCode).isEqualTo("RBX02");
-		assertThat(restored.headType).isEqualTo("DUAL_MATERIAL_HEAD");
-		assertThat(restored.printSettings.extruder0FilamentID).isEqualTo("RBXFF-000A");
-		assertThat(restored.printSettings.printQuality).isEqualTo("FINE");
-		assertThat(restored.printSettings.brimOverride).isEqualTo(3);
-		assertThat(restored.printSettings.fillDensityOverride).isEqualTo(0.35f);
-		assertThat(restored.printSettings.fillDensityOverridenByUser).isTrue();
-		assertThat(restored.printSettings.printSupportOverride).isTrue();
-		assertThat(restored.printSettings.printSupportTypeOverride).isEqualTo("MATERIAL_2");
-		assertThat(restored.printSettings.printRaft).isTrue();
-		assertThat(restored.printSettings.spiralPrint).isFalse();
+		assertThat(restored).isEqualTo(original);
 	}
 
 	@Test
 	void serialise_includesExpectedTopLevelKeys() throws Exception {
-		GcodeSettingsData settings = new GcodeSettingsData("RBX01", "SINGLE_MATERIAL_HEAD",
-				new PrintSettingsData(null, null, null, null, 0, 0f, false, false, null, false, false));
-		String json = mapper.writeValueAsString(settings);
+		String json = mapper.writeValueAsString(sample());
 
-		assertThat(json).contains("printerTypeCode");
-		assertThat(json).contains("headType");
-		assertThat(json).contains("printSettings");
+		assertThat(json).contains("printerModelId");
+		assertThat(json).contains("headTypeCode");
+		assertThat(json).contains("profileId");
+		assertThat(json).contains("geometryHash");
+		assertThat(json).contains("materials");
+		assertThat(json).contains("safetyFeaturesRequired");
+		assertThat(json).contains("engine");
+	}
+
+	@Test
+	void isStaleAgainst_falseWhenOnlyTimestampDiffers() {
+		GcodeSettingsData original = sample();
+		GcodeSettingsData sameInputsLaterTimestamp = new GcodeSettingsData(original.version(), "2026-08-17T00:00:00Z",
+				original.printerModelId(), original.headTypeCode(), original.profileId(), original.geometryHash(),
+				original.materials(), original.safetyFeaturesRequired(), original.engine());
+
+		assertThat(original.isStaleAgainst(sameInputsLaterTimestamp)).isFalse();
+	}
+
+	@Test
+	void isStaleAgainst_trueWhenGeometryHashDiffers() {
+		GcodeSettingsData original = sample();
+		GcodeSettingsData movedModel = new GcodeSettingsData(original.version(), original.slicedAt(),
+				original.printerModelId(), original.headTypeCode(), original.profileId(), "sha256:different",
+				original.materials(), original.safetyFeaturesRequired(), original.engine());
+
+		assertThat(original.isStaleAgainst(movedModel)).isTrue();
+	}
+
+	@Test
+	void isStaleAgainst_trueWhenProfileIdDiffers() {
+		GcodeSettingsData original = sample();
+		GcodeSettingsData switchedProfile = new GcodeSettingsData(original.version(), original.slicedAt(),
+				original.printerModelId(), original.headTypeCode(), "P0000000000000", original.geometryHash(),
+				original.materials(), original.safetyFeaturesRequired(), original.engine());
+
+		assertThat(original.isStaleAgainst(switchedProfile)).isTrue();
 	}
 }

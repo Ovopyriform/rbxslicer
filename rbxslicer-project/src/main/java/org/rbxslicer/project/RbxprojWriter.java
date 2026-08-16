@@ -2,6 +2,7 @@ package org.rbxslicer.project;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -13,24 +14,29 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printprofile.ProfileResolver;
+import org.rbxslicer.printprofile.ProfileValidator;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.printprofile.RbxPrintProfileCodec;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
-import org.rbxslicer.project.api.IProjectSettings;
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelFileEntry;
-import org.rbxslicer.project.data.ModelPlacement;
-import org.rbxslicer.project.data.ModelTransformData;
+import org.rbxslicer.project.data.ModelPlacementNode;
 import org.rbxslicer.project.data.ModelsManifest;
+import org.rbxslicer.project.data.PlacementNode;
 import org.rbxslicer.project.data.PlacementsData;
-import org.rbxslicer.project.data.PrintSettingsData;
 import org.rbxslicer.project.data.ProjectMetadata;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,20 +46,23 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  * Saves an {@link IProject} to a {@code .rbxproj} ZIP archive.
  *
  * <p>Identical model files (same SHA-256 content hash) are stored only once. Files already
- * present in the archive are never re-copied; only new models are added. Metadata and
- * placements are always overwritten. The archive is created on first save and updated
+ * present in the archive are never re-copied; only new models are added. Metadata, placements,
+ * and project profiles are always overwritten. The archive is created on first save and updated
  * incrementally on subsequent saves.
  *
  * <p>Archive layout:
  * <pre>
- *   project.json          — metadata and print settings
- *   placements.json       — per-model transforms and group hierarchy
+ *   project.json          — identity, printer, selected profile reference, recommended materials
+ *   placements.json       — nested tree of bed placements (models and groups)
+ *   profiles/
+ *     &lt;id&gt;.rbxprintprofile — this project's own print profiles
  *   models/
  *     manifest.json       — original filename → stored filename mapping + content hashes
  *     &lt;uuid&gt;-name.stl    — deduplicated model files
  *   gcode/
- *     &lt;printerId&gt;/
- *       output.gcode      — added post-slice via {@link #updateGcode}
+ *     output.gcode         — added post-slice via {@link #updateGcode} — one slice per project
+ *     settings.json         — every input that produced it
+ *     profile.rbxprintprofile — the fully resolved profile used
  * </pre>
  */
 public class RbxprojWriter {
@@ -61,8 +70,21 @@ public class RbxprojWriter {
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	private final ObjectMapper mapper;
+	private final PrintProfileLibraryManager profileLibrary;
 
+	/** No profile validation on write — nothing to resolve a project profile's base against. */
 	public RbxprojWriter() {
+		this(null);
+	}
+
+	/**
+	 * @param profileLibrary supplies each project profile's head base for validation on
+	 *                       {@link #write}; {@code null} disables validation entirely (a project
+	 *                       profile naming an unknown head type is also silently unvalidated,
+	 *                       since there is no base to resolve against)
+	 */
+	public RbxprojWriter(PrintProfileLibraryManager profileLibrary) {
+		this.profileLibrary = profileLibrary;
 		mapper = new ObjectMapper();
 		mapper.configure(SerializationFeature.INDENT_OUTPUT, true);
 	}
@@ -70,23 +92,31 @@ public class RbxprojWriter {
 	/**
 	 * Write {@code project} to a {@code .rbxproj} archive at {@code targetPath}.
 	 * Creates the archive if absent. Model files already present (matched by SHA-256) are
-	 * reused; only new models are added. Metadata and placements are always overwritten.
+	 * reused; only new models are added. Metadata, placements, and profiles are always overwritten.
 	 *
 	 * @param project    the project to save
 	 * @param targetPath path on the base filesystem (should end with {@link RbxprojFile#EXTENSION})
+	 * @throws IOException if writing fails, or (when this writer was constructed with a
+	 *                      {@link PrintProfileLibraryManager}) if a project profile fails
+	 *                      {@link ProfileValidator} — see {@link #RbxprojWriter(PrintProfileLibraryManager)}
 	 */
 	public void write(IProject project, Path targetPath) throws IOException {
+		if (profileLibrary != null)
+			validateProfiles(project);
+
 		Files.createDirectories(targetPath.getParent());
 
 		try (FileSystem zip = FileSystems.newFileSystem(targetPath, Map.of("create", "true"))) {
 			Files.createDirectories(zip.getPath(RbxprojFile.MODELS_DIR));
 
-			Map<Integer, String> modelIdToZipPath = new HashMap<>();
-			ModelsManifest manifest = writeModels(project, zip, modelIdToZipPath);
+			IdentityHashMap<IProjectModel, String> modelToZipPath = new IdentityHashMap<>();
+			ModelsManifest manifest = writeModels(project, zip, modelToZipPath);
 
 			writeJson(zip, RbxprojFile.PROJECT_JSON_ENTRY, buildMetadata(project));
-			writeJson(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, buildPlacementsData(project, modelIdToZipPath));
+			writeJson(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, buildPlacementsData(project, modelToZipPath));
 			writeJson(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, manifest);
+
+			writeProfiles(project, zip);
 		}
 
 		LOGGER.info("Saved project to {}", targetPath);
@@ -125,7 +155,7 @@ public class RbxprojWriter {
 
 			Path sourceFile = model.getSourcePath();
 			if (sourceFile == null || !Files.exists(sourceFile))
-				throw new IOException("Model " + model.getModelId() + " has no accessible source file");
+				throw new IOException("Model '" + model.getModelName() + "' has no accessible source file");
 
 			hash = sha256(sourceFile);
 			String existingZipPath = hashToZipPath.get(hash);
@@ -174,7 +204,7 @@ public class RbxprojWriter {
 	public boolean removeModel(Path rbxprojPath, IProjectModel model) throws IOException {
 		String zipEntryPath = model.getRbxprojEntryPath();
 		if (zipEntryPath == null)
-			throw new IllegalArgumentException("Model " + model.getModelId() + " has no stored archive entry");
+			throw new IllegalArgumentException("Model '" + model.getModelName() + "' has no stored archive entry");
 
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			if (isReferencedByPlacement(zip, zipEntryPath)) {
@@ -198,9 +228,9 @@ public class RbxprojWriter {
 	}
 
 	/**
-	 * Returns {@code true} if {@code placements.json} in the given archive contains a placement
-	 * whose {@code modelFile} equals {@code zipEntryPath}. A missing {@code placements.json} is
-	 * treated as nothing being referenced.
+	 * Returns {@code true} if {@code placements.json} in the given archive contains a placement,
+	 * anywhere in the nested tree, whose {@code modelFile} equals {@code zipEntryPath}. A missing
+	 * {@code placements.json} is treated as nothing being referenced.
 	 */
 	private boolean isReferencedByPlacement(FileSystem zip, String zipEntryPath) throws IOException {
 		Path placementsPath = zip.getPath(RbxprojFile.PLACEMENTS_JSON_ENTRY);
@@ -208,40 +238,55 @@ public class RbxprojWriter {
 			return false;
 
 		PlacementsData placements = mapper.readValue(Files.readAllBytes(placementsPath), PlacementsData.class);
-		return placements.placements.stream().anyMatch(p -> zipEntryPath.equals(p.modelFile));
+		for (PlacementNode root : placements.placements)
+			if (referencesPath(root, zipEntryPath))
+				return true;
+		return false;
+	}
+
+	private boolean referencesPath(PlacementNode node, String zipEntryPath) {
+		if (node instanceof ModelPlacementNode model)
+			return zipEntryPath.equals(model.modelFile);
+		if (node instanceof GroupPlacementNode group)
+			return group.children.stream().anyMatch(child -> referencesPath(child, zipEntryPath));
+		return false;
 	}
 
 	/**
-	 * Add or replace GCode for a printer type inside an existing {@code .rbxproj} archive.
-	 * Writes both {@code output.gcode} and a {@code settings.json} snapshot so callers can
-	 * detect when the cached GCode is stale.
+	 * Replace this project's cached slice — GCode, the settings that produced it, and the fully
+	 * resolved profile used — inside an existing {@code .rbxproj} archive. A project holds at most
+	 * one slice at a time; any prior GCode/settings/profile are overwritten.
 	 *
-	 * @param rbxprojPath     path on the base filesystem to the existing {@code .rbxproj} file
-	 * @param printerTypeCode printer type code used as the subfolder name (e.g. {@code "RBX01"})
-	 * @param gcodeFile       path on the base filesystem to the generated {@code .gcode} file
-	 * @param gcodeSettings   settings snapshot at time of slicing
+	 * @param rbxprojPath      path on the base filesystem to the existing {@code .rbxproj} file
+	 * @param gcodeFile        path on the base filesystem to the generated {@code .gcode} file
+	 * @param gcodeSettings    every input that produced this slice — see {@link GcodeSettingsData}
+	 * @param resolvedProfile  the fully resolved (base + delta) profile actually used to slice
 	 */
-	public void updateGcode(Path rbxprojPath, String printerTypeCode, Path gcodeFile,
-			GcodeSettingsData gcodeSettings) throws IOException {
+	public void updateGcode(Path rbxprojPath, Path gcodeFile, GcodeSettingsData gcodeSettings,
+			RbxPrintProfile resolvedProfile) throws IOException {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
-			Path entry = zip.getPath(RbxprojFile.gcodeEntry(printerTypeCode));
+			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			Files.createDirectories(entry.getParent());
 			Files.copy(gcodeFile, entry, StandardCopyOption.REPLACE_EXISTING);
-			writeJson(zip, RbxprojFile.gcodeSettingsEntry(printerTypeCode), gcodeSettings);
+			writeJson(zip, RbxprojFile.GCODE_SETTINGS_ENTRY, gcodeSettings);
+
+			try (OutputStream out = Files.newOutputStream(zip.getPath(RbxprojFile.GCODE_PROFILE_ENTRY))) {
+				RbxPrintProfileCodec.write(resolvedProfile, out);
+			}
 		}
-		LOGGER.info("Updated GCode for printer type {} in {}", printerTypeCode, rbxprojPath);
+		LOGGER.info("Updated cached GCode in {}", rbxprojPath);
 	}
 
 	/**
 	 * Copy new model files into the archive, skipping any already present by SHA-256 hash.
 	 * Models loaded from a {@code .rbxproj} are identified by their stored hash and entry path,
 	 * avoiding any dependency on the original base-filesystem import location.
-	 * Populates {@code modelIdToZipPath} as a side effect.
+	 * Populates {@code modelToZipPath} as a side effect.
 	 *
 	 * @return updated manifest (existing entries preserved, new entries appended)
 	 */
 	private ModelsManifest writeModels(IProject project, FileSystem targetZip,
-			Map<Integer, String> modelIdToZipPath) throws IOException {
+			IdentityHashMap<IProjectModel, String> modelToZipPath) throws IOException {
 
 		// Seed from existing manifest so already-stored files are never re-copied.
 		LinkedHashMap<String, ModelFileEntry> entriesByPath = new LinkedHashMap<>();
@@ -256,8 +301,8 @@ public class RbxprojWriter {
 					// Model was loaded from a .rbxproj — use stored hash, no base-filesystem access needed
 					String existingZipPath = hashToZipPath.get(hash);
 					if (existingZipPath != null) {
-						modelIdToZipPath.put(leaf.getModelId(), existingZipPath);
-						LOGGER.debug("Model {} already in archive as {}", leaf.getModelId(), existingZipPath);
+						modelToZipPath.put(leaf, existingZipPath);
+						LOGGER.debug("Model {} already in archive as {}", leaf.getModelName(), existingZipPath);
 						continue;
 					}
 				}
@@ -267,7 +312,7 @@ public class RbxprojWriter {
 				// Freshly imported model — hash the source file on the base filesystem
 				Path sourceFile = leaf.getSourcePath();
 				if (sourceFile == null || !Files.exists(sourceFile)) {
-					LOGGER.warn("Model {} has no accessible source file — skipping", leaf.getModelId());
+					LOGGER.warn("Model {} has no accessible source file — skipping", leaf.getModelName());
 					continue;
 				}
 
@@ -276,8 +321,8 @@ public class RbxprojWriter {
 
 				// If a file with the same content hash is already in the archive, reuse it instead of copying again
 				if (existingZipPath != null) {
-					modelIdToZipPath.put(leaf.getModelId(), existingZipPath);
-					LOGGER.debug("Model {} already stored as {}", leaf.getModelId(), existingZipPath);
+					modelToZipPath.put(leaf, existingZipPath);
+					LOGGER.debug("Model {} already stored as {}", leaf.getModelName(), existingZipPath);
 					continue;
 				}
 
@@ -292,7 +337,7 @@ public class RbxprojWriter {
 				ModelFileEntry entry = new ModelFileEntry(zipEntryPath, originalName, hash);
 				entriesByPath.put(zipEntryPath, entry);
 				hashToZipPath.put(hash, zipEntryPath);
-				modelIdToZipPath.put(leaf.getModelId(), zipEntryPath);
+				modelToZipPath.put(leaf, zipEntryPath);
 			}
 		}
 
@@ -342,6 +387,49 @@ public class RbxprojWriter {
 		Files.write(target, mapper.writeValueAsBytes(value));
 	}
 
+	/** Overwrite {@code profiles/} with exactly {@code project.getProfiles()} — deleted profiles are not carried forward. */
+	private void writeProfiles(IProject project, FileSystem zip) throws IOException {
+		Path profilesDir = zip.getPath(RbxprojFile.PROFILES_DIR);
+		if (Files.exists(profilesDir)) {
+			try (var existing = Files.list(profilesDir)) {
+				for (Path file : existing.toList())
+					Files.deleteIfExists(file);
+			}
+		}
+		else {
+			Files.createDirectories(profilesDir);
+		}
+
+		for (RbxPrintProfile profile : project.getProfiles()) {
+			Path target = zip.getPath(RbxprojFile.profileEntry(profile.getId()));
+			try (OutputStream out = Files.newOutputStream(target)) {
+				RbxPrintProfileCodec.write(profile, out);
+			}
+		}
+	}
+
+	/**
+	 * Validate each of {@code project}'s own profiles, resolved against its head's base profile
+	 * from {@link #profileLibrary}, against {@link ProfileValidator}. A profile naming a head type
+	 * with no known base is skipped — there is nothing to resolve it against, and referential
+	 * integrity of {@code selectedProfile} is a separate, read-time concern (see {@code RbxprojReader}).
+	 *
+	 * @throws IOException naming the profile and its validation errors, on the first failure
+	 */
+	private void validateProfiles(IProject project) throws IOException {
+		for (RbxPrintProfile profile : project.getProfiles()) {
+			Optional<RbxPrintProfile> base = profileLibrary.findById(profile.getHeadType(), RbxPrintProfile.BASE_PROFILE_ID);
+			if (base.isEmpty())
+				continue;
+
+			RbxPrintProfile resolved = ProfileResolver.resolve(base.get(), profile);
+			ProfileValidator.ValidationResult result = ProfileValidator.validate(resolved);
+			if (!result.isValid())
+				throw new IOException("Profile '" + profile.getHeadType() + "/" + profile.getId()
+						+ "' failed validation: " + String.join("; ", result.errors()));
+		}
+	}
+
 	/**
 	 * Build the project metadata object from the given project.
 	 *
@@ -349,54 +437,49 @@ public class RbxprojWriter {
 	 * @return a ProjectMetadata instance populated with data from the project
 	 */
 	private ProjectMetadata buildMetadata(IProject project) {
-		IProjectSettings s = project.getSettings();
-
-		PrintSettingsData settings = new PrintSettingsData(
-				s.getExtruder0FilamentID(),
-				s.getExtruder1FilamentID(),
-				s.getSettingsName(),
-				s.getPrintQuality(),
-				s.getBrimOverride(),
-				s.getFillDensityOverride(),
-				s.isFillDensityOverridenByUser(),
-				s.isPrintSupportOverride(),
-				s.getPrintSupportTypeOverride(),
-				s.isPrintRaft(),
-				s.isSpiralPrint());
-
 		return new ProjectMetadata(
 				RbxprojFile.CURRENT_VERSION,
 				project.getProjectName(),
 				Instant.now().toString(),
-				settings);
+				project.getPrinterModelId(),
+				project.getSelectedProfile(),
+				project.getRecommendedMaterials());
 	}
 
 	/**
-	 * Build the placements data object from the given project.
+	 * Build the nested placement tree from the given project.
 	 *
-	 * @param project the project to extract placements from
-	 * @param modelIdToZipPath mapping of model IDs to ZIP paths
+	 * @param project        the project to extract placements from
+	 * @param modelToZipPath mapping of leaf models to their stored ZIP paths, from {@link #writeModels}
 	 * @return a PlacementsData instance populated with data from the project
 	 */
-	private PlacementsData buildPlacementsData(IProject project, Map<Integer, String> modelIdToZipPath) {
-		List<ModelPlacement> placements = new ArrayList<>();
+	private PlacementsData buildPlacementsData(IProject project, IdentityHashMap<IProjectModel, String> modelToZipPath) {
+		List<PlacementNode> roots = new ArrayList<>();
 		for (IProjectModel model : project.getTopLevelModels()) {
-			for (IProjectModel leaf : model.getLeafModels()) {
-				String zipPath = modelIdToZipPath.get(leaf.getModelId());
-				if (zipPath == null) continue;
+			PlacementNode node = buildNode(model, modelToZipPath);
+			if (node != null)
+				roots.add(node);
+		}
+		return new PlacementsData(roots);
+	}
 
-				placements.add(new ModelPlacement(
-						leaf.getModelId(),
-						zipPath,
-						leaf.getModelName(),
-						leaf.getExtruder(),
-						leaf.getTransform()));
-			}
+	/** @return {@code null} if {@code node} is a leaf with no stored file (skipped by {@link #writeModels}) */
+	private PlacementNode buildNode(IProjectModel node, IdentityHashMap<IProjectModel, String> modelToZipPath) {
+		List<IProjectModel> children = node.getChildren();
+		if (children.isEmpty()) {
+			String zipPath = modelToZipPath.get(node);
+			if (zipPath == null)
+				return null;
+			return new ModelPlacementNode(zipPath, node.getModelName(), node.getExtruder(), node.getTransform());
 		}
 
-		Map<Integer, Set<Integer>> groupStructure = project.getGroupStructure();
-		Map<Integer, ModelTransformData> groupTransforms = project.getGroupTransforms();
-		return new PlacementsData(RbxprojFile.CURRENT_VERSION, placements, groupStructure, groupTransforms);
+		List<PlacementNode> childNodes = new ArrayList<>();
+		for (IProjectModel child : children) {
+			PlacementNode childNode = buildNode(child, modelToZipPath);
+			if (childNode != null)
+				childNodes.add(childNode);
+		}
+		return new GroupPlacementNode(node.getTransform(), childNodes);
 	}
 
 	private static String sha256(Path file) throws IOException {

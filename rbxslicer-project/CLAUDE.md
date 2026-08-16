@@ -6,24 +6,45 @@ Guidance for Claude Code when working in `rbxslicer-project`.
 
 Standalone project-file library. Part of the `rbxslicer-*` reimplementation (see root
 `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Defines the ZIP-container
-`.rbxproj` project file format — project metadata, print settings, print-bed placements
-(transforms + groups), a model manifest for content-hash deduplication, and per-printer-type
-cached GCode. Not part of the `openautomaker-parent` reactor. Inherits version/plugin
-management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds
-standalone from this directory, Java 25.
+`.rbxproj` project file format — project identity, printer/profile references, this project's own
+print profiles, print-bed placements (a nested model/group tree), a model manifest for
+content-hash deduplication, and one cached GCode slice per project. Not part of the
+`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
+sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 Depends on `rbxslicer-printer` (for `RegisteredPrinter`) — added for
 `org.rbxslicer.project.manager.ProjectManager`, which scopes every project to the registered
 printer it was created/opened against, per the
 product brief's rule: "Each printer has its own projects list. Opening a project always happens
 in the context of a specific printer. Projects can't float free." (`rbxslicer-ui/mockup/CLAUDE.md`).
-This is the only cross-`rbxslicer-*`-module dependency in this library beyond the JDK/Jackson/log4j
-baseline every sibling module has.
+
+Also depends on `rbxslicer-printprofile` (for `RbxPrintProfile`/`RbxPrintProfileCodec`/
+`ProfileResolver`/`PrintProfileLibraryManager`/`ProfileValidator` — a project's own print profiles
+are stored and resolved using the library's own types, not a duplicated shape) and
+`rbxslicer-material` (for `MaterialType` — `IProject.getRecommendedMaterials()`, already reachable
+transitively via `rbxslicer-printer` but declared directly since the use is direct). The
+`rbxslicer-printprofile` dependency transitively pulls in `rbxslicer-postprocessor` at the Maven
+level, but `module-info.java` deliberately does **not** require it — see "JPMS status" below.
+These, plus `rbxslicer-printer`, are the only cross-`rbxslicer-*`-module dependencies in this
+library beyond the JDK/Jackson/log4j baseline every sibling module has.
 
 Ported from `openautomaker-project`'s `org.openautomaker.project.rbxproj` /
-`org.openautomaker.project.rbxproj.data` / `org.openautomaker.project.api` packages. The wire
-format (JSON field names, archive layout) is unchanged — only the Java package moved and two
-things were deliberately dropped:
+`org.openautomaker.project.rbxproj.data` / `org.openautomaker.project.api` packages. Originally
+the wire format (JSON field names, archive layout) was carried over unchanged from that port —
+**that is no longer true.** The format is now on version 2, redesigned to let a project carry its
+own print profiles (deltas from a head's base profile, the same mechanism `draft`/`normal`/`fine`
+use) and to fix several defects the v1 port inherited unexamined — see `RBXPROJ_FORMAT.md` for the
+full spec and rationale. In brief: the legacy `PrintSettingsData` (11 flat scalars in the Robox
+settings vocabulary) is gone, replaced by real `RbxPrintProfile` documents in `profiles/`;
+`placements.json` is a nested tree instead of a flat `modelId`-keyed map; a project holds one
+cached slice, not one per printer type; and `gcode/settings.json` records enough (a geometry hash,
+plus printer/head/profile/material identity) to make staleness actually detectable, which the v1
+shape claimed to support but couldn't (no `equals()` anywhere in the chain). No `.rbxproj` file
+has ever existed at version 1 — no `IProjectFactory`/`IModelLoader` implementation has ever
+existed anywhere in rbxslicer, so nothing could have written one — so this was a clean redesign,
+not a migration.
+
+Two things were deliberately dropped in the original port and remain dropped:
 
 - **Mesh importers were not ported.** `StlImporter`/`ObjImporter`/`SvgImporter`/`RawMeshData`/
   `MeshImporter` stay behind in `openautomaker-project` — rbxslicer handles model display
@@ -52,12 +73,21 @@ provider `RbxprojReader`/`RbxprojWriter` depend on (`FileSystems.newFileSystem(P
 lives in the JDK platform module `jdk.zipfs`, not `java.base`. Without this `requires`, opening
 a `.rbxproj` throws `ProviderNotFoundException` under JPMS — the classpath/unnamed-module case
 gets it for free, masking the problem in ad-hoc runs; a real `mvn -o test` is what actually
-proves this works. Also `requires java.prefs` (`PreferencesProjectRegistryStore`) and `requires
+proves this works. Also `requires java.prefs` (`PreferencesProjectRegistryStore`); `requires
 transitive org.rbxslicer.printer` (`RegisteredPrinter` appears in `ProjectManager`'s public API, so
 downstream consumers need readability to it too — same reasoning `rbxslicer-printer` itself uses
-for its own `requires transitive org.rbxslicer.printhead`). When adding a new package or a
-dependency on a JDK/third-party module, update this file and verify with a real `mvn -o compile`
-— IDE diagnostics can disagree with the actual build.
+for its own `requires transitive org.rbxslicer.printhead`); `requires transitive
+org.rbxslicer.printprofile` (`RbxPrintProfile` appears in `IProject`'s public API — same reasoning
+again); `requires org.rbxslicer.material` (`MaterialType` is used directly in `IProject`'s public
+API too, but declared non-transitive since consumers already reach it via
+`requires transitive org.rbxslicer.printer` → `org.rbxslicer.material`, and a second transitive
+path would be redundant). **Deliberately does not `requires org.rbxslicer.postprocessor`** even
+though `rbxslicer-printprofile` depends on it (non-transitively) at the Maven level — this
+module's own validation code (`ProfileValidator`, called from `RbxprojWriter`) lives in
+`rbxslicer-printprofile` and is written specifically to not need postprocessor types, so nothing
+here needs readability to that module. When adding a new package or a dependency on a JDK/
+third-party module, update this file and verify with a real `mvn -o compile` — IDE diagnostics
+can disagree with the actual build.
 
 ## Build Commands
 
@@ -75,28 +105,41 @@ this module was created.
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.project` | `RbxprojFile` (format constants + path helpers), `RbxprojReader` (also implements `readMetadata` — a `project.json`-only peek that needs neither `IProjectFactory` nor `IModelLoader`), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware, see `RBXPROJ_FORMAT.md`) |
-| `org.rbxslicer.project.data` | Jackson data classes serialized into the archive: `ProjectMetadata`, `PrintSettingsData`, `PlacementsData`, `ModelPlacement`, `ModelTransformData`, `ModelsManifest`, `ModelFileEntry`, `GcodeSettingsData` |
-| `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectSettings`, `IProjectFactory`, `IProjectReader`, `IModelLoader` — interfaces that decouple the reader/writer from any concrete scene/project representation. No implementations exist yet; a future rbxslicer consumer (probably in `rbxslicer-ui` or a new scene-graph module) implements them. |
+| `org.rbxslicer.project` | `RbxprojFile` (format constants, `profileEntry(id)`, `requireSupportedVersion(int)`), `RbxprojReader` (also implements `readMetadata` — a `project.json`-only peek that needs neither `IProjectFactory` nor `IModelLoader`), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware; an overloaded constructor takes a `PrintProfileLibraryManager` to validate project profiles on `write`, see `RBXPROJ_FORMAT.md`), `GeometryHasher` (folds the placement tree + model content hashes into a gcode-staleness digest), `ProjectProfileCatalog` (unified bundled/user/project profile selection list, and end-to-end `selectedProfile` resolution) |
+| `org.rbxslicer.project.data` | Jackson data classes serialized into the archive: `ProjectMetadata`, `ProfileRef`, `PlacementsData`, `PlacementNode` (sealed — `ModelPlacementNode`/`GroupPlacementNode`), `ModelTransformData`, `ModelsManifest`, `ModelFileEntry`, `GcodeSettingsData` (a record — `equals`/`hashCode`/`isStaleAgainst` for staleness comparison), `GcodeMaterialRecord`, `EngineInfo` |
+| `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectFactory`, `IProjectReader`, `IModelLoader` — interfaces that decouple the reader/writer from any concrete scene/project representation. No implementations exist yet; a future rbxslicer consumer (probably in `rbxslicer-ui` or a new scene-graph module) implements them. `IProjectSettings` was removed — settings are plain data with no alternative representation to abstract over, so its fields moved directly onto `IProject`. |
 | `org.rbxslicer.project.manager` | `ProjectManager` — scopes projects to a `RegisteredPrinter` (create/open/save/close, plus `registerExistingProject` for metadata-only listing without a model-loading pipeline). `ProjectSummary` (lightweight listing entry), `ProjectRegistryStore` / `PreferencesProjectRegistryStore` / `PersistedProjectRef` persist the per-printer project registry across restarts — same `Preferences`-backed, index-chunked pattern as `rbxslicer-printer`'s `RegisteredPrinterStore`. Built entirely against `IProjectFactory`/`IProjectReader`, so it compiles and is logically complete today even though nothing implements those two interfaces yet; `createProject`/`openProject` become usable once a real implementation is wired in by the caller. |
 
 ## The `.rbxproj` Format
 
 See `RBXPROJ_FORMAT.md` in this directory for the full wire-format spec (archive layout, JSON
-schemas, field tables). Summary: a ZIP archive containing `project.json` (metadata + print
-settings), `placements.json` (bed transforms + group hierarchy), `models/manifest.json` +
-`models/<uuid>-<name>.<ext>` (deduplicated by SHA-256 content hash), and
-`gcode/<printerTypeCode>/{output.gcode,settings.json}` for cached per-printer-type slices.
+schemas, field tables). Summary: a ZIP archive containing `project.json` (identity, printer,
+selected-profile reference, recommended materials), `profiles/*.rbxprintprofile` (this project's
+own print profiles), `placements.json` (a nested tree of model/group bed placements),
+`models/manifest.json` + `models/<uuid>-<name>.<ext>` (deduplicated by SHA-256 content hash), and
+`gcode/{output.gcode,settings.json,profile.rbxprintprofile}` for the project's one cached slice.
 
 ## Testing
 
-JUnit 5 + Mockito + AssertJ, ported from `openautomaker-project`'s test suite:
-- `RbxProjFileTest` — format constants and path-building helpers.
+JUnit 5 + Mockito + AssertJ:
+- `RbxProjFileTest` — format constants, `profileEntry` validation, `requireSupportedVersion` guard branches.
 - `RbxProjWriterReaderTest` — Mockito-based round-trip tests (archive structure, metadata,
-  model storage/dedup, manifest, GCode add/update/list, groups). Constructs `RbxprojReader`
-  with the test's `@TempDir Path` directly (no `TempPathPreference` mock, per the DI change
-  above).
-- `data/GcodeSettingsDataTest` — Jackson round-trip serialization test.
+  model storage/dedup, manifest, GCode write/read, nested groups, project profile round-trip,
+  `selectedProfile` referential-integrity hard/soft cases, version-guard rejection). Constructs
+  `RbxprojReader` with the test's `@TempDir Path` directly (no `TempPathPreference` mock, per the
+  DI change noted above).
+- `RbxprojWriterValidationTest` — write-time `ProfileValidator` integration against a real
+  `PrintProfileLibraryManager(null)` (bundled defaults only): rejects a project profile missing a
+  required key, accepts a valid one, and confirms validation is skipped both when the writer has
+  no library and when a profile names an unknown head type.
+- `GeometryHasherTest` — a pinned fixture hash (regenerate only on a deliberate canonicalisation
+  change — see the test's own comment), stability across sibling reordering (root level and within
+  a group), and sensitivity to transform/extruder/content-hash/headType changes while ignoring
+  `modelName`.
+- `ProjectProfileCatalogTest` — `forHead` origin flagging (`DEFAULT`/`PROJECT`, base excluded,
+  wrong-head-type profiles excluded) and `resolveSelected`'s three paths (base, library quality,
+  project delta) against a real bundled `PrintProfileLibraryManager`.
+- `data/GcodeSettingsDataTest` — Jackson round-trip serialization and `isStaleAgainst` semantics.
 - `manager/ProjectManagerTest` — Mockito-based tests of `ProjectManager`'s printer-scoping,
   create/open/save/forget lifecycle, and `restore()`'s missing-file pruning.
 - `manager/PreferencesProjectRegistryStoreTest` — round-trip test against a real but throwaway

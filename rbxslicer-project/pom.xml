@@ -33,6 +33,21 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
+		<!-- RbxPrintProfile/PrintProfileLibraryManager/ProfileResolver/ProfileValidator — a project's
+		     own print profiles are stored and resolved using the same types the library uses for
+		     draft/normal/fine, not a duplicated shape. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printprofile</artifactId>
+		</dependency>
+
+		<!-- MaterialType — recommendedMaterials on project.json. Already reachable transitively via
+		     rbxslicer-printer, declared directly here since it's used directly. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-material</artifactId>
+		</dependency>
+
 		<!-- JSON serialization — the rbxproj data classes <-> project.json/placements.json/manifest.json -->
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>

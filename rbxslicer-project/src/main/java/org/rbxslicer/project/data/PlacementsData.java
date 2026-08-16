@@ -1,32 +1,26 @@
 package org.rbxslicer.project.data;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+/**
+ * Bed placements, as a tree of {@link PlacementNode}s — one entry per item placed directly on the
+ * bed, each either a leaf {@link ModelPlacementNode} or a {@link GroupPlacementNode} whose
+ * children may themselves be groups. Written to {@code placements.json}.
+ *
+ * <p>Carries no {@code version} of its own — it is written atomically alongside
+ * {@code project.json} by {@link org.rbxslicer.project.RbxprojWriter#write}, so
+ * {@code project.json}'s {@code version} governs both; see {@code RBXPROJ_FORMAT.md}.
+ */
 public class PlacementsData {
 
-	public final int version;
-	public final List<ModelPlacement> placements;
-	/** Maps group modelId → set of child modelIds */
-	public final Map<Integer, Set<Integer>> groups;
-	/** Maps group modelId → transform for that group container */
-	public final Map<Integer, ModelTransformData> groupTransforms;
+	public final List<PlacementNode> placements;
 
 	@JsonCreator
-	public PlacementsData(
-			@JsonProperty("version") int version,
-			@JsonProperty("placements") List<ModelPlacement> placements,
-			@JsonProperty("groups") Map<Integer, Set<Integer>> groups,
-			@JsonProperty("groupTransforms") Map<Integer, ModelTransformData> groupTransforms) {
-		this.version = version;
+	public PlacementsData(@JsonProperty("placements") List<PlacementNode> placements) {
 		this.placements = placements != null ? placements : new ArrayList<>();
-		this.groups = groups != null ? groups : new HashMap<>();
-		this.groupTransforms = groupTransforms != null ? groupTransforms : new HashMap<>();
 	}
 }

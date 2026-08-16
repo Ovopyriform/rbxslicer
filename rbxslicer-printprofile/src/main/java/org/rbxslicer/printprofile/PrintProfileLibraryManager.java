@@ -120,19 +120,22 @@ public class PrintProfileLibraryManager
 	}
 
 	/**
-	 * The head's base profile merged with its {@code qualityId} delta (see {@link
-	 * ProfileResolver}), honouring bundled/user overrides on both. Empty if either profile is
-	 * missing for {@code headType}.
+	 * The head's base profile merged with its {@code id} delta (see {@link ProfileResolver}),
+	 * honouring bundled/user overrides on both. Empty if either profile is missing for
+	 * {@code headType}. {@code id} names any delta in this library — a bundled quality
+	 * (`draft`/`normal`/`fine`) or a user profile — not only a quality id; a caller-supplied
+	 * delta that is not itself in this library (e.g. a project-local profile) is resolved
+	 * directly via {@link ProfileResolver#resolve(RbxPrintProfile, RbxPrintProfile)} instead.
 	 */
-	public Optional<RbxPrintProfile> resolveEffective(String headType, String qualityId)
+	public Optional<RbxPrintProfile> resolveEffective(String headType, String id)
 	{
 		Optional<RbxPrintProfile> base = findById(headType, RbxPrintProfile.BASE_PROFILE_ID);
 		if (base.isEmpty())
 			return Optional.empty();
-		if (RbxPrintProfile.BASE_PROFILE_ID.equals(qualityId))
+		if (RbxPrintProfile.BASE_PROFILE_ID.equals(id))
 			return base;
 
-		Optional<RbxPrintProfile> delta = findById(headType, qualityId);
+		Optional<RbxPrintProfile> delta = findById(headType, id);
 		if (delta.isEmpty())
 			return Optional.empty();
 

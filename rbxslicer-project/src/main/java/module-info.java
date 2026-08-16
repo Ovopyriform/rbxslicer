@@ -16,6 +16,19 @@ module org.rbxslicer.project
 	// directly, so downstream consumers need readability to it too.
 	requires transitive org.rbxslicer.printer;
 
+	// RbxPrintProfile appears in IProject's public API (getProfiles/getSelectedProfile resolve
+	// against it), so downstream consumers need readability to it too — same reasoning as the
+	// printer requires above. Deliberately not requiring org.rbxslicer.postprocessor: printprofile
+	// itself requires it non-transitively, and this module only needs printprofile's own
+	// ProfileValidator (which is written to not need postprocessor types), not
+	// PostProcessorSettingsAdapter.
+	requires transitive org.rbxslicer.printprofile;
+
+	// MaterialType is used directly (IProject.getRecommendedMaterials()). Already reachable
+	// transitively via org.rbxslicer.printer -> org.rbxslicer.material, declared directly here
+	// because the use is direct, not to add a second path.
+	requires org.rbxslicer.material;
+
 	exports org.rbxslicer.project;
 	exports org.rbxslicer.project.api;
 	exports org.rbxslicer.project.data;

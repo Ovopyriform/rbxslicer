@@ -1,27 +1,26 @@
 package org.rbxslicer.project.api;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 import org.rbxslicer.project.data.ModelTransformData;
 
 /**
- * A model that can be placed on the print bed and stored in a {@code .rbxproj} archive.
+ * A model or group that can be placed on the print bed and stored in a {@code .rbxproj} archive.
  * Abstracts over any concrete model container representation.
  */
 public interface IProjectModel {
 
-	int getModelId();
-
-	/** Original source path from which this model was imported. May be {@code null}. */
+	/** Original source path from which this model was imported. May be {@code null}, and is always {@code null} for a group. */
 	Path getSourcePath();
 
-	/** Entry path within the {@code .rbxproj} archive this model was loaded from. {@code null} for freshly imported models. */
+	/** Entry path within the {@code .rbxproj} archive this model was loaded from. {@code null} for freshly imported models or groups. */
 	String getRbxprojEntryPath();
 
 	void setRbxprojEntryPath(String entryPath);
 
-	/** SHA-256 hex hash of the model file content as stored in the {@code .rbxproj} archive. {@code null} for freshly imported models. */
+	/** SHA-256 hex hash of the model file content as stored in the {@code .rbxproj} archive. {@code null} for freshly imported models or groups. */
 	String getRbxprojContentHash();
 
 	void setRbxprojContentHash(String hash);
@@ -30,10 +29,16 @@ public interface IProjectModel {
 
 	void setModelName(String name);
 
-	/** Extruder assignment: 0 or 1. */
+	/** Extruder assignment: 0 or 1. Meaningless for a group. */
 	int getExtruder();
 
 	void setExtruder(int extruder);
+
+	/**
+	 * Direct children of this node. Empty for a leaf model; non-empty (and this node treated as a
+	 * group) otherwise. A group's children may themselves be groups.
+	 */
+	List<IProjectModel> getChildren();
 
 	/**
 	 * Returns all leaf models that actually hold mesh data.
@@ -42,9 +47,9 @@ public interface IProjectModel {
 	 */
 	Set<IProjectModel> getLeafModels();
 
-	/** Current position, rotation, and scale of this model on the bed. */
+	/** Current position, rotation, and scale of this model or group container on the bed. */
 	ModelTransformData getTransform();
 
-	/** Apply stored transform data back onto this model. */
+	/** Apply stored transform data back onto this model or group container. */
 	void applyTransform(ModelTransformData transform);
 }

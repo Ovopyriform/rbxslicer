@@ -13,5 +13,8 @@ public enum PrintProfileOrigin
 	OVERRIDDEN,
 
 	/** A user file with no matching bundled default. */
-	USER
+	USER,
+
+	/** Carried inside an open project's own archive; never present in a {@link PrintProfileLibraryManager}. */
+	PROJECT
 }

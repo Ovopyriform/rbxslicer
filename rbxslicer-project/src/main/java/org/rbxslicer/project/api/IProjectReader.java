@@ -1,7 +1,6 @@
 package org.rbxslicer.project.api;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 
 import org.rbxslicer.project.data.GcodeSettingsData;
@@ -23,35 +22,27 @@ public interface IProjectReader {
 	 * Intended for listing/registering known projects without paying for a full load.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
-	 * @return the project metadata, or empty if the archive can't be read
+	 * @return the project metadata, or empty if the archive can't be read or its version is unsupported
 	 */
 	Optional<ProjectMetadata> readMetadata(Path rbxprojPath);
 
 	/**
-	 * Extract the GCode for a printer type to a temp file on the base filesystem.
-	 *
-	 * @param rbxprojPath     path on the base filesystem to the {@code .rbxproj} file
-	 * @param printerTypeCode printer type code (e.g. {@code "RBX01"})
-	 * @return path to the extracted GCode file, or empty if no GCode exists for this printer type
-	 */
-	Optional<Path> readGcode(Path rbxprojPath, String printerTypeCode);
-
-	/**
-	 * Read the settings snapshot stored alongside GCode for a specific printer type.
-	 * Compare against current settings to determine if the cached GCode is stale.
-	 *
-	 * @param rbxprojPath     path on the base filesystem to the {@code .rbxproj} file
-	 * @param printerTypeCode printer type code (e.g. {@code "RBX01"})
-	 * @return the settings used when the GCode was generated, or empty if none stored
-	 */
-	Optional<GcodeSettingsData> readGcodeSettings(Path rbxprojPath, String printerTypeCode);
-
-	/**
-	 * List all printer type codes that have GCode stored in the archive.
+	 * Extract this project's cached GCode to a temp file on the base filesystem. A project holds
+	 * at most one slice at a time.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
-	 * @return printer type codes, never {@code null}
+	 * @return path to the extracted GCode file, or empty if no GCode is cached
 	 */
-	List<String> listGcodeTargets(Path rbxprojPath);
+	Optional<Path> readGcode(Path rbxprojPath);
+
+	/**
+	 * Read the settings snapshot stored alongside the cached GCode.
+	 * Compare against a freshly built snapshot to determine if the cache is stale — see
+	 * {@link GcodeSettingsData#isStaleAgainst(GcodeSettingsData)}.
+	 *
+	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
+	 * @return the settings used when the GCode was generated, or empty if none stored
+	 */
+	Optional<GcodeSettingsData> readGcodeSettings(Path rbxprojPath);
 
 }

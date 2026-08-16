@@ -1,33 +1,69 @@
 package org.rbxslicer.project.data;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * Snapshot of the settings used to generate a GCode file.
- * Written to {@code gcode/<printerTypeCode>/settings.json} alongside {@code output.gcode}.
+ * Every input that determined a cached slice — written to {@code gcode/settings.json} alongside
+ * {@code output.gcode} and the resolved {@code gcode/profile.rbxprintprofile}. A project holds at
+ * most one slice at a time (it is defined against a single printer); re-slicing replaces this
+ * record and the gcode together.
  *
- * <p>Compare a saved snapshot against current project settings to determine whether the cached
- * GCode is stale and needs re-slicing.
+ * <p>A {@code record} rather than a plain class specifically so {@link #equals(Object)} is
+ * available for free — staleness detection is "does a freshly built record equal this one",
+ * excluding {@link #slicedAt}. {@code profileId} plus the resolved profile document stored
+ * alongside is what determines equality of the settings that actually matter; {@code slicedAt} is
+ * a timestamp, not an input.
  */
-public class GcodeSettingsData {
-
-	/** Printer type code this GCode targets, e.g. {@code "RBX01"}, {@code "RBX02"}. */
-	public final String printerTypeCode;
-
-	/** Head type identifier used for the slice profile lookup, e.g. {@code "SINGLE_MATERIAL_HEAD"}. */
-	public final String headType;
-
-	/** Full print settings snapshot at time of slicing. */
-	public final PrintSettingsData printSettings;
-
+public record GcodeSettingsData(
+		int version,
+		String slicedAt,
+		String printerModelId,
+		String headTypeCode,
+		String profileId,
+		String geometryHash,
+		List<GcodeMaterialRecord> materials,
+		boolean safetyFeaturesRequired,
+		EngineInfo engine)
+{
 	@JsonCreator
 	public GcodeSettingsData(
-			@JsonProperty("printerTypeCode") String printerTypeCode,
-			@JsonProperty("headType") String headType,
-			@JsonProperty("printSettings") PrintSettingsData printSettings) {
-		this.printerTypeCode = printerTypeCode;
-		this.headType = headType;
-		this.printSettings = printSettings;
+			@JsonProperty("version") int version,
+			@JsonProperty("slicedAt") String slicedAt,
+			@JsonProperty("printerModelId") String printerModelId,
+			@JsonProperty("headTypeCode") String headTypeCode,
+			@JsonProperty("profileId") String profileId,
+			@JsonProperty("geometryHash") String geometryHash,
+			@JsonProperty("materials") List<GcodeMaterialRecord> materials,
+			@JsonProperty("safetyFeaturesRequired") boolean safetyFeaturesRequired,
+			@JsonProperty("engine") EngineInfo engine)
+	{
+		this.version = version;
+		this.slicedAt = slicedAt;
+		this.printerModelId = printerModelId;
+		this.headTypeCode = headTypeCode;
+		this.profileId = profileId;
+		this.geometryHash = geometryHash;
+		this.materials = materials != null ? materials : new ArrayList<>();
+		this.safetyFeaturesRequired = safetyFeaturesRequired;
+		this.engine = engine;
+	}
+
+	/**
+	 * Whether {@code current} (freshly built from the project's live state) differs from this
+	 * cached record in anything that would change the sliced output. Ignores {@link #slicedAt}.
+	 */
+	public boolean isStaleAgainst(GcodeSettingsData current)
+	{
+		return !this.withoutTimestamp().equals(current.withoutTimestamp());
+	}
+
+	private GcodeSettingsData withoutTimestamp()
+	{
+		return new GcodeSettingsData(version, null, printerModelId, headTypeCode, profileId,
+				geometryHash, materials, safetyFeaturesRequired, engine);
 	}
 }

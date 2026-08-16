@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -111,5 +112,30 @@ public final class RbxPrintProfile
 				+ ", settings=" + settings.size()
 				+ ", extruders=" + extruderSettings.size()
 				+ '}';
+	}
+
+	/**
+	 * Value equality over all six wire fields — used to compare a resolved profile against a
+	 * previously cached one (e.g. gcode staleness detection), not as an object-identity substitute.
+	 */
+	@Override
+	public boolean equals(Object o)
+	{
+		if (this == o)
+			return true;
+		if (!(o instanceof RbxPrintProfile other))
+			return false;
+		return Objects.equals(id, other.id)
+				&& Objects.equals(name, other.name)
+				&& Objects.equals(headType, other.headType)
+				&& Objects.equals(settings, other.settings)
+				&& Objects.equals(extruderSettings, other.extruderSettings)
+				&& Objects.equals(roboxSettings, other.roboxSettings);
+	}
+
+	@Override
+	public int hashCode()
+	{
+		return Objects.hash(id, name, headType, settings, extruderSettings, roboxSettings);
 	}
 }

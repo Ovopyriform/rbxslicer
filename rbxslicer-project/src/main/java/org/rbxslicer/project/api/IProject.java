@@ -2,10 +2,10 @@ package org.rbxslicer.project.api;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
-import org.rbxslicer.project.data.ModelTransformData;
+import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.data.ProfileRef;
 
 /**
  * A 3D print project that can be serialised to a {@code .rbxproj} archive.
@@ -22,35 +22,31 @@ public interface IProject {
 
 	void setProjectPath(Path projectPath);
 
-	IProjectSettings getSettings();
+	/** {@code org.rbxslicer.printer.definition.RbxPrinter} id this project is defined against, e.g. {@code "RBX01"}. */
+	String getPrinterModelId();
+
+	void setPrinterModelId(String printerModelId);
+
+	/** Reference to the print profile currently active in the UI. {@code null} if none selected yet. */
+	ProfileRef getSelectedProfile();
+
+	void setSelectedProfile(ProfileRef selectedProfile);
+
+	/** Advisory material families this project prints well in. Never {@code null}, empty if unset. */
+	List<MaterialType> getRecommendedMaterials();
+
+	void setRecommendedMaterials(List<MaterialType> recommendedMaterials);
+
+	/** This project's own print profiles, stored in the archive's {@code profiles/} directory. Never {@code null}. */
+	List<RbxPrintProfile> getProfiles();
+
+	void setProfiles(List<RbxPrintProfile> profiles);
 
 	/**
 	 * Returns all top-level items placed directly on the print bed.
-	 * May include groups (which themselves contain leaf models).
+	 * May include groups (which themselves contain leaf models, possibly nested further).
 	 */
 	List<IProjectModel> getTopLevelModels();
 
-	/**
-	 * Maps group model ID → set of direct child model IDs.
-	 * Empty when no groups exist.
-	 */
-	Map<Integer, Set<Integer>> getGroupStructure();
-
-	/**
-	 * Maps group model ID → the transform applied to that group container.
-	 * Empty when no groups exist.
-	 */
-	Map<Integer, ModelTransformData> getGroupTransforms();
-
 	void addModel(IProjectModel model);
-
-	/**
-	 * Reconstruct the group hierarchy from the stored structure and transforms.
-	 * Called during load after all leaf models have been added.
-	 *
-	 * @param structure  group ID → child model IDs
-	 * @param transforms group ID → group container transform
-	 */
-	void recreateGroups(Map<Integer, Set<Integer>> structure, Map<Integer, ModelTransformData> transforms)
-			throws Exception;
 }

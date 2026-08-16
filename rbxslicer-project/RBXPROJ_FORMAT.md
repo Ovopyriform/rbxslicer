@@ -11,8 +11,12 @@ history; this doc describes the format as owned by `rbxslicer-project`.
 - Single file — easy to share, copy, and archive
 - Original model files preserved verbatim inside the archive — no lossy re-serialisation
 - Human-readable JSON metadata — project settings and placement data are inspectable without tooling
-- Version-tolerant — all JSON structures carry an explicit `version` field for future migration
 - Format-agnostic model storage — any file format is stored as-is
+
+**Version 2** (current). No `.rbxproj` file has ever existed in the wild at version 1 — no
+`IProjectFactory`/`IModelLoader` implementation has ever existed anywhere in rbxslicer, so
+`RbxprojWriter` was never driven end-to-end before this revision. Version 2 is the first version
+with any real files, and there is no migration path from version 1.
 
 ---
 
@@ -24,18 +28,18 @@ A `.rbxproj` file is a standard ZIP archive with the following layout:
 MyProject.rbxproj   (ZIP)
 ├── project.json
 ├── placements.json
+├── profiles/
+│   ├── P7F3A9C21D4E8B6.rbxprintprofile
+│   └── P2C8D14A70F693E.rbxprintprofile
 ├── models/
 │   ├── manifest.json
 │   ├── a1b2c3d4-part-a.stl
 │   ├── e5f6g7h8-bracket.obj
 │   └── i9j0k1l2-base.stl
 └── gcode/
-    ├── RBX01/
-    │   ├── output.gcode
-    │   └── settings.json
-    └── RBX02/
-        ├── output.gcode
-        └── settings.json
+    ├── output.gcode
+    ├── settings.json
+    └── profile.rbxprintprofile
 ```
 
 Model filenames inside `models/` are prefixed with an 8-character hex UUID fragment to avoid
@@ -43,35 +47,39 @@ collisions when multiple imported files share the same name (e.g. two separate `
 `models/manifest.json` maps each stored filename back to the original and records the content hash
 used for deduplication.
 
-Each printer that has sliced GCode for this project gets its own subfolder under `gcode/`, named
-by the printer's type code. A project may contain GCode for multiple printer types simultaneously.
+**A project holds at most one cached slice at a time.** A project is defined against a single
+printer (`project.json`'s `printerModelId`), so `gcode/` has no per-printer-type subdirectory —
+re-slicing replaces `output.gcode`, `settings.json`, and `profile.rbxprintprofile` together. If a
+project is later opened against a different printer model, the cached slice's `printerModelId`
+will disagree with the one it's now opened against — that is a staleness condition (see "GCode
+Storage" below), not a case this format tries to hold multiple slices for.
+
+**`profiles/` has no `index.json`**, unlike every bundled classpath print/material/head library in
+the reactor. Those libraries need an index because classpath resources inside a jar can't be
+directory-listed; `profiles/` is read via the NIO ZIP FileSystem provider, which supports ordinary
+directory listing (`Files.list`), so no index is needed.
 
 ---
 
 ## `project.json`
 
-Stores project identity and print settings.
+Stores project identity, printer, and print profile selection. Settings themselves — the actual
+Cura/Robox setting values — no longer live here; they live in `profiles/` as real
+`org.rbxslicer.printprofile.RbxPrintProfile` documents (see "Print Profiles" below). This is a
+deliberate break from the format's legacy `PrintSettingsData` shape (11 flat scalars in the legacy
+Robox vocabulary — `printQuality`, `fillDensityOverride`, `printSupportTypeOverride`, …) which
+predated `rbxslicer-printprofile`'s Cura-native settings model and duplicated it badly.
 
 ### Schema
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "projectName": "MyProject",
-  "lastModified": "2026-04-19T10:00:00Z",
-  "printSettings": {
-    "extruder0FilamentID": "RBXFF-000A",
-    "extruder1FilamentID": "RBXFF-001B",
-    "settingsName": "Draft",
-    "printQuality": "NORMAL",
-    "brimOverride": 0,
-    "fillDensityOverride": 0.2,
-    "fillDensityOverridenByUser": false,
-    "printSupportOverride": false,
-    "printSupportTypeOverride": "MATERIAL_2",
-    "printRaft": false,
-    "spiralPrint": false
-  }
+  "lastModified": "2026-08-16T10:00:00Z",
+  "printerModelId": "RBX01",
+  "selectedProfile": { "headType": "RBX01-DM", "id": "P7F3A9C21D4E8B6" },
+  "recommendedMaterials": ["PLA", "PTG"]
 }
 ```
 
@@ -79,67 +87,136 @@ Stores project identity and print settings.
 
 | Field | Type | Description |
 |---|---|---|
-| `version` | int | Format version. Current: `1` |
+| `version` | int | Archive version. Current: `2`. Also governs the atomically co-written `placements.json` and `models/manifest.json` — neither carries its own `version` (see "Versioning" below) |
 | `projectName` | string | Display name of the project |
 | `lastModified` | string | ISO-8601 UTC timestamp of last save |
-| `printSettings.extruder0FilamentID` | string | Filament ID for extruder 0 |
-| `printSettings.extruder1FilamentID` | string | Filament ID for extruder 1 |
-| `printSettings.settingsName` | string | Name of the active print profile |
-| `printSettings.printQuality` | string | `DRAFT`, `NORMAL`, `FINE`, or `CUSTOM` |
-| `printSettings.brimOverride` | int | Brim line count (0 = off) |
-| `printSettings.fillDensityOverride` | float | Fill density 0.0–1.0 |
-| `printSettings.fillDensityOverridenByUser` | bool | Whether user explicitly set fill density |
-| `printSettings.printSupportOverride` | bool | Enable support structures |
-| `printSettings.printSupportTypeOverride` | string | Support material: `MATERIAL_1` or `MATERIAL_2` |
-| `printSettings.printRaft` | bool | Enable raft |
-| `printSettings.spiralPrint` | bool | Enable spiral/vase mode |
+| `printerModelId` | string | `org.rbxslicer.printer.definition.RbxPrinter` id this project is defined against, e.g. `"RBX01"`. Bundled-only, immutable — the most stable reference in the reactor. Bed coordinates in `placements.json` are meaningless without knowing which bed (RBX10 is 300×210×400mm vs. RBX01/RBX02's 210×150×100mm) |
+| `selectedProfile` | object, nullable | `{headType, id}` reference to the profile currently active in the UI — may name a profile in this project's own `profiles/`, or a bundled/user profile in the print profile library. `null` if none selected yet |
+| `recommendedMaterials` | array of string, optional | Advisory-only `org.rbxslicer.material.MaterialType` wire codes (e.g. `"PLA"`, `"PTG"`) this project prints well in. Not an extruder assignment — see `gcode/settings.json`'s `materials` for what a project was actually sliced with. Typed as the material *family* rather than a specific `RbxMaterial` id deliberately: a closed enum needs no library lookup and is portable by construction, unlike a material id which may be user-minted (`U…`, per-installation) or silently shadowed by a user override. Omitted (not `[]`) when the author set none |
+
+**Deliberately not stored here:** a printer *serial number* or `RegisteredPrinter.getIdentity()`
+(machine-local unit identity — belongs in `PreferencesProjectRegistryStore`'s
+`PersistedProjectRef`, not a travelling file); `RbxPrinterEdition.typeCode` (regional/branding
+variant — doesn't affect bed volume or head compatibility); a project-level head type code (each
+profile in `profiles/` carries its own `headType` — see below); any per-job flag like
+`safetyFeaturesRequired` or `spiralPrintOverride` (an app preference and a profile setting
+respectively — see `gcode/settings.json`).
+
+---
+
+## Print Profiles (`profiles/`)
+
+A project may carry its own print profiles — settings that are a delta from a head's `base`
+profile, the same mechanism the bundled `draft`/`normal`/`fine` qualities use.
+
+### Shape
+
+Identical to the library's own `.rbxprintprofile` shape (`org.rbxslicer.printprofile.RbxPrintProfile`)
+— no new format:
+
+```json
+{
+  "id": "P7F3A9C21D4E8B6",
+  "name": "My tweaks",
+  "headType": "RBX01-DM",
+  "settings": { "layer_height": 0.15, "infill_sparse_density": 25.0 },
+  "extruderSettings": [ {}, {} ],
+  "roboxSettings": {}
+}
+```
+
+### Identity
+
+`id` is minted — `"P" + 15 uppercase hex`, mirroring `MaterialLibraryManager.generateUserId()`'s
+`"U" + 15 hex` and `PrintProfileLibraryManager.copyProfile`'s `"U…"` ids. A minted id can never
+collide with a bundled quality id (`base`/`draft`/`normal`/`fine`), a user library id (`U…`), or
+another project's, so project profiles are purely **additive** to any profile selection list —
+they never shadow a library profile, and the shadow-vs-default question that
+`PrintProfileLibraryManager` resolves for bundled/user profiles simply never arises here.
+
+The id is used verbatim as the archive entry name: `profiles/<id>.rbxprintprofile`.
+
+### Resolution — two layers, not three
+
+```
+head base (draft/normal/fine's own base)  →  project delta
+```
+
+A project profile is a **sibling** of `draft`/`normal`/`fine`, not a layer stacked on top of one
+of them. `ProfileResolver.resolve(base, projectDelta)` — unchanged, no new merge semantics:
+
+```java
+RbxPrintProfile base = printProfileLibrary.findById(headType, RbxPrintProfile.BASE_PROFILE_ID).orElseThrow();
+RbxPrintProfile effective = ProfileResolver.resolve(base, projectDelta);
+```
+
+`org.rbxslicer.project.ProjectProfileCatalog` provides both the unified selection list (bundled +
+user + this project's profiles, flagged by `PrintProfileOrigin` — `DEFAULT`/`OVERRIDDEN`/`USER`/
+`PROJECT`) and `resolveSelected(library, project, ref)`, which resolves a `selectedProfile`
+reference whether it names a project-local profile or a library one.
+
+### Validation
+
+`org.rbxslicer.printprofile.ProfileValidator` checks a *resolved* profile (base + delta merged,
+never a bare delta in isolation) for two things: a required key
+(`org.rbxslicer.postprocessor`'s `PostProcessorSettingsAdapter` needs `wall_line_count`,
+`layer_height`, `ejectionVolume`, etc. unconditionally) removed by an explicit `null`, and an
+unrecognised Cura setting key. `RbxprojWriter` runs this on every project profile at `write()`
+time when constructed with a `PrintProfileLibraryManager` — see "Java API" below — turning a
+slice-time `IllegalStateException` into an immediate, attributable save-time error.
+
+### Referential integrity of `selectedProfile`
+
+Checked on read, asymmetrically:
+
+- **Hard failure** (the archive is self-contradictory, `read()` returns `null`): `selectedProfile.headType`
+  disagrees with the referenced project profile's own `headType`, or a `P…` id names no file
+  actually present in `profiles/`.
+- **Soft warning** (logged, load proceeds): `selectedProfile` names a *library* profile — bundled
+  quality or `U…` user profile — that doesn't resolve on this machine. Legitimate and expected: a
+  project selecting a colleague's user profile can't resolve locally, and that must not block
+  opening the project.
+
+`RbxprojReader` has no `PrintProfileLibraryManager` of its own, so it can only check the first
+case directly against the project's own `profiles/`; the second case is inherently unverifiable
+without a library and is left to whichever caller resolves `selectedProfile` for real (see
+`ProjectProfileCatalog.resolveSelected`).
 
 ---
 
 ## `placements.json`
 
-Describes where each model sits on the print bed and how models are grouped.
+Describes where each model or group sits on the print bed, as a nested tree.
 
 ### Schema
 
 ```json
 {
-  "version": 1,
   "placements": [
     {
-      "modelId": 1,
+      "type": "model",
       "modelFile": "models/a1b2c3d4-part-a.stl",
       "modelName": "Part A",
       "extruder": 0,
       "transform": {
-        "x": 50.0,
-        "y": 0.0,
-        "z": 30.0,
-        "xScale": 1.0,
-        "yScale": 1.0,
-        "zScale": 1.0,
-        "rotationTurn": 0.0,
-        "rotationLean": 0.0,
-        "rotationTwist": 0.0
+        "x": 50.0, "y": 0.0, "z": 30.0,
+        "xScale": 1.0, "yScale": 1.0, "zScale": 1.0,
+        "rotationTurn": 0.0, "rotationLean": 0.0, "rotationTwist": 0.0
       }
+    },
+    {
+      "type": "group",
+      "transform": {
+        "x": 0.0, "y": 0.0, "z": 0.0,
+        "xScale": 1.0, "yScale": 1.0, "zScale": 1.0,
+        "rotationTurn": 0.0, "rotationLean": 0.0, "rotationTwist": 0.0
+      },
+      "children": [
+        { "type": "model", "modelFile": "models/e5f6g7h8-bracket.obj", "modelName": "Bracket", "extruder": 1, "transform": { "...": "..." } },
+        { "type": "model", "modelFile": "models/i9j0k1l2-base.stl", "modelName": "Base", "extruder": 0, "transform": { "...": "..." } }
+      ]
     }
-  ],
-  "groups": {
-    "5": [1, 2]
-  },
-  "groupTransforms": {
-    "5": {
-      "x": 0.0,
-      "y": 0.0,
-      "z": 0.0,
-      "xScale": 1.0,
-      "yScale": 1.0,
-      "zScale": 1.0,
-      "rotationTurn": 0.0,
-      "rotationLean": 0.0,
-      "rotationTwist": 0.0
-    }
-  }
+  ]
 }
 ```
 
@@ -147,20 +224,26 @@ Describes where each model sits on the print bed and how models are grouped.
 
 | Field | Type | Description |
 |---|---|---|
-| `version` | int | Format version. Current: `1` |
-| `placements` | array | One entry per leaf model (mesh-holding containers only) |
-| `groups` | object | Maps group `modelId` → array of child `modelId`s |
-| `groupTransforms` | object | Maps group `modelId` → transform for that group container |
+| `placements` | array | One entry per item placed directly on the bed — a leaf model or a group; groups may nest to any depth |
 
-### Placement fields
+Carries no `version` of its own — written atomically alongside `project.json` by
+`RbxprojWriter.write`, so `project.json`'s `version` governs both (see "Versioning" below).
+
+### Placement node fields (`"type": "model"`)
 
 | Field | Type | Description |
 |---|---|---|
-| `modelId` | int | Unique integer ID for this model within the project |
 | `modelFile` | string | Path within the ZIP to the model file, e.g. `models/a1b2c3d4-part.stl` |
 | `modelName` | string | Display name shown in the UI |
 | `extruder` | int | Extruder assignment: `0` or `1` |
 | `transform` | object | See transform fields below |
+
+### Group node fields (`"type": "group"`)
+
+| Field | Type | Description |
+|---|---|---|
+| `transform` | object | The group container's own placement — applied to the group as a whole, not to individual children |
+| `children` | array | Nested placement nodes — models and/or further groups |
 
 ### Transform fields
 
@@ -178,13 +261,17 @@ Positions are in bed coordinates (millimetres). Rotations are in degrees.
 | `rotationLean` | double | Rotation around the X axis ("lean"), degrees |
 | `rotationTwist` | double | Rotation around the Y axis post-lean ("twist"), degrees |
 
-### Groups
+### Why a nested tree, not a flat `modelId`-keyed map
 
-Groups are stored as a flat map rather than a nested tree.
-
-- `groups` maps each group's `modelId` to the set of its direct children's `modelIds`
-- `groupTransforms` stores the transform for the group container itself (not its children)
-- On load, groups are reconstructed bottom-up: leaf-only groups first, then groups of groups
+Version 1 of this format (ported unchanged from `openautomaker-project`) encoded groups as a flat
+map — `groups: {groupModelId: [childModelId, ...]}`, `groupTransforms: {groupModelId: transform}`
+— reconstructed bottom-up on load, with every placement carrying an integer `modelId` used only to
+link it into that map. That `modelId` was a JavaFX scene-graph artifact with no meaning outside
+the original AutoMaker UI and no relevance to rbxslicer's model representation
+(`org.rbxslicer.model`'s `RbxModel` has no equivalent concept). Version 2 replaces both with a
+real nested tree and drops `modelId` entirely — `IProjectModel.getChildren()` (empty for a leaf,
+non-empty for a group) is the discriminator, matching `IProjectFactory.createGroup(children,
+transform)` on the read side.
 
 ---
 
@@ -192,7 +279,7 @@ Groups are stored as a flat map rather than a nested tree.
 
 Each model file referenced in `placements.json` is stored verbatim in the `models/` directory of
 the ZIP. The original file format is preserved — whatever format it was imported as, it stays
-that format.
+that format. Unchanged from version 1 — this part of the format was already correct.
 
 Filenames follow the pattern `<8-char-hex>-<original-filename>` where the hex prefix is derived
 from a random UUID, ensuring uniqueness even when multiple models share the same original filename.
@@ -225,149 +312,245 @@ Every stored model file has an entry in `models/manifest.json`:
 | `originalName` | string | Filename as it appeared on disk before import |
 | `contentHash` | string | Hex-encoded SHA-256 of the file content |
 
-The manifest is the authoritative source of original filenames on load. Archives written before
-the manifest was introduced are still supported — the reader falls back to stripping the UUID
-prefix from the stored filename.
+Carries no `version` field, same reasoning as `placements.json` (see "Versioning" below). The
+manifest is the authoritative source of original filenames on load. Archives written before the
+manifest was introduced are still supported — the reader falls back to stripping the UUID prefix
+from the stored filename.
+
+**No library cross-reference.** A project's embedded model bytes remain the sole source of truth
+— they are not, and should not become, a reference to an `org.rbxslicer.model` library entry.
+`RbxModel` ids are minted per-installation (`"M" + 15 hex`) and `ModelLibraryManager` has no
+override layer, so a reference-only project would be unopenable on any other machine with no
+recovery path. A future optional provenance field (linking back to a library model, non-
+authoritative) is more likely to key off a content hash than an id, since `ModelFileEntry` already
+carries one — no such field exists yet.
 
 ### Model loading
 
 `RbxprojReader` resolves each placement's model file through `IModelLoader` — an interface, not
 a concrete importer. **No implementation exists in this module.** Until a consumer registers one,
 `read()` logs a warning and skips every model placement (the rest of the project — metadata,
-settings, groups — still loads correctly). See `rbxslicer-project/CLAUDE.md` for why mesh
-importers were intentionally not ported here.
+selected profile, project profiles — still loads correctly). See `rbxslicer-project/CLAUDE.md` for
+why mesh importers were intentionally not ported here.
 
 ---
 
 ## GCode Storage
 
-Sliced GCode is stored inside the archive under `gcode/<printerTypeCode>/output.gcode`. Storing
-GCode in the project file keeps the print-ready output together with its source data and settings.
+Sliced GCode is stored inside the archive under `gcode/output.gcode` — the project's single
+cached slice (see "Archive Structure" above for why there is no per-printer-type subdirectory).
 
 ### Directory structure
 
 ```
 gcode/
-  <printerTypeCode>/
-    output.gcode
-    settings.json
+  output.gcode
+  settings.json
+  profile.rbxprintprofile
 ```
-
-`<printerTypeCode>` is the printer model code (e.g. `RBX01`, `RBX02`, `RBX10`) — not a specific
-printer's serial number. GCode is keyed by type because the same model file sliced for the same
-printer type with the same settings produces identical output regardless of which individual unit
-will print it. Characters outside `[a-zA-Z0-9._-]` are replaced with `_` to ensure a valid ZIP
-entry path.
 
 ### `settings.json`
 
-Stored alongside each `output.gcode`, this snapshot records the full settings used to generate the
-GCode. It allows callers to detect stale GCode without re-slicing unnecessarily.
+Every input that determined the cached slice, so staleness is actually detectable — the thing
+version 1's equivalent file claimed to support but couldn't: it embedded a copy of
+`project.json`'s legacy `printSettings` and told callers to "compare the snapshot against current
+settings", but neither that class nor its container had an `equals()`, so there was no way to
+actually perform the comparison it prescribed.
 
 ```json
 {
-  "printerTypeCode": "RBX01",
-  "headType": "SINGLE_MATERIAL_HEAD",
-  "printSettings": {
-    "extruder0FilamentID": "RBXFF-000A",
-    "extruder1FilamentID": "NULL",
-    "settingsName": "Draft",
-    "printQuality": "DRAFT",
-    "brimOverride": 0,
-    "fillDensityOverride": 0.15,
-    "fillDensityOverridenByUser": false,
-    "printSupportOverride": false,
-    "printSupportTypeOverride": "AS_PROFILE",
-    "printRaft": false,
-    "spiralPrint": false
-  }
+  "version": 1,
+  "slicedAt": "2026-08-16T09:14:00Z",
+  "printerModelId": "RBX01",
+  "headTypeCode": "RBX01-DM",
+  "profileId": "P7F3A9C21D4E8B6",
+  "geometryHash": "sha256:4a1f2b9c...",
+  "materials": [
+    { "materialId": "RBX-PLA-NT001", "name": "PLA Natural", "brand": "Robox", "materialType": "PLA", "colourHex": "F0F0F0" },
+    null
+  ],
+  "safetyFeaturesRequired": true,
+  "engine": { "version": "5.13.0", "commit": "a3f9c21" }
 }
 ```
 
 | Field | Type | Description |
 |---|---|---|
-| `printerTypeCode` | string | Printer model code, e.g. `RBX01` |
-| `headType` | string | Head type used for the slice profile |
-| `printSettings` | object | Full print settings snapshot (same schema as `project.json` `printSettings`) |
+| `version` | int | This file's own version — written independently of `project.json`'s, since `updateGcode()` can run at any later time, potentially from a different build. Current: `1` |
+| `slicedAt` | string | ISO-8601 UTC timestamp. Excluded from staleness comparison — see `GcodeSettingsData.isStaleAgainst` |
+| `printerModelId` | string | The `RbxPrinter` id sliced for |
+| `headTypeCode` | string | The `RbxPrintHead` id (fitted head) sliced for |
+| `profileId` | string | The profile id (project-local or library) resolved and sliced with |
+| `geometryHash` | string | `sha256:<hex>` — see "Geometry hashing" below |
+| `materials` | array, positional by extruder | Provenance snapshot of the material loaded per extruder at slice time — id plus display fields, `null` for an unassigned extruder. A snapshot, not a live `RbxMaterial` reference, because the same id can resolve to a different material elsewhere (a user override shadowing a bundled id) or nowhere at all (a `U…` user-minted id on another machine) |
+| `safetyFeaturesRequired` | bool | The macro-resolver safety-axis preference active at slice time — an app preference, not project state, but it does change emitted gcode so it belongs in a staleness record |
+| `engine` | object | `{version, commit}` — which CuraEngine build produced this slice, mirroring `org.rbxslicer.curaengine.CuraEngineManifest` |
+
+**`gcode/profile.rbxprintprofile`** stores the fully **resolved** profile (base + delta merged) —
+not a reference — so a cached slice remains self-describing and reproducible even if the profile
+it was resolved from is later edited, deleted, or (for a library profile) shadowed by a user
+override. Read via the same `RbxPrintProfileCodec` used for `profiles/`.
+
+### Geometry hashing
+
+`org.rbxslicer.project.GeometryHasher` folds the placement tree and every referenced model file's
+content hash into one digest — the input `settings.json`'s `printerModelId`/`headTypeCode`/
+`profileId` alone can't cover: moving a model, reassigning its extruder, or swapping in different
+content at the same archive path all change sliced output without changing any of those three
+fields.
+
+Canonical rendering, so the hash is reproducible regardless of incidental ordering: each level
+(the root placement list, and each group's children) is rendered then sorted lexically before
+hashing — sibling order carries no geometric meaning, so two structurally-identical trees loaded
+in different orders hash identically. `modelName` is deliberately excluded (display only). Doubles
+render via `Double.toString(double)` — deterministic per value, locale-independent.
 
 ### GCode lifecycle
 
 GCode is **not** written during the initial project save — it is generated separately after
-slicing and added to an existing archive via `RbxprojWriter.updateGcode()`. If GCode already
-exists for that printer type it is replaced along with its settings snapshot. The rest of the
-archive is preserved unchanged.
+slicing and added to an existing archive via `RbxprojWriter.updateGcode()`, which replaces
+`output.gcode`, `settings.json`, and `profile.rbxprintprofile` together. The rest of the archive
+is preserved unchanged.
 
 On load, callers should:
-1. Call `RbxprojReader.listGcodeTargets()` to discover which printer types have cached GCode
-2. Call `RbxprojReader.readGcodeSettings()` to load the settings snapshot
-3. Compare the snapshot against the current project settings to decide whether to re-slice
+1. Call `RbxprojReader.readGcodeSettings()` to load the settings snapshot
+2. Build a fresh `GcodeSettingsData` from the project's current live state
+3. Call `storedSnapshot.isStaleAgainst(freshSnapshot)` to decide whether to re-slice
+4. If not stale, `RbxprojReader.readGcode()` extracts the cached GCode without re-slicing
+
+---
+
+## Versioning
+
+Only `project.json` carries a `version` field (current: `2`) — `placements.json` and
+`models/manifest.json` do not. All three are written atomically by `RbxprojWriter.write()`, so
+they cannot legitimately diverge; three counters that would always agree are not meaningfully
+"version-tolerant", they are three chances to branch on the wrong one. `gcode/settings.json` is
+different — `updateGcode()` writes it independently, at any later time, so it carries its own
+`version` (current: `1`).
+
+`RbxprojFile.requireSupportedVersion(int)` is the guard, run by both `RbxprojReader.read()` and
+`readMetadata()`:
+
+| Condition | Result |
+|---|---|
+| `version` > `CURRENT_VERSION` | Rejected — "written by a newer version of rbxslicer" |
+| `version` < `MINIMUM_SUPPORTED_VERSION` | Rejected — "unsupported project version" (this is where a future migration would hook in) |
+| `version` field absent | Jackson defaults a missing primitive `int` to `0`, which is caught by the "too old" branch above — no separate handling needed |
+
+An archive whose version this build cannot read is rejected outright rather than parsed
+optimistically — parsing an old, materially different `project.json` shape against this reader
+would silently drop fields it doesn't recognise and produce a project that opens looking emptier
+than it should, with no indication why.
+
+`MINIMUM_SUPPORTED_VERSION` currently equals `CURRENT_VERSION` (`2`) — there is no version 1
+migration path because no version 1 archive has ever existed (see "Purpose" above).
 
 ---
 
 ## Java API
 
-The module exposes three entry points, all in `org.rbxslicer.project`:
+The module exposes its entry points in `org.rbxslicer.project`:
 
 ### `RbxprojFile`
 
-Constants and helpers for the format: file extension, ZIP entry names, version number, and
-`gcodeEntry(printerTypeCode)` / `gcodePrinterDir(printerTypeCode)` for building printer-specific
-paths.
+Constants and helpers for the format: file extension, ZIP entry names (`GCODE_ENTRY`,
+`GCODE_SETTINGS_ENTRY`, `GCODE_PROFILE_ENTRY` are now fixed strings, not per-printer-type-code
+functions — see "Archive Structure" above), `profileEntry(id)` (validates `id` contains no path
+separator before building `profiles/<id>.rbxprintprofile` — ids are minted safely, so this only
+fires on a hand-edited or imported profile), and `requireSupportedVersion(int)`.
 
 ### `RbxprojWriter`
 
 ```java
+// No profile validation on write — nothing to resolve a project profile's base against.
 RbxprojWriter writer = new RbxprojWriter();
 
-// Initial save — writes project.json, placements.json, models/*
+// With validation — every project profile is resolved against its head's base and checked
+// via ProfileValidator before the archive is written; throws IOException naming the failure.
+RbxprojWriter validatingWriter = new RbxprojWriter(printProfileLibrary);
+
+// Initial save — writes project.json, placements.json, models/*, profiles/*
 writer.write(project, Path.of("MyProject.rbxproj"));
 
-// After slicing — embed GCode + settings snapshot for a printer type
-GcodeSettingsData snapshot = new GcodeSettingsData("RBX01", "SINGLE_MATERIAL_HEAD", printSettings);
-writer.updateGcode(Path.of("MyProject.rbxproj"), "RBX01", Path.of("output.gcode"), snapshot);
+// After slicing — replace this project's single cached slice
+GcodeSettingsData snapshot = new GcodeSettingsData(1, Instant.now().toString(), "RBX01", "RBX01-DM",
+        "P7F3A9C21D4E8B6", geometryHash, materials, safetyFeaturesRequired, engineInfo);
+writer.updateGcode(Path.of("MyProject.rbxproj"), Path.of("output.gcode"), snapshot, resolvedProfile);
 
 // Add a single model file to an existing archive without a full re-save
-ModelFileEntry entry = writer.addModel(Path.of("MyProject.rbxproj"), Path.of("part.stl"));
+ModelFileEntry entry = writer.addModel(Path.of("MyProject.rbxproj"), someProjectModel);
 
 // Remove a model's stored file, but only if no placement still references it
-boolean removed = writer.removeModel(Path.of("MyProject.rbxproj"), entry.filePath);
+boolean removed = writer.removeModel(Path.of("MyProject.rbxproj"), someProjectModel);
 ```
 
-`write()` creates the archive from scratch. `updateGcode()` rewrites the archive in-place,
-replacing any prior GCode for that printer type while preserving all other entries.
+`write()` creates the archive from scratch (or overwrites an existing one) — metadata,
+placements, and `profiles/` (the project's full profile set, replacing whatever was there) are
+always overwritten; models already present by content hash are reused, not re-copied.
+`updateGcode()` rewrites the archive in-place, replacing the prior slice while preserving all
+other entries.
 
 `addModel()` and `removeModel()` are incremental, `placements.json`-preserving operations —
 neither touches `placements.json` or `project.json`. `addModel()` hashes the source file and
 returns the existing `ModelFileEntry` if identical content is already stored (see
 "Deduplication" above), otherwise copies it in and appends a manifest entry. `removeModel()`
-checks the archive's current `placements.json` for any remaining reference to the given stored
-path — since a stored file can be shared by more than one placement, it only deletes the file
-and its manifest entry when nothing references it anymore; otherwise it leaves both in place and
-returns `false`. The expected sequence for removing a model from a project is: drop its placement
-from the in-memory project, call `write()` so `placements.json` no longer references it, then
-call `removeModel()` to prune the now-orphaned file.
+checks the archive's current `placements.json` (walking the full nested tree) for any remaining
+reference to the given stored path — since a stored file can be shared by more than one
+placement, it only deletes the file and its manifest entry when nothing references it anymore;
+otherwise it leaves both in place and returns `false`. The expected sequence for removing a model
+from a project is: drop its placement from the in-memory project, call `write()` so
+`placements.json` no longer references it, then call `removeModel()` to prune the now-orphaned
+file.
 
 ### `RbxprojReader`
 
 ```java
 RbxprojReader reader = new RbxprojReader(projectFactory, modelLoaders, tempDirectory);
 
-// Load project
+// Load project — applies printerModelId, selectedProfile, recommendedMaterials, and profiles/
+// onto the project (unlike version 1, where these were parsed and then silently discarded)
 IProject project = reader.read(Path.of("MyProject.rbxproj"));
 
-// Discover which printer types have cached GCode
-List<String> targets = reader.listGcodeTargets(Path.of("MyProject.rbxproj"));
+// project.json only — no IProjectFactory/IModelLoader required
+Optional<ProjectMetadata> metadata = reader.readMetadata(Path.of("MyProject.rbxproj"));
 
-// Check if cached GCode is stale before re-slicing
-Optional<GcodeSettingsData> snapshot = reader.readGcodeSettings(Path.of("MyProject.rbxproj"), "RBX01");
+// Check if the cached slice is stale before re-slicing
+Optional<GcodeSettingsData> snapshot = reader.readGcodeSettings(Path.of("MyProject.rbxproj"));
 
-// Extract GCode for a printer type to a temp file
-Optional<Path> gcode = reader.readGcode(Path.of("MyProject.rbxproj"), "RBX01");
+// Extract the cached GCode to a temp file
+Optional<Path> gcode = reader.readGcode(Path.of("MyProject.rbxproj"));
 ```
 
 `read()` extracts model files, resolves them through the registered `IModelLoader`s, applies
-transforms, and reconstructs groups (models with no matching loader are skipped with a warning —
-see "Model loading" above). `readGcode()` extracts GCode for a printer type to a temp file and
-returns its path. `readGcodeSettings()` returns the settings snapshot without extracting GCode —
-use to detect stale caches. `listGcodeTargets()` returns printer type codes for all stored GCode
-without extracting anything. All methods must be called from a background thread.
+transforms, and rebuilds the nested placement tree via `IProjectFactory.createGroup` (models with
+no matching loader are skipped with a warning — see "Model loading" above); it also validates
+`selectedProfile`'s referential integrity against the archive's own `profiles/` (see "Print
+Profiles" above) and rejects an unsupported archive `version` (see "Versioning" above) — either
+failure makes `read()` return `null`. `readGcode()`/`readGcodeSettings()` operate on the project's
+single cached slice; there is no `listGcodeTargets()` (version 1 had one, keyed by printer type
+code — obsolete now that a project holds only one slice). All methods must be called from a
+background thread.
+
+### `ProjectProfileCatalog`
+
+```java
+// Unified, flagged selection list for one head type — bundled/user library profiles plus this
+// project's own, base excluded (it's the merge target, not a selectable option)
+List<PrintProfileEntry> options = ProjectProfileCatalog.forHead(printProfileLibrary, project, "RBX01-DM");
+
+// Resolve a selectedProfile reference end-to-end, whether it names a project-local or library profile
+Optional<RbxPrintProfile> effective = ProjectProfileCatalog.resolveSelected(printProfileLibrary, project, project.getSelectedProfile());
+```
+
+Deliberately stateless — takes the library and project as parameters rather than holding onto
+either, and never mutates `PrintProfileLibraryManager`, which stays global and context-free per
+its own contract.
+
+### `GeometryHasher`
+
+```java
+String hash = GeometryHasher.hash(placementsData, modelsManifest);
+```
+
+See "Geometry hashing" above.

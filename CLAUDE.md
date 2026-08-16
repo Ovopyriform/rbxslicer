@@ -92,7 +92,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
 | `rbxslicer-printprofile` | Print profile library: legacy `.roboxprofile` catalog migrated to a Cura-native JSON `.rbxprintprofile` format (base + quality-delta per head type), a distilled Cura setting schema, and adapters for `rbxslicer-postprocessor`/CuraEngine config emission |
 | `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
-| `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (metadata, bed placements, model manifest, per-printer gcode cache) |
+| `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (identity, printer/profile references, this project's own print profiles, a nested model/group bed-placement tree, model manifest, one cached gcode slice) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
 | `rbxslicer-macro` | GCode macro library: read-only bundled set of the legacy `.gcode` macro catalog (printer/head/nozzle/safety variant resolution via a deterministic ladder, recursive `Macro:` directive expansion), and the first production `IMacroSource` implementation for `rbxslicer-postprocessor`. Port complete — see `rbxslicer-macro/CLAUDE.md` and `rbxslicer-macro/PORTING_LEDGER.md` |
 | `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API. Not in `rbxslicer-parent`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
@@ -216,10 +216,12 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-project` internals:**
-- `org.rbxslicer.project` — `RbxprojFile` (format constants + path helpers), `RbxprojReader`/`RbxprojWriter` (ZIP-container `.rbxproj` read/write, incremental model add/remove with content-hash dedup)
-- `org.rbxslicer.project.data` — Jackson data classes serialized into the archive (`ProjectMetadata`, `PlacementsData`, `ModelsManifest`, `GcodeSettingsData`, …)
+- `org.rbxslicer.project` — `RbxprojFile` (format constants, `profileEntry`, version guard), `RbxprojReader`/`RbxprojWriter` (ZIP-container `.rbxproj` read/write, incremental model add/remove with content-hash dedup, project-profile write-time validation), `GeometryHasher` (gcode-staleness digest over the placement tree), `ProjectProfileCatalog` (unified bundled/user/project profile listing + `selectedProfile` resolution)
+- `org.rbxslicer.project.data` — Jackson data classes serialized into the archive (`ProjectMetadata`, `ProfileRef`, `PlacementsData`, `PlacementNode`/`ModelPlacementNode`/`GroupPlacementNode` (nested tree, not a flat `modelId` map), `ModelsManifest`, `GcodeSettingsData` (record), `GcodeMaterialRecord`, `EngineInfo`, …)
 - `org.rbxslicer.project.api` — `IProject`/`IProjectModel`/`IProjectFactory`/`IModelLoader` — interfaces decoupling the reader/writer from any concrete scene representation; no implementations exist yet
 - `org.rbxslicer.project.manager` — `ProjectManager` scopes projects to a `RegisteredPrinter` (create/open/save/close); `PreferencesProjectRegistryStore` persists the per-printer registry across restarts
+- Depends on `rbxslicer-printprofile` (a project's own print profiles are real `RbxPrintProfile` documents, resolved the same way as `draft`/`normal`/`fine`) and `rbxslicer-material` (`MaterialType` for `recommendedMaterials`), alongside `rbxslicer-printer`
+- Format is on version 2 — settings moved out of a legacy flat `PrintSettingsData` block into real print profiles, placements became a nested tree, and a project holds one cached slice instead of one per printer type; no version 1 `.rbxproj` has ever existed, so this was a redesign, not a migration
 - Tests: JUnit 5 + Mockito + AssertJ. See `rbxslicer-project/RBXPROJ_FORMAT.md` for the full wire-format spec
 
 **`rbxslicer-postprocessor` internals:**

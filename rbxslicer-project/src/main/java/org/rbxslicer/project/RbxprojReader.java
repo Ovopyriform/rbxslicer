@@ -1,6 +1,7 @@
 package org.rbxslicer.project;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -10,21 +11,26 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.printprofile.RbxPrintProfileCodec;
 import org.rbxslicer.project.api.IModelLoader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelFileEntry;
-import org.rbxslicer.project.data.ModelPlacement;
+import org.rbxslicer.project.data.ModelPlacementNode;
 import org.rbxslicer.project.data.ModelsManifest;
+import org.rbxslicer.project.data.PlacementNode;
 import org.rbxslicer.project.data.PlacementsData;
+import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.data.ProjectMetadata;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -57,35 +63,37 @@ public class RbxprojReader implements IProjectReader {
 	 * Load a {@code .rbxproj} archive.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
-	 * @return populated project, or {@code null} if loading failed
+	 * @return populated project, or {@code null} if loading failed (including an archive version
+	 *         this build cannot read — see {@link RbxprojFile#requireSupportedVersion(int)})
 	 */
 	@Override
 	public IProject read(Path rbxprojPath) {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			ProjectMetadata metadata = readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class);
-			PlacementsData placements = readEntry(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, PlacementsData.class);
+			RbxprojFile.requireSupportedVersion(metadata.version);
 
+			PlacementsData placements = readEntry(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, PlacementsData.class);
 			Map<String, ModelFileEntry> manifest = loadManifest(zip);
+			List<RbxPrintProfile> profiles = readProfiles(zip);
 
 			IProject project = projectFactory.create();
 			project.setProjectPath(rbxprojPath);
 			if (metadata.projectName != null) {
 				project.setProjectName(metadata.projectName);
 			}
+			project.setPrinterModelId(metadata.printerModelId);
+			project.setSelectedProfile(metadata.selectedProfile);
+			project.setRecommendedMaterials(metadata.recommendedMaterials);
+			project.setProfiles(profiles);
 
-			for (ModelPlacement placement : placements.placements) {
-				IProjectModel model = loadModel(zip, placement, manifest);
-				if (model == null) continue;
-
-				model.applyTransform(placement.transform);
-				model.setExtruder(placement.extruder);
-				model.setModelName(placement.modelName);
-				project.addModel(model);
+			for (PlacementNode root : placements.placements) {
+				IProjectModel model = loadNode(zip, root, manifest);
+				if (model != null) {
+					project.addModel(model);
+				}
 			}
 
-			if (!placements.groups.isEmpty()) {
-				project.recreateGroups(placements.groups, placements.groupTransforms);
-			}
+			validateSelectedProfile(metadata.selectedProfile, profiles);
 
 			return project;
 		}
@@ -101,12 +109,14 @@ public class RbxprojReader implements IProjectReader {
 	 * Intended for listing/registering known projects without paying for a full load.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
-	 * @return the project metadata, or empty if the archive can't be read
+	 * @return the project metadata, or empty if the archive can't be read or its version is unsupported
 	 */
 	@Override
 	public Optional<ProjectMetadata> readMetadata(Path rbxprojPath) {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
-			return Optional.of(readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class));
+			ProjectMetadata metadata = readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class);
+			RbxprojFile.requireSupportedVersion(metadata.version);
+			return Optional.of(metadata);
 		}
 		catch (Exception ex) {
 			LOGGER.error("Failed to read metadata from {}", rbxprojPath, ex);
@@ -115,73 +125,54 @@ public class RbxprojReader implements IProjectReader {
 	}
 
 	/**
-	 * Extract the GCode for a printer type to a temp file on the base filesystem.
+	 * Extract this project's cached GCode to a temp file on the base filesystem. A project holds
+	 * at most one slice at a time.
 	 *
-	 * @param rbxprojPath     path on the base filesystem to the {@code .rbxproj} file
-	 * @param printerTypeCode printer type code (e.g. {@code "RBX01"})
-	 * @return path to the extracted GCode file, or empty if no GCode exists for this printer type
+	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
+	 * @return path to the extracted GCode file, or empty if no GCode is cached
 	 */
 	@Override
-	public Optional<Path> readGcode(Path rbxprojPath, String printerTypeCode) {
+	public Optional<Path> readGcode(Path rbxprojPath) {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
-			Path entry = zip.getPath(RbxprojFile.gcodeEntry(printerTypeCode));
+			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 
-			Path outFile = tempDirectory.resolve(
-					RbxprojFile.sanitisePrinterTypeCode(printerTypeCode) + "-" + RbxprojFile.GCODE_FILENAME);
+			Path outFile = tempDirectory.resolve(projectBaseName(rbxprojPath) + "-output.gcode");
 			Files.copy(entry, outFile, StandardCopyOption.REPLACE_EXISTING);
 			return Optional.of(outFile);
 		}
 		catch (IOException ex) {
-			LOGGER.error("Failed to read GCode for printer type {} from {}", printerTypeCode, rbxprojPath, ex);
+			LOGGER.error("Failed to read GCode from {}", rbxprojPath, ex);
 			return Optional.empty();
 		}
 	}
 
 	/**
-	 * Read the settings snapshot stored alongside GCode for a specific printer type.
-	 * Compare against current settings to determine if the cached GCode is stale.
+	 * Read the settings snapshot stored alongside the cached GCode.
+	 * Compare against a freshly built snapshot to determine if the cache is stale — see
+	 * {@link GcodeSettingsData#isStaleAgainst(GcodeSettingsData)}.
 	 *
-	 * @param rbxprojPath     path on the base filesystem to the {@code .rbxproj} file
-	 * @param printerTypeCode printer type code (e.g. {@code "RBX01"})
+	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
 	 * @return the settings used when the GCode was generated, or empty if none stored
 	 */
 	@Override
-	public Optional<GcodeSettingsData> readGcodeSettings(Path rbxprojPath, String printerTypeCode) {
+	public Optional<GcodeSettingsData> readGcodeSettings(Path rbxprojPath) {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
-			Path entry = zip.getPath(RbxprojFile.gcodeSettingsEntry(printerTypeCode));
+			Path entry = zip.getPath(RbxprojFile.GCODE_SETTINGS_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 			return Optional.of(mapper.readValue(Files.readAllBytes(entry), GcodeSettingsData.class));
 		}
 		catch (IOException ex) {
-			LOGGER.error("Failed to read GCode settings for printer type {} from {}", printerTypeCode, rbxprojPath, ex);
+			LOGGER.error("Failed to read GCode settings from {}", rbxprojPath, ex);
 			return Optional.empty();
 		}
 	}
 
-	/**
-	 * List all printer type codes that have GCode stored in the archive.
-	 *
-	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
-	 * @return printer type codes, never {@code null}
-	 */
-	@Override
-	public List<String> listGcodeTargets(Path rbxprojPath) {
-		List<String> types = new ArrayList<>();
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
-			Path gcodeDir = zip.getPath(RbxprojFile.GCODE_DIR);
-			if (!Files.exists(gcodeDir)) return types;
-
-			try (Stream<Path> entries = Files.walk(gcodeDir, 2)) {
-				entries.filter(p -> RbxprojFile.GCODE_FILENAME.equals(p.getFileName().toString()))
-						.map(p -> p.getParent().getFileName().toString())
-						.forEach(types::add);
-			}
-		}
-		catch (IOException ex) {
-			LOGGER.error("Failed to list GCode targets in {}", rbxprojPath, ex);
-		}
-		return types;
+	private static String projectBaseName(Path rbxprojPath) {
+		String name = rbxprojPath.getFileName().toString();
+		return name.endsWith(RbxprojFile.EXTENSION)
+				? name.substring(0, name.length() - RbxprojFile.EXTENSION.length())
+				: name;
 	}
 
 	private Map<String, ModelFileEntry> loadManifest(FileSystem zip) {
@@ -198,11 +189,85 @@ public class RbxprojReader implements IProjectReader {
 		return result;
 	}
 
+	/** Reads every {@code profiles/*.rbxprintprofile} entry. No {@code index.json} — zipfs lists directories directly. */
+	private List<RbxPrintProfile> readProfiles(FileSystem zip) throws IOException {
+		List<RbxPrintProfile> profiles = new ArrayList<>();
+		Path profilesDir = zip.getPath(RbxprojFile.PROFILES_DIR);
+		if (!Files.exists(profilesDir))
+			return profiles;
+
+		try (var files = Files.list(profilesDir)) {
+			for (Path file : files.filter(p -> p.toString().endsWith(RbxprojFile.PROFILE_EXTENSION)).toList()) {
+				try (InputStream in = Files.newInputStream(file)) {
+					profiles.add(RbxPrintProfileCodec.read(in));
+				}
+			}
+		}
+		return profiles;
+	}
+
+	/**
+	 * Checks {@code selectedProfile} for internal consistency against this archive's own
+	 * {@code profiles/} — a {@code P...} id naming no project profile, or a project profile whose
+	 * {@code headType} disagrees with the reference, means the archive is self-contradictory and
+	 * {@link #read} should fail. A reference to a library profile (a bundled quality or a
+	 * {@code U...} user profile) cannot be verified here — this reader has no
+	 * {@code PrintProfileLibraryManager} — so it is logged, not failed; a project selecting a
+	 * profile that doesn't resolve on this machine is expected and must not block opening.
+	 */
+	private void validateSelectedProfile(ProfileRef selected, List<RbxPrintProfile> projectProfiles) throws IOException {
+		if (selected == null)
+			return;
+
+		Optional<RbxPrintProfile> matching = projectProfiles.stream()
+				.filter(p -> Objects.equals(p.getId(), selected.id()))
+				.findFirst();
+
+		if (matching.isPresent()) {
+			if (!Objects.equals(matching.get().getHeadType(), selected.headType()))
+				throw new IOException("selectedProfile headType '" + selected.headType()
+						+ "' does not match project profile '" + selected.id() + "'s own headType '"
+						+ matching.get().getHeadType() + "'");
+			return;
+		}
+
+		if (selected.id() != null && selected.id().startsWith("P"))
+			throw new IOException("selectedProfile references project profile '" + selected.id()
+					+ "' but no such profile exists in " + RbxprojFile.PROFILES_DIR);
+
+		LOGGER.warn("selectedProfile '{}' for head '{}' is a library reference — not verified at read time",
+				selected.id(), selected.headType());
+	}
+
 	private <T> T readEntry(FileSystem zip, String entryName, Class<T> type) throws IOException {
 		return mapper.readValue(Files.readAllBytes(zip.getPath(entryName)), type);
 	}
 
-	private IProjectModel loadModel(FileSystem zip, ModelPlacement placement,
+	/** Recursively rebuild one node of the placement tree — a leaf model or a group of children. */
+	private IProjectModel loadNode(FileSystem zip, PlacementNode node, Map<String, ModelFileEntry> manifest) throws IOException {
+		if (node instanceof ModelPlacementNode modelNode) {
+			IProjectModel model = loadModel(zip, modelNode, manifest);
+			if (model == null) return null;
+
+			model.applyTransform(modelNode.transform);
+			model.setExtruder(modelNode.extruder);
+			model.setModelName(modelNode.modelName);
+			return model;
+		}
+		if (node instanceof GroupPlacementNode groupNode) {
+			List<IProjectModel> children = new ArrayList<>();
+			for (PlacementNode child : groupNode.children) {
+				IProjectModel childModel = loadNode(zip, child, manifest);
+				if (childModel != null) {
+					children.add(childModel);
+				}
+			}
+			return projectFactory.createGroup(children, groupNode.transform);
+		}
+		throw new IllegalStateException("Unknown placement node type: " + node.getClass());
+	}
+
+	private IProjectModel loadModel(FileSystem zip, ModelPlacementNode placement,
 			Map<String, ModelFileEntry> manifest) throws IOException {
 		Path entry = zip.getPath(placement.modelFile);
 		if (!Files.exists(entry)) {

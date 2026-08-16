@@ -2,6 +2,7 @@ package org.rbxslicer.printprofile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -36,6 +37,16 @@ public final class RbxPrintProfileCodec
 	public static void write(RbxPrintProfile profile, Path path) throws IOException
 	{
 		MAPPER.writeValue(path.toFile(), profile);
+	}
+
+	/**
+	 * Write via a stream rather than a {@link Path} — {@link #write(RbxPrintProfile, Path)} calls
+	 * {@code path.toFile()}, which throws {@link UnsupportedOperationException} for a zipfs
+	 * {@code Path} (e.g. writing a {@code .rbxprintprofile} entry into a {@code .rbxproj} archive).
+	 */
+	public static void write(RbxPrintProfile profile, OutputStream out) throws IOException
+	{
+		MAPPER.writeValue(out, profile);
 	}
 
 	public static String toJson(RbxPrintProfile profile) throws IOException

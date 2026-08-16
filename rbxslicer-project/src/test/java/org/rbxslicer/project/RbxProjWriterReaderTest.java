@@ -3,6 +3,8 @@ package org.rbxslicer.project;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,17 +29,19 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.api.IModelLoader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
-import org.rbxslicer.project.api.IProjectSettings;
+import org.rbxslicer.project.data.EngineInfo;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelFileEntry;
+import org.rbxslicer.project.data.ModelPlacementNode;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.PlacementsData;
-import org.rbxslicer.project.data.PrintSettingsData;
+import org.rbxslicer.project.data.ProfileRef;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -50,7 +54,6 @@ class RbxProjWriterReaderTest {
 
 	// -- writer-side mocks --
 	@Mock IProject project;
-	@Mock IProjectSettings settings;
 	@Mock IProjectModel model;
 
 	// -- reader-side mocks --
@@ -68,11 +71,11 @@ class RbxProjWriterReaderTest {
 
 		// Common writer stubs
 		when(project.getProjectName()).thenReturn("TestProject");
-		when(project.getSettings()).thenReturn(settings);
 		when(project.getTopLevelModels()).thenReturn(List.of());
-		when(project.getGroupStructure()).thenReturn(Map.of());
-		when(project.getGroupTransforms()).thenReturn(Map.of());
-		stubSettings(settings);
+		when(project.getPrinterModelId()).thenReturn("RBX01");
+		when(project.getSelectedProfile()).thenReturn(null);
+		when(project.getRecommendedMaterials()).thenReturn(List.of());
+		when(project.getProfiles()).thenReturn(List.of());
 
 		// Common reader stubs
 		when(projectFactory.create()).thenReturn(loadedProject);
@@ -104,10 +107,9 @@ class RbxProjWriterReaderTest {
 
 		IProject project2 = mock(IProject.class);
 		when(project2.getProjectName()).thenReturn("UpdatedProject");
-		when(project2.getSettings()).thenReturn(settings);
 		when(project2.getTopLevelModels()).thenReturn(List.of());
-		when(project2.getGroupStructure()).thenReturn(Map.of());
-		when(project2.getGroupTransforms()).thenReturn(Map.of());
+		when(project2.getPrinterModelId()).thenReturn("RBX01");
+		when(project2.getProfiles()).thenReturn(List.of());
 
 		writer.write(project2, archive);
 
@@ -183,21 +185,32 @@ class RbxProjWriterReaderTest {
 	}
 
 	@Test
-	void write_projectJsonContainsPrintSettings() throws IOException {
+	void write_projectJsonContainsPrinterAndSelectedProfileAndRecommendedMaterials() throws IOException {
 		Path archive = tempDir.resolve("settings.rbxproj");
-		when(settings.getPrintQuality()).thenReturn("FINE");
-		when(settings.getBrimOverride()).thenReturn(4);
-		when(settings.isPrintSupportOverride()).thenReturn(true);
-		when(settings.isPrintRaft()).thenReturn(true);
+		when(project.getPrinterModelId()).thenReturn("RBX10");
+		when(project.getSelectedProfile()).thenReturn(new ProfileRef("RBX01-DM", "fine"));
+		when(project.getRecommendedMaterials()).thenReturn(List.of(org.rbxslicer.material.MaterialType.PLA));
 
 		writer.write(project, archive);
 
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
 			String json = new String(Files.readAllBytes(zip.getPath(RbxprojFile.PROJECT_JSON_ENTRY)));
-			assertThat(json).contains("FINE");
-			assertThat(json).contains("\"brimOverride\" : 4");
-			assertThat(json).contains("\"printSupportOverride\" : true");
-			assertThat(json).contains("\"printRaft\" : true");
+			assertThat(json).contains("RBX10");
+			assertThat(json).contains("RBX01-DM");
+			assertThat(json).contains("\"fine\"");
+			assertThat(json).contains("PLA");
+		}
+	}
+
+	@Test
+	void write_projectJsonVersionIsCurrent() throws IOException {
+		Path archive = tempDir.resolve("version.rbxproj");
+
+		writer.write(project, archive);
+
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			String json = new String(Files.readAllBytes(zip.getPath(RbxprojFile.PROJECT_JSON_ENTRY)));
+			assertThat(json).contains("\"version\" : " + RbxprojFile.CURRENT_VERSION);
 		}
 	}
 
@@ -233,9 +246,39 @@ class RbxProjWriterReaderTest {
 	}
 
 	@Test
+	void read_setsPrinterModelIdAndSelectedProfileAndRecommendedMaterials() throws IOException {
+		when(project.getPrinterModelId()).thenReturn("RBX10");
+		when(project.getSelectedProfile()).thenReturn(new ProfileRef("RBX01-DM", "fine"));
+		when(project.getRecommendedMaterials()).thenReturn(List.of(org.rbxslicer.material.MaterialType.PLA));
+		Path archive = archiveWithNoModels();
+
+		reader.read(archive);
+
+		verify(loadedProject).setPrinterModelId("RBX10");
+		verify(loadedProject).setSelectedProfile(new ProfileRef("RBX01-DM", "fine"));
+		verify(loadedProject).setRecommendedMaterials(List.of(org.rbxslicer.material.MaterialType.PLA));
+	}
+
+	@Test
 	void read_returnsNullForMissingFile() {
 		IProject result = reader.read(tempDir.resolve("nonexistent.rbxproj"));
 		assertThat(result).isNull();
+	}
+
+	@Test
+	void read_returnsNullForNewerUnsupportedVersion() throws IOException {
+		Path archive = archiveWithNoModels();
+		bumpProjectJsonVersion(archive, RbxprojFile.CURRENT_VERSION + 1);
+
+		assertThat(reader.read(archive)).isNull();
+	}
+
+	@Test
+	void readMetadata_returnsEmptyForNewerUnsupportedVersion() throws IOException {
+		Path archive = archiveWithNoModels();
+		bumpProjectJsonVersion(archive, RbxprojFile.CURRENT_VERSION + 1);
+
+		assertThat(reader.readMetadata(archive)).isEmpty();
 	}
 
 	// -----------------------------------------------------------------------
@@ -268,6 +311,7 @@ class RbxProjWriterReaderTest {
 			String placements = new String(Files.readAllBytes(zip.getPath(RbxprojFile.PLACEMENTS_JSON_ENTRY)));
 			assertThat(placements).contains("models/");
 			assertThat(placements).contains("part.stl");
+			assertThat(placements).contains("\"type\" : \"model\"");
 		}
 	}
 
@@ -276,7 +320,6 @@ class RbxProjWriterReaderTest {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
 		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
-		when(returnedModel.getModelName()).thenReturn("part.stl");
 
 		reader.read(archive);
 
@@ -288,7 +331,6 @@ class RbxProjWriterReaderTest {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
 		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
-		when(returnedModel.getModelName()).thenReturn("part");
 
 		reader.read(archive);
 
@@ -300,7 +342,6 @@ class RbxProjWriterReaderTest {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
 		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
-		when(returnedModel.getModelName()).thenReturn("part");
 
 		reader.read(archive);
 
@@ -312,7 +353,6 @@ class RbxProjWriterReaderTest {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
 		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
-		when(returnedModel.getModelName()).thenReturn("part");
 
 		reader.read(archive);
 
@@ -337,8 +377,8 @@ class RbxProjWriterReaderTest {
 	void write_deduplicatesIdenticalModelFiles() throws IOException {
 		Path archive = tempDir.resolve("dedup.rbxproj");
 		Path sharedFile = createStlFile("shared.stl");
-		IProjectModel model1 = modelMock(1, sharedFile);
-		IProjectModel model2 = modelMock(2, sharedFile);
+		IProjectModel model1 = modelMock(sharedFile);
+		IProjectModel model2 = modelMock(sharedFile);
 		when(project.getTopLevelModels()).thenReturn(List.of(model1, model2));
 
 		writer.write(project, archive);
@@ -356,8 +396,8 @@ class RbxProjWriterReaderTest {
 		Path archive = tempDir.resolve("distinct.rbxproj");
 		Path fileA = writeFile("a.stl", "solid a\nendsolid a");
 		Path fileB = writeFile("b.stl", "solid b\nendsolid b");
-		IProjectModel model1 = modelMock(1, fileA);
-		IProjectModel model2 = modelMock(2, fileB);
+		IProjectModel model1 = modelMock(fileA);
+		IProjectModel model2 = modelMock(fileB);
 		when(project.getTopLevelModels()).thenReturn(List.of(model1, model2));
 
 		writer.write(project, archive);
@@ -397,7 +437,7 @@ class RbxProjWriterReaderTest {
 	@Test
 	void addModel_appendsNewManifestEntryAndCopiesFile() throws IOException {
 		Path archive = archiveWithNoModels();
-		IProjectModel toAdd = modelMock(9, createStlFile("added.stl"));
+		IProjectModel toAdd = modelMock(createStlFile("added.stl"));
 
 		ModelFileEntry entry = writer.addModel(archive, toAdd);
 
@@ -416,8 +456,8 @@ class RbxProjWriterReaderTest {
 		Path first = writeFile("first.stl", "solid shared\nendsolid shared");
 		Path second = writeFile("second.stl", "solid shared\nendsolid shared");
 
-		ModelFileEntry firstEntry = writer.addModel(archive, modelMock(1, first));
-		ModelFileEntry secondEntry = writer.addModel(archive, modelMock(2, second));
+		ModelFileEntry firstEntry = writer.addModel(archive, modelMock(first));
+		ModelFileEntry secondEntry = writer.addModel(archive, modelMock(second));
 
 		assertThat(secondEntry.filePath).isEqualTo(firstEntry.filePath);
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
@@ -432,10 +472,9 @@ class RbxProjWriterReaderTest {
 	void addModel_reusesStoredEntryWhenModelAlreadyCarriesContentHash() throws IOException {
 		Path archive = archiveWithNoModels();
 		Path original = writeFile("original.stl", "solid shared\nendsolid shared");
-		ModelFileEntry stored = writer.addModel(archive, modelMock(1, original));
+		ModelFileEntry stored = writer.addModel(archive, modelMock(original));
 
 		IProjectModel reloaded = mock(IProjectModel.class);
-		when(reloaded.getModelId()).thenReturn(2);
 		when(reloaded.getRbxprojContentHash()).thenReturn(stored.contentHash);
 
 		ModelFileEntry entry = writer.addModel(archive, reloaded);
@@ -451,8 +490,8 @@ class RbxProjWriterReaderTest {
 		Path fileA = writeFile("a.stl", "solid a\nendsolid a");
 		Path fileB = writeFile("b.stl", "solid b\nendsolid b");
 
-		ModelFileEntry entryA = writer.addModel(archive, modelMock(1, fileA));
-		ModelFileEntry entryB = writer.addModel(archive, modelMock(2, fileB));
+		ModelFileEntry entryA = writer.addModel(archive, modelMock(fileA));
+		ModelFileEntry entryB = writer.addModel(archive, modelMock(fileB));
 
 		assertThat(entryA.filePath).isNotEqualTo(entryB.filePath);
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
@@ -483,7 +522,7 @@ class RbxProjWriterReaderTest {
 	@Test
 	void removeModel_deletesFileWhenNoLongerReferenced() throws IOException {
 		Path archive = archiveWithNoModels();
-		IProjectModel toAdd = modelMock(1, createStlFile("orphan.stl"));
+		IProjectModel toAdd = modelMock(createStlFile("orphan.stl"));
 		ModelFileEntry entry = writer.addModel(archive, toAdd);
 		IProjectModel toRemove = mock(IProjectModel.class);
 		when(toRemove.getRbxprojEntryPath()).thenReturn(entry.filePath);
@@ -502,8 +541,8 @@ class RbxProjWriterReaderTest {
 	@Test
 	void removeModel_preservesOtherManifestEntries() throws IOException {
 		Path archive = archiveWithNoModels();
-		ModelFileEntry keep = writer.addModel(archive, modelMock(1, createStlFile("keep.stl")));
-		ModelFileEntry drop = writer.addModel(archive, modelMock(2, createStlFile("drop.stl")));
+		ModelFileEntry keep = writer.addModel(archive, modelMock(createStlFile("keep.stl")));
+		ModelFileEntry drop = writer.addModel(archive, modelMock(createStlFile("drop.stl")));
 		IProjectModel toRemove = mock(IProjectModel.class);
 		when(toRemove.getRbxprojEntryPath()).thenReturn(drop.filePath);
 
@@ -520,9 +559,81 @@ class RbxProjWriterReaderTest {
 	void removeModel_throwsWhenModelHasNoStoredEntry() throws IOException {
 		Path archive = archiveWithNoModels();
 		IProjectModel notStored = mock(IProjectModel.class);
-		when(notStored.getModelId()).thenReturn(42);
 
 		assertThrows(IllegalArgumentException.class, () -> writer.removeModel(archive, notStored));
+	}
+
+	// -----------------------------------------------------------------------
+	// Project profiles
+	// -----------------------------------------------------------------------
+
+	@Test
+	void write_writesEachProjectProfileToProfilesDirectory() throws IOException {
+		Path archive = tempDir.resolve("profiles.rbxproj");
+		RbxPrintProfile profile = sampleProfile("P7F3A9C21D4E8B6");
+		when(project.getProfiles()).thenReturn(List.of(profile));
+
+		writer.write(project, archive);
+
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			assertThat(Files.exists(zip.getPath(RbxprojFile.profileEntry("P7F3A9C21D4E8B6")))).isTrue();
+		}
+	}
+
+	@Test
+	void read_roundTripsProjectProfiles() throws IOException {
+		Path archive = tempDir.resolve("profiles-read.rbxproj");
+		RbxPrintProfile profile = sampleProfile("P7F3A9C21D4E8B6");
+		when(project.getProfiles()).thenReturn(List.of(profile));
+		writer.write(project, archive);
+
+		reader.read(archive);
+
+		verify(loadedProject).setProfiles(List.of(profile));
+	}
+
+	@Test
+	void write_deletesProfileNoLongerInProjectOnResave() throws IOException {
+		Path archive = tempDir.resolve("profile-delete.rbxproj");
+		RbxPrintProfile profile = sampleProfile("P7F3A9C21D4E8B6");
+		when(project.getProfiles()).thenReturn(List.of(profile));
+		writer.write(project, archive);
+
+		when(project.getProfiles()).thenReturn(List.of());
+		writer.write(project, archive);
+
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			assertThat(Files.exists(zip.getPath(RbxprojFile.profileEntry("P7F3A9C21D4E8B6")))).isFalse();
+		}
+	}
+
+	@Test
+	void read_hardFailsWhenSelectedProfileHeadTypeDisagreesWithProjectProfile() throws IOException {
+		Path archive = tempDir.resolve("mismatch.rbxproj");
+		RbxPrintProfile profile = sampleProfile("P7F3A9C21D4E8B6"); // headType RBX01-SM, see sampleProfile
+		when(project.getProfiles()).thenReturn(List.of(profile));
+		when(project.getSelectedProfile()).thenReturn(new ProfileRef("RBX01-DM", "P7F3A9C21D4E8B6"));
+		writer.write(project, archive);
+
+		assertThat(reader.read(archive)).isNull();
+	}
+
+	@Test
+	void read_hardFailsWhenSelectedProfileNamesMissingProjectProfile() throws IOException {
+		Path archive = tempDir.resolve("missing-ref.rbxproj");
+		when(project.getSelectedProfile()).thenReturn(new ProfileRef("RBX01-SM", "P0000000000000"));
+		writer.write(project, archive);
+
+		assertThat(reader.read(archive)).isNull();
+	}
+
+	@Test
+	void read_acceptsUnresolvableLibraryProfileReferenceAsSoftWarning() throws IOException {
+		Path archive = tempDir.resolve("library-ref.rbxproj");
+		when(project.getSelectedProfile()).thenReturn(new ProfileRef("RBX01-SM", "fine"));
+		writer.write(project, archive);
+
+		assertThat(reader.read(archive)).isSameAs(loadedProject);
 	}
 
 	// -----------------------------------------------------------------------
@@ -533,46 +644,44 @@ class RbxProjWriterReaderTest {
 	void updateGcode_addsGcodeEntryToArchive() throws IOException {
 		Path archive = archiveWithNoModels();
 		Path gcodeFile = writeFile("out.gcode", "; layer 1\nG1 X10");
-		writer.updateGcode(archive, "RBX01", gcodeFile, gcodeSettings("RBX01"));
+		writer.updateGcode(archive, gcodeFile, gcodeSettings(), sampleProfile("draft"));
 
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
-			assertThat(Files.exists(zip.getPath(RbxprojFile.gcodeEntry("RBX01")))).isTrue();
+			assertThat(Files.exists(zip.getPath(RbxprojFile.GCODE_ENTRY))).isTrue();
 		}
 	}
 
 	@Test
 	void updateGcode_writesSettingsJson() throws IOException {
 		Path archive = archiveWithNoModels();
-		writer.updateGcode(archive, "RBX01", writeFile("out.gcode", "; g"), gcodeSettings("RBX01"));
+		writer.updateGcode(archive, writeFile("out.gcode", "; g"), gcodeSettings(), sampleProfile("draft"));
 
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
-			assertThat(Files.exists(zip.getPath(RbxprojFile.gcodeSettingsEntry("RBX01")))).isTrue();
-			String json = new String(Files.readAllBytes(zip.getPath(RbxprojFile.gcodeSettingsEntry("RBX01"))));
-			assertThat(json).contains("RBX01").contains("SINGLE_MATERIAL_HEAD");
+			assertThat(Files.exists(zip.getPath(RbxprojFile.GCODE_SETTINGS_ENTRY))).isTrue();
+			String json = new String(Files.readAllBytes(zip.getPath(RbxprojFile.GCODE_SETTINGS_ENTRY)));
+			assertThat(json).contains("RBX01").contains("RBX01-DM");
+		}
+	}
+
+	@Test
+	void updateGcode_writesResolvedProfileEntry() throws IOException {
+		Path archive = archiveWithNoModels();
+		writer.updateGcode(archive, writeFile("out.gcode", "; g"), gcodeSettings(), sampleProfile("draft"));
+
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			assertThat(Files.exists(zip.getPath(RbxprojFile.GCODE_PROFILE_ENTRY))).isTrue();
 		}
 	}
 
 	@Test
 	void updateGcode_replacesExistingGcode() throws IOException {
 		Path archive = archiveWithNoModels();
-		writer.updateGcode(archive, "RBX01", writeFile("first.gcode", "; first"), gcodeSettings("RBX01"));
-		writer.updateGcode(archive, "RBX01", writeFile("second.gcode", "; second"), gcodeSettings("RBX01"));
+		writer.updateGcode(archive, writeFile("first.gcode", "; first"), gcodeSettings(), sampleProfile("draft"));
+		writer.updateGcode(archive, writeFile("second.gcode", "; second"), gcodeSettings(), sampleProfile("draft"));
 
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
-			String content = new String(Files.readAllBytes(zip.getPath(RbxprojFile.gcodeEntry("RBX01"))));
+			String content = new String(Files.readAllBytes(zip.getPath(RbxprojFile.GCODE_ENTRY)));
 			assertThat(content).isEqualTo("; second");
-		}
-	}
-
-	@Test
-	void updateGcode_multiplePrinterTypesCoexist() throws IOException {
-		Path archive = archiveWithNoModels();
-		writer.updateGcode(archive, "RBX01", writeFile("a.gcode", "; rbx01"), gcodeSettings("RBX01"));
-		writer.updateGcode(archive, "RBX02", writeFile("b.gcode", "; rbx02"), gcodeSettings("RBX02"));
-
-		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
-			assertThat(Files.exists(zip.getPath(RbxprojFile.gcodeEntry("RBX01")))).isTrue();
-			assertThat(Files.exists(zip.getPath(RbxprojFile.gcodeEntry("RBX02")))).isTrue();
 		}
 	}
 
@@ -583,59 +692,39 @@ class RbxProjWriterReaderTest {
 	@Test
 	void readGcode_extractsCorrectContent() throws IOException {
 		Path archive = archiveWithNoModels();
-		writer.updateGcode(archive, "RBX01", writeFile("out.gcode", "; layer 1"), gcodeSettings("RBX01"));
+		writer.updateGcode(archive, writeFile("out.gcode", "; layer 1"), gcodeSettings(), sampleProfile("draft"));
 
-		Optional<Path> result = reader.readGcode(archive, "RBX01");
+		Optional<Path> result = reader.readGcode(archive);
 
 		assertThat(result).isPresent();
 		assertThat(Files.readString(result.get())).isEqualTo("; layer 1");
 	}
 
 	@Test
-	void readGcode_returnsEmptyForMissingPrinterType() throws IOException {
+	void readGcode_returnsEmptyWhenNoGcodeCached() throws IOException {
 		Path archive = archiveWithNoModels();
 
-		assertThat(reader.readGcode(archive, "RBX10")).isEmpty();
+		assertThat(reader.readGcode(archive)).isEmpty();
 	}
 
 	@Test
 	void readGcodeSettings_returnsStoredSnapshot() throws IOException {
 		Path archive = archiveWithNoModels();
-		PrintSettingsData ps = new PrintSettingsData(null, null, null, "FINE", 3, 0.4f, false, false, null, false, false);
-		writer.updateGcode(archive, "RBX01", writeFile("out.gcode", "; g"),
-				new GcodeSettingsData("RBX01", "DUAL_MATERIAL_HEAD", ps));
+		writer.updateGcode(archive, writeFile("out.gcode", "; g"), gcodeSettings(), sampleProfile("draft"));
 
-		Optional<GcodeSettingsData> result = reader.readGcodeSettings(archive, "RBX01");
+		Optional<GcodeSettingsData> result = reader.readGcodeSettings(archive);
 
 		assertThat(result).isPresent();
-		assertThat(result.get().printerTypeCode).isEqualTo("RBX01");
-		assertThat(result.get().headType).isEqualTo("DUAL_MATERIAL_HEAD");
-		assertThat(result.get().printSettings.printQuality).isEqualTo("FINE");
-		assertThat(result.get().printSettings.brimOverride).isEqualTo(3);
-		assertThat(result.get().printSettings.fillDensityOverride).isEqualTo(0.4f);
+		assertThat(result.get().printerModelId()).isEqualTo("RBX01");
+		assertThat(result.get().headTypeCode()).isEqualTo("RBX01-DM");
+		assertThat(result.get().profileId()).isEqualTo("draft");
 	}
 
 	@Test
-	void readGcodeSettings_returnsEmptyForMissingPrinterType() throws IOException {
+	void readGcodeSettings_returnsEmptyWhenNoneStored() throws IOException {
 		Path archive = archiveWithNoModels();
 
-		assertThat(reader.readGcodeSettings(archive, "RBX99")).isEmpty();
-	}
-
-	@Test
-	void listGcodeTargets_returnsAllPrinterTypeCodes() throws IOException {
-		Path archive = archiveWithNoModels();
-		writer.updateGcode(archive, "RBX01", writeFile("a.gcode", "; a"), gcodeSettings("RBX01"));
-		writer.updateGcode(archive, "RBX02", writeFile("b.gcode", "; b"), gcodeSettings("RBX02"));
-
-		assertThat(reader.listGcodeTargets(archive)).containsExactlyInAnyOrder("RBX01", "RBX02");
-	}
-
-	@Test
-	void listGcodeTargets_returnsEmptyWhenNoGcodeStored() throws IOException {
-		Path archive = archiveWithNoModels();
-
-		assertThat(reader.listGcodeTargets(archive)).isEmpty();
+		assertThat(reader.readGcodeSettings(archive)).isEmpty();
 	}
 
 	// -----------------------------------------------------------------------
@@ -643,33 +732,50 @@ class RbxProjWriterReaderTest {
 	// -----------------------------------------------------------------------
 
 	@Test
-	void write_preservesGroupStructureInPlacements() throws IOException {
+	void write_nestedGroupAppearsInPlacementsJson() throws IOException {
 		Path archive = tempDir.resolve("groups.rbxproj");
 		ModelTransformData groupTransform = new ModelTransformData(5, 0, 5, 1, 1, 1, 0, 0, 0);
-		when(project.getTopLevelModels()).thenReturn(List.of());
-		when(project.getGroupStructure()).thenReturn(Map.of(10, Set.of(1, 2)));
-		when(project.getGroupTransforms()).thenReturn(Map.of(10, groupTransform));
+		IProjectModel leaf1 = modelMock(createStlFile("leaf1.stl"));
+		IProjectModel leaf2 = modelMock(createStlFile("leaf2.stl"));
+		IProjectModel group = mock(IProjectModel.class);
+		when(group.getChildren()).thenReturn(List.of(leaf1, leaf2));
+		when(group.getLeafModels()).thenReturn(Set.of(leaf1, leaf2));
+		when(group.getTransform()).thenReturn(groupTransform);
+		when(project.getTopLevelModels()).thenReturn(List.of(group));
 
 		writer.write(project, archive);
 
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
 			String placements = new String(Files.readAllBytes(zip.getPath(RbxprojFile.PLACEMENTS_JSON_ENTRY)));
-			assertThat(placements).contains("\"10\"");
+			assertThat(placements).contains("\"type\" : \"group\"");
+			assertThat(placements).contains("leaf1.stl");
+			assertThat(placements).contains("leaf2.stl");
 		}
 	}
 
 	@Test
-	void read_recreatesGroupsWhenPresent() throws Exception {
-		Path archive = tempDir.resolve("groups.rbxproj");
-		ModelTransformData groupTransform = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0);
-		when(project.getTopLevelModels()).thenReturn(List.of());
-		when(project.getGroupStructure()).thenReturn(Map.of(10, Set.of(1, 2)));
-		when(project.getGroupTransforms()).thenReturn(Map.of(10, groupTransform));
+	void read_rebuildsNestedGroupViaFactory() throws Exception {
+		Path archive = tempDir.resolve("groups-read.rbxproj");
+		ModelTransformData groupTransform = new ModelTransformData(5, 0, 5, 1, 1, 1, 0, 0, 0);
+		IProjectModel leaf1 = modelMock(createStlFile("leaf1.stl"));
+		IProjectModel leaf2 = modelMock(createStlFile("leaf2.stl"));
+		IProjectModel group = mock(IProjectModel.class);
+		when(group.getChildren()).thenReturn(List.of(leaf1, leaf2));
+		when(group.getLeafModels()).thenReturn(Set.of(leaf1, leaf2));
+		when(group.getTransform()).thenReturn(groupTransform);
+		when(project.getTopLevelModels()).thenReturn(List.of(group));
 		writer.write(project, archive);
+
+		IProjectModel childA = mock(IProjectModel.class);
+		IProjectModel childB = mock(IProjectModel.class);
+		when(stlLoader.load(any(Path.class))).thenReturn(childA, childB);
+		IProjectModel rebuiltGroup = mock(IProjectModel.class);
+		when(projectFactory.createGroup(anyList(), any())).thenReturn(rebuiltGroup);
 
 		reader.read(archive);
 
-		verify(loadedProject).recreateGroups(any(), any());
+		verify(projectFactory).createGroup(eq(List.of(childA, childB)), any(ModelTransformData.class));
+		verify(loadedProject).addModel(rebuiltGroup);
 	}
 
 	// -----------------------------------------------------------------------
@@ -678,20 +784,20 @@ class RbxProjWriterReaderTest {
 
 	private void setupSingleModel() throws IOException {
 		Path stlPath = createStlFile("part.stl");
-		when(model.getModelId()).thenReturn(1);
 		when(model.getSourcePath()).thenReturn(stlPath);
 		when(model.getLeafModels()).thenReturn(Set.of(model));
+		when(model.getChildren()).thenReturn(List.of());
 		when(model.getModelName()).thenReturn("part");
 		when(model.getExtruder()).thenReturn(0);
 		when(model.getTransform()).thenReturn(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
 		when(project.getTopLevelModels()).thenReturn(List.of(model));
 	}
 
-	private IProjectModel modelMock(int id, Path sourcePath) {
+	private IProjectModel modelMock(Path sourcePath) {
 		IProjectModel m = mock(IProjectModel.class);
-		when(m.getModelId()).thenReturn(id);
 		when(m.getSourcePath()).thenReturn(sourcePath);
 		when(m.getLeafModels()).thenReturn(Set.of(m));
+		when(m.getChildren()).thenReturn(List.of());
 		when(m.getModelName()).thenReturn(sourcePath.getFileName().toString());
 		when(m.getExtruder()).thenReturn(0);
 		when(m.getTransform()).thenReturn(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
@@ -706,7 +812,7 @@ class RbxProjWriterReaderTest {
 
 	private Path archiveWithOneModel(String filename) throws IOException {
 		Path stlPath = createStlFile(filename);
-		IProjectModel m = modelMock(1, stlPath);
+		IProjectModel m = modelMock(stlPath);
 		when(project.getTopLevelModels()).thenReturn(List.of(m));
 		Path archive = tempDir.resolve(System.nanoTime() + ".rbxproj");
 		writer.write(project, archive);
@@ -718,7 +824,7 @@ class RbxProjWriterReaderTest {
 		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
 			PlacementsData placements = new ObjectMapper()
 					.readValue(Files.readAllBytes(zip.getPath(RbxprojFile.PLACEMENTS_JSON_ENTRY)), PlacementsData.class);
-			return placements.placements.get(0).modelFile;
+			return ((ModelPlacementNode) placements.placements.get(0)).modelFile;
 		}
 	}
 
@@ -732,22 +838,23 @@ class RbxProjWriterReaderTest {
 		return file;
 	}
 
-	private GcodeSettingsData gcodeSettings(String printerTypeCode) {
-		PrintSettingsData ps = new PrintSettingsData(null, null, null, "DRAFT", 0, 0f, false, false, null, false, false);
-		return new GcodeSettingsData(printerTypeCode, "SINGLE_MATERIAL_HEAD", ps);
+	private GcodeSettingsData gcodeSettings() {
+		return new GcodeSettingsData(RbxprojFile.GCODE_SETTINGS_VERSION, "2026-08-16T09:00:00Z",
+				"RBX01", "RBX01-DM", "draft", "sha256:test", List.of(), false,
+				new EngineInfo("5.13.0", "abc123"));
 	}
 
-	private void stubSettings(IProjectSettings s) {
-		when(s.getExtruder0FilamentID()).thenReturn("NULL");
-		when(s.getExtruder1FilamentID()).thenReturn("NULL");
-		when(s.getSettingsName()).thenReturn("Draft");
-		when(s.getPrintQuality()).thenReturn("DRAFT");
-		when(s.getBrimOverride()).thenReturn(0);
-		when(s.getFillDensityOverride()).thenReturn(0.15f);
-		when(s.isFillDensityOverridenByUser()).thenReturn(false);
-		when(s.isPrintSupportOverride()).thenReturn(false);
-		when(s.getPrintSupportTypeOverride()).thenReturn("AS_PROFILE");
-		when(s.isPrintRaft()).thenReturn(false);
-		when(s.isSpiralPrint()).thenReturn(false);
+	private RbxPrintProfile sampleProfile(String id) {
+		return new RbxPrintProfile(id, "Sample", "RBX01-SM", Map.of("layer_height", 0.2), List.of(), Map.of());
+	}
+
+	/** Rewrites {@code project.json}'s {@code version} field directly, bypassing the writer, to test the reader's version guard. */
+	private void bumpProjectJsonVersion(Path archive, int version) throws IOException {
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			Path entry = zip.getPath(RbxprojFile.PROJECT_JSON_ENTRY);
+			String json = new String(Files.readAllBytes(entry), StandardCharsets.UTF_8);
+			String rewritten = json.replaceFirst("\"version\"\\s*:\\s*\\d+", "\"version\" : " + version);
+			Files.write(entry, rewritten.getBytes(StandardCharsets.UTF_8));
+		}
 	}
 }

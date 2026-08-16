@@ -3,6 +3,7 @@ package org.rbxslicer.printprofile;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -66,5 +67,20 @@ class RbxPrintProfileJsonTest
 		Map<String, Object> map = new java.util.HashMap<>();
 		map.put(key, null);
 		return map;
+	}
+
+	@Test
+	void writeOutputStreamRoundTripsIdenticallyToWritePath() throws Exception
+	{
+		// Guards RbxPrintProfileCodec.write(RbxPrintProfile, OutputStream): the Path overload calls
+		// path.toFile(), which throws on a zipfs Path (e.g. writing into a .rbxproj archive) — the
+		// OutputStream overload is the one usable there.
+		RbxPrintProfile original = sample();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+		RbxPrintProfileCodec.write(original, out);
+		RbxPrintProfile roundTripped = RbxPrintProfileCodec.read(new ByteArrayInputStream(out.toByteArray()));
+
+		assertThat(roundTripped).isEqualTo(original);
 	}
 }

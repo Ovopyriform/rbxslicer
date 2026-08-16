@@ -121,6 +121,7 @@ public class PostProcessor
 			PrinterInfo printerInfo,
 			Map<Integer, Integer> objectToNozzleNumberMap,
 			CameraTriggerInfo cameraTriggerInfo,
+			//TODO: look at these booleands and see if they can be removed, or if they should be part of the settings record instead
 			boolean spiralPrintOverride,
 			boolean safetyFeaturesRequired,
 			IMacroSource macroSource,
