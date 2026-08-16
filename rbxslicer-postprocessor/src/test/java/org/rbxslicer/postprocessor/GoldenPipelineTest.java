@@ -112,7 +112,6 @@ class GoldenPipelineTest
 				Map.of(0, 0, 1, 1),
 				new CameraTriggerInfo(false, false, 0, 0),
 				false,
-				false,
 				fixedMacroSource,
 				sequentialIdGenerator());
 
@@ -199,6 +198,7 @@ class GoldenPipelineTest
 				manifest.get("supportInterfaceNozzle").asInt(),
 				manifest.get("infill_before_walls").asBoolean(),
 				manifest.get("support_after_model").asBoolean(),
+				manifest.path("magic_spiralize").asBoolean(false),
 				(float) manifest.get("layerHeight_mm").asDouble(),
 				manifest.get("maxClosesBeforeNozzleReselect").asInt(),
 				nozzles,

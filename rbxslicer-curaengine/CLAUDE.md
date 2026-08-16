@@ -148,6 +148,70 @@ not a defect in the bundled file. Real production use needs a caller to build a 
 via `fdmprinter_robox.def.json` — that resolved-settings pipeline is a future consumer's job, not
 this module's (see Out of scope).
 
+## Arcus protocol client (`org.rbxslicer.curaengine.arcus`)
+
+CuraEngine's socket mode (`CuraEngine connect <host>[:<port>]`) speaks Arcus — a
+protobuf-over-TCP protocol from Ultimaker's libArcus, schema in `Cura.proto`. This module talks
+it instead of the CLI's `-j`/`-o` file invocation because CuraEngine only ever reports slicing
+progress (`Progress` messages) over this protocol — never via the CLI, which just blocks until
+exit. Wire protocol traced from two local sources, not just the `.proto` file: libArcus's own
+`Socket_p.h` (frame codec, `MessageTypeStore.cpp`'s FNV-1a type-id hash) and CuraEngine's
+`ArcusCommunication.cpp`/`Application.cpp` (the registered message set, `connect()`'s handshake,
+`sliceNext()`'s response sequence) — both available locally post-build under
+`~/.conan2/p/arcus*/s/` and `~/.conan2/p/curae*/s/` (source-build packages, not just binaries).
+
+**Frame format**, all fields big-endian: `[u32 header][u32 size][u32 type][size bytes protobuf]`.
+`header` is normally `0x2BAD0100` (signature `0x2BAD`, version `1.0`); an all-zero header is a
+periodic keep-alive (skip, no size/type/data follow); `0xf0f0f0f0` requests/acknowledges a
+graceful close. `type` is FNV-1a32 of the message's fully-qualified protobuf name (e.g.
+`"cura.proto.Slice"`), **not** a registration-order index — `ArcusWireProtocol.typeId()` pins this
+against independently-computed (Python, not copied from the Java) expected values.
+
+**CuraEngine is the socket client, not the server** — it connects out to whatever `host:port`
+`connect` was given. `ArcusClient` is therefore the server side: binds a loopback port, spawns
+`CuraEngine connect 127.0.0.1:<port>`, and accepts the one incoming connection.
+
+**Connect mode has no settings-default fallback** — unlike the CLI's `-j <defs>`, which this
+module's own "Real-slice proof" note above already found doesn't fully resolve every setting
+either, `Application::connect()`'s own argument parser only recognises `-v`/`-m<threads>`; the
+`[-j <settings.def.json>]` in its usage text is stale and never wired up. Every setting the
+engine will ever look up must be explicit in `SliceRequest.globalSettings()`/each extruder's
+settings — building that fully-resolved map from a real print profile is a caller's job (e.g.
+`rbxslicer-printprofile`'s `CuraConfigEmitter`), not this package's.
+
+**Response sequence** for one slice (from `ArcusCommunication::sliceNext()`): zero or more
+`Progress`, then the engine's whole gcode output flushed as a single `GCodeLayer` (buffered
+internally, not streamed layer-by-layer — plus an optional `GCodePrefix` to prepend), then
+`PrintTimeMaterialEstimates`, then `SlicingFinished`. An empty object list makes CuraEngine skip
+computation entirely and loop waiting for the next `Slice` — no response at all, not an error.
+`Layer`/`LayerOptimized` (3D layer-preview polygon data) are registered and decoded but currently
+dropped with a debug log — no consumer needs them yet.
+
+**Testing**: `ArcusWireProtocolTest`/`ArcusMessageTypeRegistryTest` are pure unit tests.
+`ArcusConnectionTest` drives the frame codec over a real loopback `Socket` pair (simpler and more
+honest than mocking streams for something this small). `ArcusClientTest` drives `ArcusClient`
+against `FakeCuraEngineMain` — a real child JVM process, launched exactly the way a real
+CuraEngine binary would be, that speaks real Arcus frames back — proving the
+spawn/listen/accept/send/receive plumbing end to end without needing the native binary or a full
+~700-setting profile. `CuraEngineSmokeIT` (native profile) remains the complementary real-binary
+check, `help` output only, no slice.
+
+**Proto codegen**: `protobuf-maven-plugin` is bound to `process-resources`, not its default
+`generate-sources` — Cura.proto only exists once the `curaengine-clone` execution
+(`generate-resources`) has run, and Maven's lifecycle already orders `generate-sources` before
+`generate-resources`, so codegen has to run later, not earlier. It reads
+`target/curaengine-src/Cura.proto` (the same clone the native build uses) and fetches a matching
+`protoc` binary via `os-maven-plugin`'s classifier — no local protoc install needed. Generated
+Java lands in package `cura.proto` (from the `.proto` file's own `package` statement — it sets no
+`java_package`, and this module doesn't patch the cloned file to add one), which is why it's
+exported from `module-info.java` alongside this module's own packages rather than living under
+`org.rbxslicer.*`. **Implication for `-Dcuraengine.skipBuild=true`**: that flag also skips
+`curaengine-clone`, so it now requires `target/curaengine-src` to already exist (from an earlier
+real clone) for codegen to have something to compile — same pre-existing assumption the flag
+already made for `target/dist` for relocation/verify, just extended to the source tree too. A
+bare `mvn clean` wipes both; re-populate with `mvn exec:exec@curaengine-clone
+-Dcuraengine.skipBuild=false` before a `skipBuild=true` build if you've just cleaned.
+
 ## Java API (`org.rbxslicer.curaengine`)
 
 - `CuraEngineDistribution.isAvailable()` / `.resolve()` / `.manifest()` / `.resolveDefinitionsDir()`

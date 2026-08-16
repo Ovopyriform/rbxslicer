@@ -46,6 +46,7 @@
 		<maven-assembly-plugin.version>3.7.1</maven-assembly-plugin.version>
 		<maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
 		<maven-failsafe-plugin.version>3.5.5</maven-failsafe-plugin.version>
+		<protobuf-maven-plugin.version>0.6.1</protobuf-maven-plugin.version>
 	</properties>
 
 	<dependencies>
@@ -58,6 +59,12 @@
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
 			<artifactId>log4j-core</artifactId>
+		</dependency>
+
+		<!-- Arcus protocol client: protobuf-over-socket comms with CuraEngine -->
+		<dependency>
+			<groupId>com.google.protobuf</groupId>
+			<artifactId>protobuf-java</artifactId>
 		</dependency>
 
 		<!-- Test -->
@@ -186,6 +193,41 @@
 					</execution>
 
 					<!-- Debug: rerun any single phase manually, e.g. mvn exec:exec@curaengine-relocate -->
+				</executions>
+			</plugin>
+
+			<!--
+			  Generates the Arcus protocol's Java stubs from Cura.proto (the schema CuraEngine's
+			  own connect/socket mode speaks — see org.rbxslicer.curaengine.arcus). Bound to
+			  process-resources, not the plugin's default generate-sources, because Cura.proto
+			  only exists once the curaengine-clone execution above (generate-resources) has run;
+			  Maven's own lifecycle already orders generate-sources before generate-resources, so
+			  this has to run later, not earlier. Downloads a prebuilt protoc binary matching
+			  protobuf-java's version via os-maven-plugin's classifier — no local protoc install
+			  needed, consistent with this module already fetching CuraEngine itself rather than
+			  requiring it preinstalled.
+			-->
+			<plugin>
+				<groupId>org.xolstice.maven.plugins</groupId>
+				<artifactId>protobuf-maven-plugin</artifactId>
+				<version>${protobuf-maven-plugin.version}</version>
+				<configuration>
+					<protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+					<protoSourceRoot>${project.build.directory}/curaengine-src</protoSourceRoot>
+					<includes>
+						<include>Cura.proto</include>
+					</includes>
+					<outputDirectory>${project.build.directory}/generated-sources/protobuf/java</outputDirectory>
+					<clearOutputDirectory>false</clearOutputDirectory>
+				</configuration>
+				<executions>
+					<execution>
+						<id>generate-arcus-protocol</id>
+						<phase>process-resources</phase>
+						<goals>
+							<goal>compile</goal>
+						</goals>
+					</execution>
 				</executions>
 			</plugin>
 

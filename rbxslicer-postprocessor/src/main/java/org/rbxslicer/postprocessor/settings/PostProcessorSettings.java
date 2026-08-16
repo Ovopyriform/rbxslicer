@@ -5,7 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The entire slicer-profile input surface this module needs — 13 named settings plus a per-nozzle
+ * The entire slicer-profile input surface this module needs — 14 named settings plus a per-nozzle
  * {@link NozzleSettings} list — out of the legacy profile's ~80-90 keys and the settings-editor
  * UI's 221-setting schema. See {@code GCODE_POSTPROCESSING.md} §19 decision 4: this is a plain,
  * caller-constructed record, not an interface with no implementation — a future
@@ -42,6 +42,10 @@ import java.util.Optional;
  * legacy pipeline (its only enabling code is commented out); ported for contract completeness.
  * @param supportAfterModel legacy key {@code support_after_model} — same dead-gated status as
  * {@code infillBeforeWalls}.
+ * @param spiralPrint legacy key {@code spiralPrint} / Cura {@code magic_spiralize} — gates
+ * {@link org.rbxslicer.postprocessor.pass.SpiralPrintFixer}. Legacy read this from
+ * {@code PrinterSettingsOverrides} rather than the profile, a second copy of the same value that
+ * could disagree with what the slicer was actually told; here it comes from the profile only.
  * @param layerHeightMm legacy key {@code layerHeight_mm}.
  * @param maxClosesBeforeNozzleReselect legacy key {@code maxClosesBeforeNozzleReselect} — governs
  * how often a plain {@code ToolReselectNode} is forced, to make the firmware re-home/re-seat the
@@ -63,6 +67,7 @@ public record PostProcessorSettings(
 		int supportInterfaceNozzle,
 		boolean infillBeforeWalls,
 		boolean supportAfterModel,
+		boolean spiralPrint,
 		float layerHeightMm,
 		int maxClosesBeforeNozzleReselect,
 		List<NozzleSettings> nozzles,

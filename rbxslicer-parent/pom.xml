@@ -36,6 +36,7 @@
 		<assertj.version>3.27.7</assertj.version>
 		<commons-lang3.version>3.20.0</commons-lang3.version>
 		<jserialcomm.version>2.10.4</jserialcomm.version>
+		<protobuf.version>4.35.0</protobuf.version>
 		<maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
 		<maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
 		<exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
@@ -123,6 +124,14 @@
 				<groupId>com.fazecast</groupId>
 				<artifactId>jSerialComm</artifactId>
 				<version>${jserialcomm.version}</version>
+			</dependency>
+
+			<!-- rbxslicer-curaengine's Arcus protocol client (protobuf-over-socket comms with
+			     CuraEngine) -->
+			<dependency>
+				<groupId>com.google.protobuf</groupId>
+				<artifactId>protobuf-java</artifactId>
+				<version>${protobuf.version}</version>
 			</dependency>
 
 			<dependency>

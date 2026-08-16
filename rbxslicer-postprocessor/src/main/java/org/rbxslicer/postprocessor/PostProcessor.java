@@ -83,7 +83,6 @@ public class PostProcessor
 	private final HeadType headType;
 	private final String headTypeCode;
 	private final PostProcessingMode postProcessingMode;
-	private final boolean spiralPrintOverride;
 	private final boolean safetyFeaturesRequired;
 
 	private final CuraGCodeParser parser = new CuraGCodeParser();
@@ -108,6 +107,10 @@ public class PostProcessor
 	 * null-object case to special-case.
 	 * @param idGenerator source of {@link CloseLogic}'s copy-close audit-comment IDs — random in
 	 * production, deterministic in tests/golden-diffs.
+	 * @param safetyFeaturesRequired a job-scoped user preference (not a profile value — unlike
+	 * {@link PostProcessorSettings#spiralPrint()}, this has no print-profile counterpart to
+	 * shadow), passed straight through to the header/footer writers and {@link IMacroSource} for
+	 * macro-variant selection.
 	 */
 	public PostProcessor(
 			String printJobUUID,
@@ -121,8 +124,6 @@ public class PostProcessor
 			PrinterInfo printerInfo,
 			Map<Integer, Integer> objectToNozzleNumberMap,
 			CameraTriggerInfo cameraTriggerInfo,
-			//TODO: look at these booleands and see if they can be removed, or if they should be part of the settings record instead
-			boolean spiralPrintOverride,
 			boolean safetyFeaturesRequired,
 			IMacroSource macroSource,
 			Supplier<String> idGenerator)
@@ -135,7 +136,6 @@ public class PostProcessor
 		this.headType = headType;
 		this.headTypeCode = headTypeCode;
 		this.printerInfo = printerInfo;
-		this.spiralPrintOverride = spiralPrintOverride;
 		this.safetyFeaturesRequired = safetyFeaturesRequired;
 
 		this.nozzleProxies = new ArrayList<>();
@@ -250,7 +250,7 @@ public class PostProcessor
 		LayerPostProcessResult lastLayerParseResult = parseAndProcessLayer(layerBuffer, lastPostProcessResult);
 		postProcessResults.add(lastLayerParseResult);
 
-		if (spiralPrintOverride)
+		if (settings.spiralPrint())
 		{
 			spiralPrintFixer.fixSpiralPrint(postProcessResults);
 		}

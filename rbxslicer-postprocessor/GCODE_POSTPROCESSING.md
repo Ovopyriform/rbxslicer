@@ -605,8 +605,12 @@ produce visible blobbing ("shagging") on a Robox. Fix: once the first extrusion 
 is seen, a latch flips permanently and **every subsequent travel node in the whole print** is
 collected and deleted (collect-then-delete, to avoid mutating a live tree iterator).
 
-Verdict: **keep** — narrow, well-understood fix for a real Cura/Robox interaction. Gated on
-`printerOverrides.getSpiralPrintOverride()`; keep that gating.
+Verdict: **keep** — narrow, well-understood fix for a real Cura/Robox interaction. **Fix** the
+gate: legacy reads `printerOverrides.getSpiralPrintOverride()`, a value `PrinterSettingsOverrides`
+also separately writes into the profile it hands the slicer
+(`addOrOverride("spiralPrint", …)`) — two copies of the same flag that can disagree. The port
+gates on `PostProcessorSettings.spiralPrint()` (profile key `spiralPrint` / Cura
+`magic_spiralize`) instead, so there is one source of truth. See `PORTING_LEDGER.md`.
 
 ---
 
@@ -784,7 +788,9 @@ Six decisions locked with the user before implementation began:
 2. **Parser: hand-written recursive descent** (§17.1).
 3. **Geometry: small local 2D types** (§17.2). No new `dependencyManagement` entries (§17.3).
 4. **Settings input: plain immutable records**, caller-constructed — not an interface with zero
-   implementations. Exactly 13 profile values are needed (§7, §16); a future `rbxslicer-profile`
+   implementations. Exactly 14 profile values are needed (§7, §13, §16) — including `spiralPrint`
+   (Cura `magic_spiralize`), read from the profile rather than from a separate override flag, so
+   it can't disagree with what the slicer was actually told (§13); a future `rbxslicer-profile`
    module constructs the records, and this port is not blocked on it — confirmed by a dedicated
    survey: the postprocessor is the shallowest of 22+ `RoboxProfile` consumers in the legacy
    codebase (one-way read, no mapping-DSL, no cross-key derivation), versus e.g. the slicer

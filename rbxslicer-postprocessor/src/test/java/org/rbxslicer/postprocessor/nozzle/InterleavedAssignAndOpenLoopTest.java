@@ -32,7 +32,7 @@ class InterleavedAssignAndOpenLoopTest
 	void replenishCarriesForwardAcrossLayerBoundaryOnlyWhenLoopIsInterleaved()
 	{
 		PostProcessorSettings settings = new PostProcessorSettings(
-				2, 0.4f, 0, 0, 0, 0, 0, false, false, 0.2f, 5,
+				2, 0.4f, 0, 0, 0, 0, 0, false, false, false, 0.2f, 5,
 				List.of(new NozzleSettings(0.8f, 0.5f)), Optional.empty(), Optional.empty());
 		List<NozzleProxy> nozzleProxies = List.of(new NozzleProxy(new NozzleSettings(0.8f, 0.5f)));
 		ToolAssignment toolAssignment = new ToolAssignment(

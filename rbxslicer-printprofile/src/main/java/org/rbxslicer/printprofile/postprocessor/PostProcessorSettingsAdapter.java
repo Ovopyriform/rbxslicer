@@ -60,6 +60,7 @@ public final class PostProcessorSettingsAdapter
 				requireInt(settings, "support_interface_extruder_nr", profile),
 				optionalBoolean(settings, "infill_before_walls", false),
 				optionalBoolean(robox, "support_after_model", false),
+				optionalBoolean(settings, "magic_spiralize", false),
 				requireFloat(settings, "layer_height", profile),
 				requireRoboxInt(robox, "maxClosesBeforeNozzleReselect", profile),
 				nozzles,

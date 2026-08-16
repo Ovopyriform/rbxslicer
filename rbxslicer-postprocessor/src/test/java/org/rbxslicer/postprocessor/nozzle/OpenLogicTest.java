@@ -27,7 +27,7 @@ class OpenLogicTest
 	private static PostProcessorSettings settings(int maxClosesBeforeNozzleReselect)
 	{
 		return new PostProcessorSettings(
-				2, 0.4f, 0, 0, 0, 0, 0, false, false, 0.2f, maxClosesBeforeNozzleReselect,
+				2, 0.4f, 0, 0, 0, 0, 0, false, false, false, 0.2f, maxClosesBeforeNozzleReselect,
 				List.of(new NozzleSettings(0.8f, 0.5f), new NozzleSettings(0.8f, 0.5f)),
 				java.util.Optional.empty(), java.util.Optional.empty());
 	}

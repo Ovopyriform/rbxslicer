@@ -14,7 +14,7 @@ import org.rbxslicer.postprocessor.node.TravelNode;
  * extrusion node with Z set is seen, every subsequent travel node in the <em>whole print</em> is
  * deleted (collected then deleted, to avoid mutating a live tree iterator). Ported verbatim from
  * the legacy {@code spiralPrint.CuraSpiralPrintFixer}; gated on
- * {@code printerOverrides.getSpiralPrintOverride()} by the caller.
+ * {@link org.rbxslicer.postprocessor.settings.PostProcessorSettings#spiralPrint()} by the caller.
  */
 public class SpiralPrintFixer
 {

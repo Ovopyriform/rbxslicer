@@ -25,6 +25,23 @@ class PostProcessorSettingsAdapterTest
 		assertThat(settings.layerHeightMm()).isEqualTo(0.2f);
 		assertThat(settings.maxClosesBeforeNozzleReselect()).isEqualTo(10);
 		assertThat(settings.nozzles()).hasSize(2);
+		assertThat(settings.spiralPrint()).isFalse();
+	}
+
+	@Test
+	void readsSpiralPrintFromMagicSpiralizeSetting()
+	{
+		RbxPrintProfile profile = new RbxPrintProfile("base", "Base", "RBX01-SM",
+				Map.of("wall_line_count", 3, "wall_line_width", 0.35, "infill_extruder_nr", 0,
+						"wall_extruder_nr", 0, "support_extruder_nr", 0, "support_interface_extruder_nr", 0,
+						"layer_height", 0.2, "magic_spiralize", true),
+				List.of(),
+				Map.of("firstLayerNozzle", 0, "maxClosesBeforeNozzleReselect", 10,
+						"ejectionVolume", List.of(0.8), "partialBMinimum", List.of(50)));
+
+		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(profile);
+
+		assertThat(settings.spiralPrint()).isTrue();
 	}
 
 	@Test

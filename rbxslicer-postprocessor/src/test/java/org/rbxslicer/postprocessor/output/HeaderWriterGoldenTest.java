@@ -35,7 +35,7 @@ class HeaderWriterGoldenTest
 
 		// Values read directly from cura_2_colour_dice.manifest.json / the golden header itself.
 		PostProcessorSettings settings = new PostProcessorSettings(
-				2, 0.4f, 0, 0, 0, 0, 0, false, false, 0.2f, 10,
+				2, 0.4f, 0, 0, 0, 0, 0, false, false, false, 0.2f, 10,
 				List.of(new NozzleSettings(24.6f, 0.5f)),
 				Optional.of("1"), Optional.of("0.5"));
 

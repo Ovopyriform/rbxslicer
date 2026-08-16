@@ -20,7 +20,7 @@ class PostProcessorSettingsTest
 	void nozzleCountIsImplicitlyTheListSize()
 	{
 		PostProcessorSettings settings = new PostProcessorSettings(
-				2, 0.4f, 0, 0, 0, 1, 1, false, false, 0.2f, 5,
+				2, 0.4f, 0, 0, 0, 1, 1, false, false, false, 0.2f, 5,
 				List.of(new NozzleSettings(0.8f, 0.5f), new NozzleSettings(0.8f, 0.5f)),
 				Optional.of("1"), Optional.of("0.5"));
 
@@ -32,7 +32,7 @@ class PostProcessorSettingsTest
 	void rejectsEmptyNozzleList()
 	{
 		assertThatThrownBy(() -> new PostProcessorSettings(
-				1, 0.4f, 0, 0, 0, 0, 0, false, false, 0.2f, 5, List.of(),
+				1, 0.4f, 0, 0, 0, 0, 0, false, false, false, 0.2f, 5, List.of(),
 				Optional.empty(), Optional.empty()))
 				.isInstanceOf(IllegalArgumentException.class);
 	}

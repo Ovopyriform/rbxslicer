@@ -35,7 +35,7 @@ class ToolAssignmentTest
 	private static PostProcessorSettings settings(int fillNozzle, int perimeterNozzle, int supportNozzle)
 	{
 		return new PostProcessorSettings(
-				2, 0.4f, 0, fillNozzle, perimeterNozzle, supportNozzle, supportNozzle, false, false, 0.2f, 5,
+				2, 0.4f, 0, fillNozzle, perimeterNozzle, supportNozzle, supportNozzle, false, false, false, 0.2f, 5,
 				List.of(new NozzleSettings(0.8f, 0.5f), new NozzleSettings(0.8f, 0.5f)),
 				Optional.empty(), Optional.empty());
 	}
