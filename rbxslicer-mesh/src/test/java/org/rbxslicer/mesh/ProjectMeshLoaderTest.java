@@ -54,8 +54,8 @@ class ProjectMeshLoaderTest
 	@Test
 	void skipsLeavesInAnUnsupportedFormat(@TempDir Path tempDir) throws Exception
 	{
-		Path source = tempDir.resolve("part.obj");
-		Files.writeString(source, "v 0 0 0");
+		Path source = tempDir.resolve("part.step");
+		Files.writeString(source, "ISO-10303-21;");
 
 		RbxProjectFactory factory = new RbxProjectFactory();
 		IProject project = factory.create();
@@ -66,5 +66,53 @@ class ProjectMeshLoaderTest
 		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 
 		assertThat(meshes).isEmpty();
+	}
+
+	@Test
+	void skipsALeafWhoseContentIsMalformed(@TempDir Path tempDir) throws Exception
+	{
+		Path source = tempDir.resolve("part.obj");
+		Files.writeString(source, "v 0 0 0"); // vertex data but no faces — ObjMeshReader rejects this
+
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Malformed Content Test");
+		project.setPrinterModelId("RBX01");
+		project.addModel(factory.createModel(source, "part"));
+
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+
+		assertThat(meshes).isEmpty();
+	}
+
+	@Test
+	void loadsAnObjLeafViaOpenContentToo(@TempDir Path tempDir) throws Exception
+	{
+		Path stlSource = tempDir.resolve("part.stl");
+		Files.write(stlSource, StlFixtures.binary(TRIANGLE));
+		Path objSource = tempDir.resolve("part.obj");
+		Files.write(objSource, ObjFixtures.singleTriangle());
+
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Mixed Format Test");
+		project.setPrinterModelId("RBX01");
+		IProjectModel stlModel = factory.createModel(stlSource, "stl-part");
+		stlModel.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		project.addModel(stlModel);
+		IProjectModel objModel = factory.createModel(objSource, "obj-part");
+		objModel.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		project.addModel(objModel);
+
+		Path archive = tempDir.resolve("mixed.rbxproj");
+		new RbxprojWriter().write(project, archive);
+
+		IProject loaded = new RbxprojReader(factory, tempDir).read(archive);
+		assertThat(loaded.getTopLevelModels()).allSatisfy(model -> assertThat(model.getSourcePath()).isNull());
+
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(loaded);
+
+		assertThat(meshes).hasSize(2);
+		assertThat(meshes.values()).allSatisfy(mesh -> assertThat(mesh.vertices()).containsExactly(TRIANGLE));
 	}
 }

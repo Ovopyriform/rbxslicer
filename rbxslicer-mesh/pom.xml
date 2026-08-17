@@ -17,8 +17,8 @@
 	<!--
 	  Standalone build, independent of openautomaker-parent.
 	  Modular (see src/main/java/module-info.java) — Java 25.
-	  Mesh library: a binary/ASCII STL reader producing a flat interleaved triangle-soup
-	  TriangleMesh, a ModelTransformData -> TriangleMesh applier, and ProjectMeshLoader, which
+	  Mesh library: binary/ASCII STL and Wavefront OBJ readers producing a flat interleaved
+	  triangle-soup TriangleMesh, a ModelTransformData -> TriangleMesh applier, and ProjectMeshLoader, which
 	  loads geometry for an rbxslicer-project IProject's leaf models via each model's own
 	  IProjectModel#openContent() — this module never opens a .rbxproj archive itself.
 	  rbxslicer-project owns the concrete IProject/IProjectModel/IProjectFactory implementation

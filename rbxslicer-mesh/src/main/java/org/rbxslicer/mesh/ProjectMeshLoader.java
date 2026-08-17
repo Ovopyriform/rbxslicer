@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -48,7 +49,7 @@ public final class ProjectMeshLoader
 	private static Optional<TriangleMesh> loadOne(IProjectModel leaf)
 	{
 		String extension = extensionOf(leaf);
-		if (!"stl".equalsIgnoreCase(extension))
+		if (!isSupported(extension))
 		{
 			LOGGER.warn("No mesh reader for format '{}' — skipping model '{}'", extension, leaf.getModelName());
 			return Optional.empty();
@@ -56,7 +57,7 @@ public final class ProjectMeshLoader
 
 		try (InputStream in = leaf.openContent())
 		{
-			return Optional.of(StlMeshReader.read(in));
+			return Optional.of(read(extension, in));
 		}
 		catch (IOException ex)
 		{
@@ -65,7 +66,27 @@ public final class ProjectMeshLoader
 		}
 	}
 
-	/** Prefers the original source filename; falls back to the archive entry path for a loaded model. */
+	/** The formats {@link #read} dispatches over — kept adjacent so the two can't drift. */
+	private static boolean isSupported(String extension)
+	{
+		return switch (extension)
+		{
+			case "stl", "obj" -> true;
+			default -> false;
+		};
+	}
+
+	private static TriangleMesh read(String extension, InputStream in) throws IOException
+	{
+		return switch (extension)
+		{
+			case "stl" -> StlMeshReader.read(in);
+			case "obj" -> ObjMeshReader.read(in);
+			default -> throw new MeshFormatException("No mesh reader for format '" + extension + "'");
+		};
+	}
+
+	/** Prefers the original source filename; falls back to the archive entry path for a loaded model. Lowercased. */
 	private static String extensionOf(IProjectModel leaf)
 	{
 		Path source = leaf.getSourcePath();
@@ -73,6 +94,6 @@ public final class ProjectMeshLoader
 		if (name == null)
 			return "";
 		int dot = name.lastIndexOf('.');
-		return dot >= 0 ? name.substring(dot + 1) : "";
+		return dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
 	}
 }
