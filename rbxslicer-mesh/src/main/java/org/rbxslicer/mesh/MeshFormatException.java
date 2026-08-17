@@ -7,7 +7,7 @@ import java.io.IOException;
  * file's actual length, or content that is neither valid binary nor valid ASCII STL.
  *
  * <p>Extends {@link IOException} (not {@link RuntimeException}) so callers reading a mesh file
- * see one checked failure mode, matching {@link org.rbxslicer.project.api.IModelLoader#load}'s
+ * see one checked failure mode, matching {@link org.rbxslicer.project.api.IProjectModel#openContent}'s
  * own {@code throws IOException} contract.
  */
 public class MeshFormatException extends IOException

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
@@ -14,6 +16,8 @@ import org.apache.logging.log4j.Logger;
 import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.curaengine.arcus.SliceResult;
+import org.rbxslicer.mesh.ProjectMeshLoader;
+import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.postprocessor.IGCodeSink;
 import org.rbxslicer.postprocessor.PostProcessor;
 import org.rbxslicer.postprocessor.RoboxiserResult;
@@ -22,6 +26,7 @@ import org.rbxslicer.printprofile.ProfileValidator;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.RbxprojWriter;
+import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.workflow.postprocess.JobIdGenerator;
 import org.rbxslicer.workflow.postprocess.PostProcessorFactory;
@@ -130,8 +135,12 @@ public final class SliceWorkflow
 			return SliceOutcome.notStale(resolvedProfile);
 		}
 
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(job.project());
+		List<IProjectModel> orderedLeaves = CuraSettingsAssembler.leafModelsInGcodeOrder(job.project(), meshes);
+
 		String curaVersion = engineManifest != null ? engineManifest.version() : "unknown";
-		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(job.project(), resolvedProfile, job.printContext(), curaVersion);
+		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(
+				job.project(), meshes, resolvedProfile, job.printContext(), curaVersion);
 		if (sliceRequest.meshes().isEmpty())
 			return SliceOutcome.failed(SlicePhase.PREPARE, "Project has no printable geometry");
 
@@ -153,8 +162,8 @@ public final class SliceWorkflow
 
 		// ---- POSTPROCESS ----
 		String printJobUUID = JobIdGenerator.generate();
-		PostProcessor postProcessor = postProcessorFactory.create(
-				resolvedProfile, job.printContext(), job.project(), printJobUUID, PostProcessorFactory.NO_CAMERA_TRIGGER);
+		PostProcessor postProcessor = postProcessorFactory.create(resolvedProfile, job.printContext(), job.project(),
+				orderedLeaves, printJobUUID, PostProcessorFactory.NO_CAMERA_TRIGGER);
 
 		Files.createDirectories(job.workDir());
 		Path postProcessedGcode = job.workDir().resolve(printJobUUID + "_robox.gcode");

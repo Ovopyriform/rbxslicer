@@ -6,7 +6,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,13 +14,12 @@ import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
-import org.rbxslicer.mesh.project.MeshProjectFactory;
-import org.rbxslicer.mesh.project.StlModelLoader;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
@@ -66,7 +64,7 @@ class SliceWorkflowIT
 		assertThat(outcome.status()).as(outcome.message()).isEqualTo(SliceStatus.SUCCEEDED);
 		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
 
-		RbxprojReader reader = new RbxprojReader(new MeshProjectFactory(), List.of(new StlModelLoader()), tempDir);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
 		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
 		String gcode = Files.readString(extractedGcode);
 
@@ -79,13 +77,13 @@ class SliceWorkflowIT
 		Path stlPath = tempDir.resolve("cube.stl");
 		Files.write(stlPath, binaryStlCube(20f));
 
-		MeshProjectFactory factory = new MeshProjectFactory();
+		RbxProjectFactory factory = new RbxProjectFactory();
 		IProject project = factory.create();
 		project.setProjectName("IT Cube");
 		project.setPrinterModelId("RBX01");
 		project.setSelectedProfile(new ProfileRef("RBX01-SM", "draft"));
 
-		IProjectModel model = new StlModelLoader().load(stlPath);
+		IProjectModel model = factory.createModel(stlPath, "cube");
 		model.setExtruder(0);
 		model.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
 		project.addModel(model);

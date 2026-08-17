@@ -15,6 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.project.RbxProjectFactory;
+import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
@@ -27,11 +29,10 @@ import org.rbxslicer.project.data.ProjectMetadata;
  * Opening a project always happens in the context of a specific printer. Projects can't float
  * free."
  *
- * <p>Built entirely against {@link IProjectFactory}/{@link IProjectReader} — no implementation of
- * either exists yet anywhere in rbxslicer (see {@code rbxslicer-project}'s {@code CLAUDE.md}), so
- * {@link #createProject}/{@link #openProject} become usable once a caller wires in real ones.
- * {@link #registerExistingProject} works today regardless, since it only needs
- * {@link IProjectReader#readMetadata}.
+ * <p>Built entirely against {@link IProjectFactory}/{@link IProjectReader} — a caller wires in
+ * {@link RbxProjectFactory}/{@link RbxprojReader} (this module's own concrete implementations) to
+ * make {@link #createProject}/{@link #openProject} usable. {@link #registerExistingProject} works
+ * regardless, since it only needs {@link IProjectReader#readMetadata}.
  *
  * <p>Not thread-safe — call from a single thread (e.g. the FX Application Thread), same
  * expectation {@link org.rbxslicer.project.RbxprojReader} already documents for its own I/O.

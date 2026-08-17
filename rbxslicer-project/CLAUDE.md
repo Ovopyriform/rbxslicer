@@ -40,19 +40,28 @@ settings vocabulary) is gone, replaced by real `RbxPrintProfile` documents in `p
 cached slice, not one per printer type; and `gcode/settings.json` records enough (a geometry hash,
 plus printer/head/profile/material identity) to make staleness actually detectable, which the v1
 shape claimed to support but couldn't (no `equals()` anywhere in the chain). No `.rbxproj` file
-has ever existed at version 1 — no `IProjectFactory`/`IModelLoader` implementation has ever
-existed anywhere in rbxslicer, so nothing could have written one — so this was a clean redesign,
-not a migration.
+has ever existed at version 1 — no `IProjectFactory` implementation had been written yet, so
+nothing could have written one — so this was a clean redesign, not a migration.
+
+This module owns the concrete `IProject`/`IProjectModel`/`IProjectFactory` implementation —
+`RbxProject`/`RbxProjectModel`/`RbxProjectFactory` (package `org.rbxslicer.project`, alongside
+`RbxprojReader`/`RbxprojWriter`). `RbxprojReader` rebuilds every placement's model node directly
+via `IProjectFactory.createModel` — no format-specific parsing, no `IModelLoader` seam (removed;
+see below). A `RbxProjectModel` rebuilt from an archive carries `sourcePath == null`; a consumer
+that needs the model's actual bytes (e.g. `rbxslicer-mesh`'s geometry parser) calls
+`IProjectModel#openContent()`, which resolves against the owning project's `.rbxproj` — this
+module is the only place that ever opens the archive's ZIP filesystem.
 
 Two things were deliberately dropped in the original port and remain dropped:
 
 - **Mesh importers were not ported.** `StlImporter`/`ObjImporter`/`SvgImporter`/`RawMeshData`/
   `MeshImporter` stay behind in `openautomaker-project` — rbxslicer handles model display
-  differently (see `rbxslicer-model`'s opaque-bytes `.rbxmlib` library). `IModelLoader` (the
-  interface `RbxprojReader` uses to turn an archived model file into an `IProjectModel`) *is*
-  ported — it's the seam, not an importer — but **no implementation of it exists in this
-  module or anywhere in rbxslicer yet**. `RbxprojReader.read()` is fully functional but will
-  skip every model placement (logging a warning) until a consumer registers a loader.
+  differently (see `rbxslicer-model`'s opaque-bytes `.rbxmlib` library, and `rbxslicer-mesh`'s
+  `ProjectMeshLoader`, which parses geometry against this module's `IProjectModel#openContent()`
+  rather than reading the archive itself). The original port's `IModelLoader` seam (a
+  per-model-format loader `RbxprojReader` would delegate to) has since been **removed outright** —
+  `RbxprojReader` no longer needs a per-format seam at all, since it never parses model content,
+  only rebuilds nodes and records where their bytes live.
 - **No DI framework.** The source module's `RbxprojReader`/`RbxprojWriter` carry
   `@Inject`/`@Singleton` (Guice). No `rbxslicer-*` module uses Guice or `jakarta.inject` —
   they use plain constructor injection, wired up manually by whatever assembles them. Stripped
@@ -105,9 +114,9 @@ this module was created.
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.project` | `RbxprojFile` (format constants, `profileEntry(id)`, `requireSupportedVersion(int)`), `RbxprojReader` (also implements `readMetadata` — a `project.json`-only peek that needs neither `IProjectFactory` nor `IModelLoader`), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware; an overloaded constructor takes a `PrintProfileLibraryManager` to validate project profiles on `write`, see `RBXPROJ_FORMAT.md`), `GeometryHasher` (folds the placement tree + model content hashes into a gcode-staleness digest), `ProjectProfileCatalog` (unified bundled/user/project profile selection list, and end-to-end `selectedProfile` resolution) |
+| `org.rbxslicer.project` | `RbxprojFile` (format constants, `profileEntry(id)`, `requireSupportedVersion(int)`), `RbxprojReader` (also implements `readMetadata` — a `project.json`-only peek that needs neither `IProjectFactory` nor an archive-content read), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware; an overloaded constructor takes a `PrintProfileLibraryManager` to validate project profiles on `write`, see `RBXPROJ_FORMAT.md`), `GeometryHasher` (folds the placement tree + model content hashes into a gcode-staleness digest), `ProjectProfileCatalog` (unified bundled/user/project profile selection list, and end-to-end `selectedProfile` resolution), `RbxProject`/`RbxProjectModel`/`RbxProjectFactory` (the concrete `IProject`/`IProjectModel`/`IProjectFactory` implementation — see above) |
 | `org.rbxslicer.project.data` | Jackson data classes serialized into the archive: `ProjectMetadata`, `ProfileRef`, `PlacementsData`, `PlacementNode` (sealed — `ModelPlacementNode`/`GroupPlacementNode`), `ModelTransformData`, `ModelsManifest`, `ModelFileEntry`, `GcodeSettingsData` (a record — `equals`/`hashCode`/`isStaleAgainst` for staleness comparison), `GcodeMaterialRecord`, `EngineInfo` |
-| `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectFactory`, `IProjectReader`, `IModelLoader` — interfaces that decouple the reader/writer from any concrete scene/project representation. No implementations exist yet; a future rbxslicer consumer (probably in `rbxslicer-ui` or a new scene-graph module) implements them. `IProjectSettings` was removed — settings are plain data with no alternative representation to abstract over, so its fields moved directly onto `IProject`. |
+| `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectFactory`, `IProjectReader` — interfaces that decouple the reader/writer from any concrete scene/project representation; `RbxProject`/`RbxProjectModel`/`RbxProjectFactory` (in `org.rbxslicer.project`, above) is this module's own implementation. `IProjectModel` also carries `openContent()` — the sanctioned way a consumer reaches a leaf's bytes without touching the archive. `IModelLoader` was removed (see "What This Is" above). `IProjectSettings` was removed — settings are plain data with no alternative representation to abstract over, so its fields moved directly onto `IProject`. |
 | `org.rbxslicer.project.manager` | `ProjectManager` — scopes projects to a `RegisteredPrinter` (create/open/save/close, plus `registerExistingProject` for metadata-only listing without a model-loading pipeline). `ProjectSummary` (lightweight listing entry), `ProjectRegistryStore` / `PreferencesProjectRegistryStore` / `PersistedProjectRef` persist the per-printer project registry across restarts — same `Preferences`-backed, index-chunked pattern as `rbxslicer-printer`'s `RegisteredPrinterStore`. Built entirely against `IProjectFactory`/`IProjectReader`, so it compiles and is logically complete today even though nothing implements those two interfaces yet; `createProject`/`openProject` become usable once a real implementation is wired in by the caller. |
 
 ## The `.rbxproj` Format
@@ -132,6 +141,12 @@ JUnit 5 + Mockito + AssertJ:
   `PrintProfileLibraryManager(null)` (bundled defaults only): rejects a project profile missing a
   required key, accepts a valid one, and confirms validation is skipped both when the writer has
   no library and when a profile names an unknown head type.
+- `RbxProjectRoundTripTest` — the first `.rbxproj` write/read round trip against this module's own
+  concrete implementation (no mocks): models, a nested group, content-hash dedup, and a loaded
+  leaf's `openContent()` resolving against the archive (its `sourcePath` is always `null`).
+- `RbxProjectModelContentTest` — `openContent()`'s three resolution paths: a still-accessible
+  source file, an archive entry on a model loaded via a real project round trip, and the
+  `IOException` when neither is reachable.
 - `GeometryHasherTest` — a pinned fixture hash (regenerate only on a deliberate canonicalisation
   change — see the test's own comment), stability across sibling reordering (root level and within
   a group), and sensitivity to transform/extruder/content-hash/headType changes while ignoring

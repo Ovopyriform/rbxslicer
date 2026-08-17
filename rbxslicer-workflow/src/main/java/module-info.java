@@ -36,7 +36,7 @@ module org.rbxslicer.workflow
 	// exposed on this module's own public API, so not transitive.
 	requires org.rbxslicer.macro;
 
-	// TriangleMesh/MeshTransform/MeshAccess are used only internally while assembling a
+	// TriangleMesh/MeshTransform/ProjectMeshLoader are used only internally while assembling a
 	// SliceRequest's meshes — not exposed on this module's own public API, so not transitive.
 	requires org.rbxslicer.mesh;
 

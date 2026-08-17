@@ -65,6 +65,16 @@ class StlMeshReaderTest
 	}
 
 	@Test
+	void readsFromAStreamTooViaTheBinaryPath() throws Exception
+	{
+		var in = new java.io.ByteArrayInputStream(StlFixtures.binary(TRIANGLE));
+
+		TriangleMesh mesh = StlMeshReader.read(in);
+
+		assertThat(mesh.vertices()).containsExactly(TRIANGLE);
+	}
+
+	@Test
 	void computesBoundsOverAllVertices() throws Exception
 	{
 		float[] second = { -1, -2, -3, 4, 5, 6, 0, 0, 0 };

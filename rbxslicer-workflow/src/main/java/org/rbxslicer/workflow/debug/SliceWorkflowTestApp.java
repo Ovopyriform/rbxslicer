@@ -22,13 +22,12 @@ import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
-import org.rbxslicer.mesh.project.MeshProjectFactory;
-import org.rbxslicer.mesh.project.StlModelLoader;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.workflow.ArcusSliceEngine;
@@ -126,7 +125,7 @@ public final class SliceWorkflowTestApp
 		try
 		{
 			append(log, "Opening " + rbxprojPath + " ...");
-			RbxprojReader reader = new RbxprojReader(new MeshProjectFactory(), List.of(new StlModelLoader()), rbxprojPath.getParent());
+			RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), rbxprojPath.getParent());
 			IProject project = reader.read(rbxprojPath);
 			if (project == null)
 			{

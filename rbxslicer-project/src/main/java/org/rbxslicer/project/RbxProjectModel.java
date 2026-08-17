@@ -1,0 +1,193 @@
+package org.rbxslicer.project;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
+
+/**
+ * The one {@link IProjectModel} implementation this module offers — serves as both a leaf model
+ * ({@link #getChildren()} empty) and a group (carries children, no content of its own), matching
+ * the interface's own "empty children = leaf" contract. Constructed by
+ * {@link RbxProjectFactory#createModel} / {@link RbxProjectFactory#createGroup}.
+ *
+ * <p>Deliberately geometry-free — see {@link IProjectModel}'s javadoc. A consumer that needs a
+ * leaf's actual file bytes (e.g. a mesh parser) calls {@link #openContent()}.
+ */
+public final class RbxProjectModel implements IProjectModel
+{
+	private static final ModelTransformData IDENTITY = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0);
+
+	private final Path sourcePath;
+	private final List<IProjectModel> children;
+
+	private RbxProject owner;
+	private String rbxprojEntryPath;
+	private String rbxprojContentHash;
+	private String modelName;
+	private int extruder;
+	private ModelTransformData transform = IDENTITY;
+
+	/**
+	 * A leaf model — {@code sourcePath} may be {@code null} when this node is being rebuilt from a
+	 * {@code .rbxproj} archive ({@link #setRbxprojEntryPath} follows immediately), but is never
+	 * {@code null} for a freshly imported model.
+	 */
+	public RbxProjectModel(Path sourcePath, String modelName)
+	{
+		this.sourcePath = sourcePath;
+		this.children = List.of();
+		this.modelName = modelName;
+	}
+
+	/** A group node — {@link #getSourcePath()} is always {@code null}, {@link #openContent()} always fails. */
+	static RbxProjectModel group(List<IProjectModel> children, ModelTransformData transform)
+	{
+		return new RbxProjectModel(children, transform);
+	}
+
+	private RbxProjectModel(List<IProjectModel> children, ModelTransformData transform)
+	{
+		this.sourcePath = null;
+		this.children = new ArrayList<>(children);
+		this.modelName = "Group";
+		this.transform = transform != null ? transform : IDENTITY;
+	}
+
+	/** Set by {@link RbxProject#addModel} when this node (or an ancestor group) is attached. */
+	void setOwner(RbxProject owner)
+	{
+		this.owner = owner;
+	}
+
+	@Override
+	public Path getSourcePath()
+	{
+		return sourcePath;
+	}
+
+	@Override
+	public String getRbxprojEntryPath()
+	{
+		return rbxprojEntryPath;
+	}
+
+	@Override
+	public void setRbxprojEntryPath(String entryPath)
+	{
+		this.rbxprojEntryPath = entryPath;
+	}
+
+	@Override
+	public String getRbxprojContentHash()
+	{
+		return rbxprojContentHash;
+	}
+
+	@Override
+	public void setRbxprojContentHash(String hash)
+	{
+		this.rbxprojContentHash = hash;
+	}
+
+	@Override
+	public String getModelName()
+	{
+		return modelName;
+	}
+
+	@Override
+	public void setModelName(String name)
+	{
+		this.modelName = name;
+	}
+
+	@Override
+	public int getExtruder()
+	{
+		return extruder;
+	}
+
+	@Override
+	public void setExtruder(int extruder)
+	{
+		this.extruder = extruder;
+	}
+
+	@Override
+	public List<IProjectModel> getChildren()
+	{
+		return children;
+	}
+
+	@Override
+	public Set<IProjectModel> getLeafModels()
+	{
+		if (children.isEmpty())
+			return Set.of(this);
+
+		Set<IProjectModel> leaves = new LinkedHashSet<>();
+		for (IProjectModel child : children)
+			leaves.addAll(child.getLeafModels());
+		return leaves;
+	}
+
+	@Override
+	public ModelTransformData getTransform()
+	{
+		return transform;
+	}
+
+	@Override
+	public void applyTransform(ModelTransformData transform)
+	{
+		this.transform = transform != null ? transform : IDENTITY;
+	}
+
+	/**
+	 * Opens this leaf's raw file content — from {@link #getSourcePath()} if it still exists on the
+	 * base filesystem, otherwise from the owning {@code .rbxproj} archive at
+	 * {@link #getRbxprojEntryPath()}. The returned stream is independent of the archive's own
+	 * (short-lived) ZIP {@link FileSystem} — content is read eagerly and buffered in memory.
+	 *
+	 * @throws IOException if this is a group, or neither route can reach content
+	 */
+	@Override
+	public InputStream openContent() throws IOException
+	{
+		if (sourcePath != null && Files.exists(sourcePath))
+			return Files.newInputStream(sourcePath);
+
+		Path projectPath = owner != null ? owner.getProjectPath() : null;
+		if (projectPath != null && rbxprojEntryPath != null)
+		{
+			try (FileSystem zip = FileSystems.newFileSystem(projectPath))
+			{
+				byte[] bytes = Files.readAllBytes(zip.getPath(rbxprojEntryPath));
+				return new ByteArrayInputStream(bytes);
+			}
+		}
+
+		throw new IOException("Model '" + modelName + "' has no readable content");
+	}
+
+	@Override
+	public String toString()
+	{
+		return "RbxProjectModel{"
+				+ "modelName='" + modelName + '\''
+				+ ", leaf=" + children.isEmpty()
+				+ ", extruder=" + extruder
+				+ '}';
+	}
+}

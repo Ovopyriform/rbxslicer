@@ -11,7 +11,6 @@ import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.TriangleMesh;
-import org.rbxslicer.mesh.project.MeshAccess;
 import org.rbxslicer.printhead.Nozzle;
 import org.rbxslicer.printprofile.CuraSettingDefinition;
 import org.rbxslicer.printprofile.CuraSettingSchema;
@@ -52,16 +51,17 @@ public final class CuraSettingsAssembler
 	}
 
 	/**
-	 * @param project supplies the mesh geometry — every leaf model under {@link IProject#getTopLevelModels()}
-	 *        that resolves to a {@link TriangleMesh} (via {@link MeshAccess#meshOf}) becomes one
-	 *        {@link ArcusMesh}, transformed into bed placement by its own (and its ancestors')
-	 *        {@code ModelTransformData} via {@link MeshTransform}
+	 * @param project supplies the placement tree — every leaf model under {@link IProject#getTopLevelModels()}
+	 *        present in {@code meshes} becomes one {@link ArcusMesh}, transformed into bed
+	 *        placement by its own (and its ancestors') {@code ModelTransformData} via
+	 *        {@link MeshTransform}
+	 * @param meshes geometry for {@code project}'s leaf models — see {@code ProjectMeshLoader.loadAll}
 	 * @param resolvedProfile the fully resolved (base + delta) profile — see {@code ProfileResolver}
 	 * @param printContext hardware inputs — printer, head, per-extruder materials
 	 * @param curaVersion informational only — see {@link SliceRequest#curaVersion()}
 	 */
-	public static SliceRequest assemble(IProject project, RbxPrintProfile resolvedProfile, PrintContext printContext,
-			String curaVersion)
+	public static SliceRequest assemble(IProject project, Map<IProjectModel, TriangleMesh> meshes,
+			RbxPrintProfile resolvedProfile, PrintContext printContext, String curaVersion)
 	{
 		int nozzleCount = printContext.head().getNozzles().size();
 		CuraConfig config = CuraConfigEmitter.emit(resolvedProfile);
@@ -73,7 +73,7 @@ public final class CuraSettingsAssembler
 		RbxMaterial[] materials = printContext.materialsByExtruder().toArray(new RbxMaterial[0]);
 		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);
 		MaterialSettingsOverlay.applyAbsRaftHack(global, resolvedProfile.getId(), materials);
-		forceSingleExtruderIfUnambiguous(global, project);
+		forceSingleExtruderIfUnambiguous(global, project, meshes);
 
 		List<ArcusExtruderSettings> extruders = new ArrayList<>(nozzleCount);
 		for (int i = 0; i < nozzleCount; i++)
@@ -87,9 +87,9 @@ public final class CuraSettingsAssembler
 			extruders.add(new ArcusExtruderSettings(i, formatAll(perExtruder)));
 		}
 
-		List<ArcusMesh> meshes = collectMeshes(project);
+		List<ArcusMesh> arcusMeshes = collectMeshes(project, meshes);
 
-		return new SliceRequest(meshes, formatAll(global), extruders, curaVersion);
+		return new SliceRequest(arcusMeshes, formatAll(global), extruders, curaVersion);
 	}
 
 	/**
@@ -100,12 +100,12 @@ public final class CuraSettingsAssembler
 	 * number {@code CuraGCodeParser} assigns it — see that class's javadoc for why this is an
 	 * inference, not a value CuraEngine reports explicitly anywhere in the Arcus protocol.
 	 */
-	public static List<IProjectModel> leafModelsInGcodeOrder(IProject project)
+	public static List<IProjectModel> leafModelsInGcodeOrder(IProject project, Map<IProjectModel, TriangleMesh> meshes)
 	{
 		List<IProjectModel> leaves = new ArrayList<>();
 		for (IProjectModel root : project.getTopLevelModels())
 			collectLeaves(root, leaves);
-		leaves.removeIf(leaf -> MeshAccess.meshOf(leaf).isEmpty());
+		leaves.removeIf(leaf -> !meshes.containsKey(leaf));
 		return leaves;
 	}
 
@@ -132,9 +132,10 @@ public final class CuraSettingsAssembler
 	 * {@code CuraGCodeParser}'s own bounds check. Left alone (not forced) whenever more than one
 	 * extruder is actually in use, since there is no single correct value to force in that case.
 	 */
-	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, IProject project)
+	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, IProject project,
+			Map<IProjectModel, TriangleMesh> meshes)
 	{
-		List<IProjectModel> leaves = leafModelsInGcodeOrder(project);
+		List<IProjectModel> leaves = leafModelsInGcodeOrder(project, meshes);
 		java.util.Set<Integer> extrudersInUse = new java.util.LinkedHashSet<>();
 		for (IProjectModel leaf : leaves)
 			extrudersInUse.add(leaf.getExtruder());
@@ -179,16 +180,16 @@ public final class CuraSettingsAssembler
 	 * first — matching {@link MeshTransform#apply}'s "already-transformed vertex" composition
 	 * style used for a single node's own turn/lean/twist.
 	 */
-	private static List<ArcusMesh> collectMeshes(IProject project)
+	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes)
 	{
-		List<ArcusMesh> meshes = new ArrayList<>();
+		List<ArcusMesh> out = new ArrayList<>();
 		for (IProjectModel root : project.getTopLevelModels())
-			collectMeshes(root, List.of(), meshes);
-		return meshes;
+			collectMeshes(root, meshes, List.of(), out);
+		return out;
 	}
 
-	private static void collectMeshes(IProjectModel node, List<ModelTransformData> ancestorsInnerToOuter,
-			List<ArcusMesh> out)
+	private static void collectMeshes(IProjectModel node, Map<IProjectModel, TriangleMesh> meshes,
+			List<ModelTransformData> ancestorsInnerToOuter, List<ArcusMesh> out)
 	{
 		if (!node.getChildren().isEmpty())
 		{
@@ -196,20 +197,21 @@ public final class CuraSettingsAssembler
 			withThisGroup.add(node.getTransform());
 			withThisGroup.addAll(ancestorsInnerToOuter);
 			for (IProjectModel child : node.getChildren())
-				collectMeshes(child, withThisGroup, out);
+				collectMeshes(child, meshes, withThisGroup, out);
 			return;
 		}
 
-		MeshAccess.meshOf(node).ifPresent(mesh ->
-		{
-			TriangleMesh placed = MeshTransform.apply(mesh, node.getTransform());
-			for (ModelTransformData ancestorTransform : ancestorsInnerToOuter)
-				placed = MeshTransform.apply(placed, ancestorTransform);
+		TriangleMesh mesh = meshes.get(node);
+		if (mesh == null)
+			return;
 
-			Map<String, String> meshSettings = Map.of("extruder_nr", Integer.toString(node.getExtruder()));
-			out.add(new ArcusMesh(node.getModelName() != null ? node.getModelName() : "model-" + out.size(),
-					toEngineFrame(placed.vertices()), meshSettings));
-		});
+		TriangleMesh placed = MeshTransform.apply(mesh, node.getTransform());
+		for (ModelTransformData ancestorTransform : ancestorsInnerToOuter)
+			placed = MeshTransform.apply(placed, ancestorTransform);
+
+		Map<String, String> meshSettings = Map.of("extruder_nr", Integer.toString(node.getExtruder()));
+		out.add(new ArcusMesh(node.getModelName() != null ? node.getModelName() : "model-" + out.size(),
+				toEngineFrame(placed.vertices()), meshSettings));
 	}
 
 	/**

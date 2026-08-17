@@ -18,7 +18,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.printprofile.RbxPrintProfileCodec;
-import org.rbxslicer.project.api.IModelLoader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
@@ -45,16 +44,13 @@ public class RbxprojReader implements IProjectReader {
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	private final IProjectFactory projectFactory;
-	private final List<IModelLoader> modelLoaders;
 	private final Path tempDirectory;
 	private final ObjectMapper mapper;
 
 	public RbxprojReader(
 			IProjectFactory projectFactory,
-			List<IModelLoader> modelLoaders,
 			Path tempDirectory) {
 		this.projectFactory = projectFactory;
-		this.modelLoaders = modelLoaders;
 		this.tempDirectory = tempDirectory;
 		this.mapper = new ObjectMapper();
 	}
@@ -105,7 +101,7 @@ public class RbxprojReader implements IProjectReader {
 
 	/**
 	 * Read only {@code project.json} from a {@code .rbxproj} archive — no model placements are
-	 * loaded, so this works without an {@link IProjectFactory} or any {@link IModelLoader}.
+	 * loaded, so this works without an {@link IProjectFactory}.
 	 * Intended for listing/registering known projects without paying for a full load.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
@@ -288,29 +284,13 @@ public class RbxprojReader implements IProjectReader {
 			}
 		}
 
-		String ext = extension(originalName).toLowerCase();
-		IModelLoader loader = modelLoaders.stream()
-				.filter(l -> l.supports(ext))
-				.findFirst()
-				.orElse(null);
-
-		if (loader == null) {
-			LOGGER.warn("No loader registered for format: {}", originalName);
-			return null;
-		}
-
-		IProjectModel model = loader.load(entry);
-		if (model != null) {
-			model.setRbxprojEntryPath(placement.modelFile);
-			if (manifestEntry != null) {
-				model.setRbxprojContentHash(manifestEntry.contentHash);
-			}
+		// sourcePath is null — content is read back later via openContent(), against this
+		// archive's rbxprojEntryPath, not a path on the base filesystem.
+		IProjectModel model = projectFactory.createModel(null, originalName);
+		model.setRbxprojEntryPath(placement.modelFile);
+		if (manifestEntry != null) {
+			model.setRbxprojContentHash(manifestEntry.contentHash);
 		}
 		return model;
-	}
-
-	private static String extension(String filename) {
-		int dot = filename.lastIndexOf('.');
-		return dot >= 0 ? filename.substring(dot + 1) : "";
 	}
 }

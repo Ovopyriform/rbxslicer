@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -30,7 +32,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.rbxslicer.printprofile.RbxPrintProfile;
-import org.rbxslicer.project.api.IModelLoader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
@@ -58,7 +59,6 @@ class RbxProjWriterReaderTest {
 
 	// -- reader-side mocks --
 	@Mock IProjectFactory projectFactory;
-	@Mock IModelLoader stlLoader;
 	@Mock IProject loadedProject;
 
 	private RbxprojWriter writer;
@@ -67,7 +67,7 @@ class RbxProjWriterReaderTest {
 	@BeforeEach
 	void setUp() {
 		writer = new RbxprojWriter();
-		reader = new RbxprojReader(projectFactory, List.of(stlLoader), tempDir);
+		reader = new RbxprojReader(projectFactory, tempDir);
 
 		// Common writer stubs
 		when(project.getProjectName()).thenReturn("TestProject");
@@ -79,7 +79,6 @@ class RbxProjWriterReaderTest {
 
 		// Common reader stubs
 		when(projectFactory.create()).thenReturn(loadedProject);
-		when(stlLoader.supports("stl")).thenReturn(true);
 	}
 
 	// -----------------------------------------------------------------------
@@ -316,21 +315,21 @@ class RbxProjWriterReaderTest {
 	}
 
 	@Test
-	void read_callsLoaderWithExtractedFile() throws IOException {
+	void read_createsModelViaFactoryWithOriginalName() throws IOException {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
-		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
+		when(projectFactory.createModel(isNull(), eq("part.stl"))).thenReturn(returnedModel);
 
 		reader.read(archive);
 
-		verify(stlLoader).load(any(Path.class));
+		verify(projectFactory).createModel(null, "part.stl");
 	}
 
 	@Test
 	void read_appliesTransformToLoadedModel() throws IOException {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
-		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
+		when(projectFactory.createModel(isNull(), eq("part.stl"))).thenReturn(returnedModel);
 
 		reader.read(archive);
 
@@ -341,7 +340,7 @@ class RbxProjWriterReaderTest {
 	void read_setsExtruderOnLoadedModel() throws IOException {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
-		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
+		when(projectFactory.createModel(isNull(), eq("part.stl"))).thenReturn(returnedModel);
 
 		reader.read(archive);
 
@@ -352,21 +351,11 @@ class RbxProjWriterReaderTest {
 	void read_addsLoadedModelToProject() throws IOException {
 		Path archive = archiveWithOneModel("part.stl");
 		IProjectModel returnedModel = mock(IProjectModel.class);
-		when(stlLoader.load(any(Path.class))).thenReturn(returnedModel);
+		when(projectFactory.createModel(isNull(), eq("part.stl"))).thenReturn(returnedModel);
 
 		reader.read(archive);
 
 		verify(loadedProject).addModel(returnedModel);
-	}
-
-	@Test
-	void read_skipsModelWhenNoLoaderForExtension() throws IOException {
-		Path archive = archiveWithOneModel("part.stl");
-		when(stlLoader.supports("stl")).thenReturn(false);
-
-		reader.read(archive);
-
-		verify(loadedProject, never()).addModel(any());
 	}
 
 	// -----------------------------------------------------------------------
@@ -768,7 +757,7 @@ class RbxProjWriterReaderTest {
 
 		IProjectModel childA = mock(IProjectModel.class);
 		IProjectModel childB = mock(IProjectModel.class);
-		when(stlLoader.load(any(Path.class))).thenReturn(childA, childB);
+		when(projectFactory.createModel(isNull(), anyString())).thenReturn(childA, childB);
 		IProjectModel rebuiltGroup = mock(IProjectModel.class);
 		when(projectFactory.createGroup(anyList(), any())).thenReturn(rebuiltGroup);
 

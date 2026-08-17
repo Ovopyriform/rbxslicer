@@ -23,7 +23,6 @@ import org.rbxslicer.printprofile.postprocessor.PostProcessorSettingsAdapter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.workflow.PrintContext;
-import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
 
 /**
  * Builds a {@link PostProcessor} — the fourteen-argument constructor call legacy's
@@ -53,8 +52,15 @@ public final class PostProcessorFactory
 		this.macroLibrary = macroLibrary;
 	}
 
+	/**
+	 * @param orderedLeaves {@code project}'s leaf models with resolvable geometry, in the same
+	 *        depth-first order used to build the {@code SliceRequest}'s mesh list — see
+	 *        {@code org.rbxslicer.workflow.settings.CuraSettingsAssembler#leafModelsInGcodeOrder}.
+	 *        A leaf's position in this list is CuraEngine's object index for
+	 *        {@link #buildObjectToNozzleNumberMap}.
+	 */
 	public PostProcessor create(RbxPrintProfile resolvedProfile, PrintContext printContext, IProject project,
-			String printJobUUID, CameraTriggerInfo cameraTriggerInfo)
+			List<IProjectModel> orderedLeaves, String printJobUUID, CameraTriggerInfo cameraTriggerInfo)
 	{
 		RbxPrintHead head = printContext.head();
 		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(resolvedProfile);
@@ -64,7 +70,7 @@ public final class PostProcessorFactory
 		PrinterInfo printerInfo = new PrinterInfo(
 				printContext.printer().getPrintVolumeWidthMm(), printContext.printer().getPrintVolumeDepthMm(),
 				printContext.printer().getPrintVolumeHeightMm(), printContext.eFitted(), printContext.dFitted());
-		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(project, head);
+		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(orderedLeaves, head);
 		IMacroSource macroSource = new MacroSourceAdapter(macroLibrary, printContext.printerModelId());
 
 		return new PostProcessor(printJobUUID, project.getProjectName(), resolvedProfile.getName(), featureSet,
@@ -74,8 +80,8 @@ public final class PostProcessorFactory
 
 	/**
 	 * Maps each leaf model's {@code extruder} assignment (0/1) to its printing nozzle number, keyed
-	 * by object index in {@link CuraSettingsAssembler#leafModelsInGcodeOrder} order — the direct
-	 * replacement for legacy's per-model {@code HeadFile.getNozzleNumberForExtruderNumber} loop
+	 * by {@code orderedLeaves}' own index — the direct replacement for legacy's per-model
+	 * {@code HeadFile.getNozzleNumberForExtruderNumber} loop
 	 * ({@code PostProcessorTask.java:113-125}). Extruder-number-to-letter follows legacy's own
 	 * fixed convention ({@code Extruder.getExtruderLetterForNumber}: {@code 0 -> "E"},
 	 * {@code 1 -> "D"}).
@@ -85,16 +91,16 @@ public final class PostProcessorFactory
 	 * assigns object numbers by parsing the gcode's own {@code ;MESH:} markers, which CuraEngine
 	 * writes in the same order the {@code Slice} message's object list was received. Since this
 	 * module builds that object list in exactly this same order (see
-	 * {@link CuraSettingsAssembler#leafModelsInGcodeOrder}), positional index is a reliable proxy —
-	 * confirmed end-to-end only by the real-engine integration test (see this module's CLAUDE.md).
+	 * {@code org.rbxslicer.workflow.settings.CuraSettingsAssembler#leafModelsInGcodeOrder}),
+	 * positional index is a reliable proxy — confirmed end-to-end only by the real-engine
+	 * integration test (see this module's CLAUDE.md).
 	 */
-	static Map<Integer, Integer> buildObjectToNozzleNumberMap(IProject project, RbxPrintHead head)
+	static Map<Integer, Integer> buildObjectToNozzleNumberMap(List<IProjectModel> orderedLeaves, RbxPrintHead head)
 	{
 		Map<Integer, Integer> map = new LinkedHashMap<>();
-		List<IProjectModel> leaves = CuraSettingsAssembler.leafModelsInGcodeOrder(project);
-		for (int i = 0; i < leaves.size(); i++)
+		for (int i = 0; i < orderedLeaves.size(); i++)
 		{
-			String extruderLetter = leaves.get(i).getExtruder() == 1 ? "D" : "E";
+			String extruderLetter = orderedLeaves.get(i).getExtruder() == 1 ? "D" : "E";
 			int nozzleIndex = head.getNozzleIndexForExtruder(extruderLetter).orElse(0);
 			map.put(i, nozzleIndex);
 		}

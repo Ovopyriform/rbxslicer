@@ -1,5 +1,7 @@
 package org.rbxslicer.project.api;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -52,4 +54,15 @@ public interface IProjectModel {
 
 	/** Apply stored transform data back onto this model or group container. */
 	void applyTransform(ModelTransformData transform);
+
+	/**
+	 * Opens this leaf model's raw file content — from its {@link #getSourcePath()} if still
+	 * accessible on the base filesystem, otherwise from the owning {@code .rbxproj} archive at
+	 * {@link #getRbxprojEntryPath()}. The sanctioned way for a consumer (e.g. a geometry parser)
+	 * to reach a model's bytes without opening the archive itself.
+	 *
+	 * @return a stream of this leaf's file content; caller must close it
+	 * @throws IOException if this is a group (no content), or no content is reachable by either route
+	 */
+	InputStream openContent() throws IOException;
 }

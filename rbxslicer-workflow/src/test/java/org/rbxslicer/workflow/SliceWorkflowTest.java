@@ -8,7 +8,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleConsumer;
 
@@ -20,13 +19,12 @@ import org.rbxslicer.curaengine.arcus.SliceResult;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
-import org.rbxslicer.mesh.project.MeshProjectFactory;
-import org.rbxslicer.mesh.project.StlModelLoader;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
@@ -81,7 +79,7 @@ class SliceWorkflowTest
 		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
 		assertThat(engine.callCount()).isEqualTo(1);
 
-		RbxprojReader reader = new RbxprojReader(new MeshProjectFactory(), List.of(new StlModelLoader()), tempDir);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
 		assertThat(reader.readGcode(rbxprojPath)).isPresent();
 		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
 		String written = Files.readString(extractedGcode);
@@ -133,7 +131,7 @@ class SliceWorkflowTest
 	@Test
 	void aProjectWithNoModelsFailsPrepareWithoutInvokingTheEngine(@TempDir Path tempDir)
 	{
-		IProject project = new MeshProjectFactory().create();
+		IProject project = new RbxProjectFactory().create();
 		project.setProjectName("Empty");
 		project.setPrinterModelId("RBX01");
 		project.setSelectedProfile(new ProfileRef("RBX01-SM", "normal"));
@@ -155,13 +153,13 @@ class SliceWorkflowTest
 		if (!Files.exists(stlPath))
 			Files.write(stlPath, binaryStlTriangle());
 
-		MeshProjectFactory factory = new MeshProjectFactory();
+		RbxProjectFactory factory = new RbxProjectFactory();
 		IProject project = factory.create();
 		project.setProjectName("Test Project");
 		project.setPrinterModelId("RBX01");
 		project.setSelectedProfile(new ProfileRef("RBX01-SM", "normal"));
 
-		IProjectModel model = new StlModelLoader().load(stlPath);
+		IProjectModel model = factory.createModel(stlPath, "cube");
 		model.setExtruder(0);
 		model.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
 		project.addModel(model);

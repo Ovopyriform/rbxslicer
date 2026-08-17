@@ -22,9 +22,10 @@
 	  Replaces the legacy GCodeGeneratorTask/SlicerTask/PostProcessorTask chain
 	  (openautomaker-base's org.openautomaker.base.services.gcodegenerator/slicer/postProcessor
 	  packages) with no JavaFX — plain java.util.concurrent throughout, per root CLAUDE.md.
-	  Depends on every rbxslicer-* pipeline-stage library: rbxslicer-mesh (geometry + the
-	  IProject/IProjectModel/IProjectFactory/IModelLoader implementations), rbxslicer-project
-	  (the .rbxproj format itself), rbxslicer-printprofile/rbxslicer-material/rbxslicer-printhead
+	  Depends on every rbxslicer-* pipeline-stage library: rbxslicer-mesh (geometry, loaded via
+	  ProjectMeshLoader against rbxslicer-project's own IProject/IProjectModel/IProjectFactory
+	  implementation), rbxslicer-project (the .rbxproj format itself, and the concrete
+	  RbxProject/RbxProjectModel/RbxProjectFactory it owns), rbxslicer-printprofile/rbxslicer-material/rbxslicer-printhead
 	  (slice-time settings inputs), rbxslicer-macro (before_print/after_print expansion),
 	  rbxslicer-postprocessor (valved-nozzle gcode rewrite), rbxslicer-curaengine (the engine
 	  binary + Arcus client), rbxslicer-printer (RegisteredPrinter/PrinterState hardware inputs).
@@ -42,13 +43,15 @@
 
 	<dependencies>
 
-		<!-- Geometry + the IProject/IProjectModel/IProjectFactory/IModelLoader implementations -->
+		<!-- Geometry — StlMeshReader/MeshTransform, and ProjectMeshLoader to load it against an
+		     IProject without touching the .rbxproj archive directly -->
 		<dependency>
 			<groupId>org.rbxslicer</groupId>
 			<artifactId>rbxslicer-mesh</artifactId>
 		</dependency>
 
-		<!-- .rbxproj read/write, ProjectProfileCatalog, GeometryHasher -->
+		<!-- .rbxproj read/write, the concrete RbxProject/RbxProjectModel/RbxProjectFactory
+		     implementation, ProjectProfileCatalog, GeometryHasher -->
 		<dependency>
 			<groupId>org.rbxslicer</groupId>
 			<artifactId>rbxslicer-project</artifactId>

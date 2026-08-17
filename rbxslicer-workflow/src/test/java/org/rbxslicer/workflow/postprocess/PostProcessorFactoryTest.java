@@ -4,19 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.rbxslicer.mesh.project.MeshProjectFactory;
-import org.rbxslicer.mesh.project.StlModelLoader;
 import org.rbxslicer.postprocessor.PostProcessorFeature;
 import org.rbxslicer.postprocessor.PostProcessorFeatureSet;
 import org.rbxslicer.printhead.HeadType;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printhead.ValveType;
-import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 
 class PostProcessorFactoryTest
@@ -33,19 +32,16 @@ class PostProcessorFactoryTest
 		Files.write(stlA, binaryStlTriangle());
 		Files.write(stlB, binaryStlTriangle());
 
-		MeshProjectFactory factory = new MeshProjectFactory();
-		StlModelLoader loader = new StlModelLoader();
-		IProject project = factory.create();
+		RbxProjectFactory factory = new RbxProjectFactory();
 
-		IProjectModel modelExtruder0 = loader.load(stlA);
+		IProjectModel modelExtruder0 = factory.createModel(stlA, "a");
 		modelExtruder0.setExtruder(0);
-		project.addModel(modelExtruder0);
 
-		IProjectModel modelExtruder1 = loader.load(stlB);
+		IProjectModel modelExtruder1 = factory.createModel(stlB, "b");
 		modelExtruder1.setExtruder(1);
-		project.addModel(modelExtruder1);
 
-		Map<Integer, Integer> map = PostProcessorFactory.buildObjectToNozzleNumberMap(project, dualMaterialHead);
+		Map<Integer, Integer> map = PostProcessorFactory.buildObjectToNozzleNumberMap(
+				List.of(modelExtruder0, modelExtruder1), dualMaterialHead);
 
 		assertThat(map).containsExactly(Map.entry(0, 1), Map.entry(1, 0));
 	}

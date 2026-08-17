@@ -14,9 +14,9 @@ history; this doc describes the format as owned by `rbxslicer-project`.
 - Format-agnostic model storage — any file format is stored as-is
 
 **Version 2** (current). No `.rbxproj` file has ever existed in the wild at version 1 — no
-`IProjectFactory`/`IModelLoader` implementation has ever existed anywhere in rbxslicer, so
-`RbxprojWriter` was never driven end-to-end before this revision. Version 2 is the first version
-with any real files, and there is no migration path from version 1.
+`IProjectFactory` implementation had been written yet, so `RbxprojWriter` was never driven
+end-to-end before this revision. Version 2 is the first version with any real files, and there is
+no migration path from version 1.
 
 ---
 
@@ -327,11 +327,13 @@ carries one — no such field exists yet.
 
 ### Model loading
 
-`RbxprojReader` resolves each placement's model file through `IModelLoader` — an interface, not
-a concrete importer. **No implementation exists in this module.** Until a consumer registers one,
-`read()` logs a warning and skips every model placement (the rest of the project — metadata,
-selected profile, project profiles — still loads correctly). See `rbxslicer-project/CLAUDE.md` for
-why mesh importers were intentionally not ported here.
+`RbxprojReader` rebuilds each placement's model node directly through `IProjectFactory.createModel`
+— geometry-free, format-agnostic. The returned node's `sourcePath` is always `null` (it was not
+imported from the base filesystem); its `rbxprojEntryPath`/`rbxprojContentHash` are set from the
+archive, so a consumer that needs the actual bytes (e.g. a mesh parser) reaches them via
+`IProjectModel#openContent()`, which resolves against the owning project's archive path — see
+`rbxslicer-project/CLAUDE.md` for why format-specific parsing (mesh importers) is intentionally
+not done in this module.
 
 ---
 
@@ -506,13 +508,13 @@ file.
 ### `RbxprojReader`
 
 ```java
-RbxprojReader reader = new RbxprojReader(projectFactory, modelLoaders, tempDirectory);
+RbxprojReader reader = new RbxprojReader(projectFactory, tempDirectory);
 
 // Load project — applies printerModelId, selectedProfile, recommendedMaterials, and profiles/
 // onto the project (unlike version 1, where these were parsed and then silently discarded)
 IProject project = reader.read(Path.of("MyProject.rbxproj"));
 
-// project.json only — no IProjectFactory/IModelLoader required
+// project.json only — no IProjectFactory required
 Optional<ProjectMetadata> metadata = reader.readMetadata(Path.of("MyProject.rbxproj"));
 
 // Check if the cached slice is stale before re-slicing
@@ -522,9 +524,9 @@ Optional<GcodeSettingsData> snapshot = reader.readGcodeSettings(Path.of("MyProje
 Optional<Path> gcode = reader.readGcode(Path.of("MyProject.rbxproj"));
 ```
 
-`read()` extracts model files, resolves them through the registered `IModelLoader`s, applies
-transforms, and rebuilds the nested placement tree via `IProjectFactory.createGroup` (models with
-no matching loader are skipped with a warning — see "Model loading" above); it also validates
+`read()` rebuilds each placement's model node via `IProjectFactory.createModel`, applies
+transforms, and rebuilds the nested placement tree via `IProjectFactory.createGroup` (a model whose
+archive entry is missing is skipped with a warning — see "Model loading" above); it also validates
 `selectedProfile`'s referential integrity against the archive's own `profiles/` (see "Print
 Profiles" above) and rejects an unsupported archive `version` (see "Versioning" above) — either
 failure makes `read()` return `null`. `readGcode()`/`readGcodeSettings()` operate on the project's

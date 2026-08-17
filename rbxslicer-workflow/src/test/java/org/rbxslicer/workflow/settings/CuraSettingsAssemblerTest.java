@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,8 +14,8 @@ import org.rbxslicer.curaengine.arcus.ArcusMesh;
 import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
-import org.rbxslicer.mesh.project.MeshProjectFactory;
-import org.rbxslicer.mesh.project.StlModelLoader;
+import org.rbxslicer.mesh.ProjectMeshLoader;
+import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
@@ -22,6 +23,7 @@ import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.CuraSettingSchema;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.data.ModelTransformData;
@@ -38,10 +40,11 @@ class CuraSettingsAssemblerTest
 	void everySchemaSettingWithALiteralDefaultLandsInTheGlobalMap(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
 
 		// Every schema id with a literal default (all but reset_flow_duration) must be resolvable
 		// somewhere in the global map — connect mode has no fallback (see CuraValueFormatter's javadoc).
@@ -57,10 +60,11 @@ class CuraSettingsAssemblerTest
 	void machineExtruderCountLandsInGlobalNotPerExtruder(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
 
 		assertThat(request.globalSettings().get("machine_extruder_count")).isEqualTo(String.valueOf(head.getNozzles().size()));
 		assertThat(request.extruders()).hasSize(head.getNozzles().size());
@@ -70,10 +74,11 @@ class CuraSettingsAssemblerTest
 	void eachExtruderCarriesItsOwnNozzleGeometry(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
 
 		for (ArcusExtruderSettings extruder : request.extruders())
 		{
@@ -87,10 +92,11 @@ class CuraSettingsAssemblerTest
 	void meshCarriesItsExtruderAssignmentAsAPerObjectSetting(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
 
 		assertThat(request.meshes()).hasSize(1);
 		ArcusMesh mesh = request.meshes().get(0);
@@ -101,13 +107,12 @@ class CuraSettingsAssemblerTest
 	@Test
 	void nestedGroupTransformComposesOntoTheLeafsOwnTransform(@TempDir Path tempDir) throws Exception
 	{
-		MeshProjectFactory factory = new MeshProjectFactory();
-		StlModelLoader loader = new StlModelLoader();
+		RbxProjectFactory factory = new RbxProjectFactory();
 
 		Path stl = tempDir.resolve("tri.stl");
 		Files.write(stl, binaryStlTriangle());
 
-		IProjectModel leaf = loader.load(stl);
+		IProjectModel leaf = factory.createModel(stl, "tri");
 		leaf.setExtruder(0);
 		leaf.applyTransform(new ModelTransformData(1, 0, 0, 1, 1, 1, 0, 0, 0)); // +1 on local X
 
@@ -115,11 +120,12 @@ class CuraSettingsAssemblerTest
 
 		IProject project = factory.create();
 		project.addModel(group);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
 
 		assertThat(request.meshes()).hasSize(1);
 		float[] vertices = request.meshes().get(0).vertices();
@@ -131,20 +137,21 @@ class CuraSettingsAssemblerTest
 	void leafModelsInGcodeOrderSkipsLeavesWithNoResolvableMesh(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 
-		List<IProjectModel> ordered = CuraSettingsAssembler.leafModelsInGcodeOrder(project);
+		List<IProjectModel> ordered = CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes);
 
 		assertThat(ordered).hasSize(1);
 	}
 
 	private IProject oneModelProject(Path tempDir) throws Exception
 	{
-		MeshProjectFactory factory = new MeshProjectFactory();
+		RbxProjectFactory factory = new RbxProjectFactory();
 		Path stl = tempDir.resolve("tri-" + System.nanoTime() + ".stl");
 		Files.write(stl, binaryStlTriangle());
 
 		IProject project = factory.create();
-		IProjectModel model = new StlModelLoader().load(stl);
+		IProjectModel model = factory.createModel(stl, "tri");
 		model.setExtruder(0);
 		project.addModel(model);
 		return project;

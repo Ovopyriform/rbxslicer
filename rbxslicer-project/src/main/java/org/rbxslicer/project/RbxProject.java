@@ -1,4 +1,4 @@
-package org.rbxslicer.mesh.project;
+package org.rbxslicer.project;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,9 +12,9 @@ import org.rbxslicer.project.data.ProfileRef;
 
 /**
  * The one {@link IProject} implementation this module offers — a plain in-memory bean, no scene
- * graph or UI coupling. Constructed by {@link MeshProjectFactory#create()}.
+ * graph or UI coupling. Constructed by {@link RbxProjectFactory#create()}.
  */
-public final class MeshProject implements IProject
+public final class RbxProject implements IProject
 {
 	private String projectName = "Untitled";
 	private Path projectPath;
@@ -106,12 +106,27 @@ public final class MeshProject implements IProject
 	public void addModel(IProjectModel model)
 	{
 		topLevelModels.add(model);
+		claimOwnership(model);
+	}
+
+	/**
+	 * Recursively marks this project as the owner of {@code model} and its children — a
+	 * {@link RbxProjectModel} loaded from an archive resolves {@link IProjectModel#openContent()}
+	 * against its owning project's {@link #getProjectPath()}, so ownership must be set as soon as a
+	 * node (or group) is attached.
+	 */
+	private void claimOwnership(IProjectModel model)
+	{
+		if (model instanceof RbxProjectModel rbxModel)
+			rbxModel.setOwner(this);
+		for (IProjectModel child : model.getChildren())
+			claimOwnership(child);
 	}
 
 	@Override
 	public String toString()
 	{
-		return "MeshProject{"
+		return "RbxProject{"
 				+ "projectName='" + projectName + '\''
 				+ ", printerModelId='" + printerModelId + '\''
 				+ ", topLevelModels=" + topLevelModels.size()

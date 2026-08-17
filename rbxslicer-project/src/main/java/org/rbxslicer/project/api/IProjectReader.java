@@ -18,7 +18,7 @@ public interface IProjectReader {
 
 	/**
 	 * Read only {@code project.json} from a {@code .rbxproj} archive — no model placements are
-	 * loaded, so this works without an {@link IProjectFactory} or any {@link IModelLoader}.
+	 * loaded, so this works without an {@link IProjectFactory}.
 	 * Intended for listing/registering known projects without paying for a full load.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file

@@ -1,6 +1,7 @@
 package org.rbxslicer.mesh;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +39,12 @@ public final class StlMeshReader
 	{
 		byte[] bytes = Files.readAllBytes(path);
 		return read(bytes);
+	}
+
+	/** @param in content stream, e.g. from {@link org.rbxslicer.project.api.IProjectModel#openContent()} — not closed by this method */
+	public static TriangleMesh read(InputStream in) throws IOException
+	{
+		return read(in.readAllBytes());
 	}
 
 	public static TriangleMesh read(byte[] bytes) throws IOException
