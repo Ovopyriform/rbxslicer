@@ -28,11 +28,11 @@ module org.rbxslicer.workflow
 
 	// MacroLibrary/MacroSourceAdapter are used only internally by PostProcessorFactory — not
 	// exposed on this module's own public API, so not transitive.
-	requires org.rbxslicer.macro;
+	requires transitive org.rbxslicer.macro;
 
 	// TriangleMesh/MeshTransform/ProjectMeshLoader are used only internally while assembling a
 	// SliceRequest's meshes — not exposed on this module's own public API, so not transitive.
-	requires org.rbxslicer.mesh;
+	requires transitive org.rbxslicer.mesh;
 
 	exports org.rbxslicer.workflow;
 	exports org.rbxslicer.workflow.settings;
