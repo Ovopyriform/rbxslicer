@@ -3,7 +3,7 @@ module org.rbxslicer.printprofile {
 	requires com.fasterxml.jackson.databind;
 	requires org.apache.logging.log4j;
 	requires org.rbxslicer.printhead;
-	requires org.rbxslicer.postprocessor;
+	requires transitive org.rbxslicer.postprocessor;
 
 	exports org.rbxslicer.printprofile;
 	exports org.rbxslicer.printprofile.curaengine;
