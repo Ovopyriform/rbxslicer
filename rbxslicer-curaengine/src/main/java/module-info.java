@@ -2,7 +2,7 @@ module org.rbxslicer.curaengine
 {
 	requires org.apache.logging.log4j;
 	requires org.apache.logging.log4j.core;
-	requires com.google.protobuf;
+	requires transitive com.google.protobuf;
 
 	exports org.rbxslicer.curaengine;
 	exports org.rbxslicer.curaengine.arcus;

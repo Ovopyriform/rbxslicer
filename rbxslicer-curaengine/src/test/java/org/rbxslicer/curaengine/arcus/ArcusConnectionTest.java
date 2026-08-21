@@ -40,7 +40,9 @@ class ArcusConnectionTest
 		try (Socket client = new Socket(InetAddress.getLoopbackAddress(), serverSocket.getLocalPort());
 				Socket server = serverSocket.accept())
 		{
+			@SuppressWarnings("resource")
 			ArcusConnection sender = new ArcusConnection(client, new ArcusMessageTypeRegistry());
+			@SuppressWarnings("resource")
 			ArcusConnection receiver = new ArcusConnection(server, new ArcusMessageTypeRegistry());
 
 			sender.send(Cura.Progress.newBuilder().setAmount(0.75f).build());
@@ -61,9 +63,11 @@ class ArcusConnectionTest
 			rawOut.writeInt(ArcusWireProtocol.KEEPALIVE_HEADER); // a bare keep-alive, no size/type/data
 			rawOut.flush();
 
+			@SuppressWarnings("resource")
 			ArcusConnection sender = new ArcusConnection(client, new ArcusMessageTypeRegistry());
 			sender.send(Cura.SlicingFinished.newBuilder().build());
 
+			@SuppressWarnings("resource")
 			ArcusConnection receiver = new ArcusConnection(server, new ArcusMessageTypeRegistry());
 			assertThat(receiver.receive()).isEqualTo(Cura.SlicingFinished.newBuilder().build());
 		}
@@ -81,6 +85,7 @@ class ArcusConnectionTest
 			rawOut.writeInt(ArcusWireProtocol.SOCKET_CLOSE);
 			rawOut.flush();
 
+			@SuppressWarnings("resource")
 			ArcusConnection receiver = new ArcusConnection(server, new ArcusMessageTypeRegistry());
 			assertThat(receiver.receive()).isNull();
 
@@ -98,6 +103,7 @@ class ArcusConnectionTest
 		try (Socket client = new Socket(InetAddress.getLoopbackAddress(), serverSocket.getLocalPort());
 				Socket server = serverSocket.accept())
 		{
+			@SuppressWarnings("resource")
 			ArcusConnection receiver = new ArcusConnection(server, new ArcusMessageTypeRegistry());
 			client.close();
 
@@ -117,6 +123,7 @@ class ArcusConnectionTest
 			rawOut.writeInt(0xDEADBEEF);
 			rawOut.flush();
 
+			@SuppressWarnings("resource")
 			ArcusConnection receiver = new ArcusConnection(server, new ArcusMessageTypeRegistry());
 			assertThatThrownBy(receiver::receive).isInstanceOf(IOException.class).hasMessageContaining("header mismatch");
 		}

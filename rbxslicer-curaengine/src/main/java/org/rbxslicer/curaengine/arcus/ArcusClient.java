@@ -155,7 +155,7 @@ public final class ArcusClient
 				case Cura.GCodePrefix prefix -> gcode.insert(0, prefix.getData().toStringUtf8());
 				case Cura.GCodeLayer layer -> gcode.append(layer.getData().toStringUtf8());
 				case Cura.PrintTimeMaterialEstimates e -> estimates = e;
-				case Cura.SlicingFinished ignored ->
+				case @SuppressWarnings("unused") Cura.SlicingFinished ignored ->
 				{
 					return new SliceResult(gcode.toString(), estimates, 0);
 				}
