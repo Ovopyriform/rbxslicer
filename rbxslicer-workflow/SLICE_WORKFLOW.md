@@ -24,7 +24,7 @@ PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.
    drifts from what the writer actually wrote would produce a permanent false "stale" —
    `ProjectArchiveFacts`'s javadoc). This `write` call never touches `gcode/` — only
    `updateGcode` (phase 4) does — so a previously cached slice survives it untouched.
-4. `ProjectArchiveFacts.geometryHash` reads the just-written archive; `GcodeSettingsBuilder.build`
+4. `IProjectReader.readGeometryHash` reads the just-written archive; `GcodeSettingsBuilder.build`
    assembles the full candidate `GcodeSettingsData` snapshot (printer/head/profile ids, geometry
    hash, per-extruder material provenance, engine version, safety-features flag).
 5. `StalenessCheck.isStale` compares the candidate against whatever `gcode/settings.json` already
@@ -133,7 +133,6 @@ table and each sibling's own CLAUDE.md for confirmation none of them own this co
 | `PostProcessorFactory` (head-type mapping) | `printhead.HeadType` (3 constants) | `postprocessor.settings.HeadType` (a deliberately separate 3-constant duplicate — keeps `rbxslicer-postprocessor` dependency-free) |
 | `PostProcessorFactory.buildObjectToNozzleNumberMap` | leaf model extruder assignment | tool-number → nozzle-index map |
 | `GcodeSettingsBuilder` | `PrintContext` + resolved profile + geometry hash | `GcodeSettingsData` (the staleness-comparison snapshot) |
-| `ProjectArchiveFacts` | raw `.rbxproj` archive entries | `GeometryHasher` inputs, cached `GcodeSettingsData` |
 
 ## Known limits (not gaps — see `PORTING_LEDGER.md`'s closing note)
 

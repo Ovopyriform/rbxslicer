@@ -522,7 +522,20 @@ Optional<GcodeSettingsData> snapshot = reader.readGcodeSettings(Path.of("MyProje
 
 // Extract the cached GCode to a temp file
 Optional<Path> gcode = reader.readGcode(Path.of("MyProject.rbxproj"));
+
+// Fold the archive's stored placements + model manifest into the gcode-staleness digest
+Optional<String> geometryHash = reader.readGeometryHash(Path.of("MyProject.rbxproj"));
+
+// The fully-resolved profile the cached slice was produced with
+Optional<RbxPrintProfile> gcodeProfile = reader.readGcodeProfile(Path.of("MyProject.rbxproj"));
+
+// One stored model file's raw bytes, by its archive entry path
+Optional<byte[]> bytes = reader.readModelContent(Path.of("MyProject.rbxproj"), "models/abc12345-part.stl");
 ```
+
+**Invariant:** `RbxprojReader`/`RbxprojWriter` are the only code in the reactor that opens a
+`.rbxproj` via `FileSystems.newFileSystem` — every other module, including `RbxProjectModel`'s own
+`openContent()`, reaches archive content through one of the two classes above.
 
 `read()` rebuilds each placement's model node via `IProjectFactory.createModel`, applies
 transforms, and rebuilds the nested placement tree via `IProjectFactory.createGroup` (a model whose

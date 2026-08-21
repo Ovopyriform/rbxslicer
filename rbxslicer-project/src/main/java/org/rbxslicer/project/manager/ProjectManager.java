@@ -17,10 +17,10 @@ import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
-import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.ProjectMetadata;
 
 /**
@@ -43,7 +43,7 @@ public class ProjectManager {
 
 	private final IProjectFactory projectFactory;
 	private final IProjectReader projectReader;
-	private final RbxprojWriter projectWriter;
+	private final IProjectWriter projectWriter;
 	private final ProjectRegistryStore store;
 
 	private final List<ProjectSummary> projects = new CopyOnWriteArrayList<>();
@@ -53,7 +53,7 @@ public class ProjectManager {
 	private final Map<IProject, ProjectSummary> liveProjects = new IdentityHashMap<>();
 
 	public ProjectManager(IProjectFactory projectFactory, IProjectReader projectReader,
-			RbxprojWriter projectWriter, ProjectRegistryStore store) {
+			IProjectWriter projectWriter, ProjectRegistryStore store) {
 		this.projectFactory = projectFactory;
 		this.projectReader = projectReader;
 		this.projectWriter = projectWriter;

@@ -30,6 +30,7 @@ import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.printprofile.RbxPrintProfileCodec;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelFileEntry;
@@ -65,7 +66,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  *     profile.rbxprintprofile — the fully resolved profile used
  * </pre>
  */
-public class RbxprojWriter {
+public class RbxprojWriter implements IProjectWriter {
 
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -100,6 +101,7 @@ public class RbxprojWriter {
 	 *                      {@link PrintProfileLibraryManager}) if a project profile fails
 	 *                      {@link ProfileValidator} — see {@link #RbxprojWriter(PrintProfileLibraryManager)}
 	 */
+	@Override
 	public void write(IProject project, Path targetPath) throws IOException {
 		if (profileLibrary != null)
 			validateProfiles(project);
@@ -137,6 +139,7 @@ public class RbxprojWriter {
 	 *                    matching an entry already in the archive
 	 * @return the manifest entry for the stored file — newly created, or the existing match
 	 */
+	@Override
 	public ModelFileEntry addModel(Path rbxprojPath, IProjectModel model) throws IOException {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			LinkedHashMap<String, ModelFileEntry> entriesByPath = new LinkedHashMap<>();
@@ -201,6 +204,7 @@ public class RbxprojWriter {
 	 * @return {@code true} if the file was removed, {@code false} if it's still referenced by a
 	 *         placement and was left in place
 	 */
+	@Override
 	public boolean removeModel(Path rbxprojPath, IProjectModel model) throws IOException {
 		String zipEntryPath = model.getRbxprojEntryPath();
 		if (zipEntryPath == null)
@@ -262,6 +266,7 @@ public class RbxprojWriter {
 	 * @param gcodeSettings    every input that produced this slice — see {@link GcodeSettingsData}
 	 * @param resolvedProfile  the fully resolved (base + delta) profile actually used to slice
 	 */
+	@Override
 	public void updateGcode(Path rbxprojPath, Path gcodeFile, GcodeSettingsData gcodeSettings,
 			RbxPrintProfile resolvedProfile) throws IOException {
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {

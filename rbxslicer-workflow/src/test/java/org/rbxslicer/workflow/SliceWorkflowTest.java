@@ -70,7 +70,8 @@ class SliceWorkflowTest
 		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
 
 		CountingEngine engine = new CountingEngine(realGcode());
-		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
 
 		SliceOutcome outcome = workflow.run(job, () -> false, noopProgress());
 
@@ -79,7 +80,6 @@ class SliceWorkflowTest
 		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
 		assertThat(engine.callCount()).isEqualTo(1);
 
-		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
 		assertThat(reader.readGcode(rbxprojPath)).isPresent();
 		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
 		String written = Files.readString(extractedGcode);
@@ -94,7 +94,8 @@ class SliceWorkflowTest
 		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
 
 		CountingEngine engine = new CountingEngine(realGcode());
-		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
 
 		SliceOutcome first = workflow.run(job, () -> false, noopProgress());
 		assertThat(first.status()).isEqualTo(SliceStatus.SUCCEEDED);
@@ -115,7 +116,8 @@ class SliceWorkflowTest
 		IProject project = buildProject(tempDir);
 		Path rbxprojPath = tempDir.resolve("test.rbxproj");
 		CountingEngine engine = new CountingEngine(realGcode());
-		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
 
 		workflow.run(new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
 		assertThat(engine.callCount()).isEqualTo(1);
@@ -137,7 +139,8 @@ class SliceWorkflowTest
 		project.setSelectedProfile(new ProfileRef("RBX01-SM", "normal"));
 
 		CountingEngine engine = new CountingEngine(realGcode());
-		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, null);
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
 		SliceJob job = new SliceJob(project, tempDir.resolve("empty.rbxproj"), printContext, tempDir.resolve("work"), false);
 
 		SliceOutcome outcome = workflow.run(job, () -> false, noopProgress());

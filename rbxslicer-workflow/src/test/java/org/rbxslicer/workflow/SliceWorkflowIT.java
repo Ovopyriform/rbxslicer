@@ -55,7 +55,8 @@ class SliceWorkflowIT
 
 		CuraEngineManifest manifest = CuraEngineDistribution.manifest();
 		ISliceEngine engine = ArcusSliceEngine.resolveDefault();
-		SliceWorkflow workflow = new SliceWorkflow(new PrintProfileLibraryManager(null),
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(new PrintProfileLibraryManager(null), reader,
 				new PostProcessorFactory(new MacroLibrary()), engine, manifest);
 
 		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
@@ -64,7 +65,6 @@ class SliceWorkflowIT
 		assertThat(outcome.status()).as(outcome.message()).isEqualTo(SliceStatus.SUCCEEDED);
 		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
 
-		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
 		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
 		String gcode = Files.readString(extractedGcode);
 

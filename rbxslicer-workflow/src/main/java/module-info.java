@@ -4,12 +4,6 @@ module org.rbxslicer.workflow
 
 	requires org.apache.logging.log4j;
 
-	// ProjectArchiveFacts reads placements.json/models/manifest.json/gcode/settings.json straight
-	// out of the .rbxproj archive via the NIO ZIP FileSystem provider — same real risk
-	// rbxslicer-project's own module-info flags: without this, FileSystems.newFileSystem throws
-	// ProviderNotFoundException under JPMS.
-	requires jdk.zipfs;
-
 	// IProject/IProjectModel appear in SliceJob's public constructor — downstream consumers need
 	// readability to them too.
 	requires transitive org.rbxslicer.project;

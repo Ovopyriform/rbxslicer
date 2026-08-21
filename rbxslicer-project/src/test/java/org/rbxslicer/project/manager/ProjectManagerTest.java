@@ -20,10 +20,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
-import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.ProjectMetadata;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,7 +35,7 @@ class ProjectManagerTest {
 
 	@Mock IProjectFactory projectFactory;
 	@Mock IProjectReader projectReader;
-	@Mock RbxprojWriter projectWriter;
+	@Mock IProjectWriter projectWriter;
 	@Mock RegisteredPrinter printerA;
 	@Mock RegisteredPrinter printerB;
 	@Mock IProject project;

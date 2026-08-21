@@ -153,7 +153,7 @@ public final class SliceWorkflowTestApp
 				return;
 			}
 
-			SliceWorkflow workflow = new SliceWorkflow(profileLibrary, postProcessorFactory, engine, manifest);
+			SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, manifest);
 			SliceJob job = new SliceJob(project, rbxprojPath, printContext, java.nio.file.Files.createTempDirectory("rbxslicer-workflow-debug"), true);
 
 			SliceOutcome outcome = workflow.run(job, () -> false, percent -> {

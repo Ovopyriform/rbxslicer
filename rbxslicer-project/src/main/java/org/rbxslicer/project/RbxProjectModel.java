@@ -3,8 +3,6 @@ package org.rbxslicer.project;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -157,8 +155,10 @@ public final class RbxProjectModel implements IProjectModel
 	/**
 	 * Opens this leaf's raw file content — from {@link #getSourcePath()} if it still exists on the
 	 * base filesystem, otherwise from the owning {@code .rbxproj} archive at
-	 * {@link #getRbxprojEntryPath()}. The returned stream is independent of the archive's own
-	 * (short-lived) ZIP {@link FileSystem} — content is read eagerly and buffered in memory.
+	 * {@link #getRbxprojEntryPath()} via {@link RbxprojReader#readModelContent} — the sole zipfs
+	 * read path, {@code RbxProjectModel} never opens the archive itself. The returned stream is
+	 * independent of the archive's own (short-lived) ZIP filesystem — content is read eagerly and
+	 * buffered in memory.
 	 *
 	 * @throws IOException if this is a group, or neither route can reach content
 	 */
@@ -171,11 +171,10 @@ public final class RbxProjectModel implements IProjectModel
 		Path projectPath = owner != null ? owner.getProjectPath() : null;
 		if (projectPath != null && rbxprojEntryPath != null)
 		{
-			try (FileSystem zip = FileSystems.newFileSystem(projectPath))
-			{
-				byte[] bytes = Files.readAllBytes(zip.getPath(rbxprojEntryPath));
-				return new ByteArrayInputStream(bytes);
-			}
+			byte[] bytes = new RbxprojReader().readModelContent(projectPath, rbxprojEntryPath)
+					.orElseThrow(() -> new IOException(
+							"Model '" + modelName + "' entry '" + rbxprojEntryPath + "' not found in " + projectPath));
+			return new ByteArrayInputStream(bytes);
 		}
 
 		throw new IOException("Model '" + modelName + "' has no readable content");

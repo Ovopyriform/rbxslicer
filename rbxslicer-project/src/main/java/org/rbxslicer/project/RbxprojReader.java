@@ -56,6 +56,16 @@ public class RbxprojReader implements IProjectReader {
 	}
 
 	/**
+	 * For the archive-only reads that need neither collaborator ({@link #readMetadata},
+	 * {@link #readGcodeSettings}, {@link #readGeometryHash}, {@link #readGcodeProfile},
+	 * {@link #readModelContent}) — {@link #read} and {@link #readGcode} throw
+	 * {@link IllegalStateException} if called on an instance built this way.
+	 */
+	RbxprojReader() {
+		this(null, null);
+	}
+
+	/**
 	 * Load a {@code .rbxproj} archive.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
@@ -64,6 +74,8 @@ public class RbxprojReader implements IProjectReader {
 	 */
 	@Override
 	public IProject read(Path rbxprojPath) {
+		if (projectFactory == null)
+			throw new IllegalStateException("read() requires an IProjectFactory — this reader was built without one");
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			ProjectMetadata metadata = readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class);
 			RbxprojFile.requireSupportedVersion(metadata.version);
@@ -129,6 +141,8 @@ public class RbxprojReader implements IProjectReader {
 	 */
 	@Override
 	public Optional<Path> readGcode(Path rbxprojPath) {
+		if (tempDirectory == null)
+			throw new IllegalStateException("readGcode() requires a temp directory — this reader was built without one");
 		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
@@ -160,6 +174,47 @@ public class RbxprojReader implements IProjectReader {
 		}
 		catch (IOException ex) {
 			LOGGER.error("Failed to read GCode settings from {}", rbxprojPath, ex);
+			return Optional.empty();
+		}
+	}
+
+	@Override
+	public Optional<String> readGeometryHash(Path rbxprojPath) {
+		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+			PlacementsData placements = readEntry(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, PlacementsData.class);
+			ModelsManifest manifest = readEntry(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, ModelsManifest.class);
+			return Optional.of(GeometryHasher.hash(placements, manifest));
+		}
+		catch (IOException ex) {
+			LOGGER.error("Failed to read geometry from {}", rbxprojPath, ex);
+			return Optional.empty();
+		}
+	}
+
+	@Override
+	public Optional<RbxPrintProfile> readGcodeProfile(Path rbxprojPath) {
+		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+			Path entry = zip.getPath(RbxprojFile.GCODE_PROFILE_ENTRY);
+			if (!Files.exists(entry)) return Optional.empty();
+			try (InputStream in = Files.newInputStream(entry)) {
+				return Optional.of(RbxPrintProfileCodec.read(in));
+			}
+		}
+		catch (IOException ex) {
+			LOGGER.error("Failed to read GCode profile from {}", rbxprojPath, ex);
+			return Optional.empty();
+		}
+	}
+
+	@Override
+	public Optional<byte[]> readModelContent(Path rbxprojPath, String entryPath) {
+		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+			Path entry = zip.getPath(entryPath);
+			if (!Files.exists(entry)) return Optional.empty();
+			return Optional.of(Files.readAllBytes(entry));
+		}
+		catch (IOException ex) {
+			LOGGER.error("Failed to read model content '{}' from {}", entryPath, rbxprojPath, ex);
 			return Optional.empty();
 		}
 	}

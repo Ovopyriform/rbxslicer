@@ -27,11 +27,11 @@ import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.workflow.postprocess.JobIdGenerator;
 import org.rbxslicer.workflow.postprocess.PostProcessorFactory;
 import org.rbxslicer.workflow.project.GcodeSettingsBuilder;
-import org.rbxslicer.workflow.project.ProjectArchiveFacts;
 import org.rbxslicer.workflow.project.StalenessCheck;
 import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
 
@@ -53,6 +53,7 @@ public final class SliceWorkflow
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	private final PrintProfileLibraryManager profileLibrary;
+	private final IProjectReader projectReader;
 	private final PostProcessorFactory postProcessorFactory;
 	private final ISliceEngine engine;
 	private final CuraEngineManifest engineManifest;
@@ -60,16 +61,20 @@ public final class SliceWorkflow
 	/**
 	 * @param profileLibrary resolves {@code project.getSelectedProfile()} against the library's
 	 *        bundled/user profiles, and validates the write of {@code project}'s own profiles
+	 * @param projectReader reads archive-level facts a live {@link org.rbxslicer.project.api.IProject}
+	 *        doesn't expose — the geometry hash and cached gcode settings snapshot used for
+	 *        staleness — from whatever {@code IProjectWriter.write} just wrote
 	 * @param postProcessorFactory builds the {@link PostProcessor} for each run
 	 * @param engine drives the actual slice — {@link ArcusSliceEngine#resolveDefault()} in
 	 *        production, a test double in tests
 	 * @param engineManifest the CuraEngine build {@code engine} runs, recorded into each slice's
 	 *        cached {@link GcodeSettingsData#engine()}; {@code null} if unknown (e.g. a test double)
 	 */
-	public SliceWorkflow(PrintProfileLibraryManager profileLibrary, PostProcessorFactory postProcessorFactory,
-			ISliceEngine engine, CuraEngineManifest engineManifest)
+	public SliceWorkflow(PrintProfileLibraryManager profileLibrary, IProjectReader projectReader,
+			PostProcessorFactory postProcessorFactory, ISliceEngine engine, CuraEngineManifest engineManifest)
 	{
 		this.profileLibrary = profileLibrary;
+		this.projectReader = projectReader;
 		this.postProcessorFactory = postProcessorFactory;
 		this.engine = engine;
 		this.engineManifest = engineManifest;
@@ -125,11 +130,12 @@ public final class SliceWorkflow
 		RbxprojWriter writer = new RbxprojWriter(profileLibrary);
 		writer.write(job.project(), job.rbxprojPath());
 
-		String geometryHash = ProjectArchiveFacts.geometryHash(job.rbxprojPath());
+		String geometryHash = projectReader.readGeometryHash(job.rbxprojPath())
+				.orElseThrow(() -> new IOException("Could not read geometry from " + job.rbxprojPath()));
 		GcodeSettingsData candidateSettings = GcodeSettingsBuilder.build(
 				job.printContext(), resolvedProfile, geometryHash, engineManifest);
 
-		if (!job.force() && !StalenessCheck.isStale(job.rbxprojPath(), candidateSettings))
+		if (!job.force() && !StalenessCheck.isStale(projectReader.readGcodeSettings(job.rbxprojPath()), candidateSettings))
 		{
 			progress.accept(1.0);
 			return SliceOutcome.notStale(resolvedProfile);

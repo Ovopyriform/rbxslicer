@@ -54,15 +54,16 @@ regardless.
 `.postprocessor`, `.curaengine` — each appears in this module's own public API (`SliceJob`,
 `PrintContext`, `SliceOutcome`, `ISliceEngine`); `requires` (non-transitive) on `.mesh` and
 `.macro` — both used only internally (mesh geometry while assembling a `SliceRequest`, the macro
-library inside `PostProcessorFactory`), never exposed on this module's own public types.
-`requires jdk.zipfs` — `ProjectArchiveFacts` reads `placements.json`/`models/manifest.json`/
-`gcode/settings.json` straight out of the `.rbxproj` archive via the NIO ZIP FileSystem provider,
-same real risk every zipfs-touching sibling module's CLAUDE.md flags (`ProviderNotFoundException`
-under JPMS without this). `requires java.desktop` for the Swing debug app only. No `opens` —
-nothing here is `@JsonCreator`-based; every record/class in this module is constructed directly by
-Java code, never by Jackson reflection. When adding a new package or a dependency on a JDK/
-third-party module, update this file and verify with a real `mvn -o compile` — IDE diagnostics can
-disagree with the actual build.
+library inside `PostProcessorFactory`), never exposed on this module's own public types. **No
+`requires jdk.zipfs`** — this module never opens a `.rbxproj` itself; the geometry hash and cached
+gcode settings `StalenessCheck` needs come from `SliceWorkflow`'s injected `IProjectReader`
+(`RbxprojReader#readGeometryHash`/`#readGcodeSettings`), the one place in the reactor allowed to
+touch the archive's zipfs — see `rbxslicer-project`'s own module-info for that real risk instead.
+`requires java.desktop` for the Swing debug app only. No `opens` — nothing here is
+`@JsonCreator`-based; every record/class in this module is constructed directly by Java code,
+never by Jackson reflection. When adding a new package or a dependency on a JDK/third-party
+module, update this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree
+with the actual build.
 
 ## Build Commands
 
@@ -83,7 +84,7 @@ mvn verify -Pnative                # + SliceWorkflowIT against a real CuraEngine
 | `org.rbxslicer.workflow` | `SliceWorkflow` (the four-phase orchestrator — PREPARE/SLICE/POSTPROCESS/WRITE), `SliceJob` (per-run inputs), `PrintContext` (hardware inputs, decoupled from live printer comms — see `PrintContext.fromRegisteredPrinter`), `SliceOutcome`/`SliceStatus`/`SlicePhase`, `ISliceEngine` (the seam to CuraEngine) + `ArcusSliceEngine` (the real implementation, over `rbxslicer-curaengine`'s `ArcusClient`) |
 | `org.rbxslicer.workflow.settings` | `CuraSettingsAssembler` (project + resolved profile + `PrintContext` -> a fully-resolved `SliceRequest` — every setting CuraEngine's `connect` mode could look up, since that mode has no defaults fallback), `CuraValueFormatter` (typed Cura value -> the exact wire string CuraEngine's own `Settings::get<T>` parses — confirmed against the real CuraEngine source, not guessed), `MachineSettings` (printer/nozzle hardware -> `machine_*`/`mesh_position_*` settings), `MaterialSettingsOverlay` (material -> `material_*` settings, plus the two legacy material hacks) |
 | `org.rbxslicer.workflow.postprocess` | `PostProcessorFactory` (resolved profile + `PrintContext` + project -> a fully-constructed `PostProcessor`), `JobIdGenerator` (16-digit job ids), `FileGCodeSink` (package-private `IGCodeSink` over a `Writer` — `rbxslicer-postprocessor`'s own `output.BufferedGCodeWriter` equivalent isn't exported from that module, so this module carries its own tiny copy; reach it via `PostProcessorFactory.sinkFor`) |
-| `org.rbxslicer.workflow.project` | `ProjectArchiveFacts` (archive-level reads `IProject` doesn't expose — geometry hash, cached gcode settings), `GcodeSettingsBuilder` (`PrintContext` + resolved profile + geometry hash -> the `GcodeSettingsData` snapshot staleness is judged against), `StalenessCheck` |
+| `org.rbxslicer.workflow.project` | `GcodeSettingsBuilder` (`PrintContext` + resolved profile + geometry hash -> the `GcodeSettingsData` snapshot staleness is judged against), `StalenessCheck` (pure comparison — `SliceWorkflow` supplies the cached snapshot via its injected `IProjectReader#readGcodeSettings`, and the geometry hash via `IProjectReader#readGeometryHash`; no archive access lives in this module) |
 | `org.rbxslicer.workflow.debug` | `SliceWorkflowTestApp` — Swing debug harness, `mvn exec:exec` |
 
 ## Reference Docs

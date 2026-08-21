@@ -41,6 +41,7 @@ import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelFileEntry;
 import org.rbxslicer.project.data.ModelPlacementNode;
 import org.rbxslicer.project.data.ModelTransformData;
+import org.rbxslicer.project.data.ModelsManifest;
 import org.rbxslicer.project.data.PlacementsData;
 import org.rbxslicer.project.data.ProfileRef;
 
@@ -714,6 +715,71 @@ class RbxProjWriterReaderTest {
 		Path archive = archiveWithNoModels();
 
 		assertThat(reader.readGcodeSettings(archive)).isEmpty();
+	}
+
+	// -----------------------------------------------------------------------
+	// Reader — geometry hash, gcode profile, model content
+	// -----------------------------------------------------------------------
+
+	@Test
+	void readGeometryHash_matchesGeometryHasherOverStoredPlacementsAndManifest() throws IOException {
+		Path archive = archiveWithOneModel("part.stl");
+
+		Optional<String> result = reader.readGeometryHash(archive);
+
+		assertThat(result).isPresent();
+		try (FileSystem zip = FileSystems.newFileSystem(archive)) {
+			ObjectMapper mapper = new ObjectMapper();
+			PlacementsData placements = mapper.readValue(
+					Files.readAllBytes(zip.getPath(RbxprojFile.PLACEMENTS_JSON_ENTRY)), PlacementsData.class);
+			ModelsManifest manifest = mapper.readValue(
+					Files.readAllBytes(zip.getPath(RbxprojFile.MODELS_MANIFEST_ENTRY)), ModelsManifest.class);
+			assertThat(result.get()).isEqualTo(GeometryHasher.hash(placements, manifest));
+		}
+	}
+
+	@Test
+	void readGeometryHash_returnsEmptyForUnreadableArchive() {
+		Path notAnArchive = tempDir.resolve("nonexistent.rbxproj");
+
+		assertThat(reader.readGeometryHash(notAnArchive)).isEmpty();
+	}
+
+	@Test
+	void readGcodeProfile_returnsResolvedProfileStoredByUpdateGcode() throws IOException {
+		Path archive = archiveWithNoModels();
+		writer.updateGcode(archive, writeFile("out.gcode", "; g"), gcodeSettings(), sampleProfile("draft"));
+
+		Optional<RbxPrintProfile> result = reader.readGcodeProfile(archive);
+
+		assertThat(result).isPresent();
+		assertThat(result.get().getId()).isEqualTo("draft");
+	}
+
+	@Test
+	void readGcodeProfile_returnsEmptyWhenNoneStored() throws IOException {
+		Path archive = archiveWithNoModels();
+
+		assertThat(reader.readGcodeProfile(archive)).isEmpty();
+	}
+
+	@Test
+	void readModelContent_returnsStoredModelBytes() throws IOException {
+		Path archive = archiveWithOneModel("part.stl");
+		String entryPath = placementModelFile(archive);
+
+		Optional<byte[]> result = reader.readModelContent(archive, entryPath);
+
+		assertThat(result).isPresent();
+		assertThat(new String(result.get(), StandardCharsets.UTF_8))
+				.isEqualTo("solid part.stl\nendsolid part.stl");
+	}
+
+	@Test
+	void readModelContent_returnsEmptyForUnknownEntry() throws IOException {
+		Path archive = archiveWithNoModels();
+
+		assertThat(reader.readModelContent(archive, "models/does-not-exist.stl")).isEmpty();
 	}
 
 	// -----------------------------------------------------------------------
