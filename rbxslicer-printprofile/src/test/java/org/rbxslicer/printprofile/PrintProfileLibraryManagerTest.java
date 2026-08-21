@@ -16,6 +16,7 @@ class PrintProfileLibraryManagerTest
 {
 	private static final String BUNDLED_HEAD = "RBX01-SM";
 	private static final String BUNDLED_ID = "draft";
+	@SuppressWarnings("unused")
 	private static final int BUNDLED_HEAD_COUNT = 5;
 	private static final int BUNDLED_PROFILE_COUNT = 20; // 5 heads x {base, draft, normal, fine}
 
