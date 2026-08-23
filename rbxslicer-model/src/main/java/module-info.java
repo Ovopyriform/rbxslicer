@@ -1,7 +1,7 @@
 module org.rbxslicer.model
 {
 	requires java.desktop;
-	requires com.fasterxml.jackson.databind;
+	requires transitive com.fasterxml.jackson.databind;
 	requires org.apache.logging.log4j;
 
 	// ModelLibraryManager persists the open library set + active selection via java.util.prefs
