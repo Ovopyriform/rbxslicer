@@ -15,14 +15,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
  * Loads the bundled sample model set (classpath resource {@code /models/models.rbxmlib}) and,
- * optionally, a user's own {@code library.rbxmlib} archive from a user directory on disk.
+ * optionally, a user's own library archive from an arbitrary file path on disk (any name; see
+ * {@link #DEFAULT_LIBRARY_FILENAME} for the suggested default).
  *
  * <p>Unlike {@code MaterialLibraryManager}, there is no id-shadowing override layer: a bundled
  * sample is always {@link ModelOrigin#BUNDLED} and read-only, and every user model is a distinct
@@ -39,10 +42,17 @@ public class ModelLibraryManager
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	private static final String BUNDLED_RESOURCE = "/models/models.rbxmlib";
-	private static final String USER_ARCHIVE_FILENAME = "library.rbxmlib";
 
 	/** Category applied to every bundled sample model, so callers can distinguish shipped samples from user models. */
 	public static final String BUNDLED_CATEGORY = "Sample";
+
+	/** Default file name for a user library archive, if the caller has no preference of its own. */
+	public static final String DEFAULT_LIBRARY_FILENAME = "Model Library.rbxmlib";
+
+	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
+	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
+
+	private static final String MTL_EXTENSION = "mtl";
 
 	private final Path userArchivePath;
 	private final Path bundledArchivePath;
@@ -53,12 +63,14 @@ public class ModelLibraryManager
 	private volatile Map<String, ModelEntry> entriesById;
 
 	/**
-	 * @param userLibraryDirectory directory whose {@code library.rbxmlib} holds user-added models,
-	 *                             or {@code null} to load only the bundled sample set
+	 * @param userLibraryFile path to the user library archive (may be named anything; does not need
+	 *                        to exist yet — it is created on the first {@link #addModel}), or
+	 *                        {@code null} to load only the bundled sample set
 	 */
-	public ModelLibraryManager(Path userLibraryDirectory)
+	public ModelLibraryManager(Path userLibraryFile)
 	{
-		this.userArchivePath = userLibraryDirectory == null ? null : userLibraryDirectory.resolve(USER_ARCHIVE_FILENAME);
+		this.userArchivePath = userLibraryFile;
+		ensureWritable(userArchivePath);
 		this.bundledArchivePath = extractBundledArchive();
 		this.bundledDefaults = List.copyOf(loadBundledDefaults());
 
@@ -103,9 +115,13 @@ public class ModelLibraryManager
 	/**
 	 * Import {@code sourceFile} into the user library: the file's bytes are stored verbatim
 	 * (opaque — no mesh parsing), keyed by a freshly minted id, with its original file name
-	 * preserved and {@code displayName} defaulted from it.
+	 * preserved and {@code displayName} defaulted from it. Only {@code .stl} and {@code .obj}
+	 * files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
+	 * in the same directory, if present, is imported alongside it.
 	 *
 	 * @throws IllegalStateException if this manager was constructed without a user directory
+	 * @throws IllegalArgumentException if {@code sourceFile} is not an existing regular file, or
+	 *                                   its format is not {@code stl} or {@code obj}
 	 */
 	public RbxModel addModel(Path sourceFile, String description, List<String> categories) throws IOException
 	{
@@ -115,15 +131,47 @@ public class ModelLibraryManager
 			throw new IllegalArgumentException("sourceFile must be an existing regular file: " + sourceFile);
 
 		String originalFileName = sourceFile.getFileName().toString();
+		String format = extensionOf(originalFileName);
+		if (!SUPPORTED_FORMATS.contains(format))
+			throw new IllegalArgumentException("Unsupported model format '" + format + "' — only stl and obj are supported");
+
+		Path companion = format.equals("obj") ? findCompanionMtl(sourceFile) : null;
 		String id = generateUniqueId();
 
 		RbxModel model = new RbxModel(id, originalFileName, baseNameOf(originalFileName), description,
-				categories == null ? List.of() : List.copyOf(categories), extensionOf(originalFileName),
-				Files.size(sourceFile), Instant.now().toString(), null);
+				categories == null ? List.of() : List.copyOf(categories), format,
+				Files.size(sourceFile), Instant.now().toString(), null,
+				companion == null ? null : companion.getFileName().toString());
 
-		RbxmlibArchive.addModel(userArchivePath, model, sourceFile);
+		RbxmlibArchive.addModel(userArchivePath, model, sourceFile, companion);
 		rebuild();
 		return model;
+	}
+
+	/**
+	 * Look for a sibling {@code <baseName>.mtl} next to {@code objFile}, matched case-insensitively
+	 * since a `.obj`/`.mtl` pair may come from a case-insensitive filesystem. Returns {@code null}
+	 * if none is found.
+	 */
+	private static Path findCompanionMtl(Path objFile)
+	{
+		Path dir = objFile.getParent();
+		if (dir == null)
+			return null;
+
+		String wantedName = baseNameOf(objFile.getFileName().toString()) + "." + MTL_EXTENSION;
+		try (Stream<Path> siblings = Files.list(dir))
+		{
+			return siblings
+					.filter(p -> p.getFileName().toString().equalsIgnoreCase(wantedName))
+					.findFirst()
+					.orElse(null);
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to look for companion .mtl file next to {}", objFile, e);
+			return null;
+		}
 	}
 
 	/**
@@ -184,6 +232,20 @@ public class ModelLibraryManager
 		return new ByteArrayInputStream(RbxmlibArchive.readModelData(archivePath, entry.getModel()));
 	}
 
+	/** Open {@code id}'s companion {@code .mtl} data, if it was imported with one — empty otherwise. */
+	public Optional<InputStream> openCompanionData(String id) throws IOException
+	{
+		ModelEntry entry = entriesById.get(id);
+		if (entry == null)
+			return Optional.empty();
+
+		Path archivePath = archivePathFor(entry.getOrigin());
+		if (archivePath == null)
+			return Optional.empty();
+
+		return RbxmlibArchive.readCompanionData(archivePath, entry.getModel()).map(ByteArrayInputStream::new);
+	}
+
 	/** Open {@code id}'s thumbnail, if one has been generated and stored — empty otherwise (generation is not implemented here). */
 	public Optional<InputStream> openThumbnail(String id) throws IOException
 	{
@@ -202,6 +264,22 @@ public class ModelLibraryManager
 	public void reload()
 	{
 		rebuild();
+	}
+
+	/**
+	 * If {@code archiveFile} already exists on disk and isn't writable, try to make it so — a
+	 * user library archive is expected to accept {@link #addModel}/{@link #removeModel}/
+	 * {@link #updateMetadata} writes, unlike the read-only bundled archive (see
+	 * {@link #extractBundledArchive()}). A file that still can't be made writable is left alone;
+	 * the write it's needed for will fail naturally with an {@link IOException} at that point.
+	 */
+	private static void ensureWritable(Path archiveFile)
+	{
+		if (archiveFile == null || !Files.isRegularFile(archiveFile) || Files.isWritable(archiveFile))
+			return;
+
+		if (!archiveFile.toFile().setWritable(true))
+			LOGGER.warn("User model library archive is not writable and could not be made so: {}", archiveFile);
 	}
 
 	private Path archivePathFor(ModelOrigin origin)
@@ -276,7 +354,7 @@ public class ModelLibraryManager
 	 *
 	 * @return the temp file's path, or {@code null} if the resource is missing or extraction fails
 	 */
-	private static Path extractBundledArchive()
+	static Path extractBundledArchive()
 	{
 		try (InputStream in = ModelLibraryManager.class.getResourceAsStream(BUNDLED_RESOURCE))
 		{
@@ -289,6 +367,8 @@ public class ModelLibraryManager
 			Path temp = Files.createTempFile("rbxslicer-model-bundled-", ".rbxmlib");
 			temp.toFile().deleteOnExit();
 			Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+			if (!temp.toFile().setReadOnly())
+				LOGGER.warn("Could not mark bundled model archive read-only: {}", temp);
 			return temp;
 		}
 		catch (IOException e)

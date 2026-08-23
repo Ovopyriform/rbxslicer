@@ -39,6 +39,11 @@ public final class RbxModel
 	 *  by this module — this field is a reserved slot for a future writer. */
 	private final String thumbnailPath;
 
+	/** File name of the companion {@code .mtl} material file stored alongside an {@code .obj}
+	 *  model's own bytes (e.g. {@code "widget.mtl"}), or {@code null} if this model is not an
+	 *  {@code .obj} or was imported without a companion file found. */
+	private final String companionFileName;
+
 	@JsonCreator
 	public RbxModel(
 			@JsonProperty("id") String id,
@@ -49,7 +54,8 @@ public final class RbxModel
 			@JsonProperty("format") String format,
 			@JsonProperty("fileSizeBytes") long fileSizeBytes,
 			@JsonProperty("dateAdded") String dateAdded,
-			@JsonProperty("thumbnailPath") String thumbnailPath)
+			@JsonProperty("thumbnailPath") String thumbnailPath,
+			@JsonProperty("companionFileName") String companionFileName)
 	{
 		this.id = id;
 		this.originalFileName = originalFileName;
@@ -60,6 +66,7 @@ public final class RbxModel
 		this.fileSizeBytes = fileSizeBytes;
 		this.dateAdded = dateAdded;
 		this.thumbnailPath = thumbnailPath;
+		this.companionFileName = companionFileName;
 	}
 
 	/** Library-unique id, e.g. {@code "M..."} for a user model or {@code "SAMPLE-..."} for a bundled one. */
@@ -85,11 +92,16 @@ public final class RbxModel
 
 	public String getThumbnailPath() { return thumbnailPath; }
 
-	/** A copy of this model with edited catalog metadata; id, file name, format, size and date unchanged. */
+	/** File name of the companion {@code .mtl} material file stored alongside an {@code .obj}
+	 *  model, or {@code null} if none. */
+	public String getCompanionFileName() { return companionFileName; }
+
+	/** A copy of this model with edited catalog metadata; id, file name, format, size, date and
+	 *  companion file unchanged. */
 	public RbxModel copy(String newDisplayName, String newDescription, List<String> newCategories)
 	{
 		return new RbxModel(id, originalFileName, newDisplayName, newDescription, newCategories,
-				format, fileSizeBytes, dateAdded, thumbnailPath);
+				format, fileSizeBytes, dateAdded, thumbnailPath, companionFileName);
 	}
 
 	@Override

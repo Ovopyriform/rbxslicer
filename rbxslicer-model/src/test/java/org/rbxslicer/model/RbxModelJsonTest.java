@@ -22,7 +22,7 @@ class RbxModelJsonTest
 	private static RbxModel sample()
 	{
 		return new RbxModel("SAMPLE-CUBE", "sample-cube.stl", "Sample Cube", "Bundled sample model.",
-				List.of("Sample"), "stl", 1255L, "1970-01-01T00:00:00Z", null);
+				List.of("Sample"), "stl", 1255L, "1970-01-01T00:00:00Z", null, null);
 	}
 
 	@Test
@@ -57,6 +57,7 @@ class RbxModelJsonTest
 		assertThat(json).contains("\"fileSizeBytes\"");
 		assertThat(json).contains("\"dateAdded\"");
 		assertThat(json).contains("\"thumbnailPath\"");
+		assertThat(json).contains("\"companionFileName\"");
 	}
 
 	@Test

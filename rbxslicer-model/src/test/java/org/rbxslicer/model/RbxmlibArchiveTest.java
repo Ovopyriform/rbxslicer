@@ -26,7 +26,7 @@ class RbxmlibArchiveTest
 	private static RbxModel modelFor(Path sourceFile, String id) throws IOException
 	{
 		return new RbxModel(id, sourceFile.getFileName().toString(), "Cube", "A test cube",
-				List.of(), "stl", Files.size(sourceFile), Instant.now().toString(), null);
+				List.of(), "stl", Files.size(sourceFile), Instant.now().toString(), null, null);
 	}
 
 	@Test
@@ -121,5 +121,31 @@ class RbxmlibArchiveTest
 		RbxmlibArchive.addModel(archive, model, cube);
 
 		assertThat(RbxmlibArchive.readThumbnail(archive, "M000000000000001")).isEmpty();
+	}
+
+	@Test
+	void addModelWithCompanionStoresBothFiles(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		Path obj = Path.of(RbxmlibArchiveTest.class.getResource("/cube.obj").toURI());
+		Path mtl = Path.of(RbxmlibArchiveTest.class.getResource("/cube.mtl").toURI());
+		RbxModel model = new RbxModel("M000000000000001", "cube.obj", "Cube", "A test cube",
+				List.of(), "obj", Files.size(obj), Instant.now().toString(), null, "cube.mtl");
+
+		RbxmlibArchive.addModel(archive, model, obj, mtl);
+
+		assertThat(RbxmlibArchive.readModelData(archive, model)).isEqualTo(Files.readAllBytes(obj));
+		assertThat(RbxmlibArchive.readCompanionData(archive, model)).contains(Files.readAllBytes(mtl));
+	}
+
+	@Test
+	void readCompanionDataIsEmptyWhenModelHasNone(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		Path cube = fixtureCube();
+		RbxModel model = modelFor(cube, "M000000000000001");
+		RbxmlibArchive.addModel(archive, model, cube);
+
+		assertThat(RbxmlibArchive.readCompanionData(archive, model)).isEmpty();
 	}
 }

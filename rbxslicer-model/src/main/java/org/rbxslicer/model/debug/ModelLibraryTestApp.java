@@ -43,7 +43,8 @@ public class ModelLibraryTestApp
 	private void start(JFrame frame) throws IOException
 	{
 		this.frame = frame;
-		manager = new ModelLibraryManager(Files.createTempDirectory("rbxmodel-debug"));
+		manager = new ModelLibraryManager(Files.createTempDirectory("rbxmodel-debug")
+				.resolve(ModelLibraryManager.DEFAULT_LIBRARY_FILENAME));
 
 		tableModel = new EntryTableModel();
 		table = new JTable(tableModel);

@@ -54,15 +54,18 @@ model). Layout:
 ```
 manifest.json                      — RbxmlibManifest: version + List<RbxModel>
 models/<id>/<originalFileName>     — the model's bytes, verbatim, original file name preserved
+models/<id>/<companionFileName>    — an .obj's companion .mtl, if one was found alongside it at import
 models/<id>/thumbnail.png          — reserved; absent until thumbnail generation is implemented
 ```
 
 `<id>` is a library-unique id (`"M" + 15 hex chars` for user models, minted by
 `ModelLibraryManager`; `"SAMPLE-..."` for bundled ones). `manifest.json` field names are a
 stable wire contract — renaming one is a breaking change for the bundled archive and every
-user's `library.rbxmlib`. The user's archive lives at `<userLibraryDirectory>/library.rbxmlib`
-and is mutated in place by `RbxmlibArchive` on every add/remove/metadata-edit (opens the ZIP via
-`FileSystems.newFileSystem`, edits, closes — the same technique `RbxprojWriter` in
+user's library archive. `ModelLibraryManager` takes the user archive's file path directly (not a
+directory) — the archive may be named anything; `ModelLibraryManager.DEFAULT_LIBRARY_FILENAME`
+(`"Model Library.rbxmlib"`) is the suggested default for a caller with no preference of its own.
+That file is mutated in place by `RbxmlibArchive` on every add/remove/metadata-edit (opens the
+ZIP via `FileSystems.newFileSystem`, edits, closes — the same technique `RbxprojWriter` in
 `openautomaker-project` uses for `.rbxproj`, reimplemented here since `rbxslicer-model` cannot
 depend across reactors on that module).
 
@@ -70,6 +73,20 @@ depend across reactors on that module).
 mesh content, or count vertices/faces — `addModel` records only what it can read without parsing:
 original file name, extension (`format`), size, and an import timestamp. Any geometry parsing
 belongs in a consuming layer (e.g. `rbxslicer-ui` or a future importer module), not here.
+
+**`addModel` only accepts `.stl` and `.obj`** — `ModelLibraryManager.SUPPORTED_FORMATS` — and
+throws `IllegalArgumentException` for anything else. For an `.obj`, it looks (case-insensitively,
+existence only — the `.obj`'s content is not parsed) for a sibling `<baseName>.mtl` next to the
+source file and, if found, imports it alongside as `models/<id>/<companionFileName>`, recorded on
+`RbxModel.getCompanionFileName()`. No companion means the field stays `null`; retrieve the stored
+bytes via `ModelLibraryManager.openCompanionData(id)` / `RbxmlibArchive.readCompanionData`.
+
+**Bundled archive is read-only; user archive write access is checked at open.** The bundled
+archive's extracted temp file is marked read-only on disk (`extractBundledArchive`) as
+defense-in-depth on top of the manager already refusing bundled writes at the API level. A user
+archive that already exists but isn't writable (e.g. a stale read-only flag) is made writable at
+construction (`ModelLibraryManager#ensureWritable`) — best-effort; a file that still can't be
+made writable is left alone and the next write against it fails naturally with `IOException`.
 
 **No override layer.** Unlike `MaterialOrigin`, `ModelOrigin` has only `BUNDLED`/`USER` — a
 bundled sample cannot be shadowed by a user model sharing its id, and there is no reset-to-default
@@ -106,7 +123,9 @@ bundled resources directly via `getResourceAsStream`.
 
 JUnit 5 + AssertJ. `src/test/resources/cube.stl` is a real (small, valid) ASCII STL fixture used
 by both `RbxmlibArchiveTest` (exercises the ZIP container directly — the seam most exposed to
-the `jdk.zipfs` JPMS risk above) and `ModelLibraryManagerTest`. `RbxModelJsonTest` locks the
+the `jdk.zipfs` JPMS risk above) and `ModelLibraryManagerTest`. `cube.obj`/`cube.mtl` (a matching
+pair) and `lonely.obj` (no companion) exercise the companion-`.mtl` detection path; `not-a-model.txt`
+exercises the unsupported-format rejection. `RbxModelJsonTest` locks the
 `manifest.json` field-name contract using a plain `ObjectMapper` (there is no standalone
 model-level codec class — models are never serialized as JSON outside the archive, so none is
 needed). If the bundled sample count changes (re-running `SeedArchiveBuilder`), update the

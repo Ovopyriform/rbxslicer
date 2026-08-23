@@ -20,7 +20,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 /**
  * Reads and writes a {@code .rbxmlib} archive: a ZIP container holding one {@code manifest.json}
  * (see {@link RbxmlibManifest}) plus each model's bytes at {@code models/<id>/<originalFileName>},
- * and optionally {@code models/<id>/thumbnail.png} (reserved — no writer for it yet).
+ * optionally an {@code .obj} model's companion {@code .mtl} at
+ * {@code models/<id>/<companionFileName>}, and optionally {@code models/<id>/thumbnail.png}
+ * (reserved — no writer for it yet).
  *
  * <p>Stateless static utility operating on a real filesystem {@link Path} via the JDK's NIO ZIP
  * FileSystem provider ({@code jdk.zipfs}), the same mechanism {@code RbxprojWriter} in
@@ -62,6 +64,18 @@ public final class RbxmlibArchive
 	 */
 	public static void addModel(Path archivePath, RbxModel model, Path sourceFile) throws IOException
 	{
+		addModel(archivePath, model, sourceFile, null);
+	}
+
+	/**
+	 * Add {@code model} to the archive at {@code archivePath}, copying {@code sourceFile}'s bytes
+	 * to {@code models/<model.getId()>/<model.getOriginalFileName()>} and, if {@code companionFile}
+	 * is non-{@code null} (an {@code .obj}'s {@code .mtl}), its bytes to
+	 * {@code models/<model.getId()>/<companionFile file name>}. Creates the archive (and its
+	 * parent directory) if absent.
+	 */
+	public static void addModel(Path archivePath, RbxModel model, Path sourceFile, Path companionFile) throws IOException
+	{
 		if (archivePath.getParent() != null)
 			Files.createDirectories(archivePath.getParent());
 
@@ -70,6 +84,8 @@ public final class RbxmlibArchive
 			Path modelDir = zip.getPath(MODELS_DIR + model.getId());
 			Files.createDirectories(modelDir);
 			Files.copy(sourceFile, modelDir.resolve(model.getOriginalFileName()), StandardCopyOption.REPLACE_EXISTING);
+			if (companionFile != null)
+				Files.copy(companionFile, modelDir.resolve(companionFile.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
 
 			RbxmlibManifest manifest = readManifest(zip);
 			List<RbxModel> updated = new ArrayList<>(manifest.getModels());
@@ -136,6 +152,21 @@ public final class RbxmlibArchive
 		{
 			Path target = zip.getPath(MODELS_DIR + model.getId() + "/" + model.getOriginalFileName());
 			return Files.readAllBytes(target);
+		}
+	}
+
+	/** Read {@code model}'s companion {@code .mtl} bytes, if {@link RbxModel#getCompanionFileName()} is set. */
+	public static Optional<byte[]> readCompanionData(Path archivePath, RbxModel model) throws IOException
+	{
+		if (model.getCompanionFileName() == null)
+			return Optional.empty();
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			Path target = zip.getPath(MODELS_DIR + model.getId() + "/" + model.getCompanionFileName());
+			if (!Files.exists(target))
+				return Optional.empty();
+			return Optional.of(Files.readAllBytes(target));
 		}
 	}
 

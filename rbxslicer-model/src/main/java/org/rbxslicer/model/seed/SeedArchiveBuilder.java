@@ -48,7 +48,7 @@ public final class SeedArchiveBuilder
 
 				RbxModel model = new RbxModel(id, originalFileName, baseNameOf(originalFileName),
 						"Bundled sample model.", List.of(ModelLibraryManager.BUNDLED_CATEGORY),
-						extensionOf(originalFileName), Files.size(sourceFile), Instant.now().toString(), null);
+						extensionOf(originalFileName), Files.size(sourceFile), Instant.now().toString(), null, null);
 
 				RbxmlibArchive.addModel(outputArchive, model, sourceFile);
 				count++;
