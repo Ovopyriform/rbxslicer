@@ -1,6 +1,7 @@
 package org.rbxslicer.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -147,5 +148,25 @@ class RbxmlibArchiveTest
 		RbxmlibArchive.addModel(archive, model, cube);
 
 		assertThat(RbxmlibArchive.readCompanionData(archive, model)).isEmpty();
+	}
+
+	@Test
+	void createWritesEmptyManifest(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+
+		RbxmlibArchive.create(archive);
+
+		assertThat(Files.exists(archive)).isTrue();
+		assertThat(RbxmlibArchive.readManifest(archive).getModels()).isEmpty();
+	}
+
+	@Test
+	void createRejectsExistingArchive(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		RbxmlibArchive.create(archive);
+
+		assertThatThrownBy(() -> RbxmlibArchive.create(archive)).isInstanceOf(IOException.class);
 	}
 }

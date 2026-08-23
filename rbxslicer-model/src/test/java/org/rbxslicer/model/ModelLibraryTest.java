@@ -1,0 +1,320 @@
+package org.rbxslicer.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Per-archive behaviour of {@link ModelLibrary}: the bundled library and a single opened user
+ * library, each exercised directly (no {@link ModelLibraryManager} in the loop). Multi-library
+ * open-set/active-library/persistence behaviour lives in {@link ModelLibraryManagerTest}.
+ */
+class ModelLibraryTest
+{
+	private static Path fixtureCube() throws URISyntaxException
+	{
+		return Path.of(ModelLibraryTest.class.getResource("/cube.stl").toURI());
+	}
+
+	private static Path fixtureObjWithMtl() throws URISyntaxException
+	{
+		return Path.of(ModelLibraryTest.class.getResource("/cube.obj").toURI());
+	}
+
+	private static Path fixtureObjWithoutMtl() throws URISyntaxException
+	{
+		return Path.of(ModelLibraryTest.class.getResource("/lonely.obj").toURI());
+	}
+
+	private static Path fixtureUnsupported() throws URISyntaxException
+	{
+		return Path.of(ModelLibraryTest.class.getResource("/not-a-model.txt").toURI());
+	}
+
+	private static Path userLibraryFile(Path tempDir)
+	{
+		return tempDir.resolve(ModelLibraryManager.DEFAULT_LIBRARY_FILENAME);
+	}
+
+	// --- bundled library ---
+
+	@Test
+	void loadsBundledSampleSet()
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		assertThat(bundled.getModels()).hasSize(16);
+	}
+
+	@Test
+	void bundledLibraryIsReadOnlyAndCategorized()
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		assertThat(bundled.getId()).isEqualTo(ModelLibrary.BUNDLED_ID);
+		assertThat(bundled.getOrigin()).isEqualTo(ModelOrigin.BUNDLED);
+		assertThat(bundled.isWritable()).isFalse();
+
+		RbxModel cube = bundled.findById("SAMPLE-CUBE").orElseThrow();
+		assertThat(cube.getCategories()).containsExactly(ModelLibraryManager.BUNDLED_CATEGORY);
+	}
+
+	@Test
+	void bundledArchiveIsReadOnlyOnDisk()
+	{
+		// Defense-in-depth on top of ModelLibrary's own read-only guards below — the extracted
+		// temp file itself is marked read-only, so nothing in this module can write through it.
+		Path bundledTemp = ModelLibrary.extractBundledArchive();
+
+		assertThat(Files.isWritable(bundledTemp)).isFalse();
+	}
+
+	@Test
+	void bundledLibraryMutatorsThrow() throws Exception
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		assertThatThrownBy(() -> bundled.addModel(fixtureCube(), "", List.of()))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> bundled.removeModel("SAMPLE-CUBE"))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> bundled.updateMetadata("SAMPLE-CUBE", "x", "x", List.of()))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void openModelDataReadsBundledSampleBytes() throws Exception
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		byte[] data;
+		try (var in = bundled.openModelData("SAMPLE-CUBE"))
+		{
+			data = in.readAllBytes();
+		}
+
+		assertThat(data).isNotEmpty();
+	}
+
+	@Test
+	void openThumbnailIsEmptyWhenNoneGenerated() throws Exception
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		assertThat(bundled.openThumbnail("SAMPLE-CUBE")).isEmpty();
+	}
+
+	// --- user library ---
+
+	@Test
+	void addModelRoundTripsThroughUserLibrary(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		RbxModel added = library.addModel(fixtureCube(), "My cube", List.of("Prototype"));
+
+		assertThat(library.getModels()).hasSize(1);
+		assertThat(added.getOriginalFileName()).isEqualTo("cube.stl");
+		assertThat(added.getFormat()).isEqualTo("stl");
+		assertThat(added.getDescription()).isEqualTo("My cube");
+		assertThat(added.getCategories()).containsExactly("Prototype");
+
+		ModelLibrary reopened = ModelLibrary.openUser(libraryFile);
+		Optional<RbxModel> found = reopened.findById(added.getId());
+		assertThat(found).isPresent();
+		assertThat(found.get().getDescription()).isEqualTo("My cube");
+	}
+
+	@Test
+	void removeModelDeletesUserModel(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		RbxModel added = library.addModel(fixtureCube(), "", List.of());
+
+		boolean removed = library.removeModel(added.getId());
+
+		assertThat(removed).isTrue();
+		assertThat(library.getModels()).isEmpty();
+		assertThat(library.findById(added.getId())).isEmpty();
+	}
+
+	@Test
+	void removeModelReturnsFalseWhenAbsent(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThat(library.removeModel("NO-SUCH-ID")).isFalse();
+	}
+
+	@Test
+	void updateMetadataEditsUserModelInPlace(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		RbxModel added = library.addModel(fixtureCube(), "Original", List.of());
+
+		RbxModel updated = library.updateMetadata(added.getId(), "New Name", "New description", List.of("Custom"));
+
+		assertThat(updated.getDisplayName()).isEqualTo("New Name");
+		assertThat(library.findById(added.getId()).orElseThrow().getDescription()).isEqualTo("New description");
+		assertThat(library.findById(added.getId()).orElseThrow().getCategories()).containsExactly("Custom");
+	}
+
+	@Test
+	void updateMetadataUnknownIdThrows(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThatThrownBy(() -> library.updateMetadata("NO-SUCH-ID", "x", "x", List.of()))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void openModelDataReadsUserModelBytes(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		RbxModel added = library.addModel(fixtureCube(), "", List.of());
+
+		byte[] data;
+		try (var in = library.openModelData(added.getId()))
+		{
+			data = in.readAllBytes();
+		}
+
+		assertThat(data).isEqualTo(Files.readAllBytes(fixtureCube()));
+	}
+
+	@Test
+	void addModelWithObjImportsCompanionMtl(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		RbxModel added = library.addModel(fixtureObjWithMtl(), "", List.of());
+
+		assertThat(added.getFormat()).isEqualTo("obj");
+		assertThat(added.getCompanionFileName()).isEqualTo("cube.mtl");
+
+		byte[] mtlData;
+		try (var in = library.openCompanionData(added.getId()).orElseThrow())
+		{
+			mtlData = in.readAllBytes();
+		}
+		assertThat(mtlData).isEqualTo(Files.readAllBytes(fixtureObjWithMtl().resolveSibling("cube.mtl")));
+	}
+
+	@Test
+	void addModelWithObjWithoutMtlLeavesCompanionUnset(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		RbxModel added = library.addModel(fixtureObjWithoutMtl(), "", List.of());
+
+		assertThat(added.getCompanionFileName()).isNull();
+		assertThat(library.openCompanionData(added.getId())).isEmpty();
+	}
+
+	@Test
+	void addModelRejectsUnsupportedFormat(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThatThrownBy(() -> library.addModel(fixtureUnsupported(), "", List.of()))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void reloadPicksUpExternalChanges(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary reader = ModelLibrary.openUser(libraryFile);
+		ModelLibrary writer = ModelLibrary.openUser(libraryFile);
+		writer.addModel(fixtureCube(), "External add", List.of());
+
+		assertThat(reader.getModels()).isEmpty();
+		reader.reload();
+
+		assertThat(reader.getModels()).hasSize(1);
+	}
+
+	@Test
+	void openingReadOnlyArchiveMakesItWritable(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		assertThat(libraryFile.toFile().setReadOnly()).isTrue();
+		assertThat(libraryFile.toFile().canWrite()).isFalse();
+
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThat(library.isWritable()).isTrue();
+		assertThat(libraryFile.toFile().canWrite()).isTrue();
+		library.addModel(fixtureCube(), "", List.of());
+		assertThat(library.getModels()).hasSize(1);
+	}
+
+	@Test
+	void getModelsIsSortedByDisplayName(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		library.addModel(fixtureCube(), "", List.of());
+		RbxModel obj = library.addModel(fixtureObjWithoutMtl(), "", List.of());
+		library.updateMetadata(obj.getId(), "Aardvark", "", List.of());
+
+		assertThat(library.getModels()).extracting(RbxModel::getDisplayName).containsExactly("Aardvark", "cube");
+	}
+
+	@Test
+	void readOnlyUserLibraryRejectsWritesAndReportsImmutableEntries(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		RbxmlibArchive.addModel(libraryFile,
+				new RbxModel("M000000000000001", "cube.stl", "Cube", "", List.of(), "stl", 1L, "1970-01-01T00:00:00Z", null, null),
+				fixtureCube());
+		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
+
+		assertThat(library.isWritable()).isFalse();
+		assertThat(library.getEntries()).allSatisfy(entry -> assertThat(entry.isMutable()).isFalse());
+		assertThatThrownBy(() -> library.addModel(fixtureCube(), "", List.of())).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> library.removeModel("M000000000000001")).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> library.updateMetadata("M000000000000001", "x", "x", List.of()))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void getDisplayNameFallsBackToArchiveFileBaseName(@TempDir Path tempDir)
+	{
+		Path libraryFile = tempDir.resolve("My Cool Library.rbxmlib");
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThat(library.getDisplayName()).isEqualTo("My Cool Library");
+	}
+}

@@ -1,0 +1,389 @@
+package org.rbxslicer.model;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * One open {@code .rbxmlib} archive — either the single bundled sample library or a user library
+ * opened from a path of the user's choosing (see {@link ModelLibraryManager}, which owns the open
+ * set of these).
+ *
+ * <p>{@link #getId()} is the library's absolute, normalized path string, so it survives a
+ * relaunch and stays distinct from any other library at a different path — including two archives
+ * that happen to share a file name. The bundled library has no on-disk identity of its own (it is
+ * extracted to a fresh temp file every run), so it uses the fixed constant {@link #BUNDLED_ID}.
+ *
+ * <p>{@link #isWritable()} is sampled once at open (and again on {@link #reload()}) — a
+ * best-effort repair ({@link #ensureWritable}) runs first, but a library that still can't be made
+ * writable opens successfully anyway, read-only, rather than failing outright. Every mutator here
+ * guards on it and throws {@link IllegalStateException}, which is this class's single enforcement
+ * point for both "this is the bundled library" and "this file turned out to be read-only".
+ *
+ * <p>Not thread-safe for concurrent writers — {@link #addModel}, {@link #removeModel},
+ * {@link #updateMetadata} and {@link #reload()} are expected to be called from a single thread
+ * (e.g. the JavaFX Application Thread).
+ */
+public final class ModelLibrary
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	/** Fixed id for the single bundled sample library — it has no stable on-disk path of its own. */
+	public static final String BUNDLED_ID = "bundled";
+
+	private static final String BUNDLED_RESOURCE = "/models/models.rbxmlib";
+	private static final String BUNDLED_DISPLAY_NAME = "Sample Models";
+
+	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
+	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
+
+	private static final String MTL_EXTENSION = "mtl";
+
+	private final String id;
+	private final Path path;
+	private final String displayName;
+	private final ModelOrigin origin;
+	private final boolean writable;
+
+	private volatile List<RbxModel> models;
+	private volatile Map<String, RbxModel> modelsById;
+
+	private ModelLibrary(String id, Path path, String displayName, ModelOrigin origin, boolean writable)
+	{
+		this.id = id;
+		this.path = path;
+		this.displayName = displayName;
+		this.origin = origin;
+		this.writable = writable;
+		reload();
+	}
+
+	/**
+	 * Open an existing user archive at {@code archiveFile}. A best-effort write-access repair
+	 * runs first ({@link #ensureWritable}); if the file still isn't writable afterwards, the
+	 * library opens anyway with {@link #isWritable()} {@code false}.
+	 */
+	static ModelLibrary openUser(Path archiveFile)
+	{
+		ensureWritable(archiveFile);
+		boolean writable = Files.isWritable(archiveFile);
+		String id = archiveFile.toAbsolutePath().normalize().toString();
+		String displayName = baseNameOf(archiveFile.getFileName().toString());
+		return new ModelLibrary(id, archiveFile, displayName, ModelOrigin.USER, writable);
+	}
+
+	/**
+	 * Extract and open the bundled sample archive (classpath resource {@link #BUNDLED_RESOURCE}),
+	 * marked read-only on disk as defense-in-depth on top of this class's own read-only guards.
+	 */
+	static ModelLibrary openBundled()
+	{
+		Path temp = extractBundledArchive();
+		return new ModelLibrary(BUNDLED_ID, temp, BUNDLED_DISPLAY_NAME, ModelOrigin.BUNDLED, false);
+	}
+
+	/**
+	 * Test-only seam: build a {@code USER}-origin library with an explicit writability, bypassing
+	 * {@link #openUser}'s best-effort write-access repair. Forcing a real archive file to stay
+	 * genuinely unwritable to its own owner is unreliable across platforms/CI (the owner can
+	 * usually {@code chmod} it back), so this is how the read-only-user-library guard behaviour is
+	 * exercised instead.
+	 */
+	static ModelLibrary forTesting(Path archiveFile, boolean writable)
+	{
+		String id = archiveFile.toAbsolutePath().normalize().toString();
+		String displayName = baseNameOf(archiveFile.getFileName().toString());
+		return new ModelLibrary(id, archiveFile, displayName, ModelOrigin.USER, writable);
+	}
+
+	public String getId() { return id; }
+	public Path getPath() { return path; }
+	public String getDisplayName() { return displayName; }
+	public ModelOrigin getOrigin() { return origin; }
+	public boolean isWritable() { return writable; }
+
+	/** This library's models, sorted by display name. */
+	public List<RbxModel> getModels()
+	{
+		return models;
+	}
+
+	/** This library's models paired with this library's origin and writability. */
+	public List<ModelEntry> getEntries()
+	{
+		return models.stream().map(m -> new ModelEntry(m, origin, writable)).toList();
+	}
+
+	public Optional<RbxModel> findById(String modelId)
+	{
+		return Optional.ofNullable(modelsById.get(modelId));
+	}
+
+	/**
+	 * Import {@code sourceFile} into this library: the file's bytes are stored verbatim
+	 * (opaque — no mesh parsing), keyed by a freshly minted id, with its original file name
+	 * preserved and {@code displayName} defaulted from it. Only {@code .stl} and {@code .obj}
+	 * files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
+	 * in the same directory, if present, is imported alongside it.
+	 *
+	 * @throws IllegalStateException if this library is read-only
+	 * @throws IllegalArgumentException if {@code sourceFile} is not an existing regular file, or
+	 *                                   its format is not {@code stl} or {@code obj}
+	 */
+	public RbxModel addModel(Path sourceFile, String description, List<String> categories) throws IOException
+	{
+		requireWritable();
+		if (sourceFile == null || !Files.isRegularFile(sourceFile))
+			throw new IllegalArgumentException("sourceFile must be an existing regular file: " + sourceFile);
+
+		String originalFileName = sourceFile.getFileName().toString();
+		String format = extensionOf(originalFileName);
+		if (!SUPPORTED_FORMATS.contains(format))
+			throw new IllegalArgumentException("Unsupported model format '" + format + "' — only stl and obj are supported");
+
+		Path companion = format.equals("obj") ? findCompanionMtl(sourceFile) : null;
+		String modelId = generateUniqueId();
+
+		RbxModel model = new RbxModel(modelId, originalFileName, baseNameOf(originalFileName), description,
+				categories == null ? List.of() : List.copyOf(categories), format,
+				Files.size(sourceFile), Instant.now().toString(), null,
+				companion == null ? null : companion.getFileName().toString());
+
+		RbxmlibArchive.addModel(path, model, sourceFile, companion);
+		reload();
+		return model;
+	}
+
+	/**
+	 * Remove the model with {@code modelId} from this library.
+	 *
+	 * @return {@code true} if a model with that id was present and removed, {@code false} if absent
+	 * @throws IllegalStateException if this library is read-only
+	 */
+	public boolean removeModel(String modelId) throws IOException
+	{
+		requireWritable();
+
+		boolean removed = RbxmlibArchive.removeModel(path, modelId);
+		if (removed)
+			reload();
+		return removed;
+	}
+
+	/**
+	 * Edit the display name, description and categories of a model in this library. The stored
+	 * model bytes and id are unchanged.
+	 *
+	 * @throws IllegalStateException if this library is read-only
+	 * @throws IllegalArgumentException if {@code modelId} is not a model in this library
+	 */
+	public RbxModel updateMetadata(String modelId, String displayName, String description, List<String> categories) throws IOException
+	{
+		requireWritable();
+
+		RbxModel existing = modelsById.get(modelId);
+		if (existing == null)
+			throw new IllegalArgumentException("No model with id '" + modelId + "' in library '" + this.displayName + "'");
+
+		RbxModel updated = existing.copy(displayName, description,
+				categories == null ? List.of() : List.copyOf(categories));
+		RbxmlibArchive.updateModel(path, updated);
+		reload();
+		return updated;
+	}
+
+	/** Open the stored bytes for {@code modelId}. */
+	public InputStream openModelData(String modelId) throws IOException
+	{
+		RbxModel model = modelsById.get(modelId);
+		if (model == null)
+			throw new IllegalArgumentException("No model with id '" + modelId + "' in library '" + displayName + "'");
+
+		return new ByteArrayInputStream(RbxmlibArchive.readModelData(path, model));
+	}
+
+	/** Open {@code modelId}'s companion {@code .mtl} data, if it was imported with one — empty otherwise. */
+	public Optional<InputStream> openCompanionData(String modelId) throws IOException
+	{
+		RbxModel model = modelsById.get(modelId);
+		if (model == null)
+			return Optional.empty();
+
+		return RbxmlibArchive.readCompanionData(path, model).map(ByteArrayInputStream::new);
+	}
+
+	/** Open {@code modelId}'s thumbnail, if one has been generated and stored — empty otherwise. */
+	public Optional<InputStream> openThumbnail(String modelId) throws IOException
+	{
+		if (!modelsById.containsKey(modelId))
+			return Optional.empty();
+
+		return RbxmlibArchive.readThumbnail(path, modelId).map(ByteArrayInputStream::new);
+	}
+
+	/** Re-read the archive from disk, picking up any external changes. */
+	public void reload()
+	{
+		List<RbxModel> loaded;
+		try
+		{
+			loaded = RbxmlibArchive.readManifest(path).getModels();
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to read model library archive: {}", path, e);
+			loaded = List.of();
+		}
+
+		List<RbxModel> sorted = loaded.stream()
+				.sorted(Comparator.comparing(RbxModel::getDisplayName, String.CASE_INSENSITIVE_ORDER))
+				.toList();
+
+		Map<String, RbxModel> byId = new LinkedHashMap<>();
+		for (RbxModel m : sorted)
+			byId.put(m.getId(), m);
+
+		this.models = sorted;
+		this.modelsById = Collections.unmodifiableMap(byId);
+	}
+
+	@Override
+	public String toString()
+	{
+		return "ModelLibrary{id='" + id + "', displayName='" + displayName + "', origin=" + origin
+				+ ", writable=" + writable + '}';
+	}
+
+	private void requireWritable()
+	{
+		if (!writable)
+			throw new IllegalStateException("Library is read-only: " + displayName);
+	}
+
+	/**
+	 * Look for a sibling {@code <baseName>.mtl} next to {@code objFile}, matched case-insensitively
+	 * since a `.obj`/`.mtl` pair may come from a case-insensitive filesystem. Returns {@code null}
+	 * if none is found.
+	 */
+	private static Path findCompanionMtl(Path objFile)
+	{
+		Path dir = objFile.getParent();
+		if (dir == null)
+			return null;
+
+		String wantedName = baseNameOf(objFile.getFileName().toString()) + "." + MTL_EXTENSION;
+		try (Stream<Path> siblings = Files.list(dir))
+		{
+			return siblings
+					.filter(p -> p.getFileName().toString().equalsIgnoreCase(wantedName))
+					.findFirst()
+					.orElse(null);
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to look for companion .mtl file next to {}", objFile, e);
+			return null;
+		}
+	}
+
+	/**
+	 * If {@code archiveFile} already exists on disk and isn't writable, try to make it so. A file
+	 * that still can't be made writable is left alone — the library opens read-only instead of
+	 * failing (see class javadoc).
+	 */
+	private static void ensureWritable(Path archiveFile)
+	{
+		if (!Files.isRegularFile(archiveFile) || Files.isWritable(archiveFile))
+			return;
+
+		if (!archiveFile.toFile().setWritable(true))
+			LOGGER.warn("Model library archive is not writable and could not be made so: {}", archiveFile);
+	}
+
+	/**
+	 * Copy the bundled {@code /models/models.rbxmlib} classpath resource to a temp file. The NIO
+	 * ZIP FileSystem provider needs a real, seekable {@link Path} (a ZIP's central directory is
+	 * read from the end of the file) — a classpath {@link InputStream} can't be opened that way,
+	 * unlike the plain-JSON classpath resources the sibling library modules read directly.
+	 *
+	 * @return the temp file's path, or a path to a deliberately nonexistent file if the resource
+	 *         is missing or extraction fails — {@link #reload()} degrades that to an empty library
+	 *         with a warning, since {@link RbxmlibArchive#readManifest} treats a missing archive
+	 *         as an empty one rather than throwing
+	 */
+	static Path extractBundledArchive()
+	{
+		try (InputStream in = ModelLibrary.class.getResourceAsStream(BUNDLED_RESOURCE))
+		{
+			if (in == null)
+			{
+				LOGGER.warn("Bundled model archive not found on classpath: {}", BUNDLED_RESOURCE);
+				return missingBundledArchivePlaceholder();
+			}
+
+			Path temp = Files.createTempFile("rbxslicer-model-bundled-", ".rbxmlib");
+			temp.toFile().deleteOnExit();
+			Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+			if (!temp.toFile().setReadOnly())
+				LOGGER.warn("Could not mark bundled model archive read-only: {}", temp);
+			return temp;
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to extract bundled model archive: {}", BUNDLED_RESOURCE, e);
+			return missingBundledArchivePlaceholder();
+		}
+	}
+
+	/** A path guaranteed not to exist, so {@code RbxmlibArchive.readManifest} treats it as an empty archive. */
+	private static Path missingBundledArchivePlaceholder()
+	{
+		return Path.of(System.getProperty("java.io.tmpdir"), "rbxslicer-model-bundled-missing-" + UUID.randomUUID() + ".rbxmlib");
+	}
+
+	private String generateUniqueId()
+	{
+		String candidate;
+		do
+		{
+			candidate = generateUserId();
+		}
+		while (modelsById.containsKey(candidate));
+		return candidate;
+	}
+
+	private static String generateUserId()
+	{
+		String hex = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+		return "M" + hex.substring(0, 15);
+	}
+
+	private static String extensionOf(String fileName)
+	{
+		int dot = fileName.lastIndexOf('.');
+		return dot < 0 || dot == fileName.length() - 1 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+	}
+
+	private static String baseNameOf(String fileName)
+	{
+		int dot = fileName.lastIndexOf('.');
+		return dot <= 0 ? fileName : fileName.substring(0, dot);
+	}
+}

@@ -1,40 +1,36 @@
 package org.rbxslicer.model;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 /**
- * A model as it appears in the effective library, paired with its {@link ModelOrigin}.
+ * A model as it appears in one {@link ModelLibrary}, paired with that library's
+ * {@link ModelOrigin} and writability. Never serialized (a library's manifest stores
+ * {@code List<RbxModel>}, not entries), so unlike {@link RbxModel} this carries no Jackson
+ * annotations.
  */
 public final class ModelEntry
 {
 	private final RbxModel model;
 	private final ModelOrigin origin;
+	private final boolean writable;
 
-	@JsonCreator
-	public ModelEntry(
-			@JsonProperty("model") RbxModel model,
-			@JsonProperty("origin") ModelOrigin origin)
+	public ModelEntry(RbxModel model, ModelOrigin origin, boolean writable)
 	{
 		this.model = model;
 		this.origin = origin;
+		this.writable = writable;
 	}
 
 	public RbxModel getModel() { return model; }
 	public ModelOrigin getOrigin() { return origin; }
 
-	/** Whether this entry's catalog metadata can be edited — true for {@code USER}, false for {@code BUNDLED}. */
-	@JsonIgnore
-	public boolean isMutable() { return origin == ModelOrigin.USER; }
+	/** Whether this entry's catalog metadata can be edited — {@code USER} origin in a writable library. */
+	public boolean isMutable() { return origin == ModelOrigin.USER && writable; }
 
-	/** Whether this entry can be removed from the library — true for {@code USER}, false for {@code BUNDLED}. */
-	@JsonIgnore
-	public boolean isDeletable() { return origin == ModelOrigin.USER; }
+	/** Whether this entry can be removed from the library — {@code USER} origin in a writable library. */
+	public boolean isDeletable() { return origin == ModelOrigin.USER && writable; }
 
 	@Override
 	public String toString()
 	{
-		return "ModelEntry{" + "model=" + model + ", origin=" + origin + '}';
+		return "ModelEntry{" + "model=" + model + ", origin=" + origin + ", writable=" + writable + '}';
 	}
 }

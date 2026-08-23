@@ -58,6 +58,28 @@ public final class RbxmlibArchive
 	}
 
 	/**
+	 * Create a new, empty archive at {@code archivePath} (and its parent directory, if absent) with
+	 * an empty manifest. Unlike {@link #addModel}, which also creates the archive lazily on first
+	 * use, this lets a caller (e.g. {@link ModelLibraryManager#createLibrary}) persist an empty
+	 * library that survives a restart before any model is added to it.
+	 *
+	 * @throws IOException if {@code archivePath} already exists
+	 */
+	public static void create(Path archivePath) throws IOException
+	{
+		if (Files.exists(archivePath))
+			throw new IOException("Archive already exists: " + archivePath);
+
+		if (archivePath.getParent() != null)
+			Files.createDirectories(archivePath.getParent());
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of("create", "true")))
+		{
+			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, List.of()));
+		}
+	}
+
+	/**
 	 * Add {@code model} to the archive at {@code archivePath}, copying {@code sourceFile}'s bytes
 	 * to {@code models/<model.getId()>/<model.getOriginalFileName()>}. Creates the archive (and
 	 * its parent directory) if absent.

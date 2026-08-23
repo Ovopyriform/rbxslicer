@@ -1,15 +1,15 @@
 package org.rbxslicer.model;
 
 /**
- * Where a model in the effective library came from, as classified by {@link ModelLibraryManager}.
- * Unlike {@code MaterialOrigin} in the sibling material library, there is no {@code OVERRIDDEN}
- * state — bundled samples are read-only and cannot be shadowed by a user model sharing their id.
+ * Where a {@link ModelLibrary} came from. Unlike {@code MaterialOrigin} in the sibling material
+ * library, there is no {@code OVERRIDDEN} state — the bundled library is read-only and cannot be
+ * shadowed by a user library sharing an id.
  */
 public enum ModelOrigin
 {
-	/** Bundled sample, shipped in {@code src/main/resources/models/models.rbxmlib}. */
+	/** The single bundled sample library, shipped in {@code src/main/resources/models/models.rbxmlib}. */
 	BUNDLED,
 
-	/** User-added model, stored in the user's {@code library.rbxmlib}. */
+	/** A library the user opened, stored at a path of their choosing. */
 	USER
 }

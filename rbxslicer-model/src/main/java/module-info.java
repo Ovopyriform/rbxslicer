@@ -4,6 +4,10 @@ module org.rbxslicer.model
 	requires com.fasterxml.jackson.databind;
 	requires org.apache.logging.log4j;
 
+	// ModelLibraryManager persists the open library set + active selection via java.util.prefs
+	// (PreferencesModelLibraryRegistryStore).
+	requires java.prefs;
+
 	// The .rbxmlib container is read/written via the NIO ZIP FileSystem provider
 	// (java.util.zip's provider lives in this platform module, not java.base). Without this
 	// requires, FileSystems.newFileSystem(Path, ...) throws ProviderNotFoundException under

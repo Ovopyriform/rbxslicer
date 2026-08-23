@@ -1,409 +1,279 @@
 package org.rbxslicer.model;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Loads the bundled sample model set (classpath resource {@code /models/models.rbxmlib}) and,
- * optionally, a user's own library archive from an arbitrary file path on disk (any name; see
- * {@link #DEFAULT_LIBRARY_FILENAME} for the suggested default).
+ * Owns the open set of {@link ModelLibrary} archives: the single always-present, read-only
+ * bundled sample library, plus zero or more user libraries opened from paths of the user's
+ * choosing. One open user library is the <em>active</em> library — the target of
+ * {@link #addModel} — switched via {@link #setActiveLibrary}.
  *
- * <p>Unlike {@code MaterialLibraryManager}, there is no id-shadowing override layer: a bundled
- * sample is always {@link ModelOrigin#BUNDLED} and read-only, and every user model is a distinct
- * {@link ModelOrigin#USER} addition with its own minted id. The effective view is bundled models
- * followed by user models (sorted by display name), published via a volatile snapshot swap so
- * readers on other threads always see a consistent view.
+ * <p>The open set and the active selection are persisted via the injected
+ * {@link ModelLibraryRegistryStore} ({@code null} disables persistence, matching the
+ * {@code MaterialLibraryManager(null)}-style convention elsewhere in this reactor) so a relaunch
+ * reopens whatever libraries the user had open and restores the active one. A persisted library
+ * whose file has since been deleted or moved is dropped at startup with a warning, mirroring
+ * {@code org.rbxslicer.project.manager.ProjectManager#restore()}.
  *
- * <p>Not thread-safe for concurrent writers — {@link #addModel}, {@link #removeModel},
- * {@link #updateMetadata} and {@link #reload()} are expected to be called from a single thread
- * (e.g. the JavaFX Application Thread).
+ * <p>There is deliberately no merged cross-library view — {@link ModelOrigin#BUNDLED}/
+ * {@link ModelOrigin#USER}, model listing, and model ids are all scoped to one {@link ModelLibrary}
+ * (two open libraries may legitimately contain a model with the same id). Callers work through
+ * {@link #getLibraries()} handles directly, or resolve a qualified reference via
+ * {@link #findById(String, String)}.
+ *
+ * <p>Not thread-safe — expected to be called from a single thread (e.g. the JavaFX Application
+ * Thread), matching {@link ModelLibrary}.
  */
 public class ModelLibraryManager
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
-	private static final String BUNDLED_RESOURCE = "/models/models.rbxmlib";
+	/** Default file name for a new user library, if the caller has no preference of its own. */
+	public static final String DEFAULT_LIBRARY_FILENAME = "Model Library.rbxmlib";
 
 	/** Category applied to every bundled sample model, so callers can distinguish shipped samples from user models. */
 	public static final String BUNDLED_CATEGORY = "Sample";
 
-	/** Default file name for a user library archive, if the caller has no preference of its own. */
-	public static final String DEFAULT_LIBRARY_FILENAME = "Model Library.rbxmlib";
+	private final ModelLibraryRegistryStore store;
+	private final ModelLibrary bundled;
+	private final List<ModelLibrary> userLibraries = new ArrayList<>();
 
-	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
-	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
+	private volatile List<ModelLibrary> librariesView;
+	private String activeLibraryId;
 
-	private static final String MTL_EXTENSION = "mtl";
-
-	private final Path userArchivePath;
-	private final Path bundledArchivePath;
-	private final List<RbxModel> bundledDefaults;
-	private final Map<String, RbxModel> defaultsById;
-
-	private volatile List<ModelEntry> entries;
-	private volatile Map<String, ModelEntry> entriesById;
-
-	/**
-	 * @param userLibraryFile path to the user library archive (may be named anything; does not need
-	 *                        to exist yet — it is created on the first {@link #addModel}), or
-	 *                        {@code null} to load only the bundled sample set
-	 */
-	public ModelLibraryManager(Path userLibraryFile)
+	/** @param store where the open library set and active selection are persisted, or {@code null} to disable persistence */
+	public ModelLibraryManager(ModelLibraryRegistryStore store)
 	{
-		this.userArchivePath = userLibraryFile;
-		ensureWritable(userArchivePath);
-		this.bundledArchivePath = extractBundledArchive();
-		this.bundledDefaults = List.copyOf(loadBundledDefaults());
-
-		Map<String, RbxModel> byId = new LinkedHashMap<>();
-		for (RbxModel def : bundledDefaults)
-			byId.put(def.getId(), def);
-		this.defaultsById = Collections.unmodifiableMap(byId);
-
-		rebuild();
+		this.store = store;
+		this.bundled = ModelLibrary.openBundled();
+		rebuildLibrariesView();
+		restore();
 	}
 
-	/** All effective models: bundled samples followed by user models. */
-	public List<RbxModel> getModels()
+	/** Every open library: the bundled library first, then user libraries in the order they were opened. */
+	public List<ModelLibrary> getLibraries()
 	{
-		return entries.stream().map(ModelEntry::getModel).toList();
+		return librariesView;
 	}
 
-	/** All effective models paired with their {@link ModelOrigin}. */
-	public List<ModelEntry> getEntries()
+	public ModelLibrary getBundledLibrary()
 	{
-		return entries;
+		return bundled;
 	}
 
-	public Optional<RbxModel> findById(String id)
+	public Optional<ModelLibrary> findLibrary(String libraryId)
 	{
-		ModelEntry entry = entriesById.get(id);
-		return entry == null ? Optional.empty() : Optional.of(entry.getModel());
+		return librariesView.stream().filter(l -> l.getId().equals(libraryId)).findFirst();
 	}
 
-	public Optional<ModelEntry> findEntryById(String id)
+	/** The library {@link #addModel} targets, if one is set. */
+	public Optional<ModelLibrary> getActiveLibrary()
 	{
-		return Optional.ofNullable(entriesById.get(id));
-	}
-
-	/** How {@code id} is currently classified in the effective library, or {@code null} if unknown. */
-	public ModelOrigin classify(String id)
-	{
-		ModelEntry entry = entriesById.get(id);
-		return entry == null ? null : entry.getOrigin();
+		return findUserLibrary(activeLibraryId);
 	}
 
 	/**
-	 * Import {@code sourceFile} into the user library: the file's bytes are stored verbatim
-	 * (opaque — no mesh parsing), keyed by a freshly minted id, with its original file name
-	 * preserved and {@code displayName} defaulted from it. Only {@code .stl} and {@code .obj}
-	 * files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
-	 * in the same directory, if present, is imported alongside it.
+	 * Make the open, writable user library {@code libraryId} the active library.
 	 *
-	 * @throws IllegalStateException if this manager was constructed without a user directory
-	 * @throws IllegalArgumentException if {@code sourceFile} is not an existing regular file, or
-	 *                                   its format is not {@code stl} or {@code obj}
+	 * @return {@code true} if {@code libraryId} named an open, writable user library and it was
+	 *         made active; {@code false} otherwise (unknown id, the bundled library, or a
+	 *         read-only library) — the active selection is left unchanged
+	 */
+	public boolean setActiveLibrary(String libraryId)
+	{
+		Optional<ModelLibrary> library = findUserLibrary(libraryId);
+		if (library.isEmpty() || !library.get().isWritable())
+			return false;
+
+		activeLibraryId = libraryId;
+		persistActive();
+		return true;
+	}
+
+	/**
+	 * Open an existing user archive at {@code archiveFile}, adding it to the open set. Idempotent:
+	 * re-opening an already-open path returns the existing handle. If no library is currently
+	 * active and {@code archiveFile} turns out to be writable, it becomes the active library.
+	 *
+	 * @throws IllegalArgumentException if {@code archiveFile} is not an existing regular file
+	 */
+	public ModelLibrary openLibrary(Path archiveFile) throws IOException
+	{
+		if (archiveFile == null || !Files.isRegularFile(archiveFile))
+			throw new IllegalArgumentException("archiveFile must be an existing regular file: " + archiveFile);
+
+		Optional<ModelLibrary> existing = findUserLibrary(canonicalId(archiveFile));
+		if (existing.isPresent())
+			return existing.get();
+
+		return register(ModelLibrary.openUser(archiveFile));
+	}
+
+	/**
+	 * Create a new, empty user archive at {@code archiveFile} and open it, adding it to the open
+	 * set. See {@link #openLibrary} for the active-library and persistence behaviour.
+	 *
+	 * @throws IllegalArgumentException if {@code archiveFile} already exists — use {@link #openLibrary}
+	 */
+	public ModelLibrary createLibrary(Path archiveFile) throws IOException
+	{
+		if (archiveFile == null)
+			throw new IllegalArgumentException("archiveFile must not be null");
+		if (Files.exists(archiveFile))
+			throw new IllegalArgumentException("archiveFile already exists — use openLibrary: " + archiveFile);
+
+		RbxmlibArchive.create(archiveFile);
+		return register(ModelLibrary.openUser(archiveFile));
+	}
+
+	/**
+	 * Remove {@code libraryId} from the open set and the persisted registry. The archive file on
+	 * disk is never touched — this only stops the manager from reopening it next time. If the
+	 * closed library was active, the manager falls back to the first remaining open, writable user
+	 * library, or to no active library if none remains.
+	 *
+	 * @return {@code true} if {@code libraryId} named an open user library and it was closed;
+	 *         {@code false} for an unknown id or the bundled library (which can't be closed)
+	 */
+	public boolean closeLibrary(String libraryId)
+	{
+		if (ModelLibrary.BUNDLED_ID.equals(libraryId))
+			return false;
+
+		boolean removed = userLibraries.removeIf(l -> l.getId().equals(libraryId));
+		if (!removed)
+			return false;
+
+		rebuildLibrariesView();
+		if (libraryId.equals(activeLibraryId))
+			activeLibraryId = fallbackActiveLibraryId();
+
+		persist();
+		persistActive();
+		return true;
+	}
+
+	/** Resolve {@code modelId} within {@code libraryId} specifically — model ids are unique per library, not globally. */
+	public Optional<RbxModel> findById(String libraryId, String modelId)
+	{
+		return findLibrary(libraryId).flatMap(l -> l.findById(modelId));
+	}
+
+	/**
+	 * Import {@code sourceFile} into the active library. See {@link ModelLibrary#addModel} for the
+	 * accepted formats and companion-{@code .mtl} handling.
+	 *
+	 * @throws IllegalStateException if no library is currently active
 	 */
 	public RbxModel addModel(Path sourceFile, String description, List<String> categories) throws IOException
 	{
-		if (userArchivePath == null)
-			throw new IllegalStateException("No user model library directory configured");
-		if (sourceFile == null || !Files.isRegularFile(sourceFile))
-			throw new IllegalArgumentException("sourceFile must be an existing regular file: " + sourceFile);
-
-		String originalFileName = sourceFile.getFileName().toString();
-		String format = extensionOf(originalFileName);
-		if (!SUPPORTED_FORMATS.contains(format))
-			throw new IllegalArgumentException("Unsupported model format '" + format + "' — only stl and obj are supported");
-
-		Path companion = format.equals("obj") ? findCompanionMtl(sourceFile) : null;
-		String id = generateUniqueId();
-
-		RbxModel model = new RbxModel(id, originalFileName, baseNameOf(originalFileName), description,
-				categories == null ? List.of() : List.copyOf(categories), format,
-				Files.size(sourceFile), Instant.now().toString(), null,
-				companion == null ? null : companion.getFileName().toString());
-
-		RbxmlibArchive.addModel(userArchivePath, model, sourceFile, companion);
-		rebuild();
-		return model;
+		ModelLibrary active = getActiveLibrary()
+				.orElseThrow(() -> new IllegalStateException("No active model library"));
+		return active.addModel(sourceFile, description, categories);
 	}
 
-	/**
-	 * Look for a sibling {@code <baseName>.mtl} next to {@code objFile}, matched case-insensitively
-	 * since a `.obj`/`.mtl` pair may come from a case-insensitive filesystem. Returns {@code null}
-	 * if none is found.
-	 */
-	private static Path findCompanionMtl(Path objFile)
-	{
-		Path dir = objFile.getParent();
-		if (dir == null)
-			return null;
-
-		String wantedName = baseNameOf(objFile.getFileName().toString()) + "." + MTL_EXTENSION;
-		try (Stream<Path> siblings = Files.list(dir))
-		{
-			return siblings
-					.filter(p -> p.getFileName().toString().equalsIgnoreCase(wantedName))
-					.findFirst()
-					.orElse(null);
-		}
-		catch (IOException e)
-		{
-			LOGGER.warn("Failed to look for companion .mtl file next to {}", objFile, e);
-			return null;
-		}
-	}
-
-	/**
-	 * Remove the user model with {@code id}. A bundled sample cannot be removed.
-	 *
-	 * @return {@code true} if a user model with that id was removed, {@code false} otherwise
-	 * @throws IllegalStateException if this manager was constructed without a user directory
-	 */
-	public boolean removeModel(String id) throws IOException
-	{
-		if (userArchivePath == null)
-			throw new IllegalStateException("No user model library directory configured");
-
-		ModelEntry entry = entriesById.get(id);
-		if (entry == null || entry.getOrigin() != ModelOrigin.USER)
-			return false;
-
-		boolean removed = RbxmlibArchive.removeModel(userArchivePath, id);
-		if (removed)
-			rebuild();
-		return removed;
-	}
-
-	/**
-	 * Edit the display name, description and categories of a user model. The stored model bytes
-	 * and id are unchanged. A bundled sample's metadata cannot be edited.
-	 *
-	 * @throws IllegalStateException if this manager was constructed without a user directory
-	 * @throws IllegalArgumentException if {@code id} is not a user model in the effective library
-	 */
-	public RbxModel updateMetadata(String id, String displayName, String description, List<String> categories) throws IOException
-	{
-		if (userArchivePath == null)
-			throw new IllegalStateException("No user model library directory configured");
-
-		ModelEntry entry = entriesById.get(id);
-		if (entry == null || entry.getOrigin() != ModelOrigin.USER)
-			throw new IllegalArgumentException("No user model with id '" + id + "'");
-
-		RbxModel updated = entry.getModel().copy(displayName, description,
-				categories == null ? List.of() : List.copyOf(categories));
-		RbxmlibArchive.updateModel(userArchivePath, updated);
-		rebuild();
-		return updated;
-	}
-
-	/** Open the stored bytes for {@code id}'s model, from whichever archive (bundled or user) it lives in. */
-	public InputStream openModelData(String id) throws IOException
-	{
-		ModelEntry entry = entriesById.get(id);
-		if (entry == null)
-			throw new IllegalArgumentException("No model with id '" + id + "'");
-
-		Path archivePath = archivePathFor(entry.getOrigin());
-		if (archivePath == null)
-			throw new IllegalStateException("No archive available for model '" + id + "'");
-
-		return new ByteArrayInputStream(RbxmlibArchive.readModelData(archivePath, entry.getModel()));
-	}
-
-	/** Open {@code id}'s companion {@code .mtl} data, if it was imported with one — empty otherwise. */
-	public Optional<InputStream> openCompanionData(String id) throws IOException
-	{
-		ModelEntry entry = entriesById.get(id);
-		if (entry == null)
-			return Optional.empty();
-
-		Path archivePath = archivePathFor(entry.getOrigin());
-		if (archivePath == null)
-			return Optional.empty();
-
-		return RbxmlibArchive.readCompanionData(archivePath, entry.getModel()).map(ByteArrayInputStream::new);
-	}
-
-	/** Open {@code id}'s thumbnail, if one has been generated and stored — empty otherwise (generation is not implemented here). */
-	public Optional<InputStream> openThumbnail(String id) throws IOException
-	{
-		ModelEntry entry = entriesById.get(id);
-		if (entry == null)
-			return Optional.empty();
-
-		Path archivePath = archivePathFor(entry.getOrigin());
-		if (archivePath == null)
-			return Optional.empty();
-
-		return RbxmlibArchive.readThumbnail(archivePath, id).map(ByteArrayInputStream::new);
-	}
-
-	/** Re-read the user archive and rebuild the effective view, picking up any external changes. */
+	/** Reload every open library (bundled and user) from disk, picking up any external changes. */
 	public void reload()
 	{
-		rebuild();
+		bundled.reload();
+		for (ModelLibrary library : userLibraries)
+			library.reload();
 	}
 
-	/**
-	 * If {@code archiveFile} already exists on disk and isn't writable, try to make it so — a
-	 * user library archive is expected to accept {@link #addModel}/{@link #removeModel}/
-	 * {@link #updateMetadata} writes, unlike the read-only bundled archive (see
-	 * {@link #extractBundledArchive()}). A file that still can't be made writable is left alone;
-	 * the write it's needed for will fail naturally with an {@link IOException} at that point.
-	 */
-	private static void ensureWritable(Path archiveFile)
+	private ModelLibrary register(ModelLibrary library)
 	{
-		if (archiveFile == null || !Files.isRegularFile(archiveFile) || Files.isWritable(archiveFile))
+		userLibraries.add(library);
+		rebuildLibrariesView();
+		if (activeLibraryId == null && library.isWritable())
+			activeLibraryId = library.getId();
+
+		persist();
+		persistActive();
+		return library;
+	}
+
+	private Optional<ModelLibrary> findUserLibrary(String libraryId)
+	{
+		if (libraryId == null)
+			return Optional.empty();
+		return userLibraries.stream().filter(l -> l.getId().equals(libraryId)).findFirst();
+	}
+
+	private void rebuildLibrariesView()
+	{
+		List<ModelLibrary> built = new ArrayList<>();
+		built.add(bundled);
+		built.addAll(userLibraries);
+		this.librariesView = Collections.unmodifiableList(built);
+	}
+
+	private String fallbackActiveLibraryId()
+	{
+		return userLibraries.stream()
+				.filter(ModelLibrary::isWritable)
+				.map(ModelLibrary::getId)
+				.findFirst()
+				.orElse(null);
+	}
+
+	private void restore()
+	{
+		if (store == null)
 			return;
 
-		if (!archiveFile.toFile().setWritable(true))
-			LOGGER.warn("User model library archive is not writable and could not be made so: {}", archiveFile);
-	}
-
-	private Path archivePathFor(ModelOrigin origin)
-	{
-		return origin == ModelOrigin.BUNDLED ? bundledArchivePath : userArchivePath;
-	}
-
-	private void rebuild()
-	{
-		List<RbxModel> userModels = loadUserModels();
-
-		List<ModelEntry> built = new ArrayList<>();
-		Map<String, ModelEntry> byId = new LinkedHashMap<>();
-
-		for (RbxModel def : bundledDefaults)
+		boolean droppedAny = false;
+		for (PersistedLibraryRef ref : store.load())
 		{
-			ModelEntry entry = new ModelEntry(def, ModelOrigin.BUNDLED);
-			built.add(entry);
-			byId.put(def.getId(), entry);
-		}
-
-		userModels.stream()
-				.sorted(Comparator.comparing(RbxModel::getDisplayName, String.CASE_INSENSITIVE_ORDER))
-				.forEach(m ->
-				{
-					ModelEntry entry = new ModelEntry(m, ModelOrigin.USER);
-					built.add(entry);
-					byId.put(m.getId(), entry);
-				});
-
-		this.entries = Collections.unmodifiableList(built);
-		this.entriesById = Collections.unmodifiableMap(byId);
-	}
-
-	private List<RbxModel> loadUserModels()
-	{
-		if (userArchivePath == null || !Files.exists(userArchivePath))
-			return List.of();
-
-		try
-		{
-			return RbxmlibArchive.readManifest(userArchivePath).getModels();
-		}
-		catch (IOException e)
-		{
-			LOGGER.warn("Failed to read user model archive: {}", userArchivePath, e);
-			return List.of();
-		}
-	}
-
-	private List<RbxModel> loadBundledDefaults()
-	{
-		if (bundledArchivePath == null)
-			return List.of();
-
-		try
-		{
-			return RbxmlibArchive.readManifest(bundledArchivePath).getModels();
-		}
-		catch (IOException e)
-		{
-			LOGGER.warn("Failed to read bundled model archive: {}", BUNDLED_RESOURCE, e);
-			return List.of();
-		}
-	}
-
-	/**
-	 * Copy the bundled {@code /models/models.rbxmlib} classpath resource to a temp file. The NIO
-	 * ZIP FileSystem provider needs a real, seekable {@link Path} (a ZIP's central directory is
-	 * read from the end of the file) — a classpath {@link InputStream} can't be opened that way,
-	 * unlike the plain-JSON classpath resources the sibling library modules read directly.
-	 *
-	 * @return the temp file's path, or {@code null} if the resource is missing or extraction fails
-	 */
-	static Path extractBundledArchive()
-	{
-		try (InputStream in = ModelLibraryManager.class.getResourceAsStream(BUNDLED_RESOURCE))
-		{
-			if (in == null)
+			Path path = Path.of(ref.getPath());
+			if (!Files.isRegularFile(path))
 			{
-				LOGGER.warn("Bundled model archive not found on classpath: {}", BUNDLED_RESOURCE);
-				return null;
+				LOGGER.warn("Skipping persisted model library — file no longer exists: {}", path);
+				droppedAny = true;
+				continue;
 			}
-
-			Path temp = Files.createTempFile("rbxslicer-model-bundled-", ".rbxmlib");
-			temp.toFile().deleteOnExit();
-			Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-			if (!temp.toFile().setReadOnly())
-				LOGGER.warn("Could not mark bundled model archive read-only: {}", temp);
-			return temp;
+			userLibraries.add(ModelLibrary.openUser(path));
 		}
-		catch (IOException e)
-		{
-			LOGGER.warn("Failed to extract bundled model archive: {}", BUNDLED_RESOURCE, e);
-			return null;
-		}
+		rebuildLibrariesView();
+
+		String activePath = store.loadActiveLibraryPath();
+		Optional<ModelLibrary> active = findUserLibrary(activePath);
+		activeLibraryId = active.isPresent() && active.get().isWritable() ? active.get().getId() : fallbackActiveLibraryId();
+
+		if (droppedAny)
+			persist();
+		persistActive();
 	}
 
-	private String generateUniqueId()
+	private void persist()
 	{
-		String id;
-		do
-		{
-			id = generateUserId();
-		}
-		while (entriesById.containsKey(id) || defaultsById.containsKey(id));
-		return id;
+		if (store == null)
+			return;
+
+		List<PersistedLibraryRef> refs = userLibraries.stream()
+				.map(l -> new PersistedLibraryRef(l.getPath().toString(), l.getDisplayName()))
+				.toList();
+		store.save(refs);
 	}
 
-	private static String generateUserId()
+	private void persistActive()
 	{
-		String hex = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
-		return "M" + hex.substring(0, 15);
+		if (store == null)
+			return;
+
+		store.saveActiveLibraryPath(activeLibraryId);
 	}
 
-	private static String extensionOf(String fileName)
+	private static String canonicalId(Path path)
 	{
-		int dot = fileName.lastIndexOf('.');
-		return dot < 0 || dot == fileName.length() - 1 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
-	}
-
-	private static String baseNameOf(String fileName)
-	{
-		int dot = fileName.lastIndexOf('.');
-		return dot <= 0 ? fileName : fileName.substring(0, dot);
+		return path.toAbsolutePath().normalize().toString();
 	}
 }
