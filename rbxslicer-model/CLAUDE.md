@@ -33,8 +33,13 @@ free, masking the problem in ad-hoc runs — a real `mvn -o test` exercising `Rb
 is what actually proves this works). **`requires java.prefs`** — `PreferencesModelLibraryRegistryStore`
 persists the open library set + active selection; a JDK platform module, so no new Maven
 dependency, and the persistence types stayed in the existing (already `exports`/`opens`)
-`org.rbxslicer.model` package specifically to avoid a second `exports`/`opens` pair. When adding a
-new package or a dependency on a JDK/third-party module, update this file and verify with a real
+`org.rbxslicer.model` package specifically to avoid a second `exports`/`opens` pair. **`requires
+io.avaje.inject;`** and `provides io.avaje.inject.spi.InjectExtension with
+org.rbxslicer.model.ModelModule;` — `ModelLibraryManager` carries `@Singleton` directly (its
+constructor already takes the `ModelLibraryRegistryStore` interface); `ModelInjectFactory`'s
+`@Bean` method provides that interface's `PreferencesModelLibraryRegistryStore` implementation
+(see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story). When adding a new
+package or a dependency on a JDK/third-party module, update this file and verify with a real
 `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
 ## Build Commands

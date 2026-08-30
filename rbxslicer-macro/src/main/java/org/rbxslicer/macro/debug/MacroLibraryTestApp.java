@@ -26,6 +26,8 @@ import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.macro.MacroNotFoundException;
 import org.rbxslicer.macro.MacroVariant;
 
+import io.avaje.inject.BeanScope;
+
 /**
  * Debug harness for browsing the bundled macro set and exercising resolution + expansion: pick a
  * base macro name, a printer type, a head type, nozzle usage, and a safety mode, then resolve and
@@ -52,8 +54,9 @@ public class MacroLibraryTestApp
 
 	private void start(JFrame frame)
 	{
-		library = new MacroLibrary();
-		expander = new MacroExpander(library);
+		BeanScope beanScope = BeanScope.builder().build();
+		library = beanScope.get(MacroLibrary.class);
+		expander = beanScope.get(MacroExpander.class);
 
 		tableModel = new VariantTableModel();
 		table = new JTable(tableModel);

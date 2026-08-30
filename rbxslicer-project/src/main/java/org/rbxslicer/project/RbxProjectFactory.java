@@ -8,11 +8,14 @@ import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.data.ModelTransformData;
 
+import jakarta.inject.Singleton;
+
 /**
  * The one {@link IProjectFactory} implementation this module offers, producing
  * {@link RbxProject}/{@link RbxProjectModel} instances. {@code RbxprojReader} calls
  * {@link #createModel}/{@link #createGroup} as it rebuilds the placement tree.
  */
+@Singleton
 public final class RbxProjectFactory implements IProjectFactory
 {
 	@Override

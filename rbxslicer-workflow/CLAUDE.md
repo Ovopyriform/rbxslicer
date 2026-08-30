@@ -61,9 +61,18 @@ gcode settings `StalenessCheck` needs come from `SliceWorkflow`'s injected `IPro
 touch the archive's zipfs — see `rbxslicer-project`'s own module-info for that real risk instead.
 `requires java.desktop` for the Swing debug app only. No `opens` — nothing here is
 `@JsonCreator`-based; every record/class in this module is constructed directly by Java code,
-never by Jackson reflection. When adding a new package or a dependency on a JDK/third-party
-module, update this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree
-with the actual build.
+never by Jackson reflection. **`requires io.avaje.inject;`** and `requires static org.jspecify;`
+(for `@Nullable` — see below), plus `provides io.avaje.inject.spi.InjectExtension with
+org.rbxslicer.workflow.WorkflowModule;` — `SliceWorkflow` and `PostProcessorFactory` both carry
+`@Singleton`/`@Inject` directly; `WorkflowInjectFactory` provides `ISliceEngine`/
+`CuraEngineManifest` as `@Nullable` `@Bean`s that resolve to `null` when
+`CuraEngineDistribution.isAvailable()` is false (the default build — `SliceWorkflow`'s `engine`/
+`engineManifest` constructor params are marked `@Nullable` for exactly this, matching
+`SliceWorkflowTestApp`'s pre-existing "no CuraEngine natives" branch). See root CLAUDE.md's
+"RBXSlicer" section for the reactor-wide DI story, including the pinned `avaje-inject.version`
+(12.6's Maven plugin has a confirmed cross-module bean resolution bug). When adding a new package
+or a dependency on a JDK/third-party module, update this file and verify with a real
+`mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
 ## Build Commands
 

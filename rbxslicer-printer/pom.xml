@@ -54,6 +54,13 @@
 			<artifactId>commons-lang3</artifactId>
 		</dependency>
 
+		<!-- DI — PrinterManager and its collaborators are provided as container-managed
+		     singletons (see PrinterInjectFactory) -->
+		<dependency>
+			<groupId>io.avaje</groupId>
+			<artifactId>avaje-inject</artifactId>
+		</dependency>
+
 		<!-- Logging -->
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
@@ -98,6 +105,13 @@
 				<configuration>
 					<argLine>--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm</argLine>
 				</configuration>
+			</plugin>
+
+			<!-- avaje-inject: required alongside the annotationProcessorPath on a JPMS-modular
+			     build — see rbxslicer-parent/pom.xml pluginManagement comment -->
+			<plugin>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject-maven-plugin</artifactId>
 			</plugin>
 
 			<!-- Debug app: mvn exec:exec -->

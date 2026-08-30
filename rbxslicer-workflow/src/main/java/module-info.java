@@ -34,8 +34,16 @@ module org.rbxslicer.workflow
 	// SliceRequest's meshes — not exposed on this module's own public API, so not transitive.
 	requires transitive org.rbxslicer.mesh;
 
+	// DI — SliceWorkflow and its collaborators are provided as container-managed singletons
+	// via WorkflowInjectFactory, discovered through the standard InjectExtension ServiceLoader
+	// hook.
+	requires io.avaje.inject;
+	requires static org.jspecify; // @Nullable on SliceWorkflow's optional-engine ctor params
+
 	exports org.rbxslicer.workflow;
 	exports org.rbxslicer.workflow.settings;
 	exports org.rbxslicer.workflow.postprocess;
 	exports org.rbxslicer.workflow.project;
+
+	provides io.avaje.inject.spi.InjectExtension with org.rbxslicer.workflow.WorkflowModule;
 }

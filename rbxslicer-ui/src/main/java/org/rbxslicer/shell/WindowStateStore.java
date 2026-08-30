@@ -10,6 +10,8 @@ import java.util.prefs.Preferences;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import jakarta.inject.Singleton;
+
 /**
  * Persists and restores window geometry (position, size, maximised state)
  * across sessions using the Java {@link Preferences} API (Rule P-2 / Rule P-3).
@@ -26,6 +28,7 @@ import org.apache.logging.log4j.Logger;
  *   <li>Linux: {@code ~/.java/.userPrefs/...}
  * </ul>
  */
+@Singleton
 public class WindowStateStore
 {
 	private static final Logger LOGGER = LogManager.getLogger();

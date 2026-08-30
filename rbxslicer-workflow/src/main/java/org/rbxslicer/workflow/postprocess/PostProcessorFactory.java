@@ -24,12 +24,16 @@ import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.workflow.PrintContext;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+
 /**
  * Builds a {@link PostProcessor} — the fourteen-argument constructor call legacy's
  * {@code PostProcessorTask} assembles piecemeal
  * ({@code openautomaker-base/.../postProcessor/PostProcessorTask.java:67-157}), gathered here from
  * a resolved profile and a {@link PrintContext}.
  */
+@Singleton
 public final class PostProcessorFactory
 {
 	/** No camera-trigger info supplied — every field disabled/zero. */
@@ -47,6 +51,7 @@ public final class PostProcessorFactory
 
 	private final MacroLibrary macroLibrary;
 
+	@Inject
 	public PostProcessorFactory(MacroLibrary macroLibrary)
 	{
 		this.macroLibrary = macroLibrary;

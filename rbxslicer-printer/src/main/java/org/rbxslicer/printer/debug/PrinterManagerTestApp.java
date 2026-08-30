@@ -39,16 +39,13 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
-import org.rbxslicer.printer.direct.UsbPrinterMonitor;
 import org.rbxslicer.printer.manager.ConnectionType;
-import org.rbxslicer.printer.manager.PreferencesRegisteredPrinterStore;
 import org.rbxslicer.printer.manager.PrinterConnectionFactory;
 import org.rbxslicer.printer.manager.PrinterManager;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.manager.RegisteredPrinterStore;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
-import org.rbxslicer.printer.network.discovery.PreferencesRegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
@@ -61,7 +58,7 @@ import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.avaje.inject.BeanScope;
 
 /**
  * Debug / manual test harness for {@link PrinterManager} and {@link ServerManager}.
@@ -138,15 +135,15 @@ public class PrinterManagerTestApp
 		logArea = buildLogArea();
 		logAppender = UiLogAppender.install(line -> appendLog(logArea, line));
 
-		// Single shared mapper — ObjectMapper is thread-safe and heavyweight; every subsystem
-		// below is given the same instance rather than each allocating its own.
-		ObjectMapper objectMapper = new ObjectMapper();
+		// Every manager below is a container-managed singleton (see PrinterInjectFactory) —
+		// one shared ObjectMapper, one shared UsbPrinterMonitor, etc. — assembled once here.
+		BeanScope beanScope = BeanScope.builder().build();
 
 		// Root subsystem
-		RegisteredServerStore serverStore = new PreferencesRegisteredServerStore(objectMapper);
-		rootManager = new ServerManager(objectMapper, serverStore);
+		RegisteredServerStore serverStore = beanScope.get(RegisteredServerStore.class);
+		rootManager = beanScope.get(ServerManager.class);
 
-		rootDiscoveryService = new ServerDiscoveryService(objectMapper);
+		rootDiscoveryService = beanScope.get(ServerDiscoveryService.class);
 		rootDiscoveryService.setOnResult(this::refreshDiscoveredRoots);
 		rootManager.addChangeListener(() -> SwingUtilities.invokeLater(() ->
 		{
@@ -156,15 +153,14 @@ public class PrinterManagerTestApp
 		}));
 
 		// Printer subsystem — connection holds live RegisteredServer ref; no PIN lookup needed
-		factory = new PrinterConnectionFactory();
+		factory = beanScope.get(PrinterConnectionFactory.class);
 
-		printerDefinitions = new PrinterDefinitionLibrary();
-		materialLibrary = new MaterialLibraryManager(null);
-		printHeadLibrary = new PrintHeadLibraryManager(null);
+		printerDefinitions = beanScope.get(PrinterDefinitionLibrary.class);
+		materialLibrary = beanScope.get(MaterialLibraryManager.class);
+		printHeadLibrary = beanScope.get(PrintHeadLibraryManager.class);
 
-		RegisteredPrinterStore printerStore = new PreferencesRegisteredPrinterStore(objectMapper);
-		printerManager = new PrinterManager(new UsbPrinterMonitor(objectMapper), factory, printerDefinitions,
-				printHeadLibrary, materialLibrary, printerStore);
+		RegisteredPrinterStore printerStore = beanScope.get(RegisteredPrinterStore.class);
+		printerManager = beanScope.get(PrinterManager.class);
 
 		// Cascade Root lifecycle events to network printers
 		rootManager.setOnRootConnected(printerManager::reconnectPrintersFromServer);
@@ -178,8 +174,7 @@ public class PrinterManagerTestApp
 		rootManager.restore(serverStore.load());
 		printerManager.restore(printerStore.load());
 
-		networkPrinterDiscoveryService =
-				new NetworkPrinterDiscoveryService(rootManager::connectedTargets, objectMapper);
+		networkPrinterDiscoveryService = beanScope.get(NetworkPrinterDiscoveryService.class);
 		networkPrinterDiscoveryService.setOnResult(this::refreshDiscoveredNetworkPrinters);
 
 		// When connected printers change, re-filter the discovered list

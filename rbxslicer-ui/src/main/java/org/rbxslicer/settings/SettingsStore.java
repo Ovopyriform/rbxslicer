@@ -6,6 +6,8 @@ import java.util.prefs.Preferences;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import jakarta.inject.Singleton;
+
 /**
  * Application user preferences (theme, locale, feature toggles).
  *
@@ -18,6 +20,7 @@ import org.apache.logging.log4j.Logger;
  * <p>The UI is stateless across restarts — all durable state is owned here
  * by Java and pushed to the UI on startup via the bridge (Rule P-1).
  */
+@Singleton
 public class SettingsStore
 {
 	private static final Logger LOGGER = LogManager.getLogger();

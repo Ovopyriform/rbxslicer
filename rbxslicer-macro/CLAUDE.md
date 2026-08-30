@@ -43,8 +43,11 @@ live — the real Maven build compiles under it. `requires org.rbxslicer.postpro
 `opens` needed, there is no Jackson-bound domain type in this module). Exports
 `org.rbxslicer.macro` (the library, resolver, expander, catalogue) and
 `org.rbxslicer.macro.postprocessor` (the `IMacroSource` adapter); `migrate`/`debug` stay
-unexported. When adding a new package or a dependency on a JDK/third-party module, update this
-file and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual build.
+unexported. **`requires io.avaje.inject;`** and `provides io.avaje.inject.spi.InjectExtension
+with org.rbxslicer.macro.MacroModule;` — `MacroLibrary` and `MacroExpander` both carry
+`@Singleton` directly (see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story).
+When adding a new package or a dependency on a JDK/third-party module, update this file and
+verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
 ## Build Commands
 

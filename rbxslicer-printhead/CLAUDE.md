@@ -15,9 +15,13 @@ still builds standalone from this directory, Java 25.
 and live — the real Maven build compiles under it, not just the classpath. Exports
 `org.rbxslicer.printhead` only; `debug`/`migrate` stay unexported (no external caller needs them).
 `opens org.rbxslicer.printhead to com.fasterxml.jackson.databind` for `@JsonCreator`-based
-deserialization. When adding a new package or a dependency on a JDK/third-party module, update
-this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual
-build.
+deserialization. `requires io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension
+with org.rbxslicer.printhead.PrintheadModule;` — `PrintHeadLibraryManager` is provided as a
+container-managed singleton by `PrintHeadInjectFactory`'s `@Bean` method (its user-override
+directory resolved from `rbxslicer.userdir.printheads`/`rbxslicer.userdir`, defaulting to
+`~/.rbxslicer/printheads`; see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI
+story). When adding a new package or a dependency on a JDK/third-party module, update this file
+and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
 ## Build Commands
 

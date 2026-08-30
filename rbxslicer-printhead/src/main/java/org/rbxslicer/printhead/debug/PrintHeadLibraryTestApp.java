@@ -4,7 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.List;
 
 import javax.swing.JButton;
@@ -21,6 +20,8 @@ import org.rbxslicer.printhead.PrintHeadEntry;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.PrintHeadOrigin;
 import org.rbxslicer.printhead.RbxPrintHead;
+
+import io.avaje.inject.BeanScope;
 
 /**
  * Debug harness for browsing the loaded print head library, and exercising the override/reset
@@ -40,7 +41,10 @@ public class PrintHeadLibraryTestApp
 
 	private void start(JFrame frame) throws IOException
 	{
-		manager = new PrintHeadLibraryManager(Files.createTempDirectory("rbxprinthead-debug"));
+		// Bean-provided manager reads/writes rbxslicer.userdir.printheads (default
+		// ~/.rbxslicer/printheads) — see PrintHeadInjectFactory. Override with
+		// -Drbxslicer.userdir.printheads=<path> to point this harness at a scratch directory.
+		manager = BeanScope.builder().build().get(PrintHeadLibraryManager.class);
 
 		tableModel = new EntryTableModel();
 		table = new JTable(tableModel);

@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.List;
 
 import javax.swing.JButton;
@@ -22,6 +21,8 @@ import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.MaterialOrigin;
 import org.rbxslicer.material.RbxMaterial;
+
+import io.avaje.inject.BeanScope;
 
 /**
  * Debug harness for browsing the loaded material library, and exercising the override/reset
@@ -41,7 +42,10 @@ public class MaterialLibraryTestApp
 
 	private void start(JFrame frame) throws IOException
 	{
-		manager = new MaterialLibraryManager(Files.createTempDirectory("rbxmaterial-debug"));
+		// Bean-provided manager reads/writes rbxslicer.userdir.materials (default
+		// ~/.rbxslicer/materials) — see MaterialInjectFactory. Override with
+		// -Drbxslicer.userdir.materials=<path> to point this harness at a scratch directory.
+		manager = BeanScope.builder().build().get(MaterialLibraryManager.class);
 
 		tableModel = new EntryTableModel();
 		table = new JTable(tableModel);

@@ -19,31 +19,28 @@ import javax.swing.SwingUtilities;
 
 import org.rbxslicer.curaengine.CuraEngineDistribution;
 import org.rbxslicer.curaengine.CuraEngineManifest;
-import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
-import org.rbxslicer.printprofile.PrintProfileLibraryManager;
-import org.rbxslicer.project.RbxProjectFactory;
-import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.api.IProject;
-import org.rbxslicer.workflow.ArcusSliceEngine;
-import org.rbxslicer.workflow.ISliceEngine;
+import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.workflow.PrintContext;
 import org.rbxslicer.workflow.SliceJob;
 import org.rbxslicer.workflow.SliceOutcome;
 import org.rbxslicer.workflow.SliceWorkflow;
-import org.rbxslicer.workflow.postprocess.PostProcessorFactory;
+
+import io.avaje.inject.BeanScope;
 
 /**
  * Swing debug harness: opens a real {@code .rbxproj}, picks a printer/head/material combination
  * from the bundled default libraries (no live printer/comms needed — see
  * {@link PrintContext}'s own constructor, used directly here rather than
- * {@link PrintContext#fromRegisteredPrinter}), and runs the full {@link SliceWorkflow} against a
- * real {@link ArcusSliceEngine} if {@link CuraEngineDistribution#isAvailable()}. {@code mvn exec:exec}.
+ * {@link PrintContext#fromRegisteredPrinter}), and runs the full {@link SliceWorkflow} (a
+ * container-managed singleton — see {@code WorkflowInjectFactory}) against a real
+ * {@code ArcusSliceEngine} if {@link CuraEngineDistribution#isAvailable()}. {@code mvn exec:exec}.
  */
 public final class SliceWorkflowTestApp
 {
@@ -57,9 +54,12 @@ public final class SliceWorkflowTestApp
 		JFrame frame = new JFrame("rbxslicer-workflow debug");
 		frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-		PrinterDefinitionLibrary printerLibrary = new PrinterDefinitionLibrary();
-		PrintHeadLibraryManager headLibrary = new PrintHeadLibraryManager(null);
-		MaterialLibraryManager materialLibrary = new MaterialLibraryManager(null);
+		BeanScope beanScope = BeanScope.builder().build();
+		PrinterDefinitionLibrary printerLibrary = beanScope.get(PrinterDefinitionLibrary.class);
+		PrintHeadLibraryManager headLibrary = beanScope.get(PrintHeadLibraryManager.class);
+		MaterialLibraryManager materialLibrary = beanScope.get(MaterialLibraryManager.class);
+		IProjectReader projectReader = beanScope.get(IProjectReader.class);
+		SliceWorkflow workflow = beanScope.get(SliceWorkflow.class);
 
 		JComboBox<RbxPrinter> printerCombo = new JComboBox<>(printerLibrary.getAll().toArray(new RbxPrinter[0]));
 		JComboBox<RbxPrintHead> headCombo = new JComboBox<>(headLibrary.getPrintHeads().toArray(new RbxPrintHead[0]));
@@ -115,17 +115,17 @@ public final class SliceWorkflowTestApp
 			Executors.newSingleThreadExecutor().submit(() -> runSlice(
 					chosenProject[0].toPath(), (RbxPrinter) printerCombo.getSelectedItem(),
 					(RbxPrintHead) headCombo.getSelectedItem(), (RbxMaterial) material0Combo.getSelectedItem(),
-					(RbxMaterial) material1Combo.getSelectedItem(), log, progressBar));
+					(RbxMaterial) material1Combo.getSelectedItem(), log, progressBar, projectReader, workflow));
 		});
 	}
 
 	private static void runSlice(Path rbxprojPath, RbxPrinter printer, RbxPrintHead head, RbxMaterial material0,
-			RbxMaterial material1, JTextArea log, JProgressBar progressBar)
+			RbxMaterial material1, JTextArea log, JProgressBar progressBar, IProjectReader reader,
+			SliceWorkflow workflow)
 	{
 		try
 		{
 			append(log, "Opening " + rbxprojPath + " ...");
-			RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), rbxprojPath.getParent());
 			IProject project = reader.read(rbxprojPath);
 			if (project == null)
 			{
@@ -136,24 +136,14 @@ public final class SliceWorkflowTestApp
 			PrintContext printContext = new PrintContext(printer.getId(), printer, head,
 					List.of(material0, material1), true, head.getNozzles().size() > 1, false);
 
-			PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
-			PostProcessorFactory postProcessorFactory = new PostProcessorFactory(new MacroLibrary());
-
-			ISliceEngine engine;
-			CuraEngineManifest manifest = null;
-			if (CuraEngineDistribution.isAvailable())
-			{
-				engine = ArcusSliceEngine.resolveDefault();
-				manifest = CuraEngineDistribution.manifest();
-				append(log, "Using CuraEngine " + manifest.version() + " (" + manifest.classifier() + ")");
-			}
-			else
+			if (!CuraEngineDistribution.isAvailable())
 			{
 				append(log, "No CuraEngine natives on the classpath — add a rbxslicer-curaengine natives-<classifier> dependency to slice for real.");
 				return;
 			}
+			CuraEngineManifest manifest = CuraEngineDistribution.manifest();
+			append(log, "Using CuraEngine " + manifest.version() + " (" + manifest.classifier() + ")");
 
-			SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, manifest);
 			SliceJob job = new SliceJob(project, rbxprojPath, printContext, java.nio.file.Files.createTempDirectory("rbxslicer-workflow-debug"), true);
 
 			SliceOutcome outcome = workflow.run(job, () -> false, percent -> {

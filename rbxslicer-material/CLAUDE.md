@@ -15,9 +15,14 @@ still builds standalone from this directory, Java 25.
 and live — the real Maven build compiles under it, not just the classpath. Exports
 `org.rbxslicer.material` only; `debug`/`migrate` stay unexported (no external caller needs them).
 `opens org.rbxslicer.material to com.fasterxml.jackson.databind` for `@JsonCreator`-based
-deserialization. When adding a new package or a dependency on a JDK/third-party module, update
-this file and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual
-build.
+deserialization. `requires io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension
+with org.rbxslicer.material.MaterialModule;` — `MaterialLibraryManager` is provided as a
+container-managed singleton by `MaterialInjectFactory`'s `@Bean` method (its user-override
+directory resolved from `rbxslicer.userdir.materials`/`rbxslicer.userdir`, defaulting to
+`~/.rbxslicer/materials`; see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story,
+including the pinned `avaje-inject.version`). When adding a new package or a dependency on a
+JDK/third-party module, update this file and verify with a real `mvn -o compile` — IDE
+diagnostics can disagree with the actual build.
 
 ## Build Commands
 

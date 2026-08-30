@@ -29,6 +29,11 @@ module org.rbxslicer.project
 	// because the use is direct, not to add a second path.
 	requires org.rbxslicer.material;
 
+	// DI — ProjectManager and its collaborators are provided as container-managed singletons
+	// via ProjectInjectFactory, discovered through the standard InjectExtension ServiceLoader
+	// hook.
+	requires io.avaje.inject;
+
 	exports org.rbxslicer.project;
 	exports org.rbxslicer.project.api;
 	exports org.rbxslicer.project.data;
@@ -36,4 +41,6 @@ module org.rbxslicer.project
 
 	opens org.rbxslicer.project.data to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.project.manager to com.fasterxml.jackson.databind;
+
+	provides io.avaje.inject.spi.InjectExtension with org.rbxslicer.project.ProjectModule;
 }

@@ -23,6 +23,8 @@ import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.ProjectMetadata;
 
+import jakarta.inject.Singleton;
+
 /**
  * Opens, creates, and tracks {@code .rbxproj} projects in the context of a
  * {@link RegisteredPrinter}. Per the product brief: "Each printer has its own projects list.
@@ -37,6 +39,7 @@ import org.rbxslicer.project.data.ProjectMetadata;
  * <p>Not thread-safe — call from a single thread (e.g. the FX Application Thread), same
  * expectation {@link org.rbxslicer.project.RbxprojReader} already documents for its own I/O.
  */
+@Singleton
 public class ProjectManager {
 
 	private static final Logger LOGGER = LogManager.getLogger();

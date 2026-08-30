@@ -11,6 +11,8 @@ import java.util.Optional;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import jakarta.inject.Singleton;
+
 /**
  * Owns the open set of {@link ModelLibrary} archives: the single always-present, read-only
  * bundled sample library, plus zero or more user libraries opened from paths of the user's
@@ -33,6 +35,7 @@ import org.apache.logging.log4j.Logger;
  * <p>Not thread-safe — expected to be called from a single thread (e.g. the JavaFX Application
  * Thread), matching {@link ModelLibrary}.
  */
+@Singleton
 public class ModelLibraryManager
 {
 	private static final Logger LOGGER = LogManager.getLogger();

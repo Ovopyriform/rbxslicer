@@ -16,6 +16,8 @@ import org.apache.logging.log4j.Logger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jakarta.inject.Singleton;
+
 /**
  * Loads the bundled GCode macro set (classpath resources under {@code /macros}, copied from the
  * legacy {@code .gcode} macro catalog with filenames normalised — see
@@ -27,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p>Thread-safe: all state is built once in the constructor and never mutated afterwards.
  */
+@Singleton
 public final class MacroLibrary
 {
 	private static final Logger LOGGER = LogManager.getLogger();

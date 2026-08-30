@@ -4,7 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +23,8 @@ import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printprofile.PrintProfileOrigin;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 
+import io.avaje.inject.BeanScope;
+
 /**
  * Debug harness for browsing the loaded print profile library, and exercising the
  * override/reset feature: "Save as override" writes an edited copy of the selected profile back
@@ -41,7 +42,10 @@ public class PrintProfileLibraryTestApp
 
 	private void start(JFrame frame) throws IOException
 	{
-		manager = new PrintProfileLibraryManager(Files.createTempDirectory("rbxprintprofile-debug"));
+		// Bean-provided manager reads/writes rbxslicer.userdir.printprofiles (default
+		// ~/.rbxslicer/printprofiles) — see PrintProfileInjectFactory. Override with
+		// -Drbxslicer.userdir.printprofiles=<path> to point this harness at a scratch directory.
+		manager = BeanScope.builder().build().get(PrintProfileLibraryManager.class);
 
 		tableModel = new EntryTableModel();
 		table = new JTable(tableModel);

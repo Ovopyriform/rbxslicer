@@ -43,6 +43,9 @@ import org.rbxslicer.project.data.ProjectMetadata;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+
 /**
  * Saves an {@link IProject} to a {@code .rbxproj} ZIP archive.
  *
@@ -66,6 +69,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  *     profile.rbxprintprofile — the fully resolved profile used
  * </pre>
  */
+@Singleton
 public class RbxprojWriter implements IProjectWriter {
 
 	private static final Logger LOGGER = LogManager.getLogger();
@@ -84,6 +88,7 @@ public class RbxprojWriter implements IProjectWriter {
 	 *                       profile naming an unknown head type is also silently unvalidated,
 	 *                       since there is no base to resolve against)
 	 */
+	@Inject
 	public RbxprojWriter(PrintProfileLibraryManager profileLibrary) {
 		this.profileLibrary = profileLibrary;
 		mapper = new ObjectMapper();

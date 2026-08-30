@@ -65,10 +65,24 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- DI — WindowStateStore/SettingsStore are provided as container-managed singletons,
+		     assembled by App.main via BeanScope.builder().build() -->
+		<dependency>
+			<groupId>io.avaje</groupId>
+			<artifactId>avaje-inject</artifactId>
+		</dependency>
+
 	</dependencies>
 
 	<build>
 		<plugins>
+
+			<!-- avaje-inject: required alongside the annotationProcessorPath on a JPMS-modular
+			     build — see rbxslicer-parent/pom.xml pluginManagement comment -->
+			<plugin>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject-maven-plugin</artifactId>
+			</plugin>
 
 			<!--
 			  exec-maven-plugin serves two purposes:

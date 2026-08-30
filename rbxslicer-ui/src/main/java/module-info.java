@@ -17,4 +17,12 @@ module org.rbxslicer.ui
 	// automatic module "jcefmaven". me.friwi:jcef-api declares Automatic-Module-Name "jcef".
 	requires jcefmaven;
 	requires jcef;
+
+	// DI — WindowStateStore/SettingsStore are provided as container-managed singletons,
+	// discovered through the standard InjectExtension ServiceLoader hook. Still launched on
+	// the classpath (see header comment above), so this exercises the META-INF/services
+	// discovery path, not the module-path one.
+	requires io.avaje.inject;
+
+	provides io.avaje.inject.spi.InjectExtension with org.rbxslicer.RbxslicerModule;
 }

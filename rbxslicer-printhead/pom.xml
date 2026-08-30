@@ -30,6 +30,13 @@
 			<artifactId>jackson-databind</artifactId>
 		</dependency>
 
+		<!-- DI — PrintHeadLibraryManager is provided as a container-managed singleton
+		     (see PrintHeadInjectFactory) -->
+		<dependency>
+			<groupId>io.avaje</groupId>
+			<artifactId>avaje-inject</artifactId>
+		</dependency>
+
 		<!-- Logging -->
 		<dependency>
 			<groupId>org.apache.logging.log4j</groupId>
@@ -70,6 +77,13 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
+			</plugin>
+
+			<!-- avaje-inject: required alongside the annotationProcessorPath on a JPMS-modular
+			     build — see rbxslicer-parent/pom.xml pluginManagement comment -->
+			<plugin>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject-maven-plugin</artifactId>
 			</plugin>
 
 			<!-- Debug app: mvn exec:exec -->

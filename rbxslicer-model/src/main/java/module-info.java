@@ -14,7 +14,13 @@ module org.rbxslicer.model
 	// JPMS — the classpath (unnamed-module) case gets it for free, but this module does not.
 	requires jdk.zipfs;
 
+	// DI — ModelLibraryManager is provided as a singleton via ModelInjectFactory, discovered
+	// through the standard InjectExtension ServiceLoader hook.
+	requires io.avaje.inject;
+
 	exports org.rbxslicer.model;
 
 	opens org.rbxslicer.model to com.fasterxml.jackson.databind;
+
+	provides io.avaje.inject.spi.InjectExtension with org.rbxslicer.model.ModelModule;
 }

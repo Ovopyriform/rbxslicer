@@ -42,6 +42,11 @@
 		<maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
 		<maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
 		<exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+		<!-- 12.7-RC2, not a stable 12.7 release: pinned specifically for PR #1056
+		     ("AutoProvidesMojo: warn and skip unresolvable InjectExtension entries"), which fixes
+		     a confirmed avaje-inject-maven-plugin crash (GitHub #1057) hit by this reactor's
+		     ordinary cross-module bean consumption under 12.6. Revisit once 12.7 ships stable. -->
+		<avaje-inject.version>12.7-RC2</avaje-inject.version>
 	</properties>
 
 	<dependencyManagement>
@@ -146,6 +151,28 @@
 				<version>${protobuf.version}</version>
 			</dependency>
 
+			<!-- avaje-inject — compile-time DI: annotated beans (@Singleton/@Bean/@Factory) are
+			     wired via a generated AvajeModule discovered through ServiceLoader
+			     (io.avaje.inject.spi.InjectExtension), no runtime reflection/classpath
+			     scanning. Independent of openautomaker-parent's Guice. -->
+			<dependency>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject</artifactId>
+				<version>${avaje-inject.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject-generator</artifactId>
+				<version>${avaje-inject.version}</version>
+				<scope>provided</scope>
+			</dependency>
+			<dependency>
+				<groupId>io.avaje</groupId>
+				<artifactId>avaje-inject-test</artifactId>
+				<version>${avaje-inject.version}</version>
+				<scope>test</scope>
+			</dependency>
+
 			<dependency>
 				<groupId>org.junit.jupiter</groupId>
 				<artifactId>junit-jupiter</artifactId>
@@ -178,6 +205,16 @@
 					<version>${maven-compiler-plugin.version}</version>
 					<configuration>
 						<release>25</release>
+						<!-- avaje-inject's source-generating annotation processor. Applies to every
+						     module inheriting this pluginManagement, including ones with no @Singleton/
+						     @Bean/@Factory annotations — it simply generates nothing there. -->
+						<annotationProcessorPaths>
+							<path>
+								<groupId>io.avaje</groupId>
+								<artifactId>avaje-inject-generator</artifactId>
+								<version>${avaje-inject.version}</version>
+							</path>
+						</annotationProcessorPaths>
 					</configuration>
 				</plugin>
 
@@ -191,6 +228,26 @@
 					<groupId>org.codehaus.mojo</groupId>
 					<artifactId>exec-maven-plugin</artifactId>
 					<version>${exec-maven-plugin.version}</version>
+				</plugin>
+
+				<!-- Required alongside annotationProcessorPaths on a JPMS-modular reactor: without it,
+				     a module compiling against beans @InjectModule.provides by an upstream rbxslicer
+				     module fails with an unsatisfied-dependency compile error. Generates
+				     target/avaje-module-dependencies.csv + target/avaje-plugin-provides.txt, which the
+				     processor reads at compile time. Declared here in pluginManagement only — each
+				     DI-enabled module opts in with its own <plugin> + <executions>. -->
+				<plugin>
+					<groupId>io.avaje</groupId>
+					<artifactId>avaje-inject-maven-plugin</artifactId>
+					<version>${avaje-inject.version}</version>
+					<executions>
+						<execution>
+							<phase>process-sources</phase>
+							<goals>
+								<goal>provides</goal>
+							</goals>
+						</execution>
+					</executions>
 				</plugin>
 
 			</plugins>

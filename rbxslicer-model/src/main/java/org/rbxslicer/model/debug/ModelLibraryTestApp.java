@@ -27,10 +27,9 @@ import javax.swing.table.AbstractTableModel;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelOrigin;
-import org.rbxslicer.model.PreferencesModelLibraryRegistryStore;
 import org.rbxslicer.model.RbxModel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.avaje.inject.BeanScope;
 
 /**
  * Debug harness for the multi-library {@link ModelLibraryManager}: a library selector drives a
@@ -56,7 +55,7 @@ public class ModelLibraryTestApp
 	private void start(JFrame frame)
 	{
 		this.frame = frame;
-		manager = new ModelLibraryManager(new PreferencesModelLibraryRegistryStore(new ObjectMapper()));
+		manager = BeanScope.builder().build().get(ModelLibraryManager.class);
 
 		libraryCombo = new JComboBox<>();
 		libraryCombo.setRenderer(new LibraryCellRenderer());

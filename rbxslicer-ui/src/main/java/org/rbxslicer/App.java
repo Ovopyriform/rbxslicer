@@ -11,7 +11,9 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.cef.callback.CefSchemeRegistrar;
 import org.rbxslicer.shell.MainWindow;
+import org.rbxslicer.shell.WindowStateStore;
 
+import io.avaje.inject.BeanScope;
 import me.friwi.jcefmaven.CefAppBuilder;
 import me.friwi.jcefmaven.MavenCefAppHandlerAdapter;
 
@@ -41,6 +43,8 @@ public class App
 
 		boolean isDev = System.getProperty("dev.ui.url") != null;
 		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
+
+		BeanScope beanScope = BeanScope.builder().build();
 
 		// CefAppBuilder.build() pins CEF's internal UI-thread identity to whichever thread
 		// calls it. Building on the Swing EDT (rather than main) keeps that identity aligned
@@ -84,7 +88,7 @@ public class App
 			}
 			LOGGER.info("CefApp startup complete");
 
-			new MainWindow(cefApp, loadUrl).show();
+			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class)).show();
 		});
 	}
 }

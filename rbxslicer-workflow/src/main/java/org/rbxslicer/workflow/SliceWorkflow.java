@@ -35,6 +35,11 @@ import org.rbxslicer.workflow.project.GcodeSettingsBuilder;
 import org.rbxslicer.workflow.project.StalenessCheck;
 import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
 
+import org.jspecify.annotations.Nullable;
+
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+
 /**
  * Orchestrates the full slice pipeline: project + materials + print profile -&gt; CuraEngine (over
  * Arcus) -&gt; {@code rbxslicer-postprocessor} -&gt; Robox gcode written back into the {@code .rbxproj}.
@@ -48,6 +53,7 @@ import org.rbxslicer.workflow.settings.CuraSettingsAssembler;
  * <em>same</em> {@code .rbxproj} path (both the archive write and the engine process are
  * exclusive per job) — serialize calls per project at the caller.
  */
+@Singleton
 public final class SliceWorkflow
 {
 	private static final Logger LOGGER = LogManager.getLogger();
@@ -70,8 +76,10 @@ public final class SliceWorkflow
 	 * @param engineManifest the CuraEngine build {@code engine} runs, recorded into each slice's
 	 *        cached {@link GcodeSettingsData#engine()}; {@code null} if unknown (e.g. a test double)
 	 */
+	@Inject
 	public SliceWorkflow(PrintProfileLibraryManager profileLibrary, IProjectReader projectReader,
-			PostProcessorFactory postProcessorFactory, ISliceEngine engine, CuraEngineManifest engineManifest)
+			PostProcessorFactory postProcessorFactory, @Nullable ISliceEngine engine,
+			@Nullable CuraEngineManifest engineManifest)
 	{
 		this.profileLibrary = profileLibrary;
 		this.projectReader = projectReader;

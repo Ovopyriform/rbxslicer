@@ -17,9 +17,14 @@ this directory, Java 25.
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.printprofile`) is
 committed and live. Exports `org.rbxslicer.printprofile`, `.curaengine`, and `.postprocessor`;
 `debug`/`migrate` stay unexported. `opens org.rbxslicer.printprofile to
-com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization. When adding a new
-package or a dependency on a JDK/third-party module, update this file and verify with a real
-`mvn -o compile` — IDE diagnostics can disagree with the actual build.
+com.fasterxml.jackson.databind` for `@JsonCreator`-based deserialization. `requires
+io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension with
+org.rbxslicer.printprofile.PrintprofileModule;` — `PrintProfileLibraryManager` is provided as a
+container-managed singleton by `PrintProfileInjectFactory`'s `@Bean` method (its user-override
+directory resolved from `rbxslicer.userdir.printprofiles`/`rbxslicer.userdir`, defaulting to
+`~/.rbxslicer/printprofiles`; see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI
+story). When adding a new package or a dependency on a JDK/third-party module, update this file
+and verify with a real `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
 ## Build Commands
 

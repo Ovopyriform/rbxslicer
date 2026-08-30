@@ -36,9 +36,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * Blocking I/O ({@link ServerConnection#open()}, {@link ServerConnection#close()}) runs on a worker
  * executor; results are marshalled back via the event dispatcher.
  *
- * <h3>Guice-readiness</h3>
- * Constructor injection, no static state. Add {@code @Singleton} + {@code @Inject} + module
- * binding when the module adopts Guice.
+ * <h3>DI</h3>
+ * Provided as a container-managed singleton via {@code PrinterInjectFactory}'s
+ * {@code @Bean serverManager(...)} method — see that class for how its {@link ObjectMapper} and
+ * {@link RegisteredServerStore} are wired.
  */
 public class ServerManager
 {

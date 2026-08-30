@@ -33,6 +33,9 @@ import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+
 /**
  * Manages the set of connected Robox printers.
  *
@@ -69,10 +72,11 @@ import org.rbxslicer.printhead.RbxPrintHead;
  * {@code synchronized}) so background threads can safely snapshot it for heartbeat/poll ticks and
  * {@link #stop()} without waiting for the FX thread.
  *
- * <h3>Guice-readiness</h3>
- * Uses constructor injection with no static state. Adding {@code @Singleton} + {@code @Inject}
- * and a module binding is mechanical when the module adopts Guice.
+ * <h3>DI</h3>
+ * {@code @Singleton}, with {@code @Inject} on the 6-arg production constructor below — see
+ * {@link PrinterInjectFactory} for how its collaborators are wired.
  */
+@Singleton
 public class PrinterManager
 {
 	private static final Logger LOGGER = LogManager.getLogger();
@@ -167,6 +171,7 @@ public class PrinterManager
 	 *                    {@link #restore}; {@code null} disables VIRTUAL restore
 	 * @param printerStore persists the tracked printer set; {@code null} disables persistence
 	 */
+	@Inject
 	public PrinterManager(UsbPrinterMonitor usbMonitor, PrinterConnectionFactory factory,
 			PrinterDefinitionLibrary definitions, PrintHeadLibraryManager printHeads,
 			MaterialLibraryManager materials, RegisteredPrinterStore printerStore)

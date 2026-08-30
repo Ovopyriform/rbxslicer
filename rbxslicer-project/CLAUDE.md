@@ -62,10 +62,18 @@ Two things were deliberately dropped in the original port and remain dropped:
   per-model-format loader `RbxprojReader` would delegate to) has since been **removed outright** —
   `RbxprojReader` no longer needs a per-format seam at all, since it never parses model content,
   only rebuilds nodes and records where their bytes live.
-- **No DI framework.** The source module's `RbxprojReader`/`RbxprojWriter` carry
-  `@Inject`/`@Singleton` (Guice). No `rbxslicer-*` module uses Guice or `jakarta.inject` —
-  they use plain constructor injection, wired up manually by whatever assembles them. Stripped
-  here too; there is no `guice` or `jakarta.annotation-api` dependency in this module's `pom.xml`.
+- **DI was stripped from the original port, then added back via avaje-inject, not Guice.** The
+  source module's `RbxprojReader`/`RbxprojWriter` carried `@Inject`/`@Singleton` (Guice); those
+  were stripped during the initial port since no `rbxslicer-*` module had any DI framework wired
+  in yet. That's since changed reactor-wide (see root CLAUDE.md's "Key Technology") — avaje-inject
+  now wires this module too: `RbxProjectFactory` and `RbxprojWriter` carry `@Singleton`
+  (`RbxprojWriter`'s `@Inject` picks its `PrintProfileLibraryManager` constructor over its no-arg
+  overload); `ProjectManager` carries `@Singleton`; `PreferencesProjectRegistryStore` and
+  `RbxprojReader` (its `Path tempDirectory` resolved from `rbxslicer.tempdir`, defaulting to
+  `<java.io.tmpdir>/rbxslicer`) are wired via `@Bean` methods on `ProjectInjectFactory`
+  (`org.rbxslicer.project.manager`). There is still no `guice` or `jakarta.annotation-api`
+  dependency in this module's `pom.xml` — `jakarta.inject`'s annotations arrive transitively via
+  `io.avaje:avaje-inject`.
 - **No `TempPathPreference`.** The source `RbxprojReader.readGcode()` took an
   `openautomaker-environment` preference to resolve a temp directory. This module cannot depend
   on `openautomaker-environment` (separate reactor, no version alignment intended per root

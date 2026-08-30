@@ -14,6 +14,8 @@ import org.apache.logging.log4j.Logger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jakarta.inject.Singleton;
+
 /**
  * Loads the bundled printer hardware definition set (classpath resources under
  * {@code /printerdefinitions}, migrated from the legacy {@code .roboxprinter} catalog).
@@ -23,6 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p>Thread-safe: all state is built once in the constructor and never mutated afterwards.
  */
+@Singleton
 public class PrinterDefinitionLibrary
 {
 	private static final Logger LOGGER = LogManager.getLogger();

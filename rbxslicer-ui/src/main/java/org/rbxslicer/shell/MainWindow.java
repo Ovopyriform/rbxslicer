@@ -34,10 +34,12 @@ public class MainWindow
 	private final CefApp cefApp;
 	private final BrowserPanel browserPanel;
 	private final TrayManager trayManager;
+	private final WindowStateStore windowStateStore;
 
-	public MainWindow(CefApp cefApp, String loadUrl)
+	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore)
 	{
 		this.cefApp = cefApp;
+		this.windowStateStore = windowStateStore;
 		this.frame = new JFrame(Messages.get("app.title"));
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
@@ -71,7 +73,7 @@ public class MainWindow
 		// then overwrites with saved bounds if a valid one exists, so it must run after —
 		// otherwise pack() would clobber the restored geometry.
 		frame.pack();
-		new WindowStateStore().restore(frame);
+		windowStateStore.restore(frame);
 
 		SwingUtilities.invokeLater(loadingOverlay::showRelativeTo);
 	}
@@ -91,7 +93,7 @@ public class MainWindow
 	private void onClose()
 	{
 		LOGGER.info("Window closing — disposing CEF");
-		new WindowStateStore().save(frame);
+		windowStateStore.save(frame);
 		trayManager.uninstall();
 		browserPanel.dispose();
 		cefApp.dispose();

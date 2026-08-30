@@ -10,6 +10,12 @@ module org.rbxslicer.printer
 	requires org.apache.logging.log4j;
 	requires org.apache.logging.log4j.core;
 
+	// DI — PrinterManager and its collaborators are provided as container-managed singletons
+	// via PrinterInjectFactory, discovered through the standard InjectExtension ServiceLoader
+	// hook. MaterialLibraryManager/PrintHeadLibraryManager beans arrive transitively from
+	// org.rbxslicer.material/org.rbxslicer.printhead's own generated modules.
+	requires io.avaje.inject;
+
 	exports org.rbxslicer.printer;
 	exports org.rbxslicer.printer.direct;
 	exports org.rbxslicer.printer.manager;
@@ -29,4 +35,6 @@ module org.rbxslicer.printer
 	opens org.rbxslicer.printer.protocol.json to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.network.discovery to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.protocol.packet.rx to com.fasterxml.jackson.databind;
+
+	provides io.avaje.inject.spi.InjectExtension with org.rbxslicer.printer.PrinterModule;
 }

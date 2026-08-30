@@ -5,11 +5,14 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
+import jakarta.inject.Singleton;
+
 /**
  * Resolves and recursively expands a macro's body, inlining any {@code Macro:<name>} directive
  * lines it contains. Byte-compatible port of legacy {@code GCodeMacros.getMacroContents} /
  * {@code appendMacroContents}.
  */
+@Singleton
 public final class MacroExpander
 {
 	private static final String DIRECTIVE_PREFIX = "Macro:";
