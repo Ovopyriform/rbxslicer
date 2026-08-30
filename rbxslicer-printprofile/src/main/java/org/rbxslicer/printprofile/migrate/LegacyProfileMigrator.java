@@ -72,6 +72,7 @@ public final class LegacyProfileMigrator
 	{
 	}
 
+	@SuppressWarnings("null")
 	public static Report migrate(Path legacyCura5Dir, Path outputDir) throws IOException
 	{
 		if (CuraSettingSchema.size() == 0)

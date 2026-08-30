@@ -71,6 +71,7 @@ public final class PostProcessorFactory
 		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(resolvedProfile);
 		PostProcessorFeatureSet featureSet = buildFeatureSet(head);
 		org.rbxslicer.postprocessor.settings.HeadType headType = mapHeadType(head.getType());
+		@SuppressWarnings("null")
 		List<String> associatedExtruders = head.getNozzles().stream().map(Nozzle::getAssociatedExtruder).toList();
 		PrinterInfo printerInfo = new PrinterInfo(
 				printContext.printer().getPrintVolumeWidthMm(), printContext.printer().getPrintVolumeDepthMm(),

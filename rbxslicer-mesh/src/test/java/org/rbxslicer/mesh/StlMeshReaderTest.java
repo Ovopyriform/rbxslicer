@@ -96,6 +96,7 @@ class StlMeshReaderTest
 				.isInstanceOf(MeshFormatException.class);
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAnAsciiFileWithNoVertices()
 	{
@@ -111,6 +112,7 @@ class StlMeshReaderTest
 				.isInstanceOf(MeshFormatException.class);
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAnAsciiFileWithAnIncompleteTriangle()
 	{

@@ -86,6 +86,7 @@ public record PrintContext(
 	}
 
 	/** Convenience: the {@link MaterialType} loaded for extruder {@code index}, or {@code null}. */
+	@SuppressWarnings("null")
 	public MaterialType materialType(int index)
 	{
 		return material(index).map(RbxMaterial::getMaterial).orElse(null);

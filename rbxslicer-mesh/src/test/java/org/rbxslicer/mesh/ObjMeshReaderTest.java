@@ -131,6 +131,7 @@ class ObjMeshReaderTest
 		assertThat(mesh.vertices()).containsExactly(TRIANGLE);
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAFileWithNoVertexData()
 	{
@@ -139,6 +140,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("no vertex data");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAFileWithNoFaces()
 	{
@@ -147,6 +149,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("no faces");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAFaceWithFewerThanThreeVertices()
 	{
@@ -155,6 +158,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("fewer than 3 vertices");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAFaceIndexBeyondTheVertexTable()
 	{
@@ -163,6 +167,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("references vertex 4");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAZeroFaceIndex()
 	{
@@ -171,6 +176,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("references vertex 0");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAMalformedVertexLine()
 	{
@@ -179,6 +185,7 @@ class ObjMeshReaderTest
 				.hasMessageContaining("Malformed OBJ vertex line");
 	}
 
+	@SuppressWarnings("null")
 	@Test
 	void rejectsAMalformedFaceIndexToken()
 	{

@@ -250,6 +250,40 @@
 					</executions>
 				</plugin>
 
+				<!-- m2e (VSCode/Eclipse Java tooling) refuses to run any plugin goal it doesn't
+				     recognize unless told what to do with it. Without this mapping, the
+				     avaje-inject-maven-plugin:provides execution above is unmapped and m2e either
+				     errors on import ("Plugin execution not covered by lifecycle configuration") or
+				     silently skips it, leaving cross-module bean provides stale/missing in the IDE
+				     even though plain CLI mvn (no m2e involved) is unaffected. runOnIncremental keeps
+				     it regenerating as you edit, not just suppressing the error. -->
+				<plugin>
+					<groupId>org.eclipse.m2e</groupId>
+					<artifactId>lifecycle-mapping</artifactId>
+					<version>1.0.0</version>
+					<configuration>
+						<lifecycleMappingMetadata>
+							<pluginExecutions>
+								<pluginExecution>
+									<pluginExecutionFilter>
+										<groupId>io.avaje</groupId>
+										<artifactId>avaje-inject-maven-plugin</artifactId>
+										<versionRange>[12.7-RC2,)</versionRange>
+										<goals>
+											<goal>provides</goal>
+										</goals>
+									</pluginExecutionFilter>
+									<action>
+										<execute>
+											<runOnIncremental>true</runOnIncremental>
+										</execute>
+									</action>
+								</pluginExecution>
+							</pluginExecutions>
+						</lifecycleMappingMetadata>
+					</configuration>
+				</plugin>
+
 			</plugins>
 		</pluginManagement>
 	</build>

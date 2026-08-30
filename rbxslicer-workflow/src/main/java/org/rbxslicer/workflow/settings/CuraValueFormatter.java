@@ -47,6 +47,7 @@ public final class CuraValueFormatter
 	 */
 	public static String format(String settingId, Object value)
 	{
+		@SuppressWarnings("null")
 		String type = CuraSettingSchema.get(settingId).map(CuraSettingDefinition::type).orElse(null);
 		return formatTyped(type, value);
 	}

@@ -96,6 +96,24 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
+				<executions>
+					<!-- Real mvn already patches org.mockito onto the test compile classpath's
+					     implicit readability for a modular project with no test module-info, so
+					     this is a no-op there; it exists so JDT/m2e (which doesn't replicate that
+					     patching) resolves org.mockito.Mock instead of reporting it inaccessible.
+					     Scoped to default-testCompile only: adding an add-reads flag to the main
+					     default-compile execution would fail, since org.mockito isn't a main
+					     dependency and wouldn't resolve on the main module path. -->
+					<execution>
+						<id>default-testCompile</id>
+						<configuration>
+							<compilerArgs>
+								<arg>--add-reads</arg>
+								<arg>org.rbxslicer.printer=org.mockito</arg>
+							</compilerArgs>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 
 			<!-- Module-specific: jSerialComm needs native access enabled for its JNI loadLibrary -->
@@ -103,7 +121,11 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
-					<argLine>--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm</argLine>
+					<argLine>--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm
+						--add-reads org.rbxslicer.printer=org.mockito
+						--add-opens org.rbxslicer.printer/org.rbxslicer.printer.direct=org.mockito
+						--add-opens org.rbxslicer.printer/org.rbxslicer.printer.network=org.mockito
+						--add-opens org.rbxslicer.printer/org.rbxslicer.printer.network.discovery=org.mockito</argLine>
 				</configuration>
 			</plugin>
 

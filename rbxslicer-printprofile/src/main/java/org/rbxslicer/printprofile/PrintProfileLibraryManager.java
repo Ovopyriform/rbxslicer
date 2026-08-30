@@ -81,6 +81,7 @@ public class PrintProfileLibraryManager
 	}
 
 	/** All effective profiles: bundled defaults (overrides replacing them in place) followed by user-only profiles. */
+	@SuppressWarnings("null")
 	public List<RbxPrintProfile> getProfiles()
 	{
 		return entries.stream().map(PrintProfileEntry::getProfile).toList();
@@ -93,6 +94,7 @@ public class PrintProfileLibraryManager
 	}
 
 	/** All effective profiles for one head type, base profile first. */
+	@SuppressWarnings("null")
 	public List<RbxPrintProfile> getProfilesForHead(String headType)
 	{
 		return entries.stream()

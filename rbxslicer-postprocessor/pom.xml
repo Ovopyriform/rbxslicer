@@ -65,6 +65,24 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
+				<!-- Real mvn already patches org.mockito onto the test compile classpath's
+				     implicit readability for a modular project with no test module-info, so
+				     this is a no-op there; it exists so JDT/m2e (which doesn't replicate that
+				     patching) resolves org.mockito.Mock instead of reporting it inaccessible.
+				     Scoped to default-testCompile only: adding an add-reads flag to the main
+				     default-compile execution would fail, since org.mockito isn't a main
+				     dependency and wouldn't resolve on the main module path. -->
+				<executions>
+					<execution>
+						<id>default-testCompile</id>
+						<configuration>
+							<compilerArgs>
+								<arg>--add-reads</arg>
+								<arg>org.rbxslicer.postprocessor=org.mockito</arg>
+							</compilerArgs>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 
 			<plugin>
