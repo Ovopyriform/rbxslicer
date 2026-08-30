@@ -2,6 +2,30 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "mvn compile (rbxslicer)",
+            "type": "shell",
+            "command": "mvn",
+            "args": ["compile"],
+            "options": {
+                "cwd": "${workspaceFolder}/rbxslicer-parent"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": {
+                "owner": "java",
+                "fileLocation": ["absolute"],
+                "pattern": {
+                    "regexp": "^\\[ERROR\\]\\s+(.*):\\[(\\d+),(\\d+)\\]\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "message": 4
+                }
+            }
+        },
+        {
             "label": "mvn javafx:run@debug",
             "type": "shell",
             "command": "mvn javafx:run@debug",

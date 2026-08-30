@@ -1,0 +1,12 @@
+{
+    "java.compile.nullAnalysis.mode": "automatic",
+    "maven.view": "hierarchical",
+    "java.configuration.updateBuildConfiguration": "automatic",
+	"java.import.exclusions": [
+		"**/rbxslicer-curaengine/**"
+	],
+	"java.autobuild.enabled": false,
+	"java.debug.settings.onBuildFailureProceed": true,
+	"java.format.settings.url": ".vscode/java-formatter.xml",
+	"java.jdt.ls.vmargs": "-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx16G -Xms100m -Xlog:disable"
+}
