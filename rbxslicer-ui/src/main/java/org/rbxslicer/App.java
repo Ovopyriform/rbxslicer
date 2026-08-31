@@ -1,6 +1,8 @@
 package org.rbxslicer;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
@@ -9,22 +11,25 @@ import javax.swing.UIManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
+import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
+import org.cef.handler.CefAppHandlerAdapter;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.WindowStateStore;
 
+import com.jetbrains.cef.JCefAppConfig;
+
 import io.avaje.inject.BeanScope;
-import me.friwi.jcefmaven.CefAppBuilder;
-import me.friwi.jcefmaven.MavenCefAppHandlerAdapter;
 
 /**
  * Swing application entry point.
  *
- * <p>{@link CefAppBuilder#build()} drives the whole JCEF init sequence — install (download/cache
- * the CEF framework at {@code ~/.cache/jcef-bundle} if not already present), native-library load,
- * {@code CefApp.startup()}, {@code CefApp.getInstance()} — internally and in the order it requires.
- * Do not call {@code CefApp.startup()} manually first; that throws {@code UnsatisfiedLinkError}
- * because the natives are not loaded yet at that point.
+ * <p>JCEF is a runtime module bundled with JetBrains Runtime — no download, no native-library
+ * load step. {@link JCefAppConfig#getInstance()} supplies the app args and {@link CefSettings}
+ * JBR wants; {@code CefApp.addAppHandler} must be called before the first
+ * {@code CefApp.getInstance()} (it throws {@code IllegalStateException} afterwards), then
+ * {@code CefApp.startup(args)} initialises the natives, then {@code CefApp.getInstance(settings)}
+ * returns the singleton.
  */
 public class App
 {
@@ -46,9 +51,9 @@ public class App
 
 		BeanScope beanScope = BeanScope.builder().build();
 
-		// CefAppBuilder.build() pins CEF's internal UI-thread identity to whichever thread
-		// calls it. Building on the Swing EDT (rather than main) keeps that identity aligned
-		// with the thread that later creates the browser and disposes CEF in
+		// CefApp.startup()/getInstance() pin CEF's internal UI-thread identity to whichever
+		// thread calls them. Building on the Swing EDT (rather than main) keeps that identity
+		// aligned with the thread that later creates the browser and disposes CEF in
 		// MainWindow.onClose() — a mismatch there crashes macOS on shutdown: CEF's native
 		// TempWindowMac cleanup (entered from CefApp.dispose()) closes an NSWindow directly on
 		// whichever thread called dispose(), and Cocoa traps (SIGTRAP) if that isn't the
@@ -56,10 +61,28 @@ public class App
 		SwingUtilities.invokeLater(() ->
 		{
 			LOGGER.info("Building CefApp");
-			CefAppBuilder builder = new CefAppBuilder();
-			builder.setInstallDir(new File(System.getProperty("user.home"), ".cache/jcef-bundle"));
-			builder.getCefSettings().windowless_rendering_enabled = false;
-			builder.setAppHandler(new MavenCefAppHandlerAdapter()
+			JCefAppConfig config = JCefAppConfig.getInstance();
+			CefSettings settings = config.getCefSettings();
+			settings.windowless_rendering_enabled = false;
+
+			// Unlike jcefmaven's CefAppBuilder, JCefAppConfig.getInstance() leaves cache_path
+			// unset, which surfaces as a native "customize CefSettings.root_cache_path" warning
+			// (silenced by setting it explicitly). Platform convention per Rule P-3.
+			File cacheDir = new File(System.getProperty("user.home"),
+				"Library/Application Support/rbxslicer/jcef-cache");
+			cacheDir.mkdirs();
+			settings.cache_path = cacheDir.getAbsolutePath();
+
+			// --no-sandbox: without it the browser process (running as bare java, not inside a
+			// signed .app bundle) SIGTRAPs in CrBrowserMain right after CefApp reaches
+			// INITIALIZED — matches JBR-6668 ("JCEF macOS: sandbox doesn't work if cef binaries
+			// are outside the main bundle"). Revisit once rbxslicer ships as a jpackaged,
+			// code-signed .app (see root CLAUDE.md's "future distributable module" note).
+			List<String> cefArgList = new ArrayList<>(config.getAppArgsAsList());
+			cefArgList.add("--no-sandbox");
+			String[] cefArgs = cefArgList.toArray(new String[0]);
+
+			CefApp.addAppHandler(new CefAppHandlerAdapter(cefArgs)
 			{
 				@Override
 				public void onRegisterCustomSchemes(CefSchemeRegistrar registrar)
@@ -80,7 +103,10 @@ public class App
 			CefApp cefApp;
 			try
 			{
-				cefApp = builder.build();
+				CefApp.startup(cefArgs);
+				// getInstance(CefSettings) is @Deprecated(forRemoval=true) in JBR's jcef fork —
+				// use the (args, settings, serverExe) overload it delegates to instead.
+				cefApp = CefApp.getInstance(cefArgs, settings, null);
 			}
 			catch (Exception e)
 			{

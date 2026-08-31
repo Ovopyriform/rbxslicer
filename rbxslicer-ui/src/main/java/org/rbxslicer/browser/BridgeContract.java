@@ -20,7 +20,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 1;
+	public static final int VERSION = 2;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -38,6 +38,13 @@ public final class BridgeContract
 	/** Enables/disables menu items from JS state changes (Rule M-3). */
 	public static final String CMD_SET_MENU_STATE = "setMenuState";
 
+	/**
+	 * Returns the custom title bar metrics ({@code supported}, {@code height},
+	 * {@code leftInset}, {@code rightInset}) so the UI can pad its own header around the
+	 * native macOS traffic lights instead of painting under them (see {@code MainWindow}).
+	 */
+	public static final String CMD_GET_TITLE_BAR = "getTitleBar";
+
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------
@@ -47,6 +54,9 @@ public final class BridgeContract
 
 	/** JS receiver for state updates from background work (Rule B-6). */
 	public static final String PUSH_STATE_UPDATE = "window.__appBridge.onStateUpdate";
+
+	/** JS receiver for title bar metric changes, e.g. on fullscreen/maximize transitions. */
+	public static final String PUSH_TITLE_BAR_CHANGED = "window.__appBridge.onTitleBarChanged";
 
 	private BridgeContract() {}
 }

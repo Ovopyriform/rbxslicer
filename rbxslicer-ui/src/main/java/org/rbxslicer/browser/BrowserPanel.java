@@ -32,6 +32,8 @@ import org.cef.callback.CefMenuModel;
 import org.cef.misc.BoolRef;
 import org.cef.network.CefRequest;
 
+import com.jetbrains.WindowDecorations.CustomTitleBar;
+
 /**
  * Swing panel hosting the JCEF browser (windowed / heavyweight rendering).
  *
@@ -81,9 +83,12 @@ public class BrowserPanel extends JPanel
 	 * @param ownerFrame     used by bridge commands that open native dialogs
 	 * @param loadUrl        URL to load (production: {@code app://ui/index.html};
 	 *                       dev: {@code http://localhost:5173})
+	 * @param titleBar       the frame's custom title bar, or {@code null} off JBR (see
+	 *                       {@link org.rbxslicer.shell.MainWindow})
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
 	 */
-	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, Runnable loadingOverlay)
+	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
+		Runnable loadingOverlay)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
@@ -95,7 +100,7 @@ public class BrowserPanel extends JPanel
 		wireLoadHandler(loadingOverlay);
 		wireRequestHandler();
 		wireContextMenuHandler();
-		appBridge = wireMessageRouter(ownerFrame);
+		appBridge = wireMessageRouter(ownerFrame, titleBar);
 
 		// windowed browser — false = not OSR (Rule J-1)
 		browser = client.createBrowser(loadUrl, false, false);
@@ -138,6 +143,19 @@ public class BrowserPanel extends JPanel
 	public void setMenuItems(Map<String, JMenuItem> menuItems)
 	{
 		appBridge.setMenuItems(menuItems);
+	}
+
+	/**
+	 * Pushes the current title bar metrics to the JS layer, e.g. after a maximize/restore or
+	 * fullscreen transition changes the traffic-light insets (see {@code MainWindow}).
+	 * Safe to call from any thread.
+	 */
+	public void pushTitleBarChanged()
+	{
+		LOGGER.debug("Pushing title bar change to JS");
+		browser.executeJavaScript(
+			BridgeContract.PUSH_TITLE_BAR_CHANGED + "(" + appBridge.titleBarStateJson() + ")",
+			browser.getURL(), 0);
 	}
 
 	/**
@@ -294,13 +312,13 @@ public class BrowserPanel extends JPanel
 	}
 
 	/** Registers the single {@code javaCall} message router (Rule B-2). */
-	private AppBridge wireMessageRouter(Frame ownerFrame)
+	private AppBridge wireMessageRouter(Frame ownerFrame, CustomTitleBar titleBar)
 	{
 		CefMessageRouterConfig config = new CefMessageRouterConfig();
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this);
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

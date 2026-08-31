@@ -17,6 +17,7 @@ import org.cef.handler.CefMessageRouterHandlerAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 /**
  * Handles all JavaScript-to-Java bridge calls dispatched by the
@@ -41,13 +42,17 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	@SuppressWarnings("unused")
 	private final BrowserPanel browserPanel;
 
+	/** {@code null} off JBR — {@link org.rbxslicer.shell.MainWindow} keeps the system title bar there. */
+	private final CustomTitleBar titleBar;
+
 	/** Set once {@link org.rbxslicer.shell.MainWindow} builds the menu bar (Rule M-3). */
 	private volatile Map<String, JMenuItem> menuItems = Map.of();
 
-	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel)
+	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
+		this.titleBar = titleBar;
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
@@ -76,6 +81,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_APP_STATE -> handleGetAppState(msg, callback);
 				case BridgeContract.CMD_OPEN_FILE -> handleOpenFile(msg, callback);
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
+				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -168,5 +174,28 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				LOGGER.warn("setMenuState: unknown command id '{}'", entry.getKey());
 		}));
 		callback.success("{}");
+	}
+
+	/**
+	 * Returns the current custom title bar metrics (Rule J-1's full-bleed layout — see
+	 * {@code MainWindow}), or {@code supported=false} off JBR.
+	 */
+	public void handleGetTitleBar(JsonNode msg, CefQueryCallback callback)
+	{
+		callback.success(titleBarStateJson());
+	}
+
+	/** Shared with {@link BrowserPanel#pushTitleBarChanged()} so the query response and the push
+	 *  event carry the same shape. */
+	String titleBarStateJson()
+	{
+		ObjectNode state = MAPPER.createObjectNode().put("supported", titleBar != null);
+		if (titleBar != null)
+		{
+			state.put("height", titleBar.getHeight())
+				.put("leftInset", titleBar.getLeftInset())
+				.put("rightInset", titleBar.getRightInset());
+		}
+		return state.toString();
 	}
 }

@@ -36,6 +36,27 @@ class AppRoot extends LitElement {
       background: var(--bg);
       color: var(--text);
       font-family: var(--font-body);
+      /* Overridden per-instance from Java's title bar metrics (see _applyTitleBar) —
+         these defaults apply in dev mode, where there is no live Java to ask. */
+      --titlebar-height: 0px;
+      --titlebar-inset-left: 0px;
+      --titlebar-inset-right: 0px;
+    }
+
+    /*
+     * Full-bleed custom title bar strip (Rule J-1 / MainWindow.java's CustomTitleBar).
+     * Padded by the traffic-light insets so nothing sits under them; hidden entirely when
+     * Java reports the system title bar is in use (--titlebar-height: 0px, off JBR).
+     */
+    .titlebar {
+      flex: 0 0 var(--titlebar-height);
+      height: var(--titlebar-height);
+      padding-left: var(--titlebar-inset-left);
+      padding-right: var(--titlebar-inset-right);
+      display: flex;
+      align-items: center;
+      -webkit-user-select: none;
+      user-select: none;
     }
 
     .fatal-error {
@@ -102,6 +123,9 @@ class AppRoot extends LitElement {
       onMenuAction: (action) => {
         this._handleMenuAction(action);
       },
+      onTitleBarChanged: (state) => {
+        this._applyTitleBar(state);
+      },
     };
 
     // Apply locale from query param if Java passed one (Rule I-1 / I-4)
@@ -133,6 +157,7 @@ class AppRoot extends LitElement {
     }
 
     return html`
+      <div class="titlebar"></div>
       <div class="shell">
         <div class="content">
           <div class="placeholder">
@@ -160,6 +185,10 @@ class AppRoot extends LitElement {
       // Load initial state from Java
       const state = await bridge.getAppState();
       this._appState.update(state);
+
+      // Full-bleed title bar metrics (no-op off JBR — Java reports supported: false there).
+      const titleBar = await bridge.getTitleBar();
+      this._applyTitleBar(titleBar);
     } catch (err) {
       console.warn('Bridge handshake failed:', err.message);
       // In dev mode (Vite server, no live Java), degrade gracefully
@@ -170,6 +199,22 @@ class AppRoot extends LitElement {
         this._fatalError(err.message);
       }
     }
+  }
+
+  /**
+   * Applies title bar metrics from Java as CSS custom properties (see TitleBarState in
+   * bridge-contract.js). Called on initial handshake and again on PUSH_TITLE_BAR_CHANGED
+   * (fullscreen/maximize transitions move the traffic-light insets).
+   *
+   * @param {import('../bridge/bridge-contract.js').TitleBarState} state
+   */
+  _applyTitleBar(state) {
+    const height = state?.supported ? state.height : 0;
+    const left = state?.supported ? state.leftInset : 0;
+    const right = state?.supported ? state.rightInset : 0;
+    this.style.setProperty('--titlebar-height', `${height}px`);
+    this.style.setProperty('--titlebar-inset-left', `${left}px`);
+    this.style.setProperty('--titlebar-inset-right', `${right}px`);
   }
 
   _fatalError(message) {

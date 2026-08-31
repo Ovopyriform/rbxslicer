@@ -18,28 +18,49 @@
 	  Swing/AWT shell (no JavaFX) hosting a windowed (heavyweight) JCEF browser —
 	  the same shape IntelliJ uses. Native menus/dialogs/tray come from the JDK
 	  desktop APIs. See App.java for CEF init ordering.
+
+	  Runs on JetBrains Runtime (jbr_jcef), not stock OpenJDK — JCEF is a runtime
+	  module bundled with JBR (org.cef.* natives ship in the JBR image itself, no
+	  jcefmaven download), and com.jetbrains:jbr-api gives access to JBR-only
+	  features (WindowDecorations custom title bar — see MainWindow.java). A
+	  maven-toolchains-plugin execution below enforces the jetbrains/25 toolchain
+	  at build time; see ../CLAUDE.md for the ~/.m2/toolchains.xml entry it needs.
 	-->
 
 	<properties>
-		<jcefmaven.version>146.0.10</jcefmaven.version>
+		<jbr-api.version>1.5.0</jbr-api.version>
+		<!-- exec-maven-plugin's own toolchain support does not resolve a literal
+		     <executable>java</executable> to the active toolchain's bin/java (confirmed:
+		     mvn exec:exec -X shows the bare command "java" on PATH, not the toolchain JDK) —
+		     so exec below points at this explicitly. Keep in sync with ~/.m2/toolchains.xml. -->
+		<jbr.home>/Library/Java/JavaVirtualMachines/jbr_jcef-25.0.3-osx-aarch64-b496.62/Contents/Home</jbr.home>
+		<!-- Blanks rbxslicer-parent's maven.compiler.release=25 — maven-compiler-plugin's
+		     "release" parameter defaults to this property even when no <release> element is
+		     configured here, and release/source+target are mutually exclusive (see the plugin
+		     override below, for why this module needs source/target instead). -->
+		<maven.compiler.release></maven.compiler.release>
 	</properties>
+
+	<!-- com.jetbrains:jbr-api is not on Maven Central -->
+	<repositories>
+		<repository>
+			<id>jetbrains-intellij-dependencies</id>
+			<url>https://packages.jetbrains.team/maven/p/ij/intellij-dependencies</url>
+		</repository>
+	</repositories>
 
 	<dependencies>
 
 		<!--
-		  JCEF, via jcefmaven — downloads/caches the CEF framework + jcef-api at
-		  ~/.cache/jcef-bundle and drives CefApp init (install → native-load →
-		  CefApp.startup → getInstance) through CefAppBuilder.build() (Rule J-3, App.java).
+		  JBR API — thin interface jar, compiles against any JDK. JBR.is*Supported()
+		  returns false off JBR, so this degrades safely rather than requiring JBR to
+		  build against. org.cef.* itself comes from the JBR runtime module "jcef"
+		  (see module-info.java), not from a Maven dependency.
 		-->
 		<dependency>
-			<groupId>me.friwi</groupId>
-			<artifactId>jcefmaven</artifactId>
-			<version>${jcefmaven.version}</version>
-			<exclusions>
-				<!-- JOGL/gluegen only needed by jcefmaven's own OSR renderer; we use windowed mode -->
-				<exclusion><groupId>me.friwi</groupId><artifactId>jogl-all</artifactId></exclusion>
-				<exclusion><groupId>me.friwi</groupId><artifactId>gluegen-rt</artifactId></exclusion>
-			</exclusions>
+			<groupId>com.jetbrains</groupId>
+			<artifactId>jbr-api</artifactId>
+			<version>${jbr-api.version}</version>
 		</dependency>
 
 		<!-- JSON — bridge payload serialization (Rule B-3) -->
@@ -77,6 +98,61 @@
 	<build>
 		<plugins>
 
+			<!--
+			  Enforces the "jetbrains"/25 JDK toolchain at build time — see ~/.m2/toolchains.xml
+			  (documented in ../CLAUDE.md). Runs at validate, before the compiler plugin, and both
+			  maven-compiler-plugin and exec-maven-plugin's bare "java" executable pick the
+			  selected toolchain up automatically once this has run.
+			-->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-toolchains-plugin</artifactId>
+				<version>3.3.0</version>
+				<executions>
+					<execution>
+						<goals><goal>toolchain</goal></goals>
+					</execution>
+				</executions>
+				<configuration>
+					<toolchains>
+						<jdk>
+							<version>25</version>
+							<vendor>jetbrains</vendor>
+						</jdk>
+					</toolchains>
+				</configuration>
+			</plugin>
+
+			<!--
+			  Overrides rbxslicer-parent's release=25 (combine.self="override" replaces the whole
+			  <configuration>, not merges it — release and source/target are mutually exclusive on
+			  maven-compiler-plugin). The release flag compiles against ct.sym, which does not
+			  contain JBR's "jcef" system module, so `requires jcef;` in module-info.java would fail
+			  to compile under it no matter which JDK runs javac. source/target compiles against
+			  the toolchain JDK's real module graph instead.
+			-->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration combine.self="override">
+					<!-- Empty override: rbxslicer-parent's release=25 comes from the
+					     maven.compiler.release property, which this plugin's "release"
+					     parameter defaults to (${maven.compiler.release}) even when no
+					     <release> element is present here — an explicit empty element is
+					     needed to blank that default and fall through to source/target. -->
+					<release/>
+					<source>25</source>
+					<target>25</target>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>io.avaje</groupId>
+							<artifactId>avaje-inject-generator</artifactId>
+							<version>${avaje-inject.version}</version>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+
 			<!-- avaje-inject: required alongside the annotationProcessorPath on a JPMS-modular
 			     build — see rbxslicer-parent/pom.xml pluginManagement comment -->
 			<plugin>
@@ -92,20 +168,20 @@
 			   2. The plugin-level <configuration> below is the `mvn exec:exec` run goal,
 			      not bound to any lifecycle phase, so it only fires on direct invocation.
 			      Launches App in a forked JVM (exec:exec, not exec:java; exec:java runs in
-			      the Maven JVM itself, where the add-opens/enable-native-access JVM flags
-			      cannot be applied). org.cef.browser.mac.CefBrowserWindowMac reaches into
-			      sun.awt/sun.lwawt/sun.lwawt.macosx reflectively, so the add-opens set is
-			      macOS-specific but harmless as no-ops on Linux/Windows.
+			      the Maven JVM itself, where JVM flags cannot be applied). Under stock OpenJDK
+			      + jcefmaven, org.cef.browser.mac.CefBrowserWindowMac's reflective reach into
+			      sun.awt/sun.lwawt/sun.lwawt.macosx needed explicit add-opens flags; JBR's "jcef"
+			      module has that access as a built-in qualified export, so none is needed here.
+			      <executable> below points directly at the jbr.home toolchain JDK's own java —
+			      a bare "java" runs whatever is first on PATH, not the toolchain (see jbr.home
+			      property comment).
 			-->
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>exec-maven-plugin</artifactId>
 				<configuration>
-					<executable>java</executable>
+					<executable>${jbr.home}/bin/java</executable>
 					<arguments>
-						<argument>--add-opens</argument><argument>java.desktop/sun.awt=ALL-UNNAMED</argument>
-						<argument>--add-opens</argument><argument>java.desktop/sun.lwawt=ALL-UNNAMED</argument>
-						<argument>--add-opens</argument><argument>java.desktop/sun.lwawt.macosx=ALL-UNNAMED</argument>
 						<argument>--enable-native-access=ALL-UNNAMED</argument>
 						<argument>-Dapple.laf.useScreenMenuBar=true</argument>
 						<argument>-Dapple.awt.application.name=${project.name}</argument>

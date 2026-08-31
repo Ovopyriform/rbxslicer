@@ -15,6 +15,9 @@ import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.i18n.Messages;
 
+import com.jetbrains.JBR;
+import com.jetbrains.WindowDecorations.CustomTitleBar;
+
 /**
  * Primary application window.
  *
@@ -23,12 +26,24 @@ import org.rbxslicer.i18n.Messages;
  * (see {@link LoadingOverlay}) is shown until the browser fires {@code onLoadEnd} for the
  * first time (Rule J-9).
  *
+ * <p>On JBR, the system title bar is replaced with a {@link CustomTitleBar} — the client
+ * area (including {@link #browserPanel}) extends to the top of the frame, full-bleed, with
+ * the native macOS traffic lights painted over it. {@code JBR.isWindowDecorationsSupported()}
+ * gates this off a non-JBR runtime, where the system title bar is kept instead — the
+ * supported degraded path, not an error. The browser surface is a heavyweight native NSView
+ * (Rule J-1), so JBR's hit testing — which is Java-component-based — cannot make the strip
+ * draggable where the browser covers it; the Lit UI's own header just needs to avoid painting
+ * under the traffic lights (see {@code CMD_GET_TITLE_BAR} / {@code AppBridge}).
+ *
  * <p>Window geometry is persisted/restored via {@link WindowStateStore} (Rule P-2). CEF is
  * disposed cleanly on close (Rule J-5).
  */
 public class MainWindow
 {
 	private static final Logger LOGGER = LogManager.getLogger();
+
+	/** Client-area height reserved for the custom title bar strip, in pixels. */
+	private static final float TITLE_BAR_HEIGHT = 38f;
 
 	private final JFrame frame;
 	private final CefApp cefApp;
@@ -44,11 +59,24 @@ public class MainWindow
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
 
+		CustomTitleBar titleBar = null;
+		if (JBR.isWindowDecorationsSupported())
+		{
+			titleBar = JBR.getWindowDecorations().createCustomTitleBar();
+			titleBar.setHeight(TITLE_BAR_HEIGHT); // must be set before setCustomTitleBar
+			JBR.getWindowDecorations().setCustomTitleBar(frame, titleBar);
+			LOGGER.info("Custom title bar installed (height={})", TITLE_BAR_HEIGHT);
+		}
+		else
+		{
+			LOGGER.info("WindowDecorations unsupported (not running on JBR) — system title bar kept");
+		}
+
 		// Loading overlay shown until the browser fires onLoadEnd (Rule J-9). Heavyweight —
 		// a lightweight overlay would be painted behind the heavyweight windowed browser.
 		LoadingOverlay loadingOverlay = new LoadingOverlay(frame);
 
-		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, loadingOverlay::hideOverlay);
+		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
@@ -68,6 +96,14 @@ public class MainWindow
 				onClose();
 			}
 		});
+
+		if (titleBar != null)
+		{
+			// Insets change when the window enters/leaves macOS fullscreen (the traffic lights
+			// hide) or is maximized/restored — re-push the current metrics to the UI so its
+			// header padding stays correct.
+			frame.addWindowStateListener(e -> browserPanel.pushTitleBarChanged());
+		}
 
 		// pack() first to establish default sizing from setPreferredSize above; restore()
 		// then overwrites with saved bounds if a valid one exists, so it must run after —

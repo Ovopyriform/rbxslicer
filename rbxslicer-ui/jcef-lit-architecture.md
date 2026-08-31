@@ -6,7 +6,11 @@
 **History:** Originally written for a JavaFX shell embedding CEF via CEFFX (a JavaFX-native binding).
 That combination was a dead end — a locally-built SNAPSHOT with no upstream release cadence — so the
 shell moved to Swing/AWT with stock JCEF (`org.cef.*`/`me.friwi:jcefmaven`), the same shape IntelliJ
-uses. This document reflects that Swing/AWT + JCEF architecture throughout.
+uses. A second migration then moved the *runtime* under that same shape: from stock OpenJDK +
+jcefmaven's downloaded CEF natives to JetBrains Runtime (JBR) + its bundled `jcef` system module —
+JBR's own JCEF fork, plus JBR-only features unavailable on stock OpenJDK (`WindowDecorations`'
+custom title bar — Rule J-10). This document reflects that Swing/AWT + JBR/JCEF architecture
+throughout; see Rule J-3 and Rule D-3 for what changed mechanically.
 
 ---
 
@@ -159,12 +163,39 @@ Create one `CefBrowser` instance for the lifetime of the application. Do not cre
 
 ### Rule J-3: Initialise JCEF Before Building the Shell
 
+Runs on JetBrains Runtime (JBR) — `jcef` is a system module baked into that runtime's own image
+(`jrt:/jcef`), not a Maven dependency. `JCefAppConfig.getInstance()` (from `com.jetbrains:jbr-api`'s
+sibling module, `com.jetbrains.cef.JCefAppConfig`, exported by JBR's `jcef` module itself) supplies
+the app args and `CefSettings` JBR wants — `browser-subprocess-path`/`framework-dir-path`/
+`main-bundle-path` all pre-derived from `java.home`, so unlike jcefmaven's `CefAppBuilder` there is
+no install/download step:
+
 ```java
 // In App.main, before any Swing/AWT window is created
-CefApp cefApp = new CefAppBuilder().build(); // install → native-load → startup → getInstance, in order
+JCefAppConfig config = JCefAppConfig.getInstance();
+CefSettings settings = config.getCefSettings();
+settings.cache_path = /* an OS-appropriate app-data dir, e.g. via Rule P-3 */;
+String[] args = config.getAppArgs();
+
+CefApp.addAppHandler(new CefAppHandlerAdapter(args) { /* ... */ }); // must precede getInstance()
+CefApp.startup(args);
+CefApp cefApp = CefApp.getInstance(args, settings, null);
 CefClient client = cefApp.createClient();
 CefBrowser browser = client.createBrowser("about:blank", false, false);
 ```
+
+Two things `JCefAppConfig.getInstance()` leaves for the caller, both confirmed by running the app,
+neither obvious from the API surface alone:
+
+- **`settings.cache_path` must be set explicitly.** Left unset, it surfaces as a native
+  `"customize CefSettings.root_cache_path"` warning ("may lead to unintended process singleton
+  behavior") — harmless to ignore, but silence it with a real path (Rule P-3).
+- **`--no-sandbox` must be added to `args`.** Without it, the browser process — running as bare
+  `java`, not inside a signed `.app` bundle — SIGTRAPs in thread `CrBrowserMain` right after
+  `CefApp` reaches `INITIALIZED`, before first paint. Matches
+  [JBR-6668](https://youtrack.jetbrains.com/issue/JBR-6668) ("JCEF macOS: sandbox doesn't work if
+  cef binaries are outside the main bundle"). Revisit once the app ships as a jpackaged,
+  code-signed `.app` (see Rule D-3).
 
 ### Rule J-4: Load UI via a Custom Scheme Handler, Not file:// in a JAR
 
@@ -173,9 +204,9 @@ CefBrowser browser = client.createBrowser("about:blank", false, false);
 Instead, register a **custom scheme** (e.g. `app://`) backed by a `CefResourceHandler` that streams resources from the classpath. This gives a stable, secure origin and works identically whether assets are on disk or in the JAR.
 
 ```java
-// 1. Register the scheme as standard + secure, before CefApp init, via the app handler
-//    passed to CefAppBuilder (App.java):
-builder.setAppHandler(new MavenCefAppHandlerAdapter() {
+// 1. Register the scheme as standard + secure, before CefApp.startup(), via the app
+//    handler added in Rule J-3 (App.java):
+CefApp.addAppHandler(new CefAppHandlerAdapter(args) {
     @Override
     public void onRegisterCustomSchemes(CefSchemeRegistrar registrar) {
         registrar.addCustomScheme("app", true, false, false, true, true, false, true);
@@ -240,7 +271,18 @@ frame.addWindowListener(new WindowAdapter() {
 });
 ```
 
-**Build `CefApp` on the same thread that will later call `dispose()`.** `CefAppBuilder.build()` pins CEF's internal UI-thread identity to whichever thread calls it. If that's a different thread than the one `dispose()` is later called from (e.g. building on `main` but disposing on the Swing EDT in `windowClosing`), CEF's native shutdown path can close an internal helper `NSWindow` (`TempWindowMac`, part of its windowed-rendering setup) off Cocoa's designated UI thread — Cocoa traps (`SIGTRAP`/`EXC_BREAKPOINT`) instead of erroring cleanly, and the OS reports "quit unexpectedly." Confirmed via macOS crash report (`~/Library/Logs/DiagnosticReports/java-*.ips`): faulting thread `AWT-EventQueue-0`, `Context::Destroy()` → `TempWindowMac::~TempWindowMac()` → `-[NSWindow _close]` → `_NSWMOrderWindow`. Fix: call `builder.build()` from inside the same `SwingUtilities.invokeLater` that creates the window (`App.java`), not from `main`, so `CefApp`'s UI-thread identity matches the EDT throughout.
+**Build `CefApp` on the same thread that will later call `dispose()`.** `CefApp.startup()`/
+`CefApp.getInstance()` pin CEF's internal UI-thread identity to whichever thread calls them. If
+that's a different thread than the one `dispose()` is later called from (e.g. building on `main`
+but disposing on the Swing EDT in `windowClosing`), CEF's native shutdown path can close an
+internal helper `NSWindow` (`TempWindowMac`, part of its windowed-rendering setup) off Cocoa's
+designated UI thread — Cocoa traps (`SIGTRAP`/`EXC_BREAKPOINT`) instead of erroring cleanly, and
+the OS reports "quit unexpectedly." Confirmed via macOS crash report
+(`~/Library/Logs/DiagnosticReports/java-*.ips`): faulting thread `AWT-EventQueue-0`,
+`Context::Destroy()` → `TempWindowMac::~TempWindowMac()` → `-[NSWindow _close]` →
+`_NSWMOrderWindow`. Fix: call `startup()`/`getInstance()` from inside the same
+`SwingUtilities.invokeLater` that creates the window (`App.java`), not from `main`, so `CefApp`'s
+UI-thread identity matches the EDT throughout.
 
 ### Rule J-6: Recover from Render Process Crashes
 
@@ -309,6 +351,47 @@ client.addLoadHandler(new CefLoadHandlerAdapter() {
 ```
 
 The overlay itself must be a **heavyweight** window (`JWindow`), not a lightweight component layered in the same container as the browser panel — same reasoning as Rule J-1's popup gotcha: a lightweight overlay paints *behind* the heavyweight windowed browser surface instead of over it. Give it a timeout fallback so a load that never completes doesn't strand it on screen forever.
+
+### Rule J-10: Custom Title Bar is Full-Bleed, and Native Drag Does Not Reach the Browser
+
+On JBR, `com.jetbrains:jbr-api`'s `WindowDecorations.CustomTitleBar` removes the system title bar
+and extends the client area to the top of the frame, with the native macOS traffic lights painted
+over it (the IntelliJ look). Gate it on `JBR.isWindowDecorationsSupported()` — off JBR the system
+title bar is kept, the supported degraded path, not an error:
+
+```java
+CustomTitleBar titleBar = null;
+if (JBR.isWindowDecorationsSupported()) {
+    titleBar = JBR.getWindowDecorations().createCustomTitleBar();
+    titleBar.setHeight(38f); // must be set before setCustomTitleBar
+    JBR.getWindowDecorations().setCustomTitleBar(frame, titleBar);
+}
+```
+
+`browserPanel` fills the whole content pane (Rule J-1), so it extends under the strip with no
+layout change — the browser surface is full-bleed by construction, not by extra code.
+
+**Native drag/double-click-to-maximize does not work where the browser covers the strip.**
+`CustomTitleBar`'s hit testing is Java-component-based: a component with no mouse listener is
+treated as transparent to native title-bar actions (draggable), one with a listener is not, unless
+`forceHitTest()` is called per-event. The browser is a **heavyweight native NSView**
+(`browser.getUIComponent()`) — mouse events over it never enter AWT's Java event pipeline, so
+`forceHitTest()` has no component to call it from. Confirmed on screen: the traffic lights stay
+visible and clickable (AppKit draws them in the window's theme frame, above the content view,
+independent of what that view contains), but dragging or double-clicking the strip where the
+browser is underneath does nothing. There is no macOS fallback for this — `JBR.getWindowMove()` is
+documented as an X11-only ("WM-assisted") facility.
+
+Push the current metrics to the JS layer over the bridge (`CMD_GET_TITLE_BAR` /
+`PUSH_TITLE_BAR_CHANGED` — see Rule B-7) so the UI can pad its own header around the insets rather
+than painting under the traffic lights, and re-push on `WindowStateListener` maximize/restore
+transitions (`MainWindow`) — the insets also change when macOS fullscreen hides the traffic lights
+entirely, a transition not currently distinguished from an ordinary state change.
+
+If native drag over the full-bleed strip turns out to matter in practice, the fallback is a
+reserved Swing strip (`BorderLayout.NORTH`, sized to `titleBar.getHeight()`) with the browser at
+`CENTER` instead of filling the frame — native drag and double-click work there since that strip is
+real Swing/AWT, at the cost of the web UI no longer reaching the top edge.
 
 ---
 
@@ -763,9 +846,18 @@ The Vite production build output is placed in `src/main/resources/ui/`. The Mave
 
 During development, JCEF loads from the Vite dev server (`http://localhost:5173`) to get Hot Module Replacement. Enabled via the `-Ddev.ui.url` system property. Production builds always load from the JAR.
 
-### Rule D-3: Single Deployable JAR with Bundled JCEF Natives
+### Rule D-3: The Runtime Carries the JCEF Natives, Not the JAR
 
-Use `jcefmaven` which handles downloading and bundling JCEF natives per platform. The final distribution is a single JAR or a launcher + JAR, not a separate Chromium installation.
+The app runs on JetBrains Runtime (JBR, `jbr_jcef` distribution) rather than stock OpenJDK — JCEF
+natives ship inside that runtime image (`<jbr>/Contents/Frameworks/cef_server.app/...`), not
+bundled into the application's own JAR/download cache. `me.friwi:jcefmaven` (which handled
+downloading and bundling JCEF natives per platform when the app ran on stock OpenJDK) is no longer
+a dependency of this module — see Rule J-3. This changes what "distributable" means for this app:
+the JAR alone is not runnable; it needs a matching JBR alongside it, either as a system
+install (documented in `../CLAUDE.md`, current dev setup) or, once the `rbxslicer` distributable
+module exists (root `CLAUDE.md`'s "future distributable module" note), packaged with it as a
+`jpackage --runtime-image` pointing at a `jbrsdk_jcef` distribution (`jbr_jcef` alone ships no
+`jmods`, so plain `jbr_jcef` cannot be `jlink`'d from).
 
 ### Rule D-4: Vite Base Path Must Match the Asset Origin
 
@@ -846,6 +938,7 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 | Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS; Swing-drawn under the system L&F on Windows/Linux. One code path, and (unlike `java.awt.MenuBar`) a real enable/disable API for the `setMenuState` bridge command |
 | Asset loading | Custom `app://` scheme handler | `file://` inside a JAR is unreliable in JCEF. A custom scheme gives a stable, secure origin and a clean allowlist/CSP target |
 | Persistence ownership | Java side only | Single source of durable state; UI stays stateless across restarts and testable without persistence |
+| Runtime | JetBrains Runtime (JBR, `jbr_jcef`), not stock OpenJDK | JCEF ships as a system module bundled with JBR (no jcefmaven download/version-lag); JBR's `com.jetbrains:jbr-api` also gives access to JBR-only features unavailable on stock OpenJDK — `WindowDecorations`' full-bleed custom title bar (Rule J-10) — at the cost of a two-major CEF downgrade at time of writing (jcefmaven was on CEF 146; JBR 25.0.3 bundles CEF 144) and losing jlink-ability (`jbr_jcef` ships no `jmods` — see Rule D-3) |
 
 ---
 
@@ -855,8 +948,11 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 - **Heavyweight/lightweight mixing.** The windowed browser surface is a heavyweight AWT component; ordinary lightweight Swing popups (menus, tooltips, combo-box dropdowns) painted in the same window draw *behind* it unless `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is set and overlays (Rule J-9) are heavyweight windows. Set this once, in `App.main`, before any menu or dialog is shown.
 - **Linux system tray.** GNOME 3.26+ removed system tray support; `java.awt.SystemTray.isSupported()` returns `false` there without a shell extension. Guard on it rather than assuming a tray icon always installs.
 - **JCEF native size.** The JCEF distribution adds ~150–200MB to the application. This is a known trade-off accepted in favour of rendering consistency.
-- **macOS threading — do NOT use `-XstartOnFirstThread`.** AWT manages the AppKit/NSApplication main run loop internally on macOS. Adding `-XstartOnFirstThread` prevents the AWT event loop from starting (window never shows). `CefAppBuilder.build()` must run before any Swing/AWT window is created (see Rule J-3) — it performs install, native-load, `CefApp.startup()`, and `getInstance()` internally, in that order; do not call `CefApp.startup()` yourself first, it throws `UnsatisfiedLinkError` because the natives are not loaded yet at that point. The mac Maven profile omits `-XstartOnFirstThread` and adds `--add-opens` for the `sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` internals `org.cef.browser.mac.CefBrowserWindowMac` reaches into reflectively.
-- **CEF version lag.** `jcefmaven` may trail the latest Chromium release. Pin a specific JCEF version in the build descriptor and upgrade deliberately.
+- **macOS threading — do NOT use `-XstartOnFirstThread`.** AWT manages the AppKit/NSApplication main run loop internally on macOS. Adding `-XstartOnFirstThread` prevents the AWT event loop from starting (window never shows). `CefApp.startup()`/`getInstance()` must run before any Swing/AWT window is created (see Rule J-3); do not call `CefApp.startup()` before `JCefAppConfig.getInstance()` has had a chance to configure the app handler — the ordering in Rule J-3's code sample is required. On JBR the `--add-opens` flags stock OpenJDK + jcefmaven needed for `org.cef.browser.mac.CefBrowserWindowMac`'s reflective reach into `sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` are unnecessary — JBR's own `jcef` module has that access as a built-in qualified export (confirmed by removing them and running the app).
+- **Bare, unsigned `java` process — the sandbox and code-signing gaps are real, not just noise.** Running as plain `java` on the classpath (not inside a signed `.app` bundle) has two visible symptoms: the browser process needs `--no-sandbox` to avoid a startup crash (Rule J-3), and Chromium logs `ProcessIsSignedAndFulfillsRequirement: ... Code=-67030` on every run — harmless today, but both should be revisited once the app ships as a jpackaged, code-signed `.app` (Rule D-3) rather than assumed away.
+- **CEF version.** JBR bundles its own JCEF fork rather than tracking upstream `jcefmaven` releases directly — confirm the current bundled CEF/Chromium version (`Chromium Embedded Framework.framework`'s `Info.plist` `CFBundleShortVersionString`, or `JCefAppConfig.getVersionDetails()`) whenever the JBR version pin changes, rather than assuming it matches whatever `jcefmaven` last had.
 - **Render process is a separate subprocess.** It can crash independently of the JVM, leaving a blank pane while the app appears healthy. Rule J-6 mandates crash detection and reload; treat a blank pane as a recoverable error state, not an impossible one.
 - **Startup latency.** JCEF init and first paint are not instant (hundreds of ms to seconds). The loading state in Rule J-9 is required, not optional, for acceptable perceived startup.
 - **Multi-monitor / mixed-DPI.** Scaling consistency between the Swing chrome and the JCEF pane must be verified on real hardware (Rule A-1); it cannot be assumed correct.
+- **Full-bleed title bar drag/double-click does not reach the browser-covered strip.** See Rule J-10 — the traffic lights themselves stay live, but native window-drag and double-click-to-maximize only work over the parts of the strip that are real Swing/AWT, not over the heavyweight browser surface.
+- **No `jlink` from `jbr_jcef`.** That distribution ships no `jmods`; a future custom runtime image needs `jbrsdk_jcef` instead (see Rule D-3).

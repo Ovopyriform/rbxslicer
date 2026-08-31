@@ -16,6 +16,7 @@ import {
   CMD_GET_APP_STATE,
   CMD_OPEN_FILE,
   CMD_SET_MENU_STATE,
+  CMD_GET_TITLE_BAR,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -80,4 +81,11 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   setMenuState: (state) => call(CMD_SET_MENU_STATE, { state }),
+
+  /**
+   * Requests the current custom title bar metrics (full-bleed layout, see MainWindow.java).
+   *
+   * @returns {Promise<import('./bridge-contract.js').TitleBarState>}
+   */
+  getTitleBar: () => call(CMD_GET_TITLE_BAR),
 };

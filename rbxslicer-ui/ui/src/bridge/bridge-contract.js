@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 1;
+export const BRIDGE_VERSION = 2;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -29,6 +29,9 @@ export const CMD_OPEN_FILE = 'openFile';
 
 /** @type {string} */
 export const CMD_SET_MENU_STATE = 'setMenuState';
+
+/** @type {string} */
+export const CMD_GET_TITLE_BAR = 'getTitleBar';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -53,4 +56,12 @@ export const CMD_SET_MENU_STATE = 'setMenuState';
  * @typedef {Object} AppState
  * @property {string} status  — e.g. 'idle'
  * @property {number} version — bridge contract version
+ */
+
+/**
+ * @typedef {Object} TitleBarState
+ * @property {boolean} supported  — false off JBR; the system title bar is kept in that case
+ * @property {number}  [height]     — client-area height reserved for the strip, in px
+ * @property {number}  [leftInset]  — space occupied by title bar controls on the left, in px
+ * @property {number}  [rightInset] — space occupied by title bar controls on the right, in px
  */

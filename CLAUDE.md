@@ -179,13 +179,33 @@ mvn test
 mvn exec:exec              # SliceWorkflowTestApp debug UI
 mvn verify -Pnative        # + SliceWorkflowIT against a real CuraEngine binary
 
-# shell + web UI (requires Node/npm on PATH)
+# shell + web UI (requires Node/npm on PATH, and JetBrains Runtime — see Stack Notes below)
 cd rbxslicer-ui
 mvn clean install         # runs npm install + vite build, then Java build
 mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
 # web dev loop:
 cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http://localhost:5173
 ```
+
+`rbxslicer-ui` builds and runs on **JetBrains Runtime** (`jbr_jcef`), not stock OpenJDK — see the
+"JCEF, not CEFFX" Stack Note below. A `maven-toolchains-plugin` execution in that module's
+`pom.xml` enforces a `jetbrains`/`25` toolchain, resolved from `~/.m2/toolchains.xml`:
+
+```xml
+<toolchain>
+	<type>jdk</type>
+	<provides><version>25</version><vendor>jetbrains</vendor></provides>
+	<configuration><jdkHome>/path/to/jbr_jcef-25.x.x-osx-aarch64-bNNN.NN/Contents/Home</jdkHome></configuration>
+</toolchain>
+```
+
+Install a `jbr_jcef` build for JDK 25 (e.g. from the
+[JetBrains Runtime releases](https://github.com/JetBrains/JetBrainsRuntime/releases) —
+`jbr_jcef-<version>-osx-aarch64-bNNN.NN.pkg`/`.tar.gz` for macOS) and point the toolchain entry at
+its `Contents/Home`. `rbxslicer-ui/pom.xml`'s `jbr.home` property must match the same path — it's
+used directly by the `exec-maven-plugin` run configuration, since that plugin's own toolchain
+support does not resolve a bare `<executable>java</executable>` to the active toolchain (confirmed
+via `mvn exec:exec -X`; the resolved command line ran whatever `java` was first on `PATH`).
 
 ### Architecture
 
@@ -266,7 +286,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 ### Stack Notes
 
-**JCEF, not CEFFX:** `rbxslicer-ui` embeds Chromium via stock `me.friwi:jcefmaven`/`org.cef.*` (JCEF) with a Swing/AWT shell — the same shape IntelliJ uses. It previously used `com.techsenger.ceffx`, a JavaFX-native CEF binding, to avoid JCEF's AWT/AppKit main-thread contention under JavaFX; that combination was a dead end (locally-built SNAPSHOT, no upstream release cadence), so the shell moved off JavaFX entirely instead. Windowed (heavyweight) rendering is used, not OSR; `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is required so lightweight Swing popups don't draw behind the heavyweight browser surface. `CefResponse.setMimeType()` must be given a bare media type — a `"; charset=utf-8"` suffix causes stock JCEF to silently never issue subresource requests for the document (confirmed by running the app; the page renders as unparsed literal markup instead of executing its scripts).
+**JCEF, not CEFFX — and JetBrains Runtime, not stock OpenJDK:** `rbxslicer-ui` embeds Chromium via JCEF (`org.cef.*`) with a Swing/AWT shell — the same shape IntelliJ uses. It previously used `com.techsenger.ceffx`, a JavaFX-native CEF binding, to avoid JCEF's AWT/AppKit main-thread contention under JavaFX; that combination was a dead end (locally-built SNAPSHOT, no upstream release cadence), so the shell moved off JavaFX entirely instead. It then moved off stock OpenJDK + `me.friwi:jcefmaven` (which downloaded/bundled JCEF natives per platform) onto **JetBrains Runtime** (`jbr_jcef`), whose `jcef` system module ships JBR's own JCEF fork built into the runtime image — no download, no natives dependency — and additionally unlocks `com.jetbrains:jbr-api` for JBR-only features unavailable on stock OpenJDK, currently a full-bleed custom title bar (`WindowDecorations.CustomTitleBar` — traffic lights painted over the client area) built via `JBR.getWindowDecorations()`, gated on `JBR.isWindowDecorationsSupported()` so a non-JBR runtime falls back to the system title bar rather than erroring. Windowed (heavyweight) rendering is used, not OSR; `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` is required so lightweight Swing popups don't draw behind the heavyweight browser surface, and for the same reason (the browser is a heavyweight native NSView, invisible to `CustomTitleBar`'s Java-component-based hit testing) native window-drag and double-click-to-maximize don't reach the parts of the title bar strip the browser covers — the traffic lights themselves stay live regardless. `CefResponse.setMimeType()` must be given a bare media type — a `"; charset=utf-8"` suffix causes JCEF to silently never issue subresource requests for the document (confirmed by running the app; the page renders as unparsed literal markup instead of executing its scripts). Two more things confirmed only by running the app on JBR: `CefSettings.cache_path` must be set explicitly (native code otherwise warns about `root_cache_path` and risks "unintended process singleton behavior"), and the CEF args need an explicit `--no-sandbox` — without it the browser process (bare `java`, not a signed `.app`) SIGTRAPs in `CrBrowserMain` on startup, matching [JBR-6668](https://youtrack.jetbrains.com/issue/JBR-6668). See `rbxslicer-ui/jcef-lit-architecture.md` Rules J-3/J-10 and Rule D-3 for the full detail, including the CEF-version trade-off (JBR trails `jcefmaven`'s pinned version) and the jlink implication (`jbr_jcef` ships no `jmods`; a future runtime image needs `jbrsdk_jcef`).
 
 `rbxslicer-ui/jcef-lit-architecture.md` is the authoritative rules/binding document and reflects the current Swing/AWT + JCEF shell throughout (retitled from its original JavaFX framing; see its own `**History**` note for the CEFFX → JCEF migration story).
 
