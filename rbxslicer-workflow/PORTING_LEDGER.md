@@ -201,6 +201,55 @@ alone when more than one extruder is genuinely in use, since no single value wou
 a tight bounding box matching the input geometry once this fix landed, versus a corner-overflowing
 box and unwanted tool change before it).
 
+### W-14 — `machine_gcode_flavor` (FIXED — wrong E unit)
+
+No `machine_gcode_flavor` was emitted anywhere, so the distilled schema's own default
+(`"RepRap (Marlin/Sprinter)"`) applied and CuraEngine wrote E/D in linear filament mm. Legacy
+forced volumetric output (`openautomaker-test-environment/.../Cura5/fdmprinter.def.json:375`
+setting `default_value: "RepRap (Volumetric)"`, backed by the `filamentDiameterToYieldVolumetricExtrusion`
+trick in `AbstractSlicerConfigWriter.java:113`) — and everything downstream of CuraEngine still
+assumes volumetric: Robox firmware (`Robox-Firmware/src/position.c:198-202`, dividing the E/D word
+by the filament cross-section) and `rbxslicer-postprocessor`'s `TimeAndVolumeCalc`
+(`time/TimeAndVolumeCalc.java:69,433-434`, same division) both read E/D as mm³. Left unfixed, a
+real slice under-extruded by roughly the filament's cross-sectional area (~2.4× for 1.75mm
+filament) — invisible in the golden pipeline tests because those fixtures are captured *legacy*
+gcode fed straight into the postprocessor, never through settings assembly. Fixed:
+`MachineSettings.global` now sets `machine_gcode_flavor` to `"RepRap (Volumetric)"` — the exact
+Cura option id, confirmed against `rbxslicer-curaengine`'s vendored source
+(`Settings.cpp:393-394` → `EGCodeFlavor::MARLIN_VOLUMATRIC`). **Pinned by:**
+`CuraSettingsAssemblerTest.gcodeFlavorIsVolumetricToMatchRoboxFirmwareAndThePostprocessor`; only a
+real-engine slice (`SliceWorkflowIT`) can actually prove the E magnitude changed.
+
+### W-15 — `filamentMultiplier`/`feedRateMultiplier` (FIXED — was inert / absent)
+
+Legacy never fed either material calibration scalar into a slice: `HardwarePrinter.printProject`
+(`openautomaker-base/.../printerControl/model/HardwarePrinter.java:1860-1877`) pushed both to
+printer firmware over USB at print start instead (`SET_E/D_FILAMENT_INFO`,
+`SET_E/D_FEED_RATE_MULTIPLIER`), applied by firmware at gcode-parse time
+(`Robox-Firmware/src/position.c:202,233`). This module's first draft carried `filamentMultiplier`
+into `material_flow` (`MaterialSettingsOverlay.perExtruder`) but that setting is never actually read
+by CuraEngine — confirmed against the vendored source, every `get<Ratio>("*flow*")` call site reads
+one of the per-feature leaves (`wall_0_material_flow`, `infill_material_flow`, …) instead, all left
+at their schema default of 100. `feedRateMultiplier` had no consumer anywhere in the slice path.
+
+Fixed: `MaterialSettingsOverlay.applyMaterialScalars` multiplies `filamentMultiplier` into every
+flow leaf CuraEngine actually reads (excluding the `*_layer_0` relatives, which multiply the base
+leaf rather than standing alone — scaling both would square the multiplier on layer 0), and
+`feedRateMultiplier` into every print-speed leaf covering moves that carry both XYZ and extrusion —
+the same condition Robox firmware's own scalar applies under (`position.c:231-233`). Travel,
+retraction, wipe, tool-change speeds and every `jerk_*`/`machine_max_feedrate_*` are left untouched,
+matching firmware. **CHANGED, not KEPT**, for the speed scaling specifically: applying it pre-slice
+(in Cura) rather than post-hoc (in firmware) also feeds Cura's own minimum-layer-time and
+acceleration models the true speed, which legacy's firmware-side application never did — a
+deliberate, arguably more correct divergence.
+
+Baking these into the gcode means whatever streams a job must first neutralise firmware's own
+reel-loaded scalars back to `1.0` — see `rbxslicer-printer`'s `FilamentScalarNeutraliser` — or the
+multiplier applies twice. No print-submission path exists yet in this reactor to call it from; this
+is a documented contract for the future one, not something wired in automatically. **Pinned by:**
+`MaterialSettingsOverlayTest` (unity no-op, flow-leaf scaling, layer-0/travel/jerk exclusion,
+override-vs-default resolution order), `CuraSettingsAssemblerTest.perExtruderCalibrationScalarsAreIndependentPerExtruder`.
+
 ## Module status: complete for its stated scope
 
 Per the approved plan's milestones (M1-M5): mesh/geometry, settings assembly, engine drive,

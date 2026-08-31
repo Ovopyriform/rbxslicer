@@ -56,7 +56,7 @@ mvn exec:exec                      # PrinterManagerTestApp debug UI
 | — | `MaterialType` lives in `rbxslicer-material` (`org.rbxslicer.material.MaterialType`), consumed here for reel EEPROM packets — see `protocol.packet.tx.WriteReel*EEPROM` / `protocol.packet.rx.ReelEEPROMDataResponse`. Its constant order is a wire contract (decoded by ordinal); see class javadoc. |
 | `org.rbxslicer.printer.protocol.state` | Protocol enums: `BusyStatus`, `EEPROMState`, `HeaterMode`, `PauseStatus`, `WhyAreWeWaitingState` |
 | `org.rbxslicer.printer.protocol.util` | Wire-format helpers: `EnumStringConverter`, `FixedDecimalFloatFormat`, `StringToBase64Encoder` |
-| `org.rbxslicer.printer.manager` | `PrinterManager` (owns tracked-printer set, lifecycle, reconnect), `PrinterConnectionFactory` (builds `IPrinterConnection` per transport), `IPrinterConnection` (transport-agnostic session interface), `RegisteredPrinter`, `ConnectionType`, heartbeat service. `RegisteredPrinterStore` / `PreferencesRegisteredPrinterStore` / `PersistedPrinter` persist the tracked printer set (USB/NETWORK/VIRTUAL) across restarts — see `PrinterManager.restore`/`persistPrinters` in Architecture Notes below |
+| `org.rbxslicer.printer.manager` | `PrinterManager` (owns tracked-printer set, lifecycle, reconnect), `PrinterConnectionFactory` (builds `IPrinterConnection` per transport), `IPrinterConnection` (transport-agnostic session interface), `RegisteredPrinter`, `ConnectionType`, heartbeat service, `FilamentScalarNeutraliser` (resets firmware's live filament/feed-rate multiplier packets to neutral before a job streams — see Architecture Notes below). `RegisteredPrinterStore` / `PreferencesRegisteredPrinterStore` / `PersistedPrinter` persist the tracked printer set (USB/NETWORK/VIRTUAL) across restarts — see `PrinterManager.restore`/`persistPrinters` in Architecture Notes below |
 | `org.rbxslicer.printer.definition` | `RbxPrinter` (the `.rbxprinter` JSON printer hardware definition model), `RbxPrinterEdition`, `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec` (JSON read/write), `PrinterDefinitionLibrary` (loads the bundled default set; immutable — no user-override layer, unlike `rbxslicer-material`/`rbxslicer-printhead`) |
 | `org.rbxslicer.printer.definition.migrate` | `LegacyPrinterMigrator` — one-time tool that converts a directory of `.roboxprinter` files to `.rbxprinter` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
 | `org.rbxslicer.printer.debug` | `PrinterManagerTestApp` — Swing debug harness, `mvn exec:exec`; `UiLogAppender` |
@@ -84,6 +84,18 @@ Read the class doc on `PrinterManager` before touching it — it specifies exact
 **JSON boundary.** `DiscoveredPrinter` field names are serialized directly, intended for the CEF bridge to `rbxslicer-ui` — but no JS consumer is wired up yet, so this is not a settled contract. Don't treat field names as frozen or avoid renaming on that basis.
 
 **Persistence.** `PrinterManager`/`ServerManager` each take an optional store (`RegisteredPrinterStore`/`RegisteredServerStore`; `null` disables persistence, matching the `MaterialLibraryManager(null)`-style convention elsewhere). `persistPrinters()`/`persistServers()` snapshot the tracked set after every membership-changing mutation (add/remove, or a network printer's identity being finalized via `reidentify`) — not on status-only transitions (heartbeat, disconnect). `restore(...)` (call once, before `start()`) re-adds each persisted entry `DISCONNECTED`: USB gets a real not-yet-opened connection (the USB monitor reconnects it if still plugged in); VIRTUAL reconnects immediately via `connectVirtual` (no hardware to wait for); NETWORK is restored *detached* — `RegisteredPrinter`'s `channel` field is nullable specifically for this case (no connection can be built without a live Root) — and is adopted by `reconnectPrintersFromServer` once its owning Root reconnects. The Root's PIN is persisted in plain text (`PersistedServer`) — an accepted trade-off for auto-reconnect; never log it.
+
+**Filament-scalar neutralisation contract.** `rbxslicer-workflow`'s slice pipeline now bakes a
+material's `filamentMultiplier`/`feedRateMultiplier` directly into the sliced gcode (see that
+module's `SLICE_WORKFLOW.md`). Robox firmware independently applies its own copy of those same
+scalars to every E/D and F word it parses, auto-loaded from the reel EEPROM whenever a reel or head
+EEPROM appears, whenever the host writes a reel EEPROM, and at job end/abort — see
+`FilamentScalarNeutraliser`'s javadoc for the exact firmware citations. **Whatever streams a job to
+a printer must call `FilamentScalarNeutraliser.neutralise(...)` immediately before streaming, after
+any reel/head EEPROM interaction**, or the multiplier applies twice (firmware's own reel-loaded
+value on top of the value already baked into the gcode). No print-submission path exists in this
+module yet, so nothing calls it today — this is the contract such a path must follow when it lands,
+not something enforced automatically.
 
 ## Testing
 

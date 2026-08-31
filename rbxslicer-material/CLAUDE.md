@@ -44,10 +44,17 @@ mvn exec:exec                      # MaterialLibraryTestApp debug UI
 
 ## The `.rbxmaterial` Format
 
-JSON, UTF-8. One material per file. Field names are a stable on-disk/wire contract (see
-`RbxMaterial` javadoc) — renaming one is a breaking change for every bundled file and any user
-material saved by an older build. Colour is stored as a bare `"RRGGBB"` hex string (no `#`,
-no JavaFX or Swing dependency in this module's data model) — parse it in the consuming UI layer.
+JSON, UTF-8. One material per file. Field names are a stable on-disk/wire contract — renaming one
+is a breaking change for every bundled file and any user material saved by an older build. See
+`RBXMATERIAL_FORMAT.md` for the full field reference (unit, who reads each field, the legacy
+`.roboxfilament` key mapping), and in particular for `filamentMultiplier`/`feedRateMultiplier` —
+the two calibration scalars `rbxslicer-workflow` now bakes into gcode, with a hard firmware
+neutralisation contract that document explains.
+
+## Reference Docs
+
+- `RBXMATERIAL_FORMAT.md` — the `.rbxmaterial` format spec: field reference, the calibration-scalar
+  semantics, the legacy `.roboxfilament` key mapping, and known limits.
 
 ## Bundled Default Materials
 

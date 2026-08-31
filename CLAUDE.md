@@ -281,6 +281,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `rbxslicer-macro/PORTING_LEDGER.md` — per-behaviour fidelity record for the macro port (FIXED/KEPT/DROPPED/CHANGED/NON-ISSUE, legacy citation, pinning test)
 - `rbxslicer-printprofile/RBXPRINTPROFILE_FORMAT.md` — `.rbxprintprofile` format spec: shape, base/quality-delta merge rule, why settings are keyed by Cura's own setting ids rather than the legacy Robox vocabulary
 - `rbxslicer-printprofile/PORTING_LEDGER.md` — per-key fidelity record for the profile migration (FIXED/RENAMED/DROPPED/DEFERRED, legacy citation, pinning test)
+- `rbxslicer-material/RBXMATERIAL_FORMAT.md` — `.rbxmaterial` format spec: field reference, the `filamentMultiplier`/`feedRateMultiplier` calibration-scalar semantics and firmware-neutralisation contract, legacy `.roboxfilament` key mapping
 
 ## Key Technology
 

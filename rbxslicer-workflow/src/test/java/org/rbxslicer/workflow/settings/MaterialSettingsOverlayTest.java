@@ -1,6 +1,7 @@
 package org.rbxslicer.workflow.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -89,9 +90,94 @@ class MaterialSettingsOverlayTest
 		assertThat(global).isEmpty();
 	}
 
+	@Test
+	void unityScalarsLeaveSettingsUnchanged()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+		perExtruder.put("speed_infill", 55.0);
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.PLA, 1.0f, 1.0f));
+
+		assertThat(perExtruder).containsOnly(Map.entry("speed_infill", 55.0));
+	}
+
+	@Test
+	void filamentMultiplierScalesEveryFlowLeafReadFromSchemaDefault()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.ABS, 0.95f, 1.0f));
+
+		// schema default for every flow leaf is 100 (%) — see cura-settings.json. float 0.95f
+		// widened to double isn't exactly 0.95, so compare with a tight tolerance.
+		assertThat((double) perExtruder.get("wall_0_material_flow")).isCloseTo(95.0, within(1e-4));
+		assertThat((double) perExtruder.get("infill_material_flow")).isCloseTo(95.0, within(1e-4));
+		assertThat((double) perExtruder.get("support_material_flow")).isCloseTo(95.0, within(1e-4));
+		assertThat((double) perExtruder.get("prime_tower_flow")).isCloseTo(95.0, within(1e-4));
+		assertThat((double) perExtruder.get("raft_base_flow")).isCloseTo(95.0, within(1e-4));
+	}
+
+	@Test
+	void filamentMultiplierDoesNotTouchLayerZeroRelativesOrSpeeds()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.ABS, 0.95f, 1.0f));
+
+		assertThat(perExtruder).doesNotContainKeys("material_flow_layer_0", "wall_0_material_flow_layer_0",
+				"speed_wall_0", "speed_infill");
+	}
+
+	@Test
+	void feedRateMultiplierScalesPrintSpeedsOnlyNotTravelOrJerk()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.PLA, 1.0f, 1.2f));
+
+		// schema defaults: speed_wall_0=30, speed_infill=60 — see cura-settings.json
+		assertThat((double) perExtruder.get("speed_wall_0")).isCloseTo(36.0, within(1e-4));
+		assertThat((double) perExtruder.get("speed_infill")).isCloseTo(72.0, within(1e-4));
+		assertThat(perExtruder).doesNotContainKeys("speed_travel", "speed_travel_layer_0", "speed_z_hop",
+				"machine_max_feedrate_e", "wall_0_material_flow");
+	}
+
+	@Test
+	void scalesFromAnExistingOverrideRatherThanTheSchemaDefault()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+		perExtruder.put("speed_infill", 40.0); // profile already overrides the schema default of 60
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.PLA, 1.0f, 0.5f));
+
+		assertThat(perExtruder.get("speed_infill")).isEqualTo(20.0);
+	}
+
+	@Test
+	void fallsBackToGlobalWhenNoPerExtruderOverrideExists()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+		global.put("speed_infill", 80.0); // e.g. from the resolved profile's own global settings
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material(MaterialType.PLA, 1.0f, 0.5f));
+
+		assertThat(perExtruder.get("speed_infill")).isEqualTo(40.0);
+	}
+
 	private static RbxMaterial material(MaterialType type)
 	{
-		return new RbxMaterial("id", "name", type, "brand", "category", 1.75f, 1.0f, 1.0f,
+		return material(type, 1.0f, 1.0f);
+	}
+
+	private static RbxMaterial material(MaterialType type, float filamentMultiplier, float feedRateMultiplier)
+	{
+		return new RbxMaterial("id", "name", type, "brand", "category", 1.75f, filamentMultiplier, feedRateMultiplier,
 				20, 60, 60, 210, 210, "FFFFFF", 20.0f, 240, false);
 	}
 }

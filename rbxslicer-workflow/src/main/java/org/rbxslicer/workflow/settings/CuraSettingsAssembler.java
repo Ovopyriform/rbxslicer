@@ -83,7 +83,11 @@ public final class CuraSettingsAssembler
 				perExtruder.putAll(config.perExtruder().get(i));
 			Nozzle nozzle = printContext.head().getNozzles().get(i);
 			perExtruder.putAll(MachineSettings.perExtruder(nozzle));
-			printContext.material(i).ifPresent(material -> perExtruder.putAll(MaterialSettingsOverlay.perExtruder(material)));
+			printContext.material(i).ifPresent(material ->
+			{
+				perExtruder.putAll(MaterialSettingsOverlay.perExtruder(material));
+				MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material);
+			});
 			extruders.add(new ArcusExtruderSettings(i, formatAll(perExtruder)));
 		}
 

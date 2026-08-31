@@ -119,6 +119,26 @@ shipped wrong past 32 passing unit/fake-engine tests, and what real-engine testi
 model's `IProjectModel.getExtruder()` — the direct replacement for legacy's per-mesh `-e{N}` CLI
 argument (`SlicerTask.java:180-186`), with no index inversion needed (`PORTING_LEDGER.md` W-07).
 
+**E/D unit: volumetric, not linear.** `MachineSettings.global` sets `machine_gcode_flavor` to
+`"RepRap (Volumetric)"` (`PORTING_LEDGER.md` W-14) — CuraEngine's E/D words are then mm³, matching
+what Robox firmware (`Robox-Firmware/src/position.c:198-202`) and
+`rbxslicer-postprocessor`'s `TimeAndVolumeCalc` both assume. Left at the distilled schema's own
+default (linear filament mm), a slice would under-extrude by roughly the filament's cross-sectional
+area — silent, since nothing downstream would reject it, just print thin.
+
+**Material calibration scalars route through Cura's leaf settings, not its aggregates.**
+`MaterialSettingsOverlay.applyMaterialScalars` multiplies a material's `filamentMultiplier` into
+every per-feature flow leaf CuraEngine's own source actually reads (`wall_0_material_flow`,
+`infill_material_flow`, `support_material_flow`, …) rather than the `material_flow` aggregate,
+which the engine never reads at all (confirmed against `rbxslicer-curaengine`'s vendored source —
+every `get<Ratio>("*flow*")` call site is a leaf, not the aggregate). `feedRateMultiplier` similarly
+scales the print-speed leaves (`speed_wall_0`, `speed_infill`, …), restricted to the same class of
+move Robox firmware's own `feed_rate_multiplier` scales — one carrying both XYZ and extrusion — so
+travel, retraction, wipe and tool-change speeds are left alone. See `PORTING_LEDGER.md` W-15 for the
+full key lists and the firmware-neutralisation dependency this creates: gcode now carries the real
+scalar, so whatever streams the job to a printer must first zero out firmware's own reel-loaded
+copy (`org.rbxslicer.printer.manager.FilamentScalarNeutraliser`) or it applies twice.
+
 ## Adapters this module owns
 
 Nothing else in `rbxslicer-*` had a natural home for these — see the root CLAUDE.md's module
@@ -128,7 +148,7 @@ table and each sibling's own CLAUDE.md for confirmation none of them own this co
 |---|---|---|
 | `CuraValueFormatter` | `Map<String,Object>` (profile/schema values) | `Map<String,String>` (Arcus wire format) |
 | `MachineSettings` | `RbxPrinter`/`Nozzle` | `machine_*` Cura settings |
-| `MaterialSettingsOverlay` | `RbxMaterial` | `material_*` Cura settings + the two legacy hacks |
+| `MaterialSettingsOverlay` | `RbxMaterial` | `material_*` Cura settings, the two legacy hacks, and `filamentMultiplier`/`feedRateMultiplier` scaled onto Cura's flow/speed leaves |
 | `PrintContext.fromRegisteredPrinter` | `RegisteredPrinter`/`PrinterState` | the hardware-only `PrintContext` record |
 | `PostProcessorFactory` (head-type mapping) | `printhead.HeadType` (3 constants) | `postprocessor.settings.HeadType` (a deliberately separate 3-constant duplicate — keeps `rbxslicer-postprocessor` dependency-free) |
 | `PostProcessorFactory.buildObjectToNozzleNumberMap` | leaf model extruder assignment | tool-number → nozzle-index map |
@@ -152,6 +172,10 @@ table and each sibling's own CLAUDE.md for confirmation none of them own this co
   extruder overrides in the bundled profiles (`infill_extruder_nr`, `wall_x_extruder_nr`, …) that
   don't exist yet, since `rbxslicer-printprofile`'s Robox-vocabulary profiles have no counterpart
   for those Cura-specific settings.
+- `filamentMultiplier`/`feedRateMultiplier` are only correct in the printed part if whatever
+  streams the job also calls `FilamentScalarNeutraliser` first — no print-submission path exists
+  yet in this reactor to do that, so this is a documented contract for a future caller, not
+  something enforced automatically (`PORTING_LEDGER.md` W-15).
 - The distilled `CuraSettingSchema`'s literal defaults (used as the settings floor for every key
   `connect` mode won't otherwise resolve) were never individually validated against a real print —
   only that a full 736-key default set plus a resolved profile is *sufficient* for CuraEngine to

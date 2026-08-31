@@ -38,6 +38,13 @@ public final class MachineSettings
 		// toward the bed corner and off the edge. See PORTING_LEDGER.md W-09.
 		settings.put("machine_extruder_count", nozzleCount);
 		settings.put("extruders_enabled_count", nozzleCount);
+		// Robox firmware and rbxslicer-postprocessor's TimeAndVolumeCalc both read gcode E/D words
+		// as volumetric mm^3 (Robox-Firmware/src/position.c:198-202 divides by the filament
+		// cross-section itself), matching legacy's forced "RepRap (Volumetric)"
+		// (openautomaker-test-environment/.../Cura5/fdmprinter.def.json). Left unset, the distilled
+		// schema's own default ("RepRap (Marlin/Sprinter)") makes CuraEngine emit linear filament
+		// mm instead, under-extruding by roughly the filament cross-sectional area.
+		settings.put("machine_gcode_flavor", "RepRap (Volumetric)");
 		return settings;
 	}
 

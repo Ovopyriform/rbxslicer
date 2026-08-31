@@ -134,6 +134,48 @@ class CuraSettingsAssemblerTest
 	}
 
 	@Test
+	void gcodeFlavorIsVolumetricToMatchRoboxFirmwareAndThePostprocessor(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+
+		assertThat(request.globalSettings().get("machine_gcode_flavor")).isEqualTo("RepRap (Volumetric)");
+	}
+
+	@Test
+	void perExtruderCalibrationScalarsAreIndependentPerExtruder(@TempDir Path tempDir) throws Exception
+	{
+		// RLH-PVA-NT001 is the one bundled material exercising both non-unity scalars
+		// (filamentMultiplier=1.05, feedRateMultiplier=1.2) — see rbxslicer-material's bundled set.
+		// RBX-PLA-BK001 has both scalars at 1.0, so extruder 0 must come out unscaled.
+		MaterialLibraryManager materialLibrary = new MaterialLibraryManager(null);
+		RbxMaterial pla = materialLibrary.findById("RBX-PLA-BK001").orElseThrow();
+		RbxMaterial pva = materialLibrary.findById("RLH-PVA-NT001").orElseThrow();
+		RbxPrintHead dualMaterialHead = new PrintHeadLibraryManager(null).findById("RBX01-DM").orElseThrow();
+
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, dualMaterialHead, java.util.Arrays.asList(pla, pva), true, true, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+
+		String extruder0Flow = request.extruders().get(0).settings().get("wall_0_material_flow");
+		String extruder1Flow = request.extruders().get(1).settings().get("wall_0_material_flow");
+		String extruder1Speed = request.extruders().get(1).settings().get("speed_infill");
+		double baselineFlow = Double.parseDouble(request.globalSettings().get("wall_0_material_flow"));
+		double baselineSpeed = Double.parseDouble(request.globalSettings().get("speed_infill"));
+
+		assertThat(extruder0Flow).as("extruder 0's own material scalar (1.0) is a no-op").isNull();
+		assertThat(extruder1Flow).isEqualTo(CuraValueFormatter.format("wall_0_material_flow", baselineFlow * pva.getFilamentMultiplier()));
+		assertThat(extruder1Speed).isEqualTo(CuraValueFormatter.format("speed_infill", baselineSpeed * pva.getFeedRateMultiplier()));
+	}
+
+	@Test
 	void leafModelsInGcodeOrderSkipsLeavesWithNoResolvableMesh(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
