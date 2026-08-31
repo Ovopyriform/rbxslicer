@@ -1,0 +1,51 @@
+import { LitElement, html } from 'lit';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+
+/**
+ * rbxslicer icon set — hand-drawn 16x16 line glyphs, stroke 1.3, currentColor,
+ * round caps/joins. Ported verbatim from the design project's
+ * `components/icons/Icon.jsx`. No icon font, no CDN library.
+ *
+ * Seeded with only the glyphs used so far; add more entries as later
+ * increments need them — do not invent new glyphs here.
+ *
+ * @type {Record<string, string>}
+ */
+const PATHS = {
+  bell: '<path d="M4 7a4 4 0 118 0v3l1 2H3l1-2V7z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.5 13.5a1.5 1.5 0 003 0" stroke="currentColor" stroke-width="1.3"/>',
+  layers: '<path d="M2 4l6-3 6 3-6 3-6-3z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 8l6 3 6-3M2 12l6 3 6-3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
+  grid: '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>',
+  reelSpokes: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3"/><path d="M8 2v2.5M8 11.5V14M2 8h2.5M11.5 8H14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  gear: '<circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+};
+
+/**
+ * `<rbx-icon name="gear" size="18">` — a single 16x16-viewBox glyph from the
+ * shared icon set above.
+ *
+ * Rules honoured:
+ * - L-1: Shadow DOM on by default
+ * - L-2: name/size are bridge-settable properties, not internal state
+ */
+class RbxIcon extends LitElement {
+  static properties = {
+    name: { type: String },
+    size: { type: Number },
+  };
+
+  constructor() {
+    super();
+    this.size = 14;
+  }
+
+  render() {
+    const body = PATHS[this.name];
+    if (!body) return html``;
+    return html`
+      <svg width=${this.size} height=${this.size} viewBox="0 0 16 16" fill="none" aria-hidden="true"
+        style="display:block">${unsafeSVG(body)}</svg>
+    `;
+  }
+}
+
+customElements.define('rbx-icon', RbxIcon);

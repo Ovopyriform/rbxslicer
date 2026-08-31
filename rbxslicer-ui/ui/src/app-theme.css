@@ -5,180 +5,257 @@
  * Shadow DOM does not block custom properties — they penetrate the boundary
  * and are the correct theming mechanism.
  *
- * Two additional themes are applied via body.dark and body.auto
- * (which uses prefers-color-scheme: dark for auto mode).
+ * Values are ported verbatim from the rbxslicer Claude Design project
+ * (ui_kits/rbxslicer, tokens/*.css) — the source of truth for every
+ * component in ui/src that composes these into the mockup's exact look.
+ * Do not round dimensions to a 4/8px grid; several are deliberately odd
+ * (10px card padding, 0.5px hairlines).
  *
- * Token names match the mockup specification in mockup/CLAUDE.md.
+ * A second theme is applied via body.dark (and body.auto, which follows
+ * prefers-color-scheme).
  */
 
 /* ── Light theme (default) ───────────────────────────────────────────────── */
 
 :root {
-  /* Surfaces */
-  --bg:          #f5f5f5;
-  --surface:     #ffffff;
-  --surface-2:   #f0f0f0;
-  --surface-3:   #e8e8e8;
-  --surface-4:   #dcdcdc;
+  /* Surfaces — warm, paper-toned neutrals. --bg is the desk, --surface the app body. */
+  --bg:        #F1EFE8;
+  --surface:   #FFFFFF;
+  --surface-2: #F7F5EE;
+  --surface-3: #ECEAE2;
+  --surface-4: #E2E0D6;
 
-  /* Text */
-  --text:        #1a1a1a;
-  --text-2:      #444444;
-  --text-3:      #767676;
-  --text-4:      #a0a0a0;
+  /* Hairlines. Always alpha, never solid, so they sit on any surface. */
+  --border:   rgba(0, 0, 0, 0.08);
+  --border-2: rgba(0, 0, 0, 0.16);
 
-  /* Borders */
-  --border:      #d4d4d4;
-  --border-2:    #e8e8e8;
+  /* Text ramp — 1 primary, 2 secondary label, 3 tertiary meta, 4 disabled/hint */
+  --text:   #1A1A1A;
+  --text-2: #5F5E5A;
+  --text-3: #888780;
+  --text-4: #B4B2A9;
 
-  /* Brand — orange; used sparingly (primary actions, EPROM chips, etc.) */
-  --brand:       #e05f00;
-  --brand-hover: #c45400;
-  --brand-bg:    #fff3eb;
-  --brand-text:  #7a3300;
+  /* Brand orange. Used sparingly: primary actions, EPROM chips, scrubber, "currently doing". */
+  --brand:       #D85A30;
+  --brand-hover: #C24E27;
+  --brand-bg:    #FAECE7;
+  --brand-text:  #712B13;
 
-  /* Semantic colours */
-  --info:        #0070d2;
-  --info-bg:     #e8f4ff;
-  --info-text:   #003d74;
+  /* Semantic — printing / active / loaded */
+  --info:      #185FA5;
+  --info-bg:   #E6F1FB;
+  --info-text: #0C447C;
 
-  --success:     #2e7d32;
-  --success-bg:  #e8f5e9;
-  --success-text:#1b5e20;
+  /* Semantic — idle / ok / sliced / ready */
+  --success:      #639922;
+  --success-bg:   #EAF3DE;
+  --success-text: #3B6D11;
 
-  --warning:     #b45309;
-  --warning-bg:  #fef3e2;
-  --warning-text:#7c3d08;
+  /* Semantic — needs attention / unsaved / low */
+  --warning:      #BA7517;
+  --warning-bg:   #FAEEDA;
+  --warning-text: #854F0B;
 
-  --danger:      #c62828;
-  --danger-bg:   #fce8e6;
-  --danger-text: #7f1111;
+  /* Semantic — failed / offline / destructive */
+  --danger:    #A32D2D;
+  --danger-bg: #FCEBEB;
 
-  /* 3D viewport gradient */
-  --canvas-from: #2a2a3a;
-  --canvas-to:   #1a1a28;
+  /* 3D viewport gradient (top -> bottom) */
+  --canvas-from: #FBFAF6;
+  --canvas-to:   #E6E4DB;
 
-  /* Library card thumbnail gradient */
-  --thumb-from:  #f0f0f0;
-  --thumb-to:    #e0e0e0;
+  /* Library / model thumbnail gradient (top -> bottom) */
+  --thumb-from: #FBFAF6;
+  --thumb-to:   #ECEAE2;
+
+  /* Colors that appear as literals in the mockup, promoted to tokens */
+  --accent-purple:      #534AB7;
+  --accent-purple-dark: #3C3489;
+  --accent-purple-deep: #26215C;
+
+  --feature-outer-wall:  #D85A30; /* = --brand */
+  --feature-inner-wall:  #BA7517; /* = --warning */
+  --feature-infill:      #639922; /* = --success */
+  --feature-top-bottom:  #185FA5; /* = --info */
+  --feature-skirt:       #888780; /* = --text-3 */
+  --feature-support:     #534AB7;
+  --feature-travel:      rgba(24, 95, 165, 0.5);
+
+  --model-light:  #D3D1C7;
+  --model-mid:    #B4B2A9;
+  --model-base:   #A8A6A0;
+  --model-shade:  #9C9B93;
+  --model-dark:   #888780;
+  --model-darker: #7A7973;
+  --model-edge:   #444441;
+
+  /* macOS traffic lights (used by the JBR-native title bar, not painted by us) */
+  --traffic-red:    #FF5F57;
+  --traffic-yellow: #FEBC2E;
+  --traffic-green:  #28C840;
+
+  /* Type. No webfonts — rbxslicer is a native desktop app and uses the OS UI face.
+     Two weights only: 400 regular, 500 medium. 600 appears only on all-caps
+     section eyebrows and the EPROM chip; 700 on the executing G-code line. */
+  --font-ui:   -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --fs-9:  9px;   /* EPROM chip */
+  --fs-10: 10px;  /* pills, tag pills, eyebrow labels */
+  --fs-11: 11px;  /* meta, help text, section eyebrows, status bar */
+  --fs-12: 12px;  /* controls, field labels, table cells */
+  --fs-13: 13px;  /* body / base */
+  --fs-14: 14px;  /* card titles in settings, account name */
+  --fs-16: 16px;  /* section toolbar heading, empty-state heading */
+  --fs-18: 18px;  /* modal title, temp value */
+  --fs-22: 22px;  /* settings page title */
+  --fs-32: 32px;  /* the one big number: Monitor progress % */
+
+  --fw-regular:  400;
+  --fw-medium:   500;
+  --fw-semibold: 600;
+  --fw-bold:     700;
+
+  --lh-base:  1.5;
+  --lh-tight: 1.2;
+  --lh-help:  1.4;
+
+  --ls-caps:       0.06em;
+  --ls-caps-tight: 0.05em;
+  --ls-chip:       0.04em;
+  --ls-display:    -0.02em;
 
   /* Border radius */
-  --r-sm:   6px;
-  --r-md:   8px;
-  --r-lg:   12px;
+  --r-sm:   6px;   /* inputs, small chips, thumbnails, segmented options */
+  --r-md:   8px;   /* the workhorse: cards, buttons, rows, panels */
+  --r-lg:   12px;  /* modals, camera feed, drop zone */
   --r-pill: 999px;
 
-  /* Typography — two weights only (Rule: "Two font weights only: 400 regular, 500 medium") */
-  --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --fw-regular: 400;
-  --fw-medium:  500;
+  /* Spacing — not on a strict 4/8 grid; use these literals, don't snap them */
+  --sp-1:  2px;
+  --sp-2:  4px;
+  --sp-3:  6px;
+  --sp-4:  8px;
+  --sp-5:  10px;
+  --sp-6:  12px;
+  --sp-7:  14px;
+  --sp-8:  16px;
+  --sp-9:  20px;
+  --sp-10: 24px;
+  --sp-11: 28px;
 
-  /* Spacing */
-  --sp-xs: 4px;
-  --sp-sm: 8px;
-  --sp-md: 16px;
-  --sp-lg: 24px;
-  --sp-xl: 32px;
+  /* Fixed chrome dimensions */
+  --h-chrome:            38px; /* matches MainWindow.TITLE_BAR_HEIGHT */
+  --h-status-bar:        28px;
+  --h-tabs-bar:          48px;
+  --w-nav-rail:          56px;
+  --w-sidebar:           220px; /* Library / Materials / History / Settings */
+  --w-sidebar-printers:  232px; /* Workspace */
+  --w-side-panel:        296px; /* Prepare / Preview */
+  --w-side-panel-wide:   320px; /* Monitor */
+  --hairline:            0.5px;
 
-  /* Sidebar width (Workspace, Library, etc.) */
-  --sidebar-width: 224px;
+  /* Elevation — almost nothing floats; depth comes from hairlines and surface steps */
+  --shadow-modal:  0 24px 48px rgba(0, 0, 0, 0.18);
+  --ring-hairline: 0 0 0 0.5px var(--border);
+  --focus-ring:    0 0 0 2px var(--info-bg);
+  --inset-reel:    inset 0 0 0 1.5px rgba(0, 0, 0, 0.08);
+  --scrim:         rgba(0, 0, 0, 0.4);
+  --scrim-blur:    blur(2px);
 }
 
 /* ── Dark theme ──────────────────────────────────────────────────────────── */
 
 body.dark {
-  --bg:        #121212;
-  --surface:   #1e1e1e;
-  --surface-2: #252525;
-  --surface-3: #2e2e2e;
-  --surface-4: #383838;
+  --bg:        #1A1A18;
+  --surface:   #232321;
+  --surface-2: #2C2C29;
+  --surface-3: #353532;
+  --surface-4: #44443F;
 
-  --text:   #f0f0f0;
-  --text-2: #c0c0c0;
-  --text-3: #909090;
-  --text-4: #606060;
+  --border:   rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.18);
 
-  --border:   #333333;
-  --border-2: #292929;
+  --text:   #F0EEE8;
+  --text-2: #B4B2A9;
+  --text-3: #88857D;
+  --text-4: #5F5E5A;
 
-  --brand:       #ff7a20;
-  --brand-hover: #ff9040;
-  --brand-bg:    #2a1800;
-  --brand-text:  #ffb87a;
+  --brand:       #E66A40;
+  --brand-hover: #FA7E54;
+  --brand-bg:    rgba(216, 90, 48, 0.20);
+  --brand-text:  #F0997B;
 
-  --info:        #4da3ff;
-  --info-bg:     #0a1e33;
-  --info-text:   #a8d0ff;
+  --info:      #5599DD;
+  --info-bg:   rgba(24, 95, 165, 0.25);
+  --info-text: #B5D4F4;
 
-  --success:     #4caf50;
-  --success-bg:  #0d2010;
-  --success-text:#a5d6a7;
+  --success:      #97C459;
+  --success-bg:   rgba(99, 153, 34, 0.20);
+  --success-text: #C0DD97;
 
-  --warning:     #ffb74d;
-  --warning-bg:  #2a1900;
-  --warning-text:#ffe0b2;
+  --warning:      #EF9F27;
+  --warning-bg:   rgba(186, 117, 23, 0.20);
+  --warning-text: #FAC775;
 
-  --danger:      #ef5350;
-  --danger-bg:   #2a0808;
-  --danger-text: #ffcdd2;
+  --danger:    #E24B4A;
+  --danger-bg: rgba(163, 45, 45, 0.25);
 
-  --canvas-from: #1a1a2a;
-  --canvas-to:   #0e0e1a;
-
-  --thumb-from:  #2a2a2a;
-  --thumb-to:    #1e1e1e;
+  --canvas-from: #2A2A26;
+  --canvas-to:   #1A1A18;
+  --thumb-from:  #2A2A26;
+  --thumb-to:    #1F1F1D;
 }
 
 /* ── System auto theme ───────────────────────────────────────────────────── */
 
 @media (prefers-color-scheme: dark) {
   body.auto {
-    --bg:        #121212;
-    --surface:   #1e1e1e;
-    --surface-2: #252525;
-    --surface-3: #2e2e2e;
-    --surface-4: #383838;
+    --bg:        #1A1A18;
+    --surface:   #232321;
+    --surface-2: #2C2C29;
+    --surface-3: #353532;
+    --surface-4: #44443F;
 
-    --text:   #f0f0f0;
-    --text-2: #c0c0c0;
-    --text-3: #909090;
-    --text-4: #606060;
+    --border:   rgba(255, 255, 255, 0.08);
+    --border-2: rgba(255, 255, 255, 0.18);
 
-    --border:   #333333;
-    --border-2: #292929;
+    --text:   #F0EEE8;
+    --text-2: #B4B2A9;
+    --text-3: #88857D;
+    --text-4: #5F5E5A;
 
-    --brand:       #ff7a20;
-    --brand-hover: #ff9040;
-    --brand-bg:    #2a1800;
-    --brand-text:  #ffb87a;
+    --brand:       #E66A40;
+    --brand-hover: #FA7E54;
+    --brand-bg:    rgba(216, 90, 48, 0.20);
+    --brand-text:  #F0997B;
 
-    --info:        #4da3ff;
-    --info-bg:     #0a1e33;
-    --info-text:   #a8d0ff;
+    --info:      #5599DD;
+    --info-bg:   rgba(24, 95, 165, 0.25);
+    --info-text: #B5D4F4;
 
-    --success:     #4caf50;
-    --success-bg:  #0d2010;
-    --success-text:#a5d6a7;
+    --success:      #97C459;
+    --success-bg:   rgba(99, 153, 34, 0.20);
+    --success-text: #C0DD97;
 
-    --warning:     #ffb74d;
-    --warning-bg:  #2a1900;
-    --warning-text:#ffe0b2;
+    --warning:      #EF9F27;
+    --warning-bg:   rgba(186, 117, 23, 0.20);
+    --warning-text: #FAC775;
 
-    --danger:      #ef5350;
-    --danger-bg:   #2a0808;
-    --danger-text: #ffcdd2;
+    --danger:    #E24B4A;
+    --danger-bg: rgba(163, 45, 45, 0.25);
 
-    --canvas-from: #1a1a2a;
-    --canvas-to:   #0e0e1a;
-
-    --thumb-from:  #2a2a2a;
-    --thumb-to:    #1e1e1e;
+    --canvas-from: #2A2A26;
+    --canvas-to:   #1A1A18;
+    --thumb-from:  #2A2A26;
+    --thumb-to:    #1F1F1D;
   }
 }
 
 /* ── Base document styles ────────────────────────────────────────────────── */
+/* The app fills the viewport and never scrolls as a whole — only inner panes scroll. */
 
-*, *::before, *::after {
+* {
   box-sizing: border-box;
 }
 
@@ -186,10 +263,21 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background-color: var(--bg);
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--bg);
   color: var(--text);
-  font-family: var(--font-body);
-  font-size: 14px;
-  font-weight: var(--fw-regular);
+  font-size: var(--fs-13);
+  line-height: var(--lh-base);
   -webkit-font-smoothing: antialiased;
 }
+
+a { color: var(--info); text-decoration: none; }
+a:hover { color: var(--info-text); text-decoration: underline; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.15); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.25); }

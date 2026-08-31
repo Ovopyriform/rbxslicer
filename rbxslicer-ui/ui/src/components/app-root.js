@@ -2,6 +2,8 @@ import { LitElement, html, css } from 'lit';
 import { BRIDGE_VERSION } from '../bridge/bridge-contract.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
+import './window-chrome.js';
+import './app-shell.js';
 
 /**
  * Root application component.
@@ -81,27 +83,6 @@ class AppRoot extends LitElement {
       font-size: 13px;
     }
 
-    .shell {
-      display: flex;
-      flex: 1;
-      overflow: hidden;
-    }
-
-    .content {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .placeholder {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--text-3);
-      font-size: 13px;
-    }
   `;
 
   constructor() {
@@ -157,14 +138,10 @@ class AppRoot extends LitElement {
     }
 
     return html`
-      <div class="titlebar"></div>
-      <div class="shell">
-        <div class="content">
-          <div class="placeholder">
-            rbxslicer — bridge ${this._bridgeStatus === 'ok' ? '✓ connected' : '…connecting'}
-          </div>
-        </div>
+      <div class="titlebar">
+        <window-chrome printerLabel="No printer" fileLabel="—"></window-chrome>
       </div>
+      <app-shell></app-shell>
     `;
   }
 
@@ -195,6 +172,10 @@ class AppRoot extends LitElement {
       if (window.location.hostname === 'localhost') {
         console.info('Running without live Java backend — bridge calls will fail');
         this._bridgeStatus = 'ok'; // allow UI to render for frontend dev
+        // No Java to report real title-bar metrics — fall back to the chrome's own
+        // fixed height so window-chrome is visible under `npm run dev` (Rule J-10
+        // still governs the real, JBR-reported value once Java is live).
+        this.style.setProperty('--titlebar-height', 'var(--h-chrome)');
       } else {
         this._fatalError(err.message);
       }

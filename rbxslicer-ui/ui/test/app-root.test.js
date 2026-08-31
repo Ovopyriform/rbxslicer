@@ -65,13 +65,12 @@ describe('app-root', () => {
     expect(typeof window.__appBridge.onMenuAction).to.equal('function');
   });
 
-  it('shows connected status after handshake', async () => {
+  it('renders the app shell after handshake', async () => {
     const el = await fixture(html`<app-root></app-root>`);
     // Allow handshake microtasks to settle
     await new Promise(r => setTimeout(r, 50));
     await el.updateComplete;
-    const text = el.shadowRoot.textContent;
-    expect(text).to.include('connected');
+    expect(el.shadowRoot.querySelector('app-shell')).to.exist;
   });
 
   it('onStateUpdate triggers re-render', async () => {
