@@ -7,24 +7,40 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * A material as it appears in the effective library, paired with its {@link MaterialOrigin}.
  * {@code material} is the effective value — for an {@link MaterialOrigin#OVERRIDDEN} entry this
- * is the user's copy, not the bundled default it shadows.
+ * is the user's copy, not the bundled default it shadows; that shadowed default is retained
+ * separately as {@link #getOriginalMaterial()}.
  */
 public final class MaterialEntry
 {
 	private final RbxMaterial material;
 	private final MaterialOrigin origin;
+	private final RbxMaterial originalMaterial;
+
+	/** Constructs a {@code DEFAULT} or {@code USER} entry, which have no shadowed original. */
+	public MaterialEntry(RbxMaterial material, MaterialOrigin origin)
+	{
+		this(material, origin, null);
+	}
 
 	@JsonCreator
 	public MaterialEntry(
 			@JsonProperty("material") RbxMaterial material,
-			@JsonProperty("origin") MaterialOrigin origin)
+			@JsonProperty("origin") MaterialOrigin origin,
+			@JsonProperty("originalMaterial") RbxMaterial originalMaterial)
 	{
 		this.material = material;
 		this.origin = origin;
+		this.originalMaterial = originalMaterial;
 	}
 
 	public RbxMaterial getMaterial() { return material; }
 	public MaterialOrigin getOrigin() { return origin; }
+
+	/**
+	 * The bundled default this entry shadows, if {@link #getOrigin()} is
+	 * {@link MaterialOrigin#OVERRIDDEN} — {@code null} otherwise.
+	 */
+	public RbxMaterial getOriginalMaterial() { return originalMaterial; }
 
 	/** Whether this entry can be edited/saved as a user material — true for anything not {@code DEFAULT}. */
 	@JsonIgnore

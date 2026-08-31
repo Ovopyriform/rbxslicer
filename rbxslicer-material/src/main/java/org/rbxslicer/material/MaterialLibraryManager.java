@@ -224,7 +224,7 @@ public class MaterialLibraryManager
 		{
 			RbxMaterial override = userById.get(def.getId());
 			MaterialEntry entry = override != null
-					? new MaterialEntry(override, MaterialOrigin.OVERRIDDEN)
+					? new MaterialEntry(override, MaterialOrigin.OVERRIDDEN, def)
 					: new MaterialEntry(def, MaterialOrigin.DEFAULT);
 			built.add(entry);
 			byId.put(def.getId(), entry);
