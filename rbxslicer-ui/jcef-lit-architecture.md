@@ -95,7 +95,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 | Build tool | Vite | Fast HMR for development |
 | CSS | CSS custom properties + Shadow DOM encapsulation | No CSS-in-JS |
 | State management | Lit Reactive Controllers or @lit-labs/context | No external state library required |
-| Component library | Custom (no third-party component library) | Design system owned by the project |
+| Component library | Custom, ported from the `rbxslicer Design system` Claude Design project (`9d995832-c088-4a5b-bde9-34d650798b0c`) | See Rule L-9 and `rbxslicer-ui/CLAUDE.md` |
 
 ---
 
@@ -135,6 +135,8 @@ project-root/
     ├── src/
     │   ├── components/
     │   │   ├── app-root.js              # Top-level component
+    │   │   └── ...
+    │   ├── design-system/               # Ported design-system primitives (Rule L-9)
     │   │   └── ...
     │   ├── bridge/
     │   │   ├── java-bridge.js           # All Java bridge calls encapsulated here
@@ -649,6 +651,28 @@ Use dynamic imports for components that are not in the initial view:
 // In router or on demand
 await import('./components/heavy-report-view.js');
 ```
+
+### Rule L-9: Components Come From the Design System, Not From Invention
+
+Every visual component, token, and icon in this UI has a counterpart in the `rbxslicer Design
+system` Claude Design project (`9d995832-c088-4a5b-bde9-34d650798b0c`,
+https://claude.ai/design/p/9d995832-c088-4a5b-bde9-34d650798b0c). Before authoring or changing a
+Lit component, consult it via the `DesignSync` tool — read-only (`list_files`/`get_file` only;
+never write to it) — rather than inventing markup, colors, or spacing from scratch. If a call is
+unauthorized, the user runs `/design-login`.
+
+Two consequences that follow directly:
+
+- **No icon library.** Icons come from the design project's own hand-drawn 16×16 set
+  (`assets/icons/*.svg`, mirrored in `components/icons/Icon.jsx`'s path registry). Add a missing
+  glyph to the local `rbx-icon.js` registry in the same style — do not import Lucide, Heroicons,
+  or any icon font.
+- **No invented tokens.** Every color, radius, and spacing value must come from the design
+  project's `tokens/*.css`. If a value isn't there, it isn't a real token yet — go look, don't
+  guess.
+
+`rbxslicer-ui/CLAUDE.md` has the full lookup ladder, the design-system → local component map,
+and the React→Lit translation conventions; this rule is the pointer to it, not a duplicate of it.
 
 ---
 
