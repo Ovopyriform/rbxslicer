@@ -282,6 +282,8 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `rbxslicer-printprofile/RBXPRINTPROFILE_FORMAT.md` — `.rbxprintprofile` format spec: shape, base/quality-delta merge rule, why settings are keyed by Cura's own setting ids rather than the legacy Robox vocabulary
 - `rbxslicer-printprofile/PORTING_LEDGER.md` — per-key fidelity record for the profile migration (FIXED/RENAMED/DROPPED/DEFERRED, legacy citation, pinning test)
 - `rbxslicer-material/RBXMATERIAL_FORMAT.md` — `.rbxmaterial` format spec: field reference, the `filamentMultiplier`/`feedRateMultiplier` calibration-scalar semantics and firmware-neutralisation contract, legacy `.roboxfilament` key mapping
+- `rbxslicer-printhead/RBXPRINTHEAD_FORMAT.md` — `.rbxprinthead` format spec: field reference, the nozzle/heater/extruder relationship, the `zReductionMm` Jackson getter-name-mangling trap, legacy `.roboxhead` key mapping
+- `rbxslicer-printer/RBXPRINTER_FORMAT.md` — `.rbxprinter` printer hardware definition format spec: field reference, model resolution and the case-sensitivity inconsistency, legacy `.roboxprinter` key mapping
 
 ## Key Technology
 

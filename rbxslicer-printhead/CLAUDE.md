@@ -43,27 +43,10 @@ mvn exec:exec                      # PrintHeadLibraryTestApp debug UI
 
 ## The `.rbxprinthead` Format
 
-JSON, UTF-8. One print head per file. Field names are a stable on-disk/wire contract (see
-`RbxPrintHead` javadoc) — renaming one is a breaking change for every bundled file and any user
-print head saved by an older build.
-
-Unlike `.roboxfilament`, the legacy `.roboxhead` format is already JSON, so
-`LegacyRoboxHeadReader` is a straight field mapping rather than a format translation — but it
-still adds unit suffixes to the unit-less legacy nozzle field names (`diameter` ->
-`diameterMm`, `defaultXOffset` -> `defaultXOffsetMm`, etc., matching `RbxMaterial`'s
-`diameterMm` convention) and renames the legacy heater key `maximum_temperature_C` to
-`maximumTemperatureC`. The legacy format also has no `id`/`name` of its own: `typeCode` (e.g.
-`"RBX01-SM"`) becomes the id, and the caller supplies the name — conventionally the source
-file's base name (e.g. `"Single Material 0.3mm 0.8mm"`).
-
-`RbxPrintHead.getZReductionMm()` carries an explicit `@JsonProperty("zReductionMm")`: Jackson's
-legacy getter-name mangling collapses a leading two-capital run
-(`getZReductionMm` -> `"ZReductionMm"` -> mangled to `"zreductionmm"`), which would otherwise
-diverge from the `"zReductionMm"` name declared via `@JsonProperty` on the constructor
-parameter and break the read/write round trip. Watch for the same trap on any future field
-whose property name starts with a single lowercase letter followed immediately by a capitalized
-word (`z` + `Reduction`, cf. `x`/`y` prefixes elsewhere) — mid-word occurrences like
-`defaultXOffsetMm` are unaffected since the capital run isn't at the start of the mangled name.
+JSON, UTF-8. One print head per file. Field names are a stable on-disk/wire contract — renaming
+one is a breaking change for every bundled file and any user print head saved by an older build.
+See `RBXPRINTHEAD_FORMAT.md` for the full field reference, the legacy `.roboxhead` key mapping,
+the `zReductionMm` Jackson getter-name-mangling trap, and known limits.
 
 ## Bundled Default Print Heads
 
@@ -87,3 +70,8 @@ count changes (re-migration), update the expected count there.
 
 Follows the conventions in the root CLAUDE.md (tabs, Allman braces, guard clauses, `LOGGER`
 field, `@JsonCreator`/`@JsonProperty` for Jackson types, no Lombok in this module).
+
+## Reference Docs
+
+- `RBXPRINTHEAD_FORMAT.md` — the `.rbxprinthead` format spec: field reference, the nozzle/heater/
+  extruder relationship, the legacy `.roboxhead` key mapping, and known limits.
