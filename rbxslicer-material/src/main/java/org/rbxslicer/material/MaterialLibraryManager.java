@@ -58,7 +58,8 @@ public class MaterialLibraryManager
 	 */
 	public MaterialLibraryManager(Path userMaterialDirectory)
 	{
-		this.userMaterialDirectory = userMaterialDirectory;
+		this.userMaterialDirectory = userMaterialDirectory == null
+			? null : userMaterialDirectory.toAbsolutePath().normalize();
 		this.bundledDefaults = List.copyOf(loadBundledDefaults());
 
 		Map<String, RbxMaterial> byId = new LinkedHashMap<>();
@@ -105,10 +106,16 @@ public class MaterialLibraryManager
 	}
 
 	/**
-	 * Whether a material is user-editable, derived from its load source (a bundled default is
-	 * not; a user override or user-only material is) rather than any convention in the id itself.
-	 * For a material not currently in the effective library, it is considered mutable unless its
-	 * id collides with a bundled default's.
+	 * Whether a user file already backs this material, derived from its load source (a bundled
+	 * default is not; a user override or user-only material is) rather than any convention in
+	 * the id itself. For a material not currently in the effective library, it is considered
+	 * mutable unless its id collides with a bundled default's.
+	 *
+	 * <p>This does <b>not</b> mean a {@link MaterialOrigin#DEFAULT} entry can't be edited —
+	 * editing one is exactly how an override gets created. It answers "does a user file already
+	 * exist for this id", which is a different question from "may this be edited"; a caller
+	 * gating an edit affordance on this flag would make Base materials uneditable, which is not
+	 * this library's contract.
 	 */
 	public boolean isMutable(RbxMaterial material)
 	{
@@ -135,8 +142,8 @@ public class MaterialLibraryManager
 		if (userMaterialDirectory == null)
 			throw new IllegalStateException("No user material directory configured");
 
+		Path target = resolveUserMaterialPath(material.getId());
 		Files.createDirectories(userMaterialDirectory);
-		Path target = userMaterialDirectory.resolve(material.getId() + USER_MATERIAL_EXTENSION);
 		RbxMaterialCodec.write(material, target);
 		rebuild();
 	}
@@ -154,11 +161,27 @@ public class MaterialLibraryManager
 		if (userMaterialDirectory == null)
 			throw new IllegalStateException("No user material directory configured");
 
-		Path target = userMaterialDirectory.resolve(id + USER_MATERIAL_EXTENSION);
+		Path target = resolveUserMaterialPath(id);
 		boolean removed = Files.deleteIfExists(target);
 		if (removed)
 			rebuild();
 		return removed;
+	}
+
+	/**
+	 * Resolves {@code id} to a path inside {@link #userMaterialDirectory}, rejecting an id that
+	 * would escape it (e.g. containing {@code ..} or a path separator). Defence in depth: this
+	 * is public API in a shared library with callers beyond the one bridge command that
+	 * currently validates ids before they arrive here.
+	 *
+	 * @throws IllegalArgumentException if {@code id} escapes the user material directory
+	 */
+	private Path resolveUserMaterialPath(String id)
+	{
+		Path target = userMaterialDirectory.resolve(id + USER_MATERIAL_EXTENSION).normalize();
+		if (!target.getParent().equals(userMaterialDirectory))
+			throw new IllegalArgumentException("Material id escapes the user material directory: " + id);
+		return target;
 	}
 
 	/** Re-scan the user material directory and rebuild the effective view, picking up any external changes. */

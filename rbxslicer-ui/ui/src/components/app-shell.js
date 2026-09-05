@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import './nav-rail.js';
 import './empty-mode.js';
+import './materials-mode.js';
 import './status-bar.js';
 
 /** @type {Record<string, {icon: string, heading: string, description: string}>} */
@@ -18,7 +19,7 @@ const MODES = {
   materials: {
     icon: 'reelSpokes',
     heading: 'Materials',
-    description: 'Manage reels and filament profiles. Not built yet.',
+    description: 'Manage reels and filament profiles. Not built yet.', // unused — materials-mode has its own screen
   },
   settings: {
     icon: 'gear',
@@ -37,8 +38,9 @@ const MODES = {
  * app-shell needs to know which nav-rail item is active yet, so a shared
  * reactive controller (Rule L-6) would be premature.
  *
- * Every mode renders `empty-mode` for now (increment 1 scope); each mode
- * gets its own real screen in a later increment.
+ * Every mode renders `empty-mode` for now (increment 1 scope), except
+ * `materials`, which has its own real screen (`materials-mode`); the rest
+ * get theirs in a later increment.
  */
 class AppShell extends LitElement {
   static properties = {
@@ -76,11 +78,15 @@ class AppShell extends LitElement {
     return html`
       <div class="body">
         <nav-rail .value=${this._mode} @mode-change=${this.#onModeChange}></nav-rail>
-        <empty-mode
-          icon=${active.icon}
-          heading=${active.heading}
-          description=${active.description}
-        ></empty-mode>
+        ${this._mode === 'materials'
+          ? html`<materials-mode></materials-mode>`
+          : html`
+            <empty-mode
+              icon=${active.icon}
+              heading=${active.heading}
+              description=${active.description}
+            ></empty-mode>
+          `}
       </div>
       <status-bar
         status="idle"

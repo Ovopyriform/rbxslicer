@@ -17,6 +17,9 @@ import {
   CMD_OPEN_FILE,
   CMD_SET_MENU_STATE,
   CMD_GET_TITLE_BAR,
+  CMD_GET_MATERIALS,
+  CMD_SAVE_MATERIAL,
+  CMD_DELETE_MATERIAL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -88,4 +91,31 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').TitleBarState>}
    */
   getTitleBar: () => call(CMD_GET_TITLE_BAR),
+
+  /**
+   * Requests the full effective material library — bundled defaults plus any user
+   * overrides/additions — as a flat array. One call; search/faceting happens in the UI.
+   *
+   * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>}
+   */
+  getMaterials: () => call(CMD_GET_MATERIALS),
+
+  /**
+   * Persists an edit to one material. Editing a bundled DEFAULT material writes a user
+   * override, promoting it to OVERRIDDEN.
+   *
+   * @param {string} id
+   * @param {import('./bridge-contract.js').MaterialPatch} patch
+   * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>} the refreshed library
+   */
+  saveMaterial: (id, patch) => call(CMD_SAVE_MATERIAL, { id, patch }),
+
+  /**
+   * Deletes the user file behind one material — resets an OVERRIDDEN entry to its bundled
+   * default, or removes a USER entry entirely.
+   *
+   * @param {string} id
+   * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>} the refreshed library
+   */
+  deleteMaterial: (id) => call(CMD_DELETE_MATERIAL, { id }),
 };

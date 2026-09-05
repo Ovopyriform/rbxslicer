@@ -7,9 +7,8 @@ package org.rbxslicer.browser;
  * Both sides define the same {@code VERSION} and the same command name
  * constants. They must be reviewed and updated together (Rule B-7).
  *
- * <p>A contract test should fail if {@code VERSION} diverges between the
- * two sides without both being updated (Rule TE-4 — TODO: implement once
- * the contract is stable).
+ * <p>{@link org.rbxslicer.browser.BridgeContractTest} fails if {@code VERSION} or the command
+ * name set diverges between the two sides (Rule TE-4).
  *
  * <p>Command payload shapes are documented here as inner records. The
  * matching JSDoc typedefs live in {@code bridge-contract.js}.
@@ -20,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 2;
+	public static final int VERSION = 3;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -44,6 +43,31 @@ public final class BridgeContract
 	 * native macOS traffic lights instead of painting under them (see {@code MainWindow}).
 	 */
 	public static final String CMD_GET_TITLE_BAR = "getTitleBar";
+
+	/**
+	 * Returns the effective material library as a flat JSON array of material summaries
+	 * (id, name, temperatures, colour, origin, ...). Java marshals the full set in one call;
+	 * search and faceting over it are the UI's responsibility (Rule B-5).
+	 */
+	public static final String CMD_GET_MATERIALS = "getMaterials";
+
+	/**
+	 * Persists an edit to one material. Payload: {@code { id, patch } } where {@code patch}
+	 * carries only the user-editable fields (never the material type or cost — Java preserves
+	 * those from the existing entry). Editing a bundled {@code DEFAULT} material writes a user
+	 * override, promoting it to {@code OVERRIDDEN}. Responds with the full refreshed material
+	 * array, identical in shape to {@link #CMD_GET_MATERIALS}'s response, so the UI needs no
+	 * follow-up read.
+	 */
+	public static final String CMD_SAVE_MATERIAL = "saveMaterial";
+
+	/**
+	 * Deletes the user {@code .rbxmaterial} file behind one material. Payload: {@code { id } }.
+	 * For an {@code OVERRIDDEN} entry this restores the bundled default ("reset to base"); for a
+	 * {@code USER} entry it removes the material entirely — both are the same Java operation,
+	 * distinguished only by the entry's origin. Responds with the full refreshed material array.
+	 */
+	public static final String CMD_DELETE_MATERIAL = "deleteMaterial";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

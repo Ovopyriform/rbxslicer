@@ -87,6 +87,61 @@ class MaterialLibraryManagerTest
 		assertThat(manager.classify("RBX-PLA-NT001")).isEqualTo(MaterialOrigin.OVERRIDDEN);
 		assertThat(manager.isMutable(manager.findById("RBX-PLA-NT001").orElseThrow())).isTrue();
 		assertThat(manager.getMaterials()).hasSize(163);
+		assertThat(manager.findEntryById("RBX-PLA-NT001").orElseThrow().getOriginalMaterial().getName())
+				.isEqualTo(original.getName());
+	}
+
+	@Test
+	void getOriginalMaterialIsNullForDefaultAndUserEntries(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial userOnly = new RbxMaterial("U1234567890ABCDE", "Custom Blend", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+		manager.saveUserMaterial(userOnly);
+
+		MaterialEntry defaultEntry = manager.findEntryById("RBX-PLA-NT001").orElseThrow();
+		MaterialEntry userEntry = manager.findEntryById("U1234567890ABCDE").orElseThrow();
+
+		assertThat(defaultEntry.getOrigin()).isEqualTo(MaterialOrigin.DEFAULT);
+		assertThat(defaultEntry.getOriginalMaterial()).isNull();
+		assertThat(userEntry.getOrigin()).isEqualTo(MaterialOrigin.USER);
+		assertThat(userEntry.getOriginalMaterial()).isNull();
+	}
+
+	@Test
+	void getOriginalMaterialSurvivesReloadInAFreshManager(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial original = manager.findById("RBX-PLA-NT001").orElseThrow();
+		manager.saveUserMaterial(original.copy(original.getId(), "Edited Clear"));
+
+		MaterialLibraryManager reloaded = new MaterialLibraryManager(tempDir);
+		MaterialEntry entry = reloaded.findEntryById("RBX-PLA-NT001").orElseThrow();
+
+		assertThat(entry.getOrigin()).isEqualTo(MaterialOrigin.OVERRIDDEN);
+		assertThat(entry.getOriginalMaterial()).isNotNull();
+		assertThat(entry.getOriginalMaterial().getName()).isEqualTo(original.getName());
+	}
+
+	@Test
+	void saveUserMaterialRejectsIdThatEscapesUserDirectory(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial escaping = new RbxMaterial("../escape", "Escaping", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+
+		assertThatThrownBy(() -> manager.saveUserMaterial(escaping))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(tempDir.getParent().resolve("escape.rbxmaterial")).doesNotExist();
+	}
+
+	@Test
+	void deleteUserMaterialRejectsIdThatEscapesUserDirectory(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+
+		assertThatThrownBy(() -> manager.deleteUserMaterial("../escape"))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

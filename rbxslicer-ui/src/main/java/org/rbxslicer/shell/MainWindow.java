@@ -14,6 +14,7 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.i18n.Messages;
+import org.rbxslicer.material.MaterialLibraryManager;
 
 import com.jetbrains.JBR;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
@@ -51,7 +52,8 @@ public class MainWindow
 	private final TrayManager trayManager;
 	private final WindowStateStore windowStateStore;
 
-	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore)
+	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
+		MaterialLibraryManager materialLibraryManager)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
@@ -76,7 +78,8 @@ public class MainWindow
 		// a lightweight overlay would be painted behind the heavyweight windowed browser.
 		LoadingOverlay loadingOverlay = new LoadingOverlay(frame);
 
-		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay);
+		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
+			materialLibraryManager);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);

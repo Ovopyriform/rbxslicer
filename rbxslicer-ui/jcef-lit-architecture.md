@@ -674,6 +674,43 @@ Two consequences that follow directly:
 `rbxslicer-ui/CLAUDE.md` has the full lookup ladder, the design-system → local component map,
 and the React→Lit translation conventions; this rule is the pointer to it, not a duplicate of it.
 
+### Rule L-10: Unsaved Edits Live in a Draft Buffer, Never the Source Object
+
+A component that edits data it doesn't own (an object handed down from a parent, ultimately
+sourced from Java) copies it into a component-private draft (`{ state: true }`) on entering edit
+mode, and every render reads through the draft — never mutates the object it was given. The
+parent owns the actual write: the editing component emits an event carrying the edit; it makes
+no bridge call itself.
+
+```javascript
+// In the editing component
+#enterEdit() {
+  this._draft = { ...this.record };   // copy — `this.record` is never mutated
+  this._editing = true;
+}
+
+#save() {
+  this.dispatchEvent(new CustomEvent('record-save', {
+    detail: { id: this.record.id, patch: this._draft },
+    bubbles: true,
+    composed: true,
+  }));
+}
+```
+
+```javascript
+// In the parent, which owns the bridge call (Rule B-5)
+async #onRecordSave(e) {
+  this._records = await bridge.saveRecord(e.detail.id, e.detail.patch); // Java's response is authoritative
+}
+```
+
+This follows from Rule P-1 (Java owns persistence — the UI's copy is never authoritative) and
+Rule L-7 (events, not parent references): a failed write must not have already corrupted the
+object every other view of that data is reading, and the editing component staying bridge-free
+keeps it testable without a mock bridge. On a rejected write, keep the draft and show the error
+inline rather than discarding the user's edit.
+
 ---
 
 ## 8. Native Menu Integration Rules
@@ -781,6 +818,8 @@ Maintain at least one automated test that launches the real Swing + JCEF stack, 
 ### Rule TE-4: Contract Tests Guard the Bridge Version
 
 Add a test that fails when the Java `BridgeContract.VERSION` and the JavaScript `BRIDGE_VERSION` diverge without both being updated, and when command names in the two halves do not match. This operationalises Rule B-7.
+
+Implemented as `BridgeContractTest` (`rbxslicer-ui/src/test/java/org/rbxslicer/browser/BridgeContractTest.java`): it reflects over `BridgeContract`'s own `public static final String CMD_*` fields — so a new command constant is picked up automatically, with no second list to maintain — reads `bridge-contract.js` off disk, and asserts both the version and the command-name sets match in both directions.
 
 ---
 

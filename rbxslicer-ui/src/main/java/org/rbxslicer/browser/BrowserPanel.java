@@ -34,6 +34,8 @@ import org.cef.network.CefRequest;
 
 import com.jetbrains.WindowDecorations.CustomTitleBar;
 
+import org.rbxslicer.material.MaterialLibraryManager;
+
 /**
  * Swing panel hosting the JCEF browser (windowed / heavyweight rendering).
  *
@@ -72,6 +74,7 @@ public class BrowserPanel extends JPanel
 	private final CefBrowser browser;
 	private final AppBridge appBridge;
 	private final boolean isDev;
+	private final MaterialLibraryManager materialLibraryManager;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -86,12 +89,14 @@ public class BrowserPanel extends JPanel
 	 * @param titleBar       the frame's custom title bar, or {@code null} off JBR (see
 	 *                       {@link org.rbxslicer.shell.MainWindow})
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
+	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
-		Runnable loadingOverlay)
+		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
+		this.materialLibraryManager = materialLibraryManager;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -165,6 +170,7 @@ public class BrowserPanel extends JPanel
 	public void dispose()
 	{
 		LOGGER.info("BrowserPanel disposing CEF resources");
+		appBridge.dispose();
 		browser.close(true);
 		client.dispose();
 	}
@@ -318,7 +324,7 @@ public class BrowserPanel extends JPanel
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar);
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

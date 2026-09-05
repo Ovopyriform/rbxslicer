@@ -5,8 +5,10 @@ import { styleMap } from 'lit/directives/style-map.js';
 const COLORS = {
   idle: 'var(--success)',
   printing: 'var(--info)',
+  info: 'var(--info)',
   warn: 'var(--warning)',
   offline: 'var(--text-4)',
+  neutral: 'var(--text-4)',
   unsaved: 'var(--warning)',
   sliced: 'var(--success)',
   danger: 'var(--danger)',

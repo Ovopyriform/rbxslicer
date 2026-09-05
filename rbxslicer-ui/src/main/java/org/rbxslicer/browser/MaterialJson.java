@@ -1,0 +1,173 @@
+package org.rbxslicer.browser;
+
+import java.util.regex.Pattern;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.rbxslicer.material.MaterialEntry;
+import org.rbxslicer.material.RbxMaterial;
+
+/**
+ * The symmetric outbound/inbound JSON shapes for one material, and the guards a save must pass
+ * before it reaches {@link org.rbxslicer.material.MaterialLibraryManager}.
+ *
+ * <p>The outbound shape ({@link #materialSummaryJson}/{@link #materialFieldsJson}) is <b>not</b>
+ * symmetric with {@link RbxMaterial}: it flattens the {@code material} enum into three derived
+ * fields ({@code materialCode}/{@code materialName}/{@code densityGcm3}) and omits {@code id}.
+ * Rather than invert that flattening, an inbound save posts only the 13 fields a user can
+ * actually edit in the detail dialog (see {@link #EDITABLE_KEYS}); {@link #applyPatch} merges
+ * them onto the existing entry's material, carrying the enum and {@code costGbpPerKg} — neither
+ * of which the dialog shows — straight through untouched. This keeps the reel-EEPROM-ordinal
+ * {@link org.rbxslicer.material.MaterialType} enum and the cost figure out of the UI's hands
+ * entirely, and it means {@code id} is only ever used as a lookup key, never written from the
+ * request — a save can never orphan a file under a changed id or write outside the user
+ * material directory.
+ */
+final class MaterialJson
+{
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	/** `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` — real ids look like "RBX-PLA-A50001" or "U0123456789ABCDE". */
+	private static final Pattern SAFE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
+
+	private static final Pattern HEX_COLOUR = Pattern.compile("^[0-9A-Fa-f]{6}$");
+
+	private MaterialJson() {}
+
+	/** Flattens a {@link MaterialEntry} into the JSON shape the UI's material list/detail dialog consumes. */
+	static ObjectNode materialSummaryJson(MaterialEntry entry)
+	{
+		ObjectNode json = materialFieldsJson(entry.getMaterial())
+			.put("id", entry.getMaterial().getId())
+			.put("origin", entry.getOrigin().name())
+			.put("mutable", entry.isMutable())
+			.put("deletable", entry.isDeletable())
+			.put("resettable", entry.isResettable());
+
+		// The bundled default this entry shadows, so the detail dialog can flag which fields
+		// were changed by the override (Rule B-5 — Java marshals it, the UI does the diffing).
+		if (entry.getOriginalMaterial() != null)
+			json.set("original", materialFieldsJson(entry.getOriginalMaterial()));
+
+		return json;
+	}
+
+	/** The value fields shared by a material and, for an overridden entry, the default it shadows. */
+	static ObjectNode materialFieldsJson(RbxMaterial material)
+	{
+		return MAPPER.createObjectNode()
+			.put("name", material.getName())
+			.put("materialCode", material.getMaterial().name())
+			.put("materialName", material.getMaterial().getFriendlyName())
+			.put("densityGcm3", material.getMaterial().getDensity())
+			.put("brand", material.getBrand())
+			.put("category", material.getCategory())
+			.put("diameterMm", material.getDiameterMm())
+			.put("filamentMultiplier", material.getFilamentMultiplier())
+			.put("feedRateMultiplier", material.getFeedRateMultiplier())
+			.put("ambientTemperatureC", material.getAmbientTemperatureC())
+			.put("firstLayerBedTemperatureC", material.getFirstLayerBedTemperatureC())
+			.put("bedTemperatureC", material.getBedTemperatureC())
+			.put("firstLayerNozzleTemperatureC", material.getFirstLayerNozzleTemperatureC())
+			.put("nozzleTemperatureC", material.getNozzleTemperatureC())
+			.put("displayColourHex", material.getDisplayColourHex())
+			.put("costGbpPerKg", material.getCostGbpPerKg())
+			.put("defaultLengthM", material.getDefaultLengthM())
+			.put("filled", material.isFilled());
+	}
+
+	/**
+	 * Merges {@code patch}'s editable fields onto {@code base}, preserving {@code base}'s id,
+	 * material type, and cost verbatim — those three never cross the wire inbound. A key absent
+	 * from {@code patch} keeps {@code base}'s value, so a partial patch is always well-formed.
+	 */
+	static RbxMaterial applyPatch(RbxMaterial base, JsonNode patch)
+	{
+		return new RbxMaterial(
+			base.getId(),
+			patch.path("name").asText(base.getName()),
+			base.getMaterial(),
+			patch.path("brand").asText(base.getBrand()),
+			patch.path("category").asText(base.getCategory()),
+			(float) patch.path("diameterMm").asDouble(base.getDiameterMm()),
+			(float) patch.path("filamentMultiplier").asDouble(base.getFilamentMultiplier()),
+			(float) patch.path("feedRateMultiplier").asDouble(base.getFeedRateMultiplier()),
+			patch.path("ambientTemperatureC").asInt(base.getAmbientTemperatureC()),
+			patch.path("firstLayerBedTemperatureC").asInt(base.getFirstLayerBedTemperatureC()),
+			patch.path("bedTemperatureC").asInt(base.getBedTemperatureC()),
+			patch.path("firstLayerNozzleTemperatureC").asInt(base.getFirstLayerNozzleTemperatureC()),
+			patch.path("nozzleTemperatureC").asInt(base.getNozzleTemperatureC()),
+			patch.path("displayColourHex").asText(base.getDisplayColourHex()).toUpperCase(java.util.Locale.ROOT),
+			base.getCostGbpPerKg(),
+			patch.path("defaultLengthM").asInt(base.getDefaultLengthM()),
+			patch.path("filled").asBoolean(base.isFilled()));
+	}
+
+	/**
+	 * Rejects an id that isn't a plausible material id shape, before it is ever used to build a
+	 * filesystem path. This is a defence-in-depth check — the load-bearing guard is that
+	 * {@code saveMaterial}/{@code deleteMaterial} only ever act on an id already present in
+	 * {@link org.rbxslicer.material.MaterialLibraryManager#findEntryById}, which a traversal
+	 * string can never be.
+	 *
+	 * @throws IllegalArgumentException if {@code id} doesn't match the expected shape
+	 */
+	static void requireSafeId(String id)
+	{
+		if (id == null || !SAFE_ID.matcher(id).matches())
+			throw new IllegalArgumentException("Invalid material id");
+	}
+
+	/**
+	 * Validates a merged material before it is written to disk. Java is the trust boundary here
+	 * — the UI's detail dialog clamps diameter/nozzle/bed/ambient temperature to tighter,
+	 * printer-appropriate ranges on input (see {@code BOUNDS} in {@code material-detail-dialog.js}),
+	 * but this method's own (looser) ranges are what a save is actually checked against, and a
+	 * rejected save must still be possible; every message here is shown to the user verbatim (the
+	 * bridge discards failure codes).
+	 *
+	 * @throws IllegalArgumentException with a user-presentable message if a value is out of range
+	 */
+	static void validate(RbxMaterial material)
+	{
+		require(material.getName() != null && !material.getName().isBlank(), "Name must not be empty");
+		require(material.getDisplayColourHex() != null && HEX_COLOUR.matcher(material.getDisplayColourHex()).matches(),
+			"Colour must be a 6-digit hex value");
+		require(finite(material.getDiameterMm()) && material.getDiameterMm() > 0 && material.getDiameterMm() <= 10,
+			"Diameter must be between 0 and 10 mm");
+		require(inTempRange(material.getAmbientTemperatureC()), "Ambient temperature must be between 0 and 500°C");
+		require(inTempRange(material.getFirstLayerBedTemperatureC()), "First layer bed temperature must be between 0 and 500°C");
+		require(inTempRange(material.getBedTemperatureC()), "Bed temperature must be between 0 and 500°C");
+		require(inTempRange(material.getFirstLayerNozzleTemperatureC()), "First layer nozzle temperature must be between 0 and 500°C");
+		require(inTempRange(material.getNozzleTemperatureC()), "Nozzle temperature must be between 0 and 500°C");
+		require(finite(material.getFilamentMultiplier()) && inMultiplierRange(material.getFilamentMultiplier()),
+			"Extrusion trim must be between 0.1 and 5.0");
+		require(finite(material.getFeedRateMultiplier()) && inMultiplierRange(material.getFeedRateMultiplier()),
+			"Print speed trim must be between 0.1 and 5.0");
+		require(material.getDefaultLengthM() >= 0 && material.getDefaultLengthM() <= 100_000,
+			"Length must be between 0 and 100000 m");
+	}
+
+	private static boolean inTempRange(int c)
+	{
+		return c >= 0 && c <= 500;
+	}
+
+	private static boolean inMultiplierRange(float m)
+	{
+		return m >= 0.1f && m <= 5.0f;
+	}
+
+	private static boolean finite(float f)
+	{
+		return !Float.isNaN(f) && !Float.isInfinite(f);
+	}
+
+	private static void require(boolean condition, String message)
+	{
+		if (!condition)
+			throw new IllegalArgumentException(message);
+	}
+}

@@ -3,6 +3,9 @@ package org.rbxslicer.browser;
 import java.awt.FileDialog;
 import java.awt.Frame;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
@@ -16,8 +19,13 @@ import org.cef.handler.CefMessageRouterHandlerAdapter;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
+
+import org.rbxslicer.material.MaterialEntry;
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
 
 /**
  * Handles all JavaScript-to-Java bridge calls dispatched by the
@@ -32,6 +40,12 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  *
  * <p>Each handler takes a parsed {@link JsonNode} and a {@link CefQueryCallback},
  * making them directly testable without a live browser (Rule TE-2).
+ *
+ * <p>Material reads and writes all run on a single dedicated {@code material-io} thread rather
+ * than the JCEF callback thread or the EDT: {@link MaterialLibraryManager}'s own contract calls
+ * for a single writer, and routing {@code getMaterials} through the same thread as the writes
+ * gives total ordering — a read issued after a write is guaranteed to observe it, which is what
+ * makes a write's own refreshed-array response trustworthy (Rule T-2 / T-3).
  */
 public class AppBridge extends CefMessageRouterHandlerAdapter
 {
@@ -45,14 +59,34 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	/** {@code null} off JBR — {@link org.rbxslicer.shell.MainWindow} keeps the system title bar there. */
 	private final CustomTitleBar titleBar;
 
+	private final MaterialLibraryManager materialLibraryManager;
+
+	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
+	 *  missed {@link #dispose()} can never wedge JVM exit. */
+	private final ExecutorService materialIo =
+		Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "material-io");
+			t.setDaemon(true);
+			return t;
+		});
+
 	/** Set once {@link org.rbxslicer.shell.MainWindow} builds the menu bar (Rule M-3). */
 	private volatile Map<String, JMenuItem> menuItems = Map.of();
 
-	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar)
+	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
+		MaterialLibraryManager materialLibraryManager)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
 		this.titleBar = titleBar;
+		this.materialLibraryManager = materialLibraryManager;
+	}
+
+	/** Shuts down the material-io thread. Call on shell close (Rule J-5), alongside the browser
+	 *  panel and CEF app disposal in {@code MainWindow.onClose()}. */
+	public void dispose()
+	{
+		materialIo.shutdown();
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
@@ -82,6 +116,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_OPEN_FILE -> handleOpenFile(msg, callback);
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
+				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
+				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
+				case BridgeContract.CMD_DELETE_MATERIAL -> handleDeleteMaterial(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -197,5 +234,111 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				.put("rightInset", titleBar.getRightInset());
 		}
 		return state.toString();
+	}
+
+	/**
+	 * Returns the full effective material library as a flat JSON array (Rule B-5: Java marshals
+	 * the data; the UI does its own search/faceting over the returned set). Runs on the
+	 * material-io thread, same as the writes below (see class Javadoc).
+	 */
+	public void handleGetMaterials(JsonNode msg, CefQueryCallback callback)
+	{
+		materialIo.submit(() -> {
+			try
+			{
+				callback.success(materialsArrayJson());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("getMaterials failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Persists an edit to one material. See {@link BridgeContract#CMD_SAVE_MATERIAL}. The id is
+	 * only ever used as a lookup key into the effective library (Rule S-3 applied to command
+	 * arguments) — it is never used to build a filesystem path itself, and
+	 * {@link MaterialJson#requireSafeId} rejects an implausible shape as a second layer.
+	 */
+	public void handleSaveMaterial(JsonNode msg, CefQueryCallback callback)
+	{
+		String id = msg.path("id").asText(null);
+		JsonNode patch = msg.path("patch");
+		materialIo.submit(() -> {
+			try
+			{
+				MaterialJson.requireSafeId(id);
+				MaterialEntry existing = materialLibraryManager.findEntryById(id)
+					.orElseThrow(() -> new NoSuchElementException("Unknown material: " + id));
+				RbxMaterial merged = MaterialJson.applyPatch(existing.getMaterial(), patch);
+				MaterialJson.validate(merged);
+				materialLibraryManager.saveUserMaterial(merged);
+				callback.success(materialsArrayJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("saveMaterial failed for id '{}'", id, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Deletes the user file behind one material — a reset for an {@code OVERRIDDEN} entry, a
+	 * removal for a {@code USER} one. See {@link BridgeContract#CMD_DELETE_MATERIAL}.
+	 */
+	public void handleDeleteMaterial(JsonNode msg, CefQueryCallback callback)
+	{
+		String id = msg.path("id").asText(null);
+		materialIo.submit(() -> {
+			try
+			{
+				MaterialJson.requireSafeId(id);
+				if (materialLibraryManager.findEntryById(id).isEmpty())
+					throw new NoSuchElementException("Unknown material: " + id);
+				materialLibraryManager.deleteUserMaterial(id);
+				callback.success(materialsArrayJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("deleteMaterial failed for id '{}'", id, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/** The full effective library, marshalled the same way for a plain read and after a write. */
+	private String materialsArrayJson()
+	{
+		ArrayNode materials = MAPPER.createArrayNode();
+		for (MaterialEntry entry : materialLibraryManager.getEntries())
+			materials.add(MaterialJson.materialSummaryJson(entry));
+		return materials.toString();
 	}
 }

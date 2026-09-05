@@ -14,6 +14,7 @@ import org.cef.CefApp;
 import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
+import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.WindowStateStore;
 
@@ -114,7 +115,8 @@ public class App
 			}
 			LOGGER.info("CefApp startup complete");
 
-			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class)).show();
+			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
+				beanScope.get(MaterialLibraryManager.class)).show();
 		});
 	}
 }

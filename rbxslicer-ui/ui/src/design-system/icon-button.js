@@ -9,9 +9,15 @@ import './rbx-icon.js';
  * express `:hover`); Lit has real CSS, so hover/active are plain pseudo-class
  * rules per variant instead — same look, no JS state needed (Rule L-3).
  *
- * Seeded with only the `chrome` variant (used by the title bar's bell
- * button); add more `:host([variant="..."])` blocks as later increments
- * need `sidebar`/`ghost`/`viewport`/`camera`.
+ * Seeded with the `chrome` variant (used by the title bar's bell button) and
+ * `ghost` (the material detail dialog's close button); add more
+ * `:host([variant="..."])` blocks as later increments need `sidebar`/`viewport`/`camera`.
+ *
+ * The `ghost` variant's box size is a component-scoped custom property
+ * (`--icon-button-box`, default 28px, not a design token — Rule L-4 is about theme
+ * tokens, not per-instance sizing) so a consumer needing a smaller ghost button
+ * (e.g. `colour-field`'s 22px/24px popover buttons) can set it on the instance
+ * without a new `size` property or variant.
  */
 class IconButton extends LitElement {
   static properties = {
@@ -47,6 +53,16 @@ class IconButton extends LitElement {
     :host([variant='chrome']) button:hover {
       background: var(--surface-4);
       color: var(--text-2);
+    }
+
+    :host([variant='ghost']) button {
+      width: var(--icon-button-box, 28px);
+      height: var(--icon-button-box, 28px);
+      border-radius: var(--r-sm);
+    }
+    :host([variant='ghost']) button:hover {
+      background: var(--surface-2);
+      color: var(--text);
     }
   `;
 

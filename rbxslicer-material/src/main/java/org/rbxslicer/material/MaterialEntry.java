@@ -42,7 +42,13 @@ public final class MaterialEntry
 	 */
 	public RbxMaterial getOriginalMaterial() { return originalMaterial; }
 
-	/** Whether this entry can be edited/saved as a user material — true for anything not {@code DEFAULT}. */
+	/**
+	 * Whether a user file already backs this entry — true for anything not {@code DEFAULT}.
+	 * Editing a {@code DEFAULT} entry is still permitted: doing so writes a user override and
+	 * promotes it to {@code OVERRIDDEN}. This flag answers "is there a user file already",
+	 * not "may this be edited" — a consumer gating an edit affordance on it would make bundled
+	 * materials uneditable, which is not the intent.
+	 */
 	@JsonIgnore
 	public boolean isMutable() { return origin != MaterialOrigin.DEFAULT; }
 

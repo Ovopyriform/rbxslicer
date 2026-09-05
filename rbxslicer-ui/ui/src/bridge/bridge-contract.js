@@ -4,8 +4,8 @@
  * Both sides must define the same VERSION and command names.
  * Review and update them together in the same change.
  *
- * A contract test should fail when the two VERSIONs diverge
- * without both being updated (Rule TE-4 — TODO once contract is stable).
+ * BridgeContractTest.java (Rule TE-4) fails when the two VERSIONs, or the two command name
+ * sets, diverge without both being updated.
  */
 
 /**
@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 2;
+export const BRIDGE_VERSION = 3;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -32,6 +32,30 @@ export const CMD_SET_MENU_STATE = 'setMenuState';
 
 /** @type {string} */
 export const CMD_GET_TITLE_BAR = 'getTitleBar';
+
+/** @type {string} */
+export const CMD_GET_MATERIALS = 'getMaterials';
+
+/**
+ * Persists an edit to one material. Payload: { id, patch } where patch carries only the 13
+ * user-editable fields (see {@link MaterialPatch}) — never the material type or cost, which
+ * Java preserves from the existing entry. Editing a bundled DEFAULT material writes a user
+ * override, promoting it to OVERRIDDEN. Responds with the full refreshed MaterialSummary[],
+ * identical in shape to CMD_GET_MATERIALS's response, so no follow-up read is needed.
+ *
+ * @type {string}
+ */
+export const CMD_SAVE_MATERIAL = 'saveMaterial';
+
+/**
+ * Deletes the user .rbxmaterial file behind one material. Payload: { id }. For an OVERRIDDEN
+ * entry this restores the bundled default ("reset to base"); for a USER entry it removes the
+ * material entirely — both are the same Java operation. Responds with the full refreshed
+ * MaterialSummary[].
+ *
+ * @type {string}
+ */
+export const CMD_DELETE_MATERIAL = 'deleteMaterial';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -64,4 +88,91 @@ export const CMD_GET_TITLE_BAR = 'getTitleBar';
  * @property {number}  [height]     — client-area height reserved for the strip, in px
  * @property {number}  [leftInset]  — space occupied by title bar controls on the left, in px
  * @property {number}  [rightInset] — space occupied by title bar controls on the right, in px
+ */
+
+/**
+ * One material (filament) definition, as flattened by AppBridge#materialSummaryJson.
+ * The full effective library (bundled defaults + user overrides/additions) comes back as a
+ * flat array in one {@link CMD_GET_MATERIALS} call — search and faceting over it are done
+ * entirely in the UI (Rule B-5), not re-requested from Java per keystroke/filter.
+ *
+ * @typedef {Object} MaterialSummary
+ * @property {string}  id                           — e.g. "RBX-PLA-NT001", or a "U..." user id
+ * @property {string}  name                          — e.g. "Robox® Natural Clear"
+ * @property {string}  materialCode                  — wire code, e.g. "PTG"
+ * @property {string}  materialName                  — friendly name, e.g. "PETG"
+ * @property {number}  densityGcm3
+ * @property {string}  brand
+ * @property {string}  category
+ * @property {number}  diameterMm
+ * @property {number}  filamentMultiplier
+ * @property {number}  feedRateMultiplier
+ * @property {number}  ambientTemperatureC
+ * @property {number}  firstLayerBedTemperatureC
+ * @property {number}  bedTemperatureC
+ * @property {number}  firstLayerNozzleTemperatureC
+ * @property {number}  nozzleTemperatureC
+ * @property {string}  displayColourHex             — bare "RRGGBB", no leading '#'
+ * @property {number}  costGbpPerKg
+ * @property {number}  defaultLengthM
+ * @property {boolean} filled
+ * @property {'DEFAULT'|'OVERRIDDEN'|'USER'} origin
+ * @property {boolean} mutable — whether a user file already backs this entry; does NOT mean a
+ *   DEFAULT entry can't be edited — editing one is exactly how an override gets created, so the
+ *   detail dialog's Edit/Override affordance deliberately does not gate on this flag
+ * @property {boolean} deletable
+ * @property {boolean} resettable
+ * @property {MaterialFields} [original] — the bundled default this entry shadows, present only
+ *   when origin is 'OVERRIDDEN'; lets the detail dialog flag which fields were changed
+ */
+
+/**
+ * The value fields shared by {@link MaterialSummary} and its {@link MaterialSummary#original}
+ * (everything except id/origin/mutable/deletable/resettable, which only apply to the effective
+ * entry itself, not the shadowed default).
+ *
+ * @typedef {Object} MaterialFields
+ * @property {string}  name
+ * @property {string}  materialCode
+ * @property {string}  materialName
+ * @property {number}  densityGcm3
+ * @property {string}  brand
+ * @property {string}  category
+ * @property {number}  diameterMm
+ * @property {number}  filamentMultiplier
+ * @property {number}  feedRateMultiplier
+ * @property {number}  ambientTemperatureC
+ * @property {number}  firstLayerBedTemperatureC
+ * @property {number}  bedTemperatureC
+ * @property {number}  firstLayerNozzleTemperatureC
+ * @property {number}  nozzleTemperatureC
+ * @property {string}  displayColourHex
+ * @property {number}  costGbpPerKg
+ * @property {number}  defaultLengthM
+ * @property {boolean} filled
+ */
+
+/**
+ * The 13 fields a user can actually edit in the detail dialog — a subset of
+ * {@link MaterialFields}. Deliberately excludes materialCode/materialName/densityGcm3 (derived
+ * from the material type, which is a reel-EEPROM ordinal wire contract never exposed to the UI)
+ * and costGbpPerKg (not shown in the dialog at all); Java preserves both from the existing
+ * entry when merging a patch. All 13 keys are optional — an absent key keeps the material's
+ * current value (see AppBridge#handleSaveMaterial / MaterialJson#applyPatch).
+ *
+ * @typedef {Object} MaterialPatch
+ * @property {string}  [name]
+ * @property {string}  [brand]
+ * @property {string}  [category]
+ * @property {number}  [diameterMm]
+ * @property {number}  [filamentMultiplier]
+ * @property {number}  [feedRateMultiplier]
+ * @property {number}  [ambientTemperatureC]
+ * @property {number}  [firstLayerBedTemperatureC]
+ * @property {number}  [bedTemperatureC]
+ * @property {number}  [firstLayerNozzleTemperatureC]
+ * @property {number}  [nozzleTemperatureC]
+ * @property {string}  [displayColourHex] — bare "RRGGBB", no leading '#'
+ * @property {number}  [defaultLengthM]
+ * @property {boolean} [filled]
  */
