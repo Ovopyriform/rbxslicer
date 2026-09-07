@@ -184,6 +184,8 @@ describe('material-detail-dialog', () => {
     expect(el.shadowRoot.querySelector('rbx-toggle').disabled).to.equal(false);
     expect(row(el, 'ID').querySelector('text-input')).to.not.exist;
     expect(row(el, 'Material').querySelector('text-input')).to.not.exist;
+    // Material type is only ever editable in `creating` mode, never for a real material.
+    expect(row(el, 'Material').querySelector('select')).to.not.exist;
   });
 
   it('does not mutate the passed-in material object while editing', async () => {
@@ -625,6 +627,149 @@ describe('material-detail-dialog', () => {
     const editTextLeft = input.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
 
     expect(editTextLeft).to.be.closeTo(viewTextLeft, 0.5);
+  });
+
+  // ── Creating mode ─────────────────────────────────────────────────────────
+
+  const DRAFT = { ...USER, id: '', name: '', category: 'User' };
+  const TYPES = [{ code: 'PLA', name: 'PLA' }, { code: 'ABS', name: 'ABS' }];
+
+  it('opens already in edit mode, with no prior click', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${DRAFT} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(el.shadowRoot.querySelector('text-input')).to.exist;
+  });
+
+  it('falls back the title to "New material" when the draft\'s name is blank, and tracks it as typed', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${DRAFT} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(el.shadowRoot.querySelector('.title').textContent).to.contain('New material');
+
+    el.shadowRoot.querySelector('text-input').dispatchEvent(
+      new CustomEvent('input-change', { detail: { value: 'Workshop Black' } }));
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('.title').textContent).to.contain('Workshop Black');
+  });
+
+  it('shows no ID row', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${DRAFT} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(row(el, 'ID')).to.not.exist;
+  });
+
+  it('renders the Material row as a select, and changing it updates the type and its display name', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, materialCode: 'PLA' }} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    const select = row(el, 'Material').querySelector('select');
+    expect(select).to.exist;
+    expect(select.value).to.equal('PLA');
+
+    select.value = 'ABS';
+    select.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    let detail = null;
+    el.addEventListener('material-create', (e) => { detail = e.detail; });
+    el.shadowRoot.querySelector('text-input').dispatchEvent(
+      new CustomEvent('input-change', { detail: { value: 'Workshop Black' } }));
+    await el.updateComplete;
+    click(footerButton(el, 'Create material'));
+
+    expect(detail.materialCode).to.equal('ABS');
+  });
+
+  it('shows "Create material" in the footer, with no Delete/Reset', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Workshop Black' }} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(footerButton(el, 'Create material')).to.exist;
+    expect(footerButton(el, 'Save changes')).to.not.exist;
+    expect(footerButton(el, 'Delete material')).to.not.exist;
+    expect(footerButton(el, 'Reset to base')).to.not.exist;
+  });
+
+  it('disables Create with a blank name, enables it once named', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${DRAFT} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(footerButton(el, 'Create material').disabled).to.equal(true);
+
+    el.shadowRoot.querySelector('text-input').dispatchEvent(
+      new CustomEvent('input-change', { detail: { value: 'Workshop Black' } }));
+    await el.updateComplete;
+
+    expect(footerButton(el, 'Create material').disabled).to.equal(false);
+  });
+
+  it('a copy-shaped, unedited draft (non-blank name) is immediately creatable', async () => {
+    // _dirty would be false here (the draft equals its own baseline) — _createValid must not
+    // use it, or a "copy an existing material" draft could never be created without a pointless
+    // extra edit first.
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Atomic Grey (Copy)' }} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    expect(footerButton(el, 'Create material').disabled).to.equal(false);
+  });
+
+  it('material-create carries {materialCode, patch} with all 13 patch keys and none of the derived fields', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Workshop Black' }} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    let detail = null;
+    el.addEventListener('material-create', (e) => { detail = e.detail; });
+    click(footerButton(el, 'Create material'));
+
+    expect(detail.materialCode).to.equal('PLA');
+    expect(detail.patch).to.have.all.keys([
+      'name', 'brand', 'category', 'diameterMm', 'filamentMultiplier', 'feedRateMultiplier',
+      'ambientTemperatureC', 'firstLayerBedTemperatureC', 'bedTemperatureC',
+      'firstLayerNozzleTemperatureC', 'nozzleTemperatureC', 'displayColourHex',
+      'defaultLengthM', 'filled',
+    ]);
+    expect(detail.patch).to.not.have.property('materialCode');
+    expect(detail.patch).to.not.have.property('materialName');
+    expect(detail.patch).to.not.have.property('densityGcm3');
+    expect(detail.patch).to.not.have.property('costGbpPerKg');
+  });
+
+  it('Escape while creating with a filled-in draft closes with no discard confirm', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Workshop Black' }} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    let closed = false;
+    el.addEventListener('close', () => { closed = true; });
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await el.updateComplete;
+
+    expect(closed).to.equal(true);
+    expect(el.shadowRoot.querySelector('.confirm-dialog')).to.not.exist;
+  });
+
+  it('Cancel dispatches close', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${DRAFT} .materialTypes=${TYPES}></material-detail-dialog>
+    `);
+    let closed = false;
+    el.addEventListener('close', () => { closed = true; });
+    click(footerButton(el, 'Cancel'));
+
+    expect(closed).to.equal(true);
+  });
+
+  it('saving shows "Creating…" and disables Create', async () => {
+    const el = await fixture(html`
+      <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Workshop Black' }}
+        .materialTypes=${TYPES} ?saving=${true}></material-detail-dialog>
+    `);
+    const btn = footerButton(el, 'Creating…');
+    expect(btn).to.exist;
+    expect(btn.disabled).to.equal(true);
   });
 
 });

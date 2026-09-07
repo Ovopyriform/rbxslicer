@@ -45,6 +45,19 @@ public class MaterialLibraryManager
 
 	private static final ObjectMapper INDEX_MAPPER = new ObjectMapper();
 
+	// Generic starting values for {@link #newMaterial} — conservative, tuneable-afterward
+	// defaults, not a recommendation for any particular material type.
+	private static final float NEW_MATERIAL_DIAMETER_MM = 1.75f;
+	private static final float NEW_MATERIAL_MULTIPLIER = 1.0f;
+	private static final int NEW_MATERIAL_AMBIENT_C = 40;
+	private static final int NEW_MATERIAL_FIRST_LAYER_BED_C = 60;
+	private static final int NEW_MATERIAL_BED_C = 55;
+	private static final int NEW_MATERIAL_FIRST_LAYER_NOZZLE_C = 205;
+	private static final int NEW_MATERIAL_NOZZLE_C = 200;
+	private static final float NEW_MATERIAL_COST_GBP_PER_KG = 0f;
+	private static final int NEW_MATERIAL_LENGTH_M = 240;
+	private static final String NEW_MATERIAL_COLOUR_HEX = "000000";
+
 	private final Path userMaterialDirectory;
 	private final List<RbxMaterial> bundledDefaults;
 	private final Map<String, RbxMaterial> defaultsById;
@@ -208,6 +221,35 @@ public class MaterialLibraryManager
 		RbxMaterial copy = source.copy(generateUniqueUserId(), source.getName() + " (Copy)");
 		saveUserMaterial(copy);
 		return copy;
+	}
+
+	/**
+	 * Builds a brand-new material of {@code type} with a freshly minted, unique user id, starting
+	 * entirely at a conservative generic default — a blank name, black colour, and every other
+	 * field intended to be tuned by the caller afterward, the same way {@link #copyMaterial} hands
+	 * back a starting point rather than a finished material. Deliberately does not try to infer
+	 * better starting temperatures from {@code type}: only a minority of {@link MaterialType}
+	 * values have a bundled material to draw such defaults from, and a per-type template that only
+	 * sometimes applies would be a worse contract than one predictable default for every type.
+	 *
+	 * <p>Unlike {@link #copyMaterial}, this does <b>not</b> persist the result — id generation is
+	 * this library's job, but the caller (typically a UI-facing layer with its own validation
+	 * rules for user-entered fields) is expected to apply its own field values (e.g. via a merge
+	 * like an edit's patch) and validate the result before calling {@link #saveUserMaterial}
+	 * itself, mirroring how an edit is validated before its own save.
+	 *
+	 * @throws IllegalArgumentException if {@code type} is {@code null}
+	 */
+	public RbxMaterial newMaterial(MaterialType type)
+	{
+		if (type == null)
+			throw new IllegalArgumentException("type must not be null");
+
+		return new RbxMaterial(generateUniqueUserId(), "", type, "", "",
+				NEW_MATERIAL_DIAMETER_MM, NEW_MATERIAL_MULTIPLIER, NEW_MATERIAL_MULTIPLIER,
+				NEW_MATERIAL_AMBIENT_C, NEW_MATERIAL_FIRST_LAYER_BED_C, NEW_MATERIAL_BED_C,
+				NEW_MATERIAL_FIRST_LAYER_NOZZLE_C, NEW_MATERIAL_NOZZLE_C,
+				NEW_MATERIAL_COLOUR_HEX, NEW_MATERIAL_COST_GBP_PER_KG, NEW_MATERIAL_LENGTH_M, false);
 	}
 
 	private String generateUniqueUserId()

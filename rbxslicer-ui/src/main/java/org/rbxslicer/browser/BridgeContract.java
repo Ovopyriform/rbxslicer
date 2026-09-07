@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 3;
+	public static final int VERSION = 4;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -68,6 +68,26 @@ public final class BridgeContract
 	 * distinguished only by the entry's origin. Responds with the full refreshed material array.
 	 */
 	public static final String CMD_DELETE_MATERIAL = "deleteMaterial";
+
+	/**
+	 * Returns every {@code MaterialType} the material library recognises, as {@code {code, name}}
+	 * pairs — the full domain list, not just the types already represented in the effective
+	 * library, so the detail dialog's create-mode Material picker can offer a type with no
+	 * bundled material of its own. Fetched once by {@code materials-mode} alongside
+	 * {@link #CMD_GET_MATERIALS}.
+	 */
+	public static final String CMD_GET_MATERIAL_TYPES = "getMaterialTypes";
+
+	/**
+	 * Creates a new user-only material. Payload: {@code { materialCode, patch } }, where
+	 * {@code patch} is exactly {@link #CMD_SAVE_MATERIAL}'s patch shape — the create form is
+	 * literally the same tabbed edit form a save uses, opened against a blank draft, so the two
+	 * writes speak the same shape. The id is minted by {@code rbxslicer-material}, never supplied
+	 * by the caller. Responds with {@code { id, materials } } — the new material's id plus the
+	 * full refreshed {@code MaterialSummary[]}, so the caller can select the new entry without a
+	 * follow-up read.
+	 */
+	public static final String CMD_ADD_MATERIAL = "addMaterial";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

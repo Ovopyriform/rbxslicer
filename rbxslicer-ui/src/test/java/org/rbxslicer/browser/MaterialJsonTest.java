@@ -114,6 +114,24 @@ class MaterialJsonTest
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	// ── requireMaterialCode ─────────────────────────────────────────────────
+
+	@Test
+	void requireMaterialCodeResolvesEveryEnumName()
+	{
+		for (MaterialType type : MaterialType.values())
+			assertThat(MaterialJson.requireMaterialCode(type.name())).isEqualTo(type);
+	}
+
+	@Test
+	void requireMaterialCodeRejectsUnknownCodeRatherThanFallingBackToSpc()
+	{
+		assertThatThrownBy(() -> MaterialJson.requireMaterialCode("NOPE"))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> MaterialJson.requireMaterialCode(null))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
 	// ── validate ────────────────────────────────────────────────────────────
 
 	@Test

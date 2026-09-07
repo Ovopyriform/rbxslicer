@@ -25,6 +25,7 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 
 /**
@@ -119,6 +120,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
 				case BridgeContract.CMD_DELETE_MATERIAL -> handleDeleteMaterial(msg, callback);
+				case BridgeContract.CMD_GET_MATERIAL_TYPES -> handleGetMaterialTypes(msg, callback);
+				case BridgeContract.CMD_ADD_MATERIAL -> handleAddMaterial(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -333,12 +336,73 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 	}
 
+	/**
+	 * Returns every {@link MaterialType} the library recognises, as {@code {code, name}} pairs —
+	 * see {@link BridgeContract#CMD_GET_MATERIAL_TYPES}. Pure/static, so unlike the material reads
+	 * and writes above this needs neither the material-io thread nor Swing's EDT.
+	 */
+	public void handleGetMaterialTypes(JsonNode msg, CefQueryCallback callback)
+	{
+		ArrayNode types = MAPPER.createArrayNode();
+		for (MaterialType type : MaterialType.values())
+			types.add(MaterialJson.materialTypeJson(type));
+		callback.success(types.toString());
+	}
+
+	/**
+	 * Creates a new user-only material. See {@link BridgeContract#CMD_ADD_MATERIAL}. The id is
+	 * minted by {@link MaterialLibraryManager#newMaterial}, not the request; the patch is merged
+	 * onto that blank draft by the same {@link MaterialJson#applyPatch}/{@link MaterialJson#validate}
+	 * pair a save uses, so a create and an edit are checked identically before either ever reaches
+	 * disk.
+	 */
+	public void handleAddMaterial(JsonNode msg, CefQueryCallback callback)
+	{
+		String materialCode = msg.path("materialCode").asText(null);
+		JsonNode patch = msg.path("patch");
+		materialIo.submit(() -> {
+			try
+			{
+				MaterialType type = MaterialJson.requireMaterialCode(materialCode);
+				RbxMaterial candidate =
+					MaterialJson.applyPatch(materialLibraryManager.newMaterial(type), patch);
+				MaterialJson.validate(candidate);
+				materialLibraryManager.saveUserMaterial(candidate);
+
+				ObjectNode response = MAPPER.createObjectNode();
+				response.put("id", candidate.getId());
+				response.set("materials", materialsArray());
+				callback.success(response.toString());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("addMaterial failed for type '{}'", materialCode, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
 	/** The full effective library, marshalled the same way for a plain read and after a write. */
 	private String materialsArrayJson()
+	{
+		return materialsArray().toString();
+	}
+
+	/** {@link #materialsArrayJson()}, unserialized — lets {@link #handleAddMaterial} embed it as
+	 *  one field of a larger response object instead of the whole response body. */
+	private ArrayNode materialsArray()
 	{
 		ArrayNode materials = MAPPER.createArrayNode();
 		for (MaterialEntry entry : materialLibraryManager.getEntries())
 			materials.add(MaterialJson.materialSummaryJson(entry));
-		return materials.toString();
+		return materials;
 	}
 }

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.rbxslicer.material.MaterialEntry;
+import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 
 /**
@@ -103,6 +104,42 @@ final class MaterialJson
 			base.getCostGbpPerKg(),
 			patch.path("defaultLengthM").asInt(base.getDefaultLengthM()),
 			patch.path("filled").asBoolean(base.isFilled()));
+	}
+
+	/** One {@link MaterialType} flattened to the {@code {code, name}} shape the detail dialog's
+	 *  create-mode Material picker consumes. */
+	static ObjectNode materialTypeJson(MaterialType type)
+	{
+		return MAPPER.createObjectNode()
+			.put("code", type.name())
+			.put("name", type.getFriendlyName());
+	}
+
+	/**
+	 * Resolves {@code code} to a {@link MaterialType}, rejecting anything that isn't one of the
+	 * enum's own constant names. Deliberately stricter than {@link MaterialType#fromCode}'s
+	 * legacy fall-back-to-{@code SPC} behaviour (used when decoding a reel EEPROM, where an
+	 * unrecognised code is the printer's data, not a live user choice) — here {@code code} always
+	 * comes from the detail dialog's create-mode Material picker, itself populated via
+	 * {@link #materialTypeJson}, so an unrecognised value means something is wrong and should fail
+	 * loudly rather than silently becoming "Special".
+	 *
+	 * @throws IllegalArgumentException if {@code code} isn't a real {@link MaterialType} name
+	 */
+	static MaterialType requireMaterialCode(String code)
+	{
+		if (code != null)
+		{
+			try
+			{
+				return MaterialType.valueOf(code);
+			}
+			catch (IllegalArgumentException ignored)
+			{
+				// fall through to the exception below
+			}
+		}
+		throw new IllegalArgumentException("Unknown material type: " + code);
 	}
 
 	/**

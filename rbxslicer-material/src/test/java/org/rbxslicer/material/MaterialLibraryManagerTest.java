@@ -252,6 +252,53 @@ class MaterialLibraryManagerTest
 	}
 
 	@Test
+	void newMaterialMintsUniqueUserId()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null);
+
+		RbxMaterial a = manager.newMaterial(MaterialType.PLA);
+		RbxMaterial b = manager.newMaterial(MaterialType.PLA);
+
+		assertThat(a.getId()).startsWith("U");
+		assertThat(a.getId()).isNotEqualTo(b.getId());
+	}
+
+	@Test
+	void newMaterialStartsBlankAtGenericDefaults()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null);
+
+		RbxMaterial material = manager.newMaterial(MaterialType.ABS);
+
+		assertThat(material.getMaterial()).isEqualTo(MaterialType.ABS);
+		assertThat(material.getName()).isEmpty();
+		assertThat(material.getDisplayColourHex()).isEqualTo("000000");
+		assertThat(material.getDiameterMm()).isEqualTo(1.75f);
+		assertThat(material.getFilamentMultiplier()).isEqualTo(1.0f);
+		assertThat(material.getDefaultLengthM()).isEqualTo(240);
+	}
+
+	@Test
+	void newMaterialDoesNotPersist()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null);
+		int before = manager.getMaterials().size();
+
+		manager.newMaterial(MaterialType.ABS);
+
+		assertThat(manager.getMaterials()).hasSize(before);
+	}
+
+	@Test
+	void newMaterialRejectsNullType()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null);
+
+		assertThatThrownBy(() -> manager.newMaterial(null))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
 	void copyWithoutUserDirThrows()
 	{
 		MaterialLibraryManager manager = new MaterialLibraryManager(null);

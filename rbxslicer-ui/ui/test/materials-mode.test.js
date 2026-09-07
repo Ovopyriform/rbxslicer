@@ -29,11 +29,29 @@ const MATERIALS = [
  */
 let materials = MATERIALS.map((m) => ({ ...m }));
 
+const MATERIAL_TYPES = [{ code: 'PLA', name: 'PLA' }, { code: 'ABS', name: 'ABS' }];
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
-  const { command, id, patch } = JSON.parse(request);
+  const { command, id, patch, materialCode } = JSON.parse(request);
   if (command === 'getMaterials') {
     materials = MATERIALS.map((m) => ({ ...m }));
     onSuccess(JSON.stringify(materials));
+    return;
+  }
+  if (command === 'getMaterialTypes') {
+    onSuccess(JSON.stringify(MATERIAL_TYPES));
+    return;
+  }
+  if (command === 'addMaterial') {
+    if (!patch?.name) { onFailure(400, 'Name must not be empty'); return; }
+    const created = {
+      id: 'U_NEW_MATERIAL', materialCode, materialName: materialCode,
+      brand: '', category: '', nozzleTemperatureC: 200,
+      origin: 'USER', mutable: true, deletable: true, resettable: false,
+      ...patch,
+    };
+    materials = [...materials, created];
+    onSuccess(JSON.stringify({ id: created.id, materials }));
     return;
   }
   if (command === 'saveMaterial') {
@@ -256,6 +274,111 @@ describe('materials-mode', () => {
 
     expect(dialog().errorMessage).to.equal('Unknown material: NOPE-DOES-NOT-EXIST');
     expect(rowNames(el)).to.deep.equal(before);
+  });
+
+  // ── Add material: chooser → detail dialog's `creating` mode ────────────────
+
+  /** The two `material-detail-dialog` instances, in document order: the view/edit one bound to
+   *  `_selected`, then (after `new-material-modal`) the `creating` one bound to `_draft`. */
+  function dialogs(el) {
+    return [...el.shadowRoot.querySelectorAll('material-detail-dialog')];
+  }
+  const viewDialog = (el) => dialogs(el)[0];
+  const creatingDialog = (el) => dialogs(el)[1];
+  const newModal = (el) => el.shadowRoot.querySelector('new-material-modal');
+
+  /** Clicks the sidebar footer's "Add material" button, opening the chooser. */
+  async function openNew(el) {
+    el.shadowRoot.querySelector('.sidebar-footer rbx-button').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+  }
+
+  it('the sidebar footer\'s "Add material" button opens the chooser, and the toolbar has none', async () => {
+    const el = await loadedFixture();
+    expect(newModal(el).open).to.be.false;
+    expect(el.shadowRoot.querySelector('.toolbar rbx-button')).to.not.exist;
+
+    await openNew(el);
+
+    expect(newModal(el).open).to.be.true;
+  });
+
+  it('a "start fresh" material-new opens the creating dialog with a blank draft', async () => {
+    const el = await loadedFixture();
+    await openNew(el);
+
+    newModal(el).dispatchEvent(new CustomEvent('material-new', {
+      detail: { source: null },
+      bubbles: true,
+      composed: true,
+    }));
+    await el.updateComplete;
+
+    expect(newModal(el).open).to.be.false;
+    expect(creatingDialog(el).creating).to.be.true;
+    expect(creatingDialog(el).material.id).to.equal('');
+    expect(creatingDialog(el).material.name).to.equal('');
+    expect(creatingDialog(el).material.origin).to.equal('USER');
+    expect(creatingDialog(el).materialTypes).to.deep.equal(MATERIAL_TYPES);
+  });
+
+  it('a "copy" material-new opens the creating dialog with a "(Copy)"-named draft, keeping the source\'s category', async () => {
+    const el = await loadedFixture();
+    await openNew(el);
+    const source = { ...MATERIALS[0] }; // Atomic Grey, category 'Generic'
+
+    newModal(el).dispatchEvent(new CustomEvent('material-new', {
+      detail: { source },
+      bubbles: true,
+      composed: true,
+    }));
+    await el.updateComplete;
+
+    const draft = creatingDialog(el).material;
+    expect(draft.id).to.equal('');
+    expect(draft.name).to.equal('Atomic Grey (Copy)');
+    expect(draft.category).to.equal('Generic');
+    expect(draft.origin).to.equal('USER');
+    expect(draft.original).to.be.undefined;
+  });
+
+  it('material-create adds the row, clears the creating dialog, and selects the new material', async () => {
+    const el = await loadedFixture();
+    await openNew(el);
+    newModal(el).dispatchEvent(new CustomEvent('material-new', {
+      detail: { source: null }, bubbles: true, composed: true,
+    }));
+    await el.updateComplete;
+
+    creatingDialog(el).dispatchEvent(new CustomEvent('material-create', {
+      detail: { materialCode: 'ABS', patch: { name: 'Workshop Black', displayColourHex: '1A1A1A' } },
+      bubbles: true,
+      composed: true,
+    }));
+    await settle(el);
+
+    expect(creatingDialog(el).material).to.equal(null);
+    expect(rowNames(el)).to.include('Workshop Black');
+    expect(viewDialog(el).material.id).to.equal('U_NEW_MATERIAL');
+  });
+
+  it('a rejected material-create surfaces the error on the creating dialog and keeps the draft', async () => {
+    const el = await loadedFixture();
+    await openNew(el);
+    newModal(el).dispatchEvent(new CustomEvent('material-new', {
+      detail: { source: null }, bubbles: true, composed: true,
+    }));
+    await el.updateComplete;
+
+    creatingDialog(el).dispatchEvent(new CustomEvent('material-create', {
+      detail: { materialCode: 'ABS', patch: { name: '' } },
+      bubbles: true,
+      composed: true,
+    }));
+    await settle(el);
+
+    expect(creatingDialog(el).errorMessage).to.equal('Name must not be empty');
+    expect(creatingDialog(el).material).to.not.equal(null);
   });
 
 });

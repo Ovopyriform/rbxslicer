@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 3;
+export const BRIDGE_VERSION = 4;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -56,6 +56,27 @@ export const CMD_SAVE_MATERIAL = 'saveMaterial';
  * @type {string}
  */
 export const CMD_DELETE_MATERIAL = 'deleteMaterial';
+
+/**
+ * Returns every material type the library recognises, as {@link MaterialTypeOption}[] — the
+ * full domain list, not just the types already represented in the effective library, so the
+ * detail dialog's create-mode Material picker can offer a type with no bundled material of its
+ * own. Fetched once alongside {@link CMD_GET_MATERIALS}.
+ *
+ * @type {string}
+ */
+export const CMD_GET_MATERIAL_TYPES = 'getMaterialTypes';
+
+/**
+ * Creates a new user-only material. Payload: { materialCode, patch }, where patch is exactly
+ * {@link CMD_SAVE_MATERIAL}'s {@link MaterialPatch} shape — the create form is literally the
+ * same tabbed edit form a save uses, opened against a blank draft, so the two writes speak the
+ * same shape. The id is minted by Java, never supplied by the caller. Responds with
+ * {@link AddMaterialResponse}.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_MATERIAL = 'addMaterial';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -175,4 +196,20 @@ export const CMD_DELETE_MATERIAL = 'deleteMaterial';
  * @property {string}  [displayColourHex] — bare "RRGGBB", no leading '#'
  * @property {number}  [defaultLengthM]
  * @property {boolean} [filled]
+ */
+
+/**
+ * One selectable material family for the "add material" dialog's type dropdown.
+ *
+ * @typedef {Object} MaterialTypeOption
+ * @property {string} code — the wire code, e.g. "PLA" — sent back as {@link CMD_ADD_MATERIAL}'s materialCode
+ * @property {string} name — friendly name, e.g. "PLA"
+ */
+
+/**
+ * Response to {@link CMD_ADD_MATERIAL}.
+ *
+ * @typedef {Object} AddMaterialResponse
+ * @property {string} id — the newly created material's id
+ * @property {MaterialSummary[]} materials — the full refreshed effective library
  */

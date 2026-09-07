@@ -2,14 +2,37 @@ import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { bridge } from '../bridge/java-bridge.js';
 import '../design-system/rbx-icon.js';
+import '../design-system/rbx-button.js';
 import '../design-system/pill.js';
 import '../design-system/status-dot.js';
 import './material-detail-dialog.js';
+import './new-material-modal.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
+/** @typedef {import('../bridge/bridge-contract.js').MaterialTypeOption} MaterialTypeOption */
 
 const SORTS = ['Name', 'Type', 'Category', 'Definition', 'Colour'];
+
+/**
+ * A brand-new material's starting values, shaped as a `MaterialSummary` the detail dialog binds
+ * to directly (see its `creating` mode). Numeric defaults mirror
+ * `MaterialLibraryManager`'s `NEW_MATERIAL_*` constants, so the form never previews a value Java
+ * wouldn't itself produce. `id: ''` because the real id is minted server-side and never supplied
+ * by the caller — and the dialog hides the ID row while `creating`, so it's neither sent nor
+ * shown. `origin: 'USER'` is what unlocks Name/Brand/Category via `_identityLocked`, and is why
+ * the "User material" subtitle pill already renders correctly with no extra code.
+ */
+const BLANK_DRAFT = {
+  id: '', name: '', brand: '', category: 'User',
+  materialCode: 'PLA', materialName: 'PLA', densityGcm3: 0,
+  diameterMm: 1.75, defaultLengthM: 240, filled: false,
+  firstLayerNozzleTemperatureC: 205, nozzleTemperatureC: 200,
+  firstLayerBedTemperatureC: 60, bedTemperatureC: 55, ambientTemperatureC: 40,
+  filamentMultiplier: 1, feedRateMultiplier: 1,
+  displayColourHex: '888780', costGbpPerKg: 0,
+  origin: 'USER', mutable: true, deletable: true, resettable: false,
+};
 
 /**
  * The Materials mode: the full effective material library fetched once from Java via
@@ -32,6 +55,11 @@ class MaterialsMode extends LitElement {
     _selected: { state: true },
     _saving: { state: true },
     _writeError: { state: true },
+    /** @type {MaterialTypeOption[]} */
+    _materialTypes: { state: true },
+    _newOpen: { state: true },
+    /** @type {MaterialSummary | null} — the pending unsaved draft while creating; see #startNew. */
+    _draft: { state: true },
   };
 
   static styles = css`
@@ -50,7 +78,22 @@ class MaterialsMode extends LitElement {
       display: flex;
       flex-direction: column;
       min-height: 0;
+      overflow: hidden;
+    }
+
+    .sidebar-scroll {
+      flex: 1;
+      min-height: 0;
       overflow-y: auto;
+    }
+
+    .sidebar-footer {
+      flex-shrink: 0;
+      padding: var(--sp-4);
+      border-top: var(--hairline) solid var(--border);
+    }
+    .sidebar-footer rbx-button {
+      width: 100%;
     }
 
     .search {
@@ -283,11 +326,30 @@ class MaterialsMode extends LitElement {
     this._selected = null;
     this._saving = false;
     this._writeError = '';
+    this._materialTypes = /** @type {MaterialTypeOption[]} */ ([]);
+    this._newOpen = false;
+    this._draft = null;
   }
 
   connectedCallback() {
     super.connectedCallback();
     this._load();
+    this._loadMaterialTypes();
+  }
+
+  /**
+   * Fetched once alongside the material list, for the detail dialog's create-mode Material
+   * picker. Kept separate from `_load()`'s own status machine — the main table has nothing to do
+   * with this list, so a failure here shouldn't put the whole screen into an error state, only
+   * leave the picker unable to offer an alternative to the draft's default type.
+   */
+  async _loadMaterialTypes() {
+    try {
+      this._materialTypes = await bridge.getMaterialTypes();
+    } catch (err) {
+      console.error('getMaterialTypes failed:', err);
+      this._materialTypes = [];
+    }
   }
 
   async _load() {
@@ -392,30 +454,38 @@ class MaterialsMode extends LitElement {
   // ── Writes (the dialog makes no bridge calls itself — Rule B-5/L-7) ──────
 
   /**
-   * Runs one material write (`fn`), replacing `_materials` with the refreshed library the
-   * bridge returns and re-pointing `_selected` at the row matching `id` (or `null` if it's
-   * gone). One `find(...) ?? null` correctly covers all three outcomes: a **save** leaves the
-   * id present with new values (and, for a promoted Base material, a brand-new `original` and
-   * "was X" chips); a **reset** leaves the id present, demoted back to Base; a **delete**
-   * removes the id entirely, closing the dialog. Because the refreshed array is a *new* array
-   * of *new* objects, the dialog's own `willUpdate` (`changed.has('material')`) fires and exits
-   * edit mode on success with no extra plumbing needed here.
+   * Runs one material write (`fn`, which must resolve to `{materials, id}`), replacing
+   * `_materials` with the refreshed library and re-pointing `_selected` at the row matching `id`
+   * (or `null` if it's gone). One `find(...) ?? null` correctly covers four outcomes: a **save**
+   * leaves the id present with new values (and, for a promoted Base material, a brand-new
+   * `original` and "was X" chips); a **reset** leaves the id present, demoted back to Base; a
+   * **delete** removes the id entirely, closing the dialog; a **create** lands a brand-new id on
+   * a row that didn't exist a moment ago. Because the refreshed array is a *new* array of *new*
+   * objects, the (view/edit) dialog's own `willUpdate` (`changed.has('material')`) fires and
+   * exits edit mode on success with no extra plumbing needed here.
    *
    * On failure the draft is *not* discarded — `_writeError` is shown inline in the dialog,
-   * which stays open and, if it was mid-edit, stays in edit mode (Rule P-1: the UI's copy is
-   * not authoritative, so a failed write must not silently pretend to have succeeded). This
+   * which stays open and, if it was mid-edit (or mid-create), stays in edit mode (Rule P-1: the
+   * UI's copy is not authoritative, so a failed write must not silently pretend to have
+   * succeeded) — a failed create keeps the whole filled-in form rather than discarding it. This
    * also means the `_load()` dev-mode fallback deliberately does not extend to writes: a write
    * "succeeding" with no live Java backend would be a lie discovered only on restart.
+   *
+   * @returns {Promise<boolean>} whether the write succeeded, so a caller (e.g. a create) can
+   *   decide whether to also close its own dialog.
    */
-  async #write(fn, id) {
+  async #write(fn) {
     this._saving = true;
     this._writeError = '';
     try {
-      this._materials = await fn();
-      this._selected = this._materials.find((m) => m.id === id) ?? null;
+      const { materials, id } = await fn();
+      this._materials = materials;
+      this._selected = materials.find((m) => m.id === id) ?? null;
+      return true;
     } catch (err) {
       console.error('material write failed:', err);
       this._writeError = err.message;
+      return false;
     } finally {
       this._saving = false;
     }
@@ -423,12 +493,65 @@ class MaterialsMode extends LitElement {
 
   #onMaterialSave(e) {
     const { id, patch } = e.detail;
-    this.#write(() => bridge.saveMaterial(id, patch), id);
+    this.#write(async () => ({ materials: await bridge.saveMaterial(id, patch), id }));
   }
 
   #onMaterialDelete(e) {
     const { id } = e.detail;
-    this.#write(() => bridge.deleteMaterial(id), id);
+    this.#write(async () => ({ materials: await bridge.deleteMaterial(id), id }));
+  }
+
+  // ── Add material: a two-step flow — the chooser (new-material-modal), then the same detail
+  // dialog opened against a local, unsaved draft in its `creating` mode ──────────────────────
+
+  #openNew() {
+    this._writeError = '';
+    this._newOpen = true;
+  }
+
+  #cancelNew() {
+    this._newOpen = false;
+  }
+
+  #closeNew() {
+    this._draft = null;
+    this._writeError = '';
+  }
+
+  /** Builds step 2's local draft — purely client-side, nothing reaches Java until "Create
+   *  material" is clicked. `source` is `null` for "start fresh", otherwise the MaterialSummary
+   *  picked in the chooser. */
+  #startNew(source) {
+    this._writeError = '';
+    this._newOpen = false;
+    if (!source) {
+      const codes = this._materialTypes.map((t) => t.code);
+      const fallback = codes.includes(BLANK_DRAFT.materialCode) || !codes.length
+        ? {}
+        : { materialCode: this._materialTypes[0].code, materialName: this._materialTypes[0].name };
+      this._draft = { ...BLANK_DRAFT, ...fallback };
+      return;
+    }
+    // `original` is dropped: it's the bundled default the *source* shadows, and carrying it onto
+    // a brand-new material would paint "was X" chips on something that overrides nothing.
+    // `category` is kept from the source (unlike origin, which always becomes 'USER' below) —
+    // category and the User/Base definition are separate axes here, not one field as in the
+    // design's own data model.
+    const { original, ...fields } = source;
+    this._draft = {
+      ...fields,
+      id: '',
+      name: `${source.name} (Copy)`, // matches MaterialLibraryManager#copyMaterial's own suffix
+      origin: 'USER', mutable: true, deletable: true, resettable: false,
+    };
+  }
+
+  /** bridge.addMaterial already resolves to {id, materials} — exactly #write's contract — so a
+   *  create differs from a save only in that the id arrives with the response instead of being
+   *  known up front, and in closing the draft dialog on success. */
+  async #onMaterialCreate(e) {
+    const { materialCode, patch } = e.detail;
+    if (await this.#write(() => bridge.addMaterial(materialCode, patch))) this._draft = null;
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -442,27 +565,35 @@ class MaterialsMode extends LitElement {
     const rows = this._sortRows(this._filterRows(searched));
     return html`
       <div class="sidebar">
-        <div class="search">
-          <rbx-icon name="search" size="12"></rbx-icon>
-          <input
-            type="text"
-            placeholder="Search materials…"
-            .value=${this._query}
-            @input=${this.#onSearchInput}
-          />
+        <div class="sidebar-scroll">
+          <div class="search">
+            <rbx-icon name="search" size="12"></rbx-icon>
+            <input
+              type="text"
+              placeholder="Search materials…"
+              .value=${this._query}
+              @input=${this.#onSearchInput}
+            />
+          </div>
+          <div class="block">
+            ${this._renderItem('all', null, 'All materials', searched.length)}
+          </div>
+          <div class="block">
+            <div class="block-title">By type</div>
+            ${this._facetCounts(searched, (m) => m.materialName).map(([type, count]) =>
+              this._renderItem(`type:${type}`, null, type, count))}
+          </div>
+          <div class="block">
+            <div class="block-title">By definition</div>
+            ${this._facetCounts(searched, (m) => DEFINITION_LABEL[m.origin]).map(([label, count]) =>
+              this._renderItem(`def:${label}`, this._definitionDot(label), label, count))}
+          </div>
         </div>
-        <div class="block">
-          ${this._renderItem('all', null, 'All materials', searched.length)}
-        </div>
-        <div class="block">
-          <div class="block-title">By type</div>
-          ${this._facetCounts(searched, (m) => m.materialName).map(([type, count]) =>
-            this._renderItem(`type:${type}`, null, type, count))}
-        </div>
-        <div class="block">
-          <div class="block-title">By definition</div>
-          ${this._facetCounts(searched, (m) => DEFINITION_LABEL[m.origin]).map(([label, count]) =>
-            this._renderItem(`def:${label}`, this._definitionDot(label), label, count))}
+        <div class="sidebar-footer">
+          <rbx-button variant="outlined" @click=${this.#openNew}>
+            <rbx-icon name="plus" size="12"></rbx-icon>
+            Add material
+          </rbx-button>
         </div>
       </div>
       <div class="main">
@@ -502,6 +633,21 @@ class MaterialsMode extends LitElement {
         @close=${this.#closeDetail}
         @material-save=${this.#onMaterialSave}
         @material-delete=${this.#onMaterialDelete}
+      ></material-detail-dialog>
+      <new-material-modal
+        ?open=${this._newOpen}
+        .materials=${this._materials}
+        @close=${this.#cancelNew}
+        @material-new=${(e) => this.#startNew(e.detail.source)}
+      ></new-material-modal>
+      <material-detail-dialog
+        creating
+        .material=${this._draft}
+        .materialTypes=${this._materialTypes}
+        ?saving=${this._saving}
+        .errorMessage=${this._writeError}
+        @close=${this.#closeNew}
+        @material-create=${this.#onMaterialCreate}
       ></material-detail-dialog>
     `;
   }

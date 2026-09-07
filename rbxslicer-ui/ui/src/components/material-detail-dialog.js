@@ -108,6 +108,17 @@ const CONFIRMS = {
  * `shadowRootOptions.delegatesFocus` on the child form controls, but a full focus *trap* across
  * the nested shadow roots is deferred to a shared reactive controller future modals can reuse
  * — this is a scoped partial, not an oversight.
+ *
+ * `creating` (ported from the design's `MaterialDetailModal startEditing` prop) makes this same
+ * component serve a third role: creating a brand-new material. `materials-mode` hands it a local,
+ * unsaved draft (never a real `MaterialSummary` from the library) and the dialog opens straight
+ * into edit mode against it — view mode never happens for a draft. The Material row is the only
+ * field whose editability differs from the normal edit-an-existing-material path: a real
+ * material's type is a fixed reel-EEPROM wire code (see `MaterialJson`'s class Javadoc), but a
+ * brand-new one has to pick one, so only `creating` unlocks it. Every other row (name, brand,
+ * category, diameter, colour, length, filled, temps, flow) uses the exact same editable rendering
+ * either way. Closing while creating never opens the discard-confirm — nothing was ever
+ * persisted, so there's no "unsaved changes" to protect.
  */
 class MaterialDetailDialog extends LitElement {
   static properties = {
@@ -117,6 +128,12 @@ class MaterialDetailDialog extends LitElement {
     saving: { type: Boolean },
     /** Set by materials-mode when a write is rejected; the draft is preserved regardless. */
     errorMessage: { type: String },
+    /** Opens straight into edit mode against an unsaved local draft; see the class Javadoc. */
+    creating: { type: Boolean },
+    /** @type {import('../bridge/bridge-contract.js').MaterialTypeOption[]} — consulted only
+     *  while `creating`; a real material's type is locked, so this never affects the normal
+     *  edit path. */
+    materialTypes: { type: Array },
     _tab: { state: true },
     _editing: { state: true },
     /** @type {MaterialSummary | null} */
@@ -290,6 +307,17 @@ class MaterialDetailDialog extends LitElement {
       margin-left: 10px;
     }
 
+    select.type-select {
+      font-size: var(--fs-12);
+      padding: 8px 10px;
+      border: var(--hairline) solid var(--border-2);
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      font-family: inherit;
+    }
+
     .colour-dot {
       width: 12px;
       height: 12px;
@@ -351,6 +379,8 @@ class MaterialDetailDialog extends LitElement {
     this.material = null;
     this.saving = false;
     this.errorMessage = '';
+    this.creating = false;
+    this.materialTypes = [];
     this._tab = 'physical';
     this._editing = false;
     this._draft = null;
@@ -377,9 +407,17 @@ class MaterialDetailDialog extends LitElement {
   willUpdate(changed) {
     if (changed.has('material') && this.material) {
       this._tab = 'physical';
-      this._editing = false;
-      this._draft = null;
       this._confirm = null;
+      if (this.creating) {
+        // A draft is unsaved by definition — there is no view mode to fall back to. Open
+        // straight into edit against a copy, keeping `material` the pristine baseline `_dirty`/
+        // `_overridden` compare against (unused while creating, but kept consistent regardless).
+        this._draft = { ...this.material };
+        this._editing = true;
+      } else {
+        this._editing = false;
+        this._draft = null;
+      }
     }
   }
 
@@ -433,6 +471,13 @@ class MaterialDetailDialog extends LitElement {
     return EDITABLE_KEYS.some((key) => this._draft[key] !== this.material[key]);
   }
 
+  /** Create mode's Save-gate. `_dirty` can't serve here — a draft starts equal to its own
+   *  baseline (so an unedited "start fresh" or "copy" draft would never be dirty), and a copied
+   *  draft is legitimately creatable with zero further edits. */
+  get _createValid() {
+    return String(this._view.name ?? '').trim() !== '' && !!this._view.materialCode;
+  }
+
   /**
    * Name/brand/category identify *which* material this is — overriding a `DEFAULT` material or
    * editing an already-`OVERRIDDEN` one must not let a user rename it into a different material;
@@ -456,7 +501,8 @@ class MaterialDetailDialog extends LitElement {
       this._confirm = null;
       return;
     }
-    if (this._editing && this._dirty) {
+    // Nothing was ever persisted while creating, so there's no "unsaved changes" to protect.
+    if (!this.creating && this._editing && this._dirty) {
       this._confirm = 'discard';
       return;
     }
@@ -508,15 +554,40 @@ class MaterialDetailDialog extends LitElement {
     }
   }
 
-  #onSaveClick() {
+  /** The 13 editable fields off the draft — identical for a save and a create, which is exactly
+   *  why CMD_ADD_MATERIAL takes the same patch shape as CMD_SAVE_MATERIAL. */
+  #buildPatch() {
     /** @type {MaterialPatch} */
     const patch = {};
     for (const key of EDITABLE_KEYS) patch[key] = this._draft[key];
+    return patch;
+  }
+
+  #onSaveClick() {
     this.dispatchEvent(new CustomEvent('material-save', {
-      detail: { id: this.material.id, patch },
+      detail: { id: this.material.id, patch: this.#buildPatch() },
       bubbles: true,
       composed: true,
     }));
+  }
+
+  /** materialCode/materialName deliberately stay out of COERCE/EDITABLE_KEYS — they never belong
+   *  in a patch (see MaterialJson's class Javadoc). The code travels as CMD_ADD_MATERIAL's own
+   *  top-level field instead of inside the patch. */
+  #onCreateClick() {
+    this.dispatchEvent(new CustomEvent('material-create', {
+      detail: { materialCode: this._draft.materialCode, patch: this.#buildPatch() },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  /** Keeps materialCode and its display half (materialName) in lockstep, so the Material row
+   *  never disagrees with itself mid-edit. */
+  #onMaterialTypeChange(e) {
+    const code = e.target.value;
+    const option = this.materialTypes.find((t) => t.code === code);
+    this._draft = { ...this._draft, materialCode: code, materialName: option?.name ?? code };
   }
 
   #emitDelete(mode) {
@@ -530,18 +601,22 @@ class MaterialDetailDialog extends LitElement {
   render() {
     if (!this.material) return html``;
     const m = this.material;
-    const color = `#${m.displayColourHex}`;
+    // While creating, the header identity reads through the draft so the title and swatch track
+    // what's being typed/picked; for a real material it keeps reading `material`, unchanged.
+    const head = this.creating ? this._view : m;
+    const color = `#${head.displayColourHex}`;
+    const title = this.creating ? (String(head.name ?? '').trim() || 'New material') : head.name;
     const definitionLabel = DEFINITION_LABEL[m.origin];
     const tone = DEFINITION_TONE[m.origin] || 'neutral';
 
     return html`
       <div class="scrim" @click=${this.#onScrimClick}>
-        <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label=${m.name}>
+        <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label=${title}>
           <div class="header">
             <div>
               <h2 class="title">
                 <span class="swatch" style="background:${color}"></span>
-                ${m.name}
+                ${title}
               </h2>
               <div class="subtitle">
                 ${m.origin !== 'DEFAULT' ? html`<rbx-pill tone=${tone}>${definitionLabel} material</rbx-pill>` : ''}
@@ -553,7 +628,10 @@ class MaterialDetailDialog extends LitElement {
             <div class="section-title">Definition</div>
             <div class="columns">
               <div>
-                ${this._row('ID', html`<span class="mono">${m.id}</span>`)}
+                <!-- No real id exists yet while creating (the real one is minted server-side on
+                     save, and would never match a fabricated client-side placeholder) — see the
+                     class Javadoc. -->
+                ${this.creating ? '' : this._row('ID', html`<span class="mono">${m.id}</span>`)}
                 ${this._field('Name', 'name', { width: 220, locked: this._identityLocked })}
               </div>
               <div>
@@ -569,7 +647,7 @@ class MaterialDetailDialog extends LitElement {
             ${this._tab === 'physical' ? html`
               <div class="columns">
                 <div>
-                  ${this._row('Material', m.materialName)}
+                  ${this.creating ? this._materialTypeRow() : this._row('Material', m.materialName)}
                   ${this._field('Diameter', 'diameterMm', { suffix: ' mm', width: NUMERIC_WIDTH, numeric: true })}
                   ${this._colourRow()}
                 </div>
@@ -602,6 +680,23 @@ class MaterialDetailDialog extends LitElement {
   }
 
   _renderFooter(m) {
+    if (this.creating) {
+      return html`
+        <div class="footer">
+          <div class="footer-left">
+            ${this.errorMessage ? html`<div class="write-error" role="alert">${this.errorMessage}</div>` : ''}
+            <rbx-button variant="outlined" @click=${this.#close}>Cancel</rbx-button>
+          </div>
+          <div class="footer-right">
+            <rbx-button
+              variant="primary"
+              ?disabled=${!this._createValid || this.saving}
+              @click=${this.#onCreateClick}
+            >${this.saving ? 'Creating…' : 'Create material'}</rbx-button>
+          </div>
+        </div>
+      `;
+    }
     return html`
       <div class="footer">
         <div class="footer-left">
@@ -720,6 +815,28 @@ class MaterialDetailDialog extends LitElement {
       html`${content}${flagged ? html`<span class="chip">was ${fmt(original[key])}</span>` : ''}`,
       flagged,
     );
+  }
+
+  /** The one field whose editability differs between creating and editing a real material: a
+   *  real material's type is fixed (a reel-EEPROM wire code, never user-editable post-creation —
+   *  see MaterialJson's class Javadoc), but a brand-new one has to pick one. Styled as the
+   *  design's `native` Select variant via a plain `<select>` — see new-material-modal.js's class
+   *  Javadoc for why that isn't a ported select.js. */
+  _materialTypeRow() {
+    const types = [...this.materialTypes].sort((a, b) => a.name.localeCompare(b.name));
+    const code = this._view.materialCode;
+    return this._row('Material', html`
+      <select
+        class="type-select"
+        style="margin-left:-10px"
+        ?disabled=${types.length === 0}
+        @change=${this.#onMaterialTypeChange}
+      >
+        ${types.length
+          ? types.map((t) => html`<option value=${t.code} ?selected=${t.code === code}>${t.name}</option>`)
+          : html`<option>Loading…</option>`}
+      </select>
+    `);
   }
 
   _colourRow() {

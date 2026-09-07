@@ -40,6 +40,11 @@ class RbxButton extends LitElement {
       border: none;
       background: none;
       font-size: var(--fs-12);
+      /* Lets a consumer stretch the button by sizing the host (e.g. the Materials sidebar's
+         full-width "Add material"); a no-op at the host's normal intrinsic width. flex-grow, not
+         flex, so this doesn't also set flex-basis: 0% and change the host's own intrinsic width
+         elsewhere. */
+      flex-grow: 1;
     }
 
     :host([disabled]) button {

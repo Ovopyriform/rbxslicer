@@ -20,6 +20,8 @@ import {
   CMD_GET_MATERIALS,
   CMD_SAVE_MATERIAL,
   CMD_DELETE_MATERIAL,
+  CMD_GET_MATERIAL_TYPES,
+  CMD_ADD_MATERIAL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -118,4 +120,23 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>} the refreshed library
    */
   deleteMaterial: (id) => call(CMD_DELETE_MATERIAL, { id }),
+
+  /**
+   * Requests every material type the library recognises, for the detail dialog's create-mode
+   * Material picker.
+   *
+   * @returns {Promise<import('./bridge-contract.js').MaterialTypeOption[]>}
+   */
+  getMaterialTypes: () => call(CMD_GET_MATERIAL_TYPES),
+
+  /**
+   * Creates a new user-only material from a blank Java-side draft of the given type plus the
+   * same 13-field patch a {@link saveMaterial} sends — the create form is literally the edit
+   * form, so the two writes speak the same shape.
+   *
+   * @param {string} materialCode
+   * @param {import('./bridge-contract.js').MaterialPatch} patch
+   * @returns {Promise<import('./bridge-contract.js').AddMaterialResponse>}
+   */
+  addMaterial: (materialCode, patch) => call(CMD_ADD_MATERIAL, { materialCode, patch }),
 };
