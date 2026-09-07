@@ -392,8 +392,9 @@ public class PrinterManager
 	 * JavaFX Application Thread.
 	 *
 	 * <ul>
-	 *   <li>USB — rebuilt with a real, not-yet-opened connection; the USB monitor's first
-	 *       {@link #onUsbDiscovery} tick reconnects it if the printer is still plugged in.</li>
+	 *   <li>USB — rebuilt with a real, not-yet-opened connection; the USB monitor's initial
+	 *       {@link #onUsbDiscovery} scan (run on {@code start()}) reconnects it if the printer is
+	 *       still plugged in.</li>
 	 *   <li>VIRTUAL — reconnected immediately via {@link #connectVirtual(VirtualPrinterConfig)} —
 	 *       no real hardware is involved, so there is nothing to wait for. Skipped if a head/reel
 	 *       material id no longer resolves against the current library, or if no
@@ -615,7 +616,7 @@ public class PrinterManager
 	 * Disconnect a tracked printer. The entry is retained in the collection with status
 	 * {@link ConnectionStatus#DISCONNECTED}.
 	 *
-	 * <p>USB printers will auto-reconnect on the next USB monitor tick if still plugged in.
+	 * <p>USB printers will auto-reconnect on the next USB discovery scan if still plugged in.
 	 * Network printers remain disconnected until the user calls
 	 * {@link #connectNetwork(DiscoveredPrinter, RegisteredServer)} again.
 	 *
@@ -799,7 +800,7 @@ public class PrinterManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Called on the JavaFX Application Thread each time the USB monitor completes a scan tick.
+	 * Called on the JavaFX Application Thread each time the USB monitor completes a discovery scan.
 	 *
 	 * <p>Reconciles the list of currently-present USB printers against the tracked set:
 	 * <ul>

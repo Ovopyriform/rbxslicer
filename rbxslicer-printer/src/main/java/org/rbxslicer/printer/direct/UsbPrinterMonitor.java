@@ -17,16 +17,22 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Continuously monitors for USB-attached Robox printers on a background {@link ScheduledExecutorService}.
+ * Monitors for USB-attached Robox printers, triggered by USB hotplug events rather than a timer.
  *
  * <p>Intended to run for the lifetime of the application — start it once at launch, cancel on
- * exit. No discovery UI is required: any printer plugged in while the app is running will appear
- * in the next scheduled tick.
+ * exit. No discovery UI is required: any printer plugged in while the app is running is found
+ * shortly after the OS reports the attach.
  *
- * <p>Each tick performs a cheap VID/PID enumeration via JSerialComm. The serial handshake
- * (firmware query + printer ID read) runs <em>only</em> for newly-appeared ports; printers that
- * stay plugged in between ticks are returned from an in-memory cache with zero serial I/O.
- * Printers that disappear are evicted from the cache automatically.
+ * <p>A USB attach/detach notification (see {@link UsbDeviceEventSource}) carries no serial port
+ * path, so it is used only as a trigger: each notification re-runs a cheap VID/PID port
+ * enumeration via JSerialComm. The serial handshake (firmware query + printer ID read) runs
+ * <em>only</em> for newly-appeared ports; printers that stay plugged in between scans are
+ * returned from an in-memory cache with zero serial I/O. Printers that disappear are evicted from
+ * the cache automatically.
+ *
+ * <p>Because the OS may not have created the port's device node by the moment the attach event
+ * fires, one notification schedules a short burst of scans rather than a single immediate one —
+ * see {@link #SETTLE_DELAYS_MS}.
  *
  * <p>Typical usage:
  * <pre>{@code
@@ -47,17 +53,26 @@ public class UsbPrinterMonitor
 	/** Robox USB Product ID. */
 	public static final int ROBOX_PID = 0x081B;
 
-	private static final int PERIOD_SECONDS = 2;
+	/**
+	 * Delays (from the triggering event) at which a scan re-runs after one USB attach/detach
+	 * notification. A single immediate scan is unreliable — on attach, the OS has not always
+	 * created the port's device node by the time the event fires — so a short settle/retry burst
+	 * is used instead. Extra scans are cheap: a port already in {@link #cache} costs no serial I/O,
+	 * and {@code PrinterManager.onUsbDiscovery} is idempotent against repeated identical snapshots.
+	 */
+	private static final long[] SETTLE_DELAYS_MS = {250, 750, 1500};
 
 	/**
 	 * Cache: port path → confirmed {@link DiscoveredPrinter}.
 	 * Written by {@link UsbPrinterScanTask} on successful handshake;
 	 * evicted when the port disappears from enumeration.
-	 * {@link ConcurrentHashMap} because the task runs on a background thread.
+	 * {@link ConcurrentHashMap} because scans run on a background thread.
 	 */
 	final Map<String, DiscoveredPrinter> cache = new ConcurrentHashMap<>();
 
 	private final ObjectMapper objectMapper;
+
+	private final UsbDeviceEventSource eventSource;
 
 	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
 	{
@@ -67,6 +82,9 @@ public class UsbPrinterMonitor
 	});
 
 	private final AtomicBoolean running = new AtomicBoolean();
+
+	/** Guards against one attach/detach notification fanning out into an overlapping second burst. */
+	private final AtomicBoolean burstInFlight = new AtomicBoolean();
 
 	private volatile Consumer<List<DiscoveredPrinter>> onResult = printers -> {};
 
@@ -82,47 +100,102 @@ public class UsbPrinterMonitor
 	 */
 	public UsbPrinterMonitor(ObjectMapper objectMapper)
 	{
+		this(objectMapper, new JavaDoesUsbEventSource());
+	}
+
+	/** Test seam — takes a fake {@link UsbDeviceEventSource} instead of the real JavaDoesUSB-backed one. */
+	UsbPrinterMonitor(ObjectMapper objectMapper, UsbDeviceEventSource eventSource)
+	{
 		this.objectMapper = objectMapper;
+		this.eventSource = eventSource;
 	}
 
 	/**
-	 * Sets the callback invoked with the result of each successful scan tick.
+	 * Sets the callback invoked with the result of each scan.
 	 *
-	 * @param onResult receives the current list of discovered printers after each tick
+	 * @param onResult receives the current list of discovered printers after each scan
 	 */
 	public void setOnResult(Consumer<List<DiscoveredPrinter>> onResult)
 	{
 		this.onResult = onResult != null ? onResult : (printers -> {});
 	}
 
-	/** Starts periodic scanning. No-op if already started. */
+	/**
+	 * Starts USB hotplug monitoring. No-op if already started.
+	 *
+	 * <p>Runs one immediate scan before registering for hotplug events, so a printer already
+	 * plugged in at launch is found even though no attach event will ever fire for it. If the
+	 * hotplug event source fails to start (native access denied, unsupported platform), that
+	 * failure is logged and monitoring stops there — no polling fallback — but the initial scan
+	 * above has already run, and {@link #rescan()} remains available.
+	 */
 	public void start()
 	{
 		if (!running.compareAndSet(false, true))
 			return;
-		scheduler.scheduleWithFixedDelay(this::tick, 0, PERIOD_SECONDS, TimeUnit.SECONDS);
+
+		scheduler.submit(this::scan);
+
+		try
+		{
+			eventSource.start(this::scheduleScanBurst);
+		}
+		catch (Throwable t)
+		{
+			LOGGER.error("Could not start USB hotplug detection — printers plugged in from now on "
+					+ "will not be detected automatically; call rescan() to check manually", t);
+		}
 	}
 
-	/** Stops periodic scanning and shuts down the background scheduler. */
+	/** Schedules an immediate scan. The manual entry point for a debug/UI refresh action. */
+	public void rescan()
+	{
+		if (running.get())
+			scheduler.submit(this::scan);
+	}
+
+	/** Stops USB hotplug monitoring and shuts down the background scheduler. */
 	public void cancel()
 	{
+		eventSource.stop();
 		running.set(false);
 		scheduler.shutdownNow();
 	}
 
-	private void tick()
+	/**
+	 * Schedules the settle/retry burst of scans following one attach/detach notification. If a
+	 * burst is already in flight, this notification piggybacks on it rather than starting a
+	 * second overlapping one.
+	 */
+	private void scheduleScanBurst()
+	{
+		if (!running.get())
+			return;
+		if (!burstInFlight.compareAndSet(false, true))
+			return;
+
+		for (long delayMs : SETTLE_DELAYS_MS)
+			scheduler.schedule(this::scan, delayMs, TimeUnit.MILLISECONDS);
+
+		// Clear the in-flight flag once the burst's last scan has run, so a later notification
+		// starts a fresh burst instead of being silently dropped.
+		scheduler.schedule(() -> burstInFlight.set(false),
+				SETTLE_DELAYS_MS[SETTLE_DELAYS_MS.length - 1], TimeUnit.MILLISECONDS);
+	}
+
+	private void scan()
 	{
 		try
 		{
-			LOGGER.debug("USB scan tick — cache has {} port(s)", cache.size());
+			LOGGER.debug("USB scan — cache has {} port(s)", cache.size());
 			List<DiscoveredPrinter> result = new UsbPrinterScanTask(cache).call(() -> !running.get());
 			onResult.accept(result);
 		}
 		catch (Throwable t)
 		{
-			// A scheduleWithFixedDelay task that escapes an exception is silently cancelled
-			// forever — catch and log rather than letting one bad tick kill discovery.
-			LOGGER.error("USB scan tick failed", t);
+			// A scan (or the onResult callback it drives) that throws must not take down later
+			// scheduled scans, nor leave burstInFlight stuck true forever — catch and log.
+			LOGGER.error("USB scan failed", t);
 		}
 	}
 

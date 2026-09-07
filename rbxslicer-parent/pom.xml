@@ -38,6 +38,7 @@
 		<assertj.version>3.27.7</assertj.version>
 		<commons-lang3.version>3.20.0</commons-lang3.version>
 		<jserialcomm.version>2.10.4</jserialcomm.version>
+		<java-does-usb.version>1.3.0</java-does-usb.version>
 		<protobuf.version>4.35.0</protobuf.version>
 		<maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
 		<maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
@@ -141,6 +142,16 @@
 				<groupId>com.fazecast</groupId>
 				<artifactId>jSerialComm</artifactId>
 				<version>${jserialcomm.version}</version>
+			</dependency>
+
+			<!-- USB hotplug attach/detach notifications (rbxslicer-printer's USB monitor uses this
+			     purely as a trigger to re-run jSerialComm enumeration — it exposes no serial port
+			     path itself). FFM-based; needs the enable-native-access JVM flag naming
+			     net.codecrete.usb. -->
+			<dependency>
+				<groupId>net.codecrete.usb</groupId>
+				<artifactId>java-does-usb</artifactId>
+				<version>${java-does-usb.version}</version>
 			</dependency>
 
 			<!-- rbxslicer-curaengine's Arcus protocol client (protobuf-over-socket comms with

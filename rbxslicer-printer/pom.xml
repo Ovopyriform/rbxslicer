@@ -42,6 +42,12 @@
 			<artifactId>jSerialComm</artifactId>
 		</dependency>
 
+		<!-- USB hotplug attach/detach events — triggers a jSerialComm rescan instead of polling -->
+		<dependency>
+			<groupId>net.codecrete.usb</groupId>
+			<artifactId>java-does-usb</artifactId>
+		</dependency>
+
 		<!-- JSON serialization — DiscoveredPrinter → JSON for CEF bridge -->
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
@@ -116,12 +122,13 @@
 				</executions>
 			</plugin>
 
-			<!-- Module-specific: jSerialComm needs native access enabled for its JNI loadLibrary -->
+			<!-- Module-specific: jSerialComm needs native access enabled for its JNI loadLibrary,
+			     and java-does-usb (FFM-based) needs it for USB hotplug notifications -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
-					<argLine>--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm
+					<argLine>--enable-native-access=org.rbxslicer.printer,com.fazecast.jSerialComm,net.codecrete.usb
 						--add-reads org.rbxslicer.printer=org.mockito
 						--add-opens org.rbxslicer.printer/org.rbxslicer.printer.direct=org.mockito
 						--add-opens org.rbxslicer.printer/org.rbxslicer.printer.network=org.mockito
@@ -143,6 +150,9 @@
 				<configuration>
 					<executable>java</executable>
 					<arguments>
+						<!-- runs unnamed (classpath, not module-path), so the module-named
+						     enable-native-access list from surefire above doesn't apply here -->
+						<argument>--enable-native-access=ALL-UNNAMED</argument>
 						<argument>-cp</argument>
 						<classpath/>
 						<argument>org.rbxslicer.printer.debug.PrinterManagerTestApp</argument>
