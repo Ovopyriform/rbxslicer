@@ -317,4 +317,85 @@ class ModelLibraryTest
 
 		assertThat(library.getDisplayName()).isEqualTo("My Cool Library");
 	}
+
+	// --- library-level name/description metadata ---
+
+	@Test
+	void updateLibraryMetadataOverridesDisplayNameAndSetsDescription(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		library.updateLibraryMetadata("Workshop Parts", "Parts for the workshop project");
+
+		assertThat(library.getDisplayName()).isEqualTo("Workshop Parts");
+		assertThat(library.getDescription()).isEqualTo("Parts for the workshop project");
+
+		ModelLibrary reopened = ModelLibrary.openUser(libraryFile);
+		assertThat(reopened.getDisplayName()).isEqualTo("Workshop Parts");
+		assertThat(reopened.getDescription()).isEqualTo("Parts for the workshop project");
+	}
+
+	@Test
+	void bundledLibraryMetadataMutatorThrows()
+	{
+		ModelLibrary bundled = ModelLibrary.openBundled();
+
+		assertThatThrownBy(() -> bundled.updateLibraryMetadata("x", "x"))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void readOnlyUserLibraryRejectsLibraryMetadataEdit(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
+
+		assertThatThrownBy(() -> library.updateLibraryMetadata("x", "x"))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	// --- library identity (libraryId, not path) ---
+
+	@Test
+	void openUserOnAnArchiveWithNoLibraryIdBackfillsOne(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		// simulate a version-1 archive predating the libraryId field
+		RbxmlibArchive.setLibraryId(libraryFile, null);
+
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThat(library.getId()).isNotBlank();
+		assertThat(library.getId()).isNotEqualTo(libraryFile.toAbsolutePath().normalize().toString());
+		assertThat(RbxmlibArchive.readManifest(libraryFile).getLibraryId()).isEqualTo(library.getId());
+	}
+
+	@Test
+	void idSurvivesTheArchiveBeingMoved(@TempDir Path tempDir) throws Exception
+	{
+		Path original = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(original);
+		String id = ModelLibrary.openUser(original).getId();
+
+		Path moved = tempDir.resolve("moved.rbxmlib");
+		Files.move(original, moved);
+
+		assertThat(ModelLibrary.openUser(moved).getId()).isEqualTo(id);
+	}
+
+	@Test
+	void forTestingOnAReadOnlyArchiveWithNoLibraryIdFallsBackToPathId(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		RbxmlibArchive.setLibraryId(libraryFile, null);
+
+		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
+
+		assertThat(library.getId()).isEqualTo(libraryFile.toAbsolutePath().normalize().toString());
+	}
 }

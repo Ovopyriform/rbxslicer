@@ -12,7 +12,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Stream;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -33,10 +37,12 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  */
 public final class RbxmlibArchive
 {
+	private static final Logger LOGGER = LogManager.getLogger();
+
 	private static final String MANIFEST_ENTRY = "manifest.json";
 	private static final String MODELS_DIR = "models/";
 	private static final String THUMBNAIL_FILENAME = "thumbnail.png";
-	private static final int FORMAT_VERSION = 1;
+	private static final int FORMAT_VERSION = 2;
 
 	private static final ObjectMapper MAPPER = new ObjectMapper()
 			.enable(SerializationFeature.INDENT_OUTPUT);
@@ -49,7 +55,7 @@ public final class RbxmlibArchive
 	public static RbxmlibManifest readManifest(Path archivePath) throws IOException
 	{
 		if (!Files.exists(archivePath))
-			return new RbxmlibManifest(FORMAT_VERSION, List.of());
+			return emptyManifest();
 
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
 		{
@@ -58,14 +64,26 @@ public final class RbxmlibArchive
 	}
 
 	/**
-	 * Create a new, empty archive at {@code archivePath} (and its parent directory, if absent) with
-	 * an empty manifest. Unlike {@link #addModel}, which also creates the archive lazily on first
-	 * use, this lets a caller (e.g. {@link ModelLibraryManager#createLibrary}) persist an empty
-	 * library that survives a restart before any model is added to it.
+	 * Create a new, empty archive at {@code archivePath} with no library-level name/description
+	 * set. See {@link #create(Path, String, String)}.
 	 *
 	 * @throws IOException if {@code archivePath} already exists
 	 */
 	public static void create(Path archivePath) throws IOException
+	{
+		create(archivePath, null, null);
+	}
+
+	/**
+	 * Create a new, empty archive at {@code archivePath} (and its parent directory, if absent) with
+	 * an empty manifest carrying {@code name}/{@code description} as its library-level metadata.
+	 * Unlike {@link #addModel}, which also creates the archive lazily on first use, this lets a
+	 * caller (e.g. {@link ModelLibraryManager#createLibrary}) persist an empty library that
+	 * survives a restart before any model is added to it.
+	 *
+	 * @throws IOException if {@code archivePath} already exists
+	 */
+	public static void create(Path archivePath, String name, String description) throws IOException
 	{
 		if (Files.exists(archivePath))
 			throw new IOException("Archive already exists: " + archivePath);
@@ -75,7 +93,57 @@ public final class RbxmlibArchive
 
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of("create", "true")))
 		{
-			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, List.of()));
+			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, mintLibraryId(), name, description, List.of()));
+		}
+	}
+
+	/**
+	 * Update the library-level {@code name}/{@code description} metadata in {@code archivePath}'s
+	 * manifest, leaving its format version, {@code libraryId} and model list untouched.
+	 */
+	public static void updateLibraryMetadata(Path archivePath, String name, String description) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), manifest.getLibraryId(), name, description, manifest.getModels()));
+		}
+	}
+
+	/**
+	 * Return {@code archivePath}'s manifest {@code libraryId}, minting and persisting one (bumping
+	 * the manifest to {@link #FORMAT_VERSION}) if it is absent — i.e. a version-1 archive that
+	 * predates this field. Idempotent: a second call against the same archive returns the same id
+	 * without rewriting the manifest again.
+	 */
+	public static String ensureLibraryId(Path archivePath) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			if (manifest.getLibraryId() != null && !manifest.getLibraryId().isBlank())
+				return manifest.getLibraryId();
+
+			String libraryId = mintLibraryId();
+			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, libraryId, manifest.getName(),
+					manifest.getDescription(), manifest.getModels()));
+			return libraryId;
+		}
+	}
+
+	/**
+	 * Unconditionally set {@code archivePath}'s manifest {@code libraryId} to {@code libraryId},
+	 * leaving every other field untouched. Used by {@code SeedArchiveBuilder} to stamp the bundled
+	 * archive with {@code ModelLibrary.BUNDLED_ID} rather than a random UUID — real user archives
+	 * should use {@link #ensureLibraryId} instead, which mints rather than takes a caller-supplied id.
+	 */
+	public static void setLibraryId(Path archivePath, String libraryId) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, libraryId, manifest.getName(),
+					manifest.getDescription(), manifest.getModels()));
 		}
 	}
 
@@ -112,7 +180,7 @@ public final class RbxmlibArchive
 			RbxmlibManifest manifest = readManifest(zip);
 			List<RbxModel> updated = new ArrayList<>(manifest.getModels());
 			updated.add(model);
-			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), updated));
+			writeManifest(zip, manifest.withModels(updated));
 		}
 	}
 
@@ -139,7 +207,7 @@ public final class RbxmlibArchive
 				return false;
 
 			deleteRecursively(zip.getPath(MODELS_DIR + id));
-			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), remaining));
+			writeManifest(zip, manifest.withModels(remaining));
 			return true;
 		}
 	}
@@ -162,7 +230,7 @@ public final class RbxmlibArchive
 			List<RbxModel> replaced = manifest.getModels().stream()
 					.map(m -> m.getId().equals(updated.getId()) ? updated : m)
 					.toList();
-			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), replaced));
+			writeManifest(zip, manifest.withModels(replaced));
 			return true;
 		}
 	}
@@ -208,13 +276,28 @@ public final class RbxmlibArchive
 	{
 		Path manifestPath = zip.getPath(MANIFEST_ENTRY);
 		if (!Files.exists(manifestPath))
-			return new RbxmlibManifest(FORMAT_VERSION, List.of());
-		return MAPPER.readValue(Files.readAllBytes(manifestPath), RbxmlibManifest.class);
+			return emptyManifest();
+
+		RbxmlibManifest manifest = MAPPER.readValue(Files.readAllBytes(manifestPath), RbxmlibManifest.class);
+		if (manifest.getVersion() > FORMAT_VERSION)
+			LOGGER.warn("Model library manifest version {} is newer than the version this build understands ({})",
+					manifest.getVersion(), FORMAT_VERSION);
+		return manifest;
 	}
 
 	private static void writeManifest(FileSystem zip, RbxmlibManifest manifest) throws IOException
 	{
 		Files.write(zip.getPath(MANIFEST_ENTRY), MAPPER.writeValueAsBytes(manifest));
+	}
+
+	private static RbxmlibManifest emptyManifest()
+	{
+		return new RbxmlibManifest(FORMAT_VERSION, null, null, null, List.of());
+	}
+
+	private static String mintLibraryId()
+	{
+		return UUID.randomUUID().toString();
 	}
 
 	private static void deleteRecursively(Path dir) throws IOException

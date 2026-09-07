@@ -15,8 +15,9 @@ directory, Java 25.
 `ModelLibraryManager` opens **multiple** user libraries at once (`ModelLibrary`, one per open
 archive) alongside the single always-present, read-only bundled library, tracks one of them as the
 *active* (write-target) library, and persists the open set + active selection via
-`java.util.prefs` so a relaunch reopens what the user had open. See "Multiple Libraries" and
-"Persistence" below.
+`java.util.prefs` so a relaunch reopens what the user had open. It also tracks a per-user set of
+favourited models, persisted separately. See "Multiple Libraries", "Persistence", and "Favourites"
+below.
 
 Unlike `rbxslicer-material`/`rbxslicer-printhead`, there is no legacy catalog to migrate from —
 no `Legacy*Reader` and no `migrate` package here. The bundled seed is built directly from raw
@@ -31,14 +32,16 @@ JDK platform module `jdk.zipfs`, not `java.base`; without this `requires`, openi
 throws `ProviderNotFoundException` under JPMS (the classpath/unnamed-module case gets it for
 free, masking the problem in ad-hoc runs — a real `mvn -o test` exercising `RbxmlibArchiveTest`
 is what actually proves this works). **`requires java.prefs`** — `PreferencesModelLibraryRegistryStore`
-persists the open library set + active selection; a JDK platform module, so no new Maven
-dependency, and the persistence types stayed in the existing (already `exports`/`opens`)
+persists the open library set + active selection, and `PreferencesModelFavouritesStore` persists
+per-user favourites (see "Persistence" and "Favourites" below); a JDK platform module, so no new
+Maven dependency, and both persistence types stayed in the existing (already `exports`/`opens`)
 `org.rbxslicer.model` package specifically to avoid a second `exports`/`opens` pair. **`requires
 io.avaje.inject;`** and `provides io.avaje.inject.spi.InjectExtension with
 org.rbxslicer.model.ModelModule;` — `ModelLibraryManager` carries `@Singleton` directly (its
-constructor already takes the `ModelLibraryRegistryStore` interface); `ModelInjectFactory`'s
-`@Bean` method provides that interface's `PreferencesModelLibraryRegistryStore` implementation
-(see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story). When adding a new
+constructor already takes the `ModelLibraryRegistryStore` and `ModelFavouritesStore` interfaces);
+`ModelInjectFactory`'s two `@Bean` methods provide those interfaces' `PreferencesModelLibraryRegistryStore`/
+`PreferencesModelFavouritesStore` implementations (see root CLAUDE.md's "RBXSlicer" section for the
+reactor-wide DI story). When adding a new
 package or a dependency on a JDK/third-party module, update this file and verify with a real
 `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
@@ -56,54 +59,19 @@ mvn exec:exec                      # ModelLibraryTestApp debug UI
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.model` | `RbxModel` (a model's catalog metadata), `RbxmlibManifest` (`manifest.json` — version + all `RbxModel`s), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container), `ModelLibrary` (one open archive — models, mutators, writability; bundled or one user library), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER` — now a property of a *library*, not an individual model), `ModelLibraryManager` (owns the open set of `ModelLibrary`s, the active-library selection, and persistence), `ModelLibraryRegistryStore`/`PreferencesModelLibraryRegistryStore`/`PersistedLibraryRef` (persist the open set + active selection) |
+| `org.rbxslicer.model` | `RbxModel` (a model's catalog metadata), `RbxmlibManifest` (`manifest.json` — version + `libraryId` + `name`/`description` + all `RbxModel`s), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container), `ModelLibrary` (one open archive — models, mutators, writability, minted `libraryId`; bundled or one user library), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER` — now a property of a *library*, not an individual model), `ModelLibraryManager` (owns the open set of `ModelLibrary`s, the active-library selection, per-user favourites, and persistence for both), `ModelLibraryRegistryStore`/`PreferencesModelLibraryRegistryStore`/`PersistedLibraryRef` (persist the open set + active selection), `ModelFavouritesStore`/`PreferencesModelFavouritesStore`/`FavouriteRef` (persist favourites — see "Favourites" below) |
 | `org.rbxslicer.model.seed` | `SeedArchiveBuilder` — one-time tool that packs a directory of sample model files into a `.rbxmlib`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.model.debug` | `ModelLibraryTestApp` — Swing debug harness with a library selector (open/new/close/make-active) driving a per-library models table, `mvn exec:exec` |
+| `org.rbxslicer.model.debug` | `ModelLibraryTestApp` — Swing debug harness with a library selector (open/new/close/make-active) driving a per-library models table with a favourites toggle column and a "show favourites only" filter, `mvn exec:exec` |
 
 ## The `.rbxmlib` Format
 
-A ZIP container. **One archive holds one library** (all of that library's models, not one archive
-per model). Layout:
-
-```
-manifest.json                      — RbxmlibManifest: version + List<RbxModel>
-models/<id>/<originalFileName>     — the model's bytes, verbatim, original file name preserved
-models/<id>/<companionFileName>    — an .obj's companion .mtl, if one was found alongside it at import
-models/<id>/thumbnail.png          — reserved; absent until thumbnail generation is implemented
-```
-
-`<id>` is a model id unique **within its library** (`"M" + 15 hex chars` for user models, minted
-by `ModelLibrary`; `"SAMPLE-..."` for bundled ones) — not globally unique. Two open libraries may
-legitimately contain a model with the same id; there is no merged view to make that ambiguous (see
-"Multiple Libraries" below). `manifest.json` field names are a stable wire contract — renaming one
-is a breaking change for the bundled archive and every user's library archive.
-
-An archive is created empty via `RbxmlibArchive.create` (used by `ModelLibraryManager#createLibrary`
-so a freshly created library survives a restart before any model is added to it) or lazily by
-`RbxmlibArchive.addModel`'s own `create=true` open. Either way it's then mutated in place on every
-add/remove/metadata-edit (opens the ZIP via `FileSystems.newFileSystem`, edits, closes — the same
-technique `RbxprojWriter` in `openautomaker-project` uses for `.rbxproj`, reimplemented here since
-`rbxslicer-model` cannot depend across reactors on that module).
-
-**Mesh bytes are stored opaquely.** This module does not parse STL/OBJ/etc. geometry, validate
-mesh content, or count vertices/faces — `addModel` records only what it can read without parsing:
-original file name, extension (`format`), size, and an import timestamp. Any geometry parsing
-belongs in a consuming layer (e.g. `rbxslicer-ui` or a future importer module), not here.
-
-**`addModel` only accepts `.stl` and `.obj`** and throws `IllegalArgumentException` for anything
-else. For an `.obj`, it looks (case-insensitively, existence only — the `.obj`'s content is not
-parsed) for a sibling `<baseName>.mtl` next to the source file and, if found, imports it alongside
-as `models/<id>/<companionFileName>`, recorded on `RbxModel.getCompanionFileName()`. No companion
-means the field stays `null`; retrieve the stored bytes via `ModelLibrary#openCompanionData` /
-`RbxmlibArchive.readCompanionData`.
-
-**No override layer.** Unlike `MaterialOrigin`, `ModelOrigin` has only `BUNDLED`/`USER` — the
-bundled library is read-only and cannot be shadowed by a user library sharing its (fixed) id, and
-there is no reset-to-default operation. Every `addModel` call mints a fresh, library-scoped id.
-
-**Thumbnails are a reserved slot, not implemented.** `RbxModel.getThumbnailPath()` and
-`RbxmlibArchive.readThumbnail`/`ModelLibrary#openThumbnail` exist so a future writer has
-somewhere to put a generated preview image; nothing in this module currently writes one.
+ZIP container. **One archive holds one library** (all of that library's models, not one archive
+per model): `manifest.json` (an `RbxmlibManifest` — format version, the library's own `name`/
+`description`, and every model's `RbxModel` catalog metadata) plus each model's bytes, stored
+opaquely (no geometry parsing) at `models/<id>/<originalFileName>`, an `.obj`'s companion `.mtl`
+alongside it if one was found at import, and a reserved (unimplemented) `models/<id>/thumbnail.png`
+slot. Field names are a stable wire contract. See `RBXMLIB_FORMAT.md` for the full field
+reference, the bundled sample set, and known limits.
 
 ## Multiple Libraries
 
@@ -115,14 +83,26 @@ a combined listing. `ModelLibraryManager.findById(libraryId, modelId)` is the on
 resolver kept on the manager, for a caller holding two strings (e.g. a reference persisted
 elsewhere) rather than a handle.
 
-**Library identity is the archive's absolute, normalized path string** (`ModelLibrary#getId()`).
-It's stable within a session, meaningful across restarts, and needs no `.rbxmlib` format change.
-Moving or renaming the file changes its id — but a moved/renamed library is already dropped from
-the registry with a warning at the next restart (see "Persistence" below), so the two behaviours
-agree rather than conflict. Two libraries with the same file name in different directories get
-distinct ids for free; `getDisplayName()` (manifest file base name) may collide, which is a
-presentation concern, not an identity bug. The bundled library has no stable on-disk path of its
-own (extracted to a fresh temp file every run) so it uses the fixed constant `ModelLibrary.BUNDLED_ID`.
+**Library identity is a minted `libraryId` stored in the manifest itself** (`ModelLibrary#getId()`),
+not the archive's path — format version 2 (`RBXMLIB_FORMAT.md`). It survives both a relaunch and
+the archive file being moved or renamed, which a path-derived id could not. `ModelLibrary#openUser`
+resolves it via `RbxmlibArchive#ensureLibraryId`, backfilling one into a writable version-1 archive
+that predates the field (bumping it to version 2); a **read-only** version-1 archive can't be
+backfilled, so it falls back to its absolute, normalized path string instead, with a warning — that
+fallback id does *not* survive a move. Two libraries with the same file name in different
+directories always got distinct ids for free under the old path-based scheme; under this one that's
+still true (independently minted ids), and `getDisplayName()` (the manifest's `name`, falling back
+to the archive file's base name if unset — see `RBXMLIB_FORMAT.md`'s "Library-level vs. per-model
+metadata") may still collide, which is a presentation concern, not an identity bug. The bundled
+library has no stable on-disk path of its own (extracted to a fresh temp file every run) so it uses
+the fixed constant `ModelLibrary.BUNDLED_ID`, never consulting the manifest's `libraryId` at all —
+see `RBXMLIB_FORMAT.md`'s "The bundled set" for why the committed bundled archive stays at version 1.
+
+**A copied archive collides.** Copying a `.rbxmlib` file copies its `libraryId` too; opening both
+copies in the same session is detected by `ModelLibraryManager#register` (an id collision against
+an already-open library) and resolved by its private `reidentify` helper — re-minting a fresh id
+for the writable newcomer (via `RbxmlibArchive#setLibraryId` + reopen) or falling back to its path
+if it isn't writable — either way logged, since it's expected to be rare.
 
 **One user library is *active*** — the target of `ModelLibraryManager#addModel`, switched via
 `setActiveLibrary(libraryId)`. The first writable library opened in a session becomes active by
@@ -142,7 +122,7 @@ returns `false` — the bundled library can't be closed or made active.
 (`File#setWritable(true)`) on an existing-but-not-writable file when opened; if that fails, the
 library still opens successfully, just with `isWritable() == false`, rather than failing outright
 (a library on a read-only share or backup mount is still worth browsing). Every mutator on
-`ModelLibrary` (`addModel`/`removeModel`/`updateMetadata`) guards on `isWritable()` and throws
+`ModelLibrary` (`addModel`/`removeModel`/`updateMetadata`/`updateLibraryMetadata`) guards on `isWritable()` and throws
 `IllegalStateException` if not — this single guard now covers both "this is the bundled library"
 and "this user library turned out to be read-only", replacing the old scattered
 `origin != ModelOrigin.USER` checks. The bundled archive's extracted temp file is additionally
@@ -156,26 +136,50 @@ without the writability half, a read-only user library would misreport its model
 
 ## Persistence
 
-`ModelLibraryManager`'s constructor takes a `ModelLibraryRegistryStore` (`null` disables
+`ModelLibraryManager`'s constructor takes a `ModelLibraryRegistryStore` and a
+`ModelFavouritesStore`, independently: either (or both) may be `null` to disable that half of
 persistence — matching the `MaterialLibraryManager(null)`-style convention elsewhere in this
-reactor). `PreferencesModelLibraryRegistryStore` is the real implementation, following the same
-`java.util.prefs`-backed, schema-versioned pattern as three existing copies in this reactor
-(`rbxslicer-project`'s `PreferencesProjectRegistryStore`, `rbxslicer-printer`'s
+reactor. `PreferencesModelLibraryRegistryStore` is the real implementation of the first, following
+the same `java.util.prefs`-backed, schema-versioned pattern as three existing copies in this
+reactor (`rbxslicer-project`'s `PreferencesProjectRegistryStore`, `rbxslicer-printer`'s
 `PreferencesRegisteredPrinterStore`/`PreferencesRegisteredServerStore`): node
-`/org/rbxslicer/modellibraries`, one `PersistedLibraryRef` (path + cached display name) per
-open library under a child `entries` node keyed by index — not a single JSON blob — to stay under
-`Preferences#MAX_VALUE_LENGTH` (8192 chars). The store never throws: a corrupt entry is skipped
-with a warning, a `BackingStoreException` is warned and the read/write degrades gracefully.
+`/org/rbxslicer/modellibraries`, one `PersistedLibraryRef` (path + cached display name + cached
+`libraryId`) per open library under a child `entries` node keyed by index — not a single JSON
+blob — to stay under `Preferences#MAX_VALUE_LENGTH` (8192 chars). The store never throws: a corrupt
+entry is skipped with a warning, a `BackingStoreException` is warned and the read/write degrades
+gracefully. `PersistedLibraryRef`'s `libraryId` is nullable (an entry saved before format version 2
+has none) and exists so `restore()` can prune favourites for a library it's dropping without
+needing to reopen the (now-missing) archive to learn its id — see "Favourites" below.
 
-**The active library is a separate scalar key (`activeLibraryPath`)** on the parent node — not a
+**The active library is a separate scalar key (`activeLibraryId`)** on the parent node — not a
 flag on `PersistedLibraryRef` — so a corrupt registry can't claim two (or zero) active libraries
-independently of the open set.
+independently of the open set. (Schema 1 stored this as `activeLibraryPath`; schema 2's `migrate()`
+drops that stale key rather than translating it, since the active selection is recomputed from
+fresh state on the next `restore()` regardless.)
 
 **Restore drops a persisted library whose file has been deleted or moved**, warning per entry and
 re-saving the registry once at the end so the dead row doesn't get re-warned on every future
 launch — mirroring `org.rbxslicer.project.manager.ProjectManager#restore()`'s missing-file
 pruning. If the persisted active library is itself missing (or turns out read-only), the manager
 falls back to the first remaining writable user library.
+
+## Favourites
+
+A per-user set of favourited models — `ModelLibraryManager#isFavourite`/`setFavourite`/
+`getFavourites`/`getFavouriteModels`, backed by `Set<FavouriteRef>`. A `FavouriteRef` is a
+qualified `(libraryId, modelId)` pair, since model ids are only library-unique (see
+`RBXMLIB_FORMAT.md`'s "Identity is per-library, not global") — unlike its sibling persisted-ref
+DTOs in this reactor, it implements `equals`/`hashCode`, since favourites are set-valued and
+de-duplication is the point. `setFavourite(..., true)` refuses to favourite a model that doesn't
+resolve via `findById` rather than storing a dead reference; unfavouriting never validates.
+
+Favourites are **not** archive content — they live entirely in `java.util.prefs`
+(`PreferencesModelFavouritesStore`, node `/org/rbxslicer/modelfavourites`), the same
+schema-versioned, index-keyed-entries pattern as the registry store above. A favourite is **kept**
+across `closeLibrary` + reopen (closing a library doesn't touch it), but **pruned** at `restore()`
+if the library it belongs to is being dropped because its file is gone — using the dropped
+`PersistedLibraryRef`'s cached `libraryId` to match, then re-saving the favourites set once so the
+pruned entries aren't re-warned on every future launch.
 
 ## Bundled Sample Models
 
@@ -207,28 +211,40 @@ JUnit 5 + AssertJ.
   loop): bundled library read-only guards and category, add/remove/update round-trips, companion
   `.mtl` import/retrieval (`cube.obj`/`cube.mtl` matching pair, `lonely.obj` with none),
   unsupported-format rejection (`not-a-model.txt`), the best-effort writable-repair-on-open path,
-  and a `ModelLibrary.forTesting(...)` seam (package-private, test-only) for exercising the
+  a `ModelLibrary.forTesting(...)` seam (package-private, test-only) for exercising the
   read-only-**user**-library guard — genuinely making a file unwritable to its own owner is
   unreliable across platforms/CI (the owner can usually `chmod` it back), so this bypasses
-  `openUser`'s repair to force the branch instead.
+  `openUser`'s repair to force the branch instead — and the `libraryId` backfill/fallback paths
+  (`openUserOnAnArchiveWithNoLibraryIdBackfillsOne`, `idSurvivesTheArchiveBeingMoved`,
+  `forTestingOnAReadOnlyArchiveWithNoLibraryIdFallsBackToPathId`).
 - `ModelLibraryManagerTest` — multi-library behaviour: open/create/close, `getLibraries()`
   contents and origins, active-library switching (including that `addModel` actually lands in the
-  right archive), fallback when the active library is closed, and a **deliberate cross-library id
+  right archive), fallback when the active library is closed, a **deliberate cross-library id
   collision** (`findByIdIsQualifiedPerLibrary`) — since minted ids are random, the same id is
   forced into two different archives via `RbxmlibArchive.addModel` directly, then both
-  `findById(libraryId, modelId)` calls are asserted to resolve within their own library. Registry
+  `findById(libraryId, modelId)` calls are asserted to resolve within their own library — plus id
+  stability across a move-then-relaunch (`idSurvivesTheArchiveBeingMovedAcrossARelaunch`) and the
+  re-mint-on-copy collision path (`openingACopiedArchiveReMintsAFreshIdOnCollision`). Registry
   round-trip/restore/active-selection tests use a hand-rolled in-memory `FakeStore implements
-  ModelLibraryRegistryStore` so they never touch real `Preferences`.
+  ModelLibraryRegistryStore` so they never touch real `Preferences`; favourite set/unset/round-trip,
+  kept-across-close-and-reopen, and pruned-when-its-library-is-dropped-at-restore tests use the
+  equivalent `FakeFavouritesStore implements ModelFavouritesStore`.
 - `PreferencesModelLibraryRegistryStoreTest` — round-trip test against a real but throwaway
   `Preferences` node (`/org/rbxslicer/modellibraries`, removed in `@AfterEach`) — same discipline
   `rbxslicer-project`'s `PreferencesProjectRegistryStoreTest` and `rbxslicer-printer`'s
   `PreferencesRegisteredPrinterStoreTest` follow; never touch the real node from a test without
   cleanup.
+- `PreferencesModelFavouritesStoreTest` — the same round-trip discipline against
+  `/org/rbxslicer/modelfavourites`.
 - `RbxmlibArchiveTest` — exercises the ZIP container directly, including `create` (empty-archive
-  creation, rejecting an existing path) — the seam most exposed to the `jdk.zipfs` JPMS risk above.
-- `RbxModelJsonTest` locks the `manifest.json` field-name contract using a plain `ObjectMapper`
-  (there is no standalone model-level codec class — models are never serialized as JSON outside
-  the archive, so none is needed).
+  creation, rejecting an existing path) — the seam most exposed to the `jdk.zipfs` JPMS risk above —
+  plus `libraryId` minting/preservation across `addModel`/`removeModel`/`updateModel`/
+  `updateLibraryMetadata`, and `ensureLibraryId`/`setLibraryId` (backfill, idempotency,
+  unconditional overwrite).
+- `RbxModelJsonTest` locks the `manifest.json` field-name contract (including `libraryId`) using a
+  plain `ObjectMapper` (there is no standalone model-level codec class — models are never
+  serialized as JSON outside the archive, so none is needed), and pins
+  `RbxmlibManifest#withModels`' carry-every-other-field-over contract.
 
 `src/test/resources`: `cube.stl` (ASCII STL), `cube.obj`+`cube.mtl` (matching pair), `lonely.obj`
 (no companion), `not-a-model.txt` (unsupported format). If the bundled sample count changes
@@ -241,3 +257,8 @@ field, `@JsonCreator`/`@JsonProperty` for Jackson types, no Lombok in this modul
 deviation: `ModelLibraryRegistryStore` carries no `I` prefix, matching the sibling persistence-store
 interfaces this pattern is cloned from (`ProjectRegistryStore`, `RegisteredPrinterStore`), which
 don't use one either.
+
+## Reference Docs
+
+- `RBXMLIB_FORMAT.md` — the `.rbxmlib` format spec: field reference, library-level vs. per-model
+  metadata, companion-file/thumbnail handling, the bundled sample set, and known limits.

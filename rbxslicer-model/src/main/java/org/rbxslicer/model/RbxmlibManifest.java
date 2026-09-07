@@ -6,24 +6,58 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * The {@code manifest.json} entry of a {@code .rbxmlib} archive: a format version plus the
- * catalog metadata for every model stored in the archive. See {@link RbxmlibArchive}.
+ * The {@code manifest.json} entry of a {@code .rbxmlib} archive: a format version, the library's
+ * own {@code libraryId}/{@code name}/{@code description} metadata, and the catalog metadata for
+ * every model stored in the archive. See {@link RbxmlibArchive}.
+ *
+ * <p>{@code libraryId} is a minted identifier (a random UUID string) distinct from the archive's
+ * file path — see {@link ModelLibrary#getId()}. Introduced in format version 2; {@code null} on a
+ * version-1 manifest that hasn't been backfilled yet (see {@link RbxmlibArchive#ensureLibraryId}).
+ *
+ * <p>{@code name}/{@code description} are nullable — an archive created before this metadata
+ * existed, or whose caller declined to set it, has neither; {@link ModelLibrary#getDisplayName()}
+ * falls back to the archive's file name in that case. Edited via
+ * {@link RbxmlibArchive#updateLibraryMetadata}.
  */
 public final class RbxmlibManifest
 {
 	private final int version;
+	private final String libraryId;
+	private final String name;
+	private final String description;
 	private final List<RbxModel> models;
 
 	@JsonCreator
 	public RbxmlibManifest(
 			@JsonProperty("version") int version,
+			@JsonProperty("libraryId") String libraryId,
+			@JsonProperty("name") String name,
+			@JsonProperty("description") String description,
 			@JsonProperty("models") List<RbxModel> models)
 	{
 		this.version = version;
+		this.libraryId = libraryId;
+		this.name = name;
+		this.description = description;
 		this.models = models == null ? List.of() : List.copyOf(models);
 	}
 
 	public int getVersion() { return version; }
 
+	/** The library's own minted identifier, or {@code null} on an unbackfilled version-1 manifest. */
+	public String getLibraryId() { return libraryId; }
+
+	/** Library-level display name, or {@code null} if never set. */
+	public String getName() { return name; }
+
+	/** Library-level description, or {@code null} if never set. */
+	public String getDescription() { return description; }
+
 	public List<RbxModel> getModels() { return models; }
+
+	/** This manifest with {@code models} replacing its model list; every other field carried over. */
+	public RbxmlibManifest withModels(List<RbxModel> models)
+	{
+		return new RbxmlibManifest(version, libraryId, name, description, models);
+	}
 }

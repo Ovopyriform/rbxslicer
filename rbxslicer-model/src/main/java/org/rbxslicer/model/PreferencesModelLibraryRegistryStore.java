@@ -20,7 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p>One entry per library under a child {@code entries} node, keyed by index — not a single JSON
  * blob — to stay well under {@link Preferences#MAX_VALUE_LENGTH} (8192 chars) as the tracked set
- * grows. The active library's path is a separate scalar key on the parent node rather than a flag
+ * grows. The active library's id is a separate scalar key on the parent node rather than a flag
  * on an entry, so a corrupt registry can't claim two (or zero) active libraries independently of
  * the open set.
  */
@@ -28,10 +28,13 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
-	private static final int SCHEMA_VERSION = 1;
+	/** Schema 2: {@code activeLibraryPath} (a path) was replaced by {@code activeLibraryId} (a
+	 *  library id — see {@link ModelLibrary#getId()}); {@link #migrate()} drops the stale key. */
+	private static final int SCHEMA_VERSION = 2;
 	private static final String PREF_NODE = "/org/rbxslicer/modellibraries";
 	private static final String KEY_SCHEMA = "schema";
 	private static final String KEY_ACTIVE_LIBRARY_PATH = "activeLibraryPath";
+	private static final String KEY_ACTIVE_LIBRARY_ID = "activeLibraryId";
 	private static final String ENTRIES_NODE = "entries";
 
 	private final Preferences prefs;
@@ -93,20 +96,20 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 	}
 
 	@Override
-	public String loadActiveLibraryPath()
+	public String loadActiveLibraryId()
 	{
-		return prefs.get(KEY_ACTIVE_LIBRARY_PATH, null);
+		return prefs.get(KEY_ACTIVE_LIBRARY_ID, null);
 	}
 
 	@Override
-	public void saveActiveLibraryPath(String path)
+	public void saveActiveLibraryId(String libraryId)
 	{
 		try
 		{
-			if (path == null)
-				prefs.remove(KEY_ACTIVE_LIBRARY_PATH);
+			if (libraryId == null)
+				prefs.remove(KEY_ACTIVE_LIBRARY_ID);
 			else
-				prefs.put(KEY_ACTIVE_LIBRARY_PATH, path);
+				prefs.put(KEY_ACTIVE_LIBRARY_ID, libraryId);
 			prefs.flush();
 		}
 		catch (BackingStoreException ex)
@@ -115,11 +118,20 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 		}
 	}
 
+	/**
+	 * Schema 1 -> 2 drops the stale {@code activeLibraryPath} key — {@link ModelLibraryManager}
+	 * recomputes the active selection from the fresh {@code entries}/{@code activeLibraryId} state
+	 * on the next {@code restore()} regardless, so there is nothing to carry the old value forward
+	 * into.
+	 */
 	private void migrate()
 	{
 		int stored = prefs.getInt(KEY_SCHEMA, 0);
 		if (stored == SCHEMA_VERSION)
 			return;
+
+		if (stored < 2)
+			prefs.remove(KEY_ACTIVE_LIBRARY_PATH);
 
 		prefs.putInt(KEY_SCHEMA, SCHEMA_VERSION);
 		try

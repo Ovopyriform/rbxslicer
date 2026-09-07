@@ -11,6 +11,7 @@ import java.util.prefs.Preferences;
 
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
@@ -43,12 +44,13 @@ import io.avaje.inject.BeanScope;
  */
 public class ModelLibraryTestApp
 {
-	private static final String[] COLUMNS = {"Name", "ID", "Format", "Size (bytes)", "Date Added", "Categories"};
+	private static final String[] COLUMNS = {"Fav", "Name", "ID", "Format", "Size (bytes)", "Date Added", "Categories"};
 
 	private ModelLibraryManager manager;
 	private JComboBox<ModelLibrary> libraryCombo;
 	private ModelTableModel tableModel;
 	private JTable table;
+	private JCheckBox favouritesOnlyCheckbox;
 	private JLabel status;
 	private JFrame frame;
 
@@ -76,6 +78,9 @@ public class ModelLibraryTestApp
 		JButton forgetAllButton = new JButton("Forget all libraries");
 		forgetAllButton.addActionListener(e -> forgetAllLibraries());
 
+		JButton editLibraryButton = new JButton("Edit library…");
+		editLibraryButton.addActionListener(e -> editSelectedLibrary());
+
 		JPanel libraryPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
 		libraryPanel.add(new JLabel("Library:"));
 		libraryPanel.add(libraryCombo);
@@ -83,6 +88,7 @@ public class ModelLibraryTestApp
 		libraryPanel.add(newButton);
 		libraryPanel.add(closeButton);
 		libraryPanel.add(activeButton);
+		libraryPanel.add(editLibraryButton);
 		libraryPanel.add(forgetAllButton);
 
 		tableModel = new ModelTableModel();
@@ -100,11 +106,19 @@ public class ModelLibraryTestApp
 		JButton editButton = new JButton("Edit description…");
 		editButton.addActionListener(e -> editSelectedModel());
 
+		JButton toggleFavouriteButton = new JButton("Toggle favourite");
+		toggleFavouriteButton.addActionListener(e -> toggleSelectedFavourite());
+
+		favouritesOnlyCheckbox = new JCheckBox("Show favourites only");
+		favouritesOnlyCheckbox.addActionListener(e -> refreshTable());
+
 		JPanel modelButtons = new JPanel(new FlowLayout(FlowLayout.LEFT));
 		modelButtons.add(addToSelectedButton);
 		modelButtons.add(addToActiveButton);
 		modelButtons.add(removeButton);
 		modelButtons.add(editButton);
+		modelButtons.add(toggleFavouriteButton);
+		modelButtons.add(favouritesOnlyCheckbox);
 
 		JPanel north = new JPanel(new BorderLayout());
 		north.add(libraryPanel, BorderLayout.NORTH);
@@ -198,6 +212,31 @@ public class ModelLibraryTestApp
 		refreshLibraries();
 	}
 
+	private void editSelectedLibrary()
+	{
+		ModelLibrary library = selectedLibrary();
+		if (library == null)
+			return;
+
+		String name = JOptionPane.showInputDialog(frame, "Library name:", library.getDisplayName());
+		if (name == null)
+			return;
+		String description = JOptionPane.showInputDialog(frame, "Library description:",
+				library.getDescription() == null ? "" : library.getDescription());
+		if (description == null)
+			return;
+
+		try
+		{
+			library.updateLibraryMetadata(name, description);
+			refreshLibraries();
+		}
+		catch (IOException | IllegalStateException ex)
+		{
+			showError("Failed to update library", ex);
+		}
+	}
+
 	private void forgetAllLibraries()
 	{
 		for (ModelLibrary library : List.copyOf(manager.getLibraries()))
@@ -207,12 +246,25 @@ public class ModelLibraryTestApp
 		try
 		{
 			Preferences.userRoot().node("/org/rbxslicer/modellibraries").removeNode();
+			Preferences.userRoot().node("/org/rbxslicer/modelfavourites").removeNode();
 		}
 		catch (BackingStoreException ex)
 		{
 			showError("Failed to clear preferences", ex);
 		}
 		refreshLibraries();
+	}
+
+	private void toggleSelectedFavourite()
+	{
+		ModelLibrary library = selectedLibrary();
+		RbxModel model = selectedModel();
+		if (library == null || model == null)
+			return;
+
+		boolean nowFavourite = !manager.isFavourite(library.getId(), model.getId());
+		manager.setFavourite(library.getId(), model.getId(), nowFavourite);
+		refreshTable();
 	}
 
 	private void addModel(ModelLibrary target)
@@ -298,10 +350,15 @@ public class ModelLibraryTestApp
 	private void refreshTable()
 	{
 		ModelLibrary library = selectedLibrary();
-		tableModel.setModels(library == null ? List.of() : library.getModels());
+		String libraryId = library == null ? null : library.getId();
+		List<RbxModel> models = library == null ? List.of() : library.getModels();
+		if (favouritesOnlyCheckbox.isSelected())
+			models = models.stream().filter(m -> manager.isFavourite(libraryId, m.getId())).toList();
+
+		tableModel.setModels(models, manager, libraryId);
 
 		String activeName = manager.getActiveLibrary().map(ModelLibrary::getDisplayName).orElse("(none)");
-		status.setText((library == null ? "0" : String.valueOf(library.getModels().size())) + " models"
+		status.setText(models.size() + " models"
 				+ (library == null ? "" : " in " + library.getDisplayName()) + " — active library: " + activeName);
 	}
 
@@ -329,10 +386,14 @@ public class ModelLibraryTestApp
 	private static final class ModelTableModel extends AbstractTableModel
 	{
 		private List<RbxModel> models = List.of();
+		private ModelLibraryManager manager;
+		private String libraryId;
 
-		void setModels(List<RbxModel> models)
+		void setModels(List<RbxModel> models, ModelLibraryManager manager, String libraryId)
 		{
 			this.models = models;
+			this.manager = manager;
+			this.libraryId = libraryId;
 			fireTableDataChanged();
 		}
 
@@ -348,7 +409,12 @@ public class ModelLibraryTestApp
 		@Override
 		public Class<?> getColumnClass(int columnIndex)
 		{
-			return columnIndex == 3 ? Long.class : String.class;
+			return switch (columnIndex)
+			{
+				case 0 -> Boolean.class;
+				case 4 -> Long.class;
+				default -> String.class;
+			};
 		}
 
 		@Override
@@ -357,12 +423,13 @@ public class ModelLibraryTestApp
 			RbxModel m = models.get(rowIndex);
 			return switch (columnIndex)
 			{
-				case 0 -> m.getDisplayName();
-				case 1 -> m.getId();
-				case 2 -> m.getFormat();
-				case 3 -> m.getFileSizeBytes();
-				case 4 -> m.getDateAdded();
-				case 5 -> String.join(", ", m.getCategories());
+				case 0 -> manager.isFavourite(libraryId, m.getId());
+				case 1 -> m.getDisplayName();
+				case 2 -> m.getId();
+				case 3 -> m.getFormat();
+				case 4 -> m.getFileSizeBytes();
+				case 5 -> m.getDateAdded();
+				case 6 -> String.join(", ", m.getCategories());
 				default -> null;
 			};
 		}

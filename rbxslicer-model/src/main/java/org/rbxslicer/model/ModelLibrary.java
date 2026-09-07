@@ -26,10 +26,13 @@ import org.apache.logging.log4j.Logger;
  * opened from a path of the user's choosing (see {@link ModelLibraryManager}, which owns the open
  * set of these).
  *
- * <p>{@link #getId()} is the library's absolute, normalized path string, so it survives a
- * relaunch and stays distinct from any other library at a different path — including two archives
- * that happen to share a file name. The bundled library has no on-disk identity of its own (it is
- * extracted to a fresh temp file every run), so it uses the fixed constant {@link #BUNDLED_ID}.
+ * <p>{@link #getId()} is the library's own minted {@code libraryId}, read from (and, for a v1
+ * archive, backfilled into) the manifest — see {@link RbxmlibArchive#ensureLibraryId}. It survives
+ * a relaunch <em>and</em> the archive file being moved or renamed, unlike the archive's path. A
+ * read-only archive can't be backfilled, so it falls back to its absolute, normalized path string
+ * (with a warning) if its manifest has no {@code libraryId} yet — that fallback id does not survive
+ * a move. The bundled library has no on-disk identity of its own (it is extracted to a fresh temp
+ * file every run), so it uses the fixed constant {@link #BUNDLED_ID}.
  *
  * <p>{@link #isWritable()} is sampled once at open (and again on {@link #reload()}) — a
  * best-effort repair ({@link #ensureWritable}) runs first, but a library that still can't be made
@@ -64,6 +67,8 @@ public final class ModelLibrary
 
 	private volatile List<RbxModel> models;
 	private volatile Map<String, RbxModel> modelsById;
+	private volatile String libraryName;
+	private volatile String libraryDescription;
 
 	private ModelLibrary(String id, Path path, String displayName, ModelOrigin origin, boolean writable)
 	{
@@ -84,9 +89,38 @@ public final class ModelLibrary
 	{
 		ensureWritable(archiveFile);
 		boolean writable = Files.isWritable(archiveFile);
-		String id = archiveFile.toAbsolutePath().normalize().toString();
+		String id = resolveLibraryId(archiveFile, writable);
 		String displayName = baseNameOf(archiveFile.getFileName().toString());
 		return new ModelLibrary(id, archiveFile, displayName, ModelOrigin.USER, writable);
+	}
+
+	/**
+	 * Resolve this archive's {@code libraryId} — backfilling it into the manifest (bumping the
+	 * archive to {@link RbxmlibArchive} {@code FORMAT_VERSION}) if {@code writable} and the
+	 * manifest doesn't have one yet. A read-only archive, or one whose manifest can't be read at
+	 * all, falls back to the path id used before {@code libraryId} existed, with a warning — that
+	 * fallback does not survive the archive being moved.
+	 */
+	private static String resolveLibraryId(Path archiveFile, boolean writable)
+	{
+		String pathId = archiveFile.toAbsolutePath().normalize().toString();
+		try
+		{
+			if (writable)
+				return RbxmlibArchive.ensureLibraryId(archiveFile);
+
+			String manifestId = RbxmlibArchive.readManifest(archiveFile).getLibraryId();
+			if (manifestId != null && !manifestId.isBlank())
+				return manifestId;
+
+			LOGGER.warn("Read-only model library has no libraryId and can't be backfilled — falling back to its path as id: {}", archiveFile);
+			return pathId;
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to resolve libraryId for model library archive — falling back to its path as id: {}", archiveFile, e);
+			return pathId;
+		}
 	}
 
 	/**
@@ -108,6 +142,20 @@ public final class ModelLibrary
 	 */
 	static ModelLibrary forTesting(Path archiveFile, boolean writable)
 	{
+		String id = resolveLibraryId(archiveFile, writable);
+		String displayName = baseNameOf(archiveFile.getFileName().toString());
+		return new ModelLibrary(id, archiveFile, displayName, ModelOrigin.USER, writable);
+	}
+
+	/**
+	 * Open {@code archiveFile} using its path as id, bypassing the manifest's {@code libraryId}
+	 * entirely. Used only by {@link ModelLibraryManager#reidentify} for a read-only library whose
+	 * manifest {@code libraryId} collides with an already-open library's — it can't be backfilled
+	 * with a fresh one (the archive isn't writable), so falling back to its path is the only
+	 * remaining way to give it a distinct id.
+	 */
+	static ModelLibrary openUserWithPathId(Path archiveFile, boolean writable)
+	{
 		String id = archiveFile.toAbsolutePath().normalize().toString();
 		String displayName = baseNameOf(archiveFile.getFileName().toString());
 		return new ModelLibrary(id, archiveFile, displayName, ModelOrigin.USER, writable);
@@ -115,9 +163,31 @@ public final class ModelLibrary
 
 	public String getId() { return id; }
 	public Path getPath() { return path; }
-	public String getDisplayName() { return displayName; }
+
+	/** The manifest's library-level {@code name}, if set; otherwise the archive file's base name. */
+	public String getDisplayName()
+	{
+		return libraryName != null && !libraryName.isBlank() ? libraryName : displayName;
+	}
+
+	/** The manifest's library-level description, or {@code null} if never set. */
+	public String getDescription() { return libraryDescription; }
+
 	public ModelOrigin getOrigin() { return origin; }
 	public boolean isWritable() { return writable; }
+
+	/**
+	 * Edit this library's own {@code name}/{@code description} metadata (as opposed to a model's —
+	 * see {@link #updateMetadata}).
+	 *
+	 * @throws IllegalStateException if this library is read-only
+	 */
+	public void updateLibraryMetadata(String name, String description) throws IOException
+	{
+		requireWritable();
+		RbxmlibArchive.updateLibraryMetadata(path, name, description);
+		reload();
+	}
 
 	/** This library's models, sorted by display name. */
 	public List<RbxModel> getModels()
@@ -241,18 +311,21 @@ public final class ModelLibrary
 	/** Re-read the archive from disk, picking up any external changes. */
 	public void reload()
 	{
-		List<RbxModel> loaded;
+		RbxmlibManifest manifest;
 		try
 		{
-			loaded = RbxmlibArchive.readManifest(path).getModels();
+			manifest = RbxmlibArchive.readManifest(path);
 		}
 		catch (IOException e)
 		{
 			LOGGER.warn("Failed to read model library archive: {}", path, e);
-			loaded = List.of();
+			manifest = new RbxmlibManifest(1, null, null, null, List.of());
 		}
 
-		List<RbxModel> sorted = loaded.stream()
+		this.libraryName = manifest.getName();
+		this.libraryDescription = manifest.getDescription();
+
+		List<RbxModel> sorted = manifest.getModels().stream()
 				.sorted(Comparator.comparing(RbxModel::getDisplayName, String.CASE_INSENSITIVE_ORDER))
 				.toList();
 

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 
+import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.RbxModel;
 import org.rbxslicer.model.RbxmlibArchive;
@@ -54,6 +55,14 @@ public final class SeedArchiveBuilder
 				count++;
 			}
 		}
+
+		// The bundled archive is opened via ModelLibrary.openBundled(), which always uses the
+		// fixed ModelLibrary.BUNDLED_ID rather than reading this manifest field back — see that
+		// method's javadoc. Stamped here anyway so a regenerated archive's manifest.json is
+		// consistent with what every other library's manifest carries, if this is ever inspected
+		// directly or the bundled-library-identity decision changes later.
+		RbxmlibArchive.setLibraryId(outputArchive, ModelLibrary.BUNDLED_ID);
+
 		return count;
 	}
 

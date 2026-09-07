@@ -5,8 +5,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -25,6 +28,12 @@ import jakarta.inject.Singleton;
  * reopens whatever libraries the user had open and restores the active one. A persisted library
  * whose file has since been deleted or moved is dropped at startup with a warning, mirroring
  * {@code org.rbxslicer.project.manager.ProjectManager#restore()}.
+ *
+ * <p>Per-user favourites — {@link #isFavourite}/{@link #setFavourite}/{@link #getFavourites} — are
+ * persisted separately via the injected {@link ModelFavouritesStore} ({@code null} disables that
+ * persistence the same way). A favourite is kept across closing and reopening its library (it is
+ * not archive content, so closing doesn't touch it), but pruned at {@link #restore()} if the
+ * library it belongs to is being dropped because its file is gone.
  *
  * <p>There is deliberately no merged cross-library view — {@link ModelOrigin#BUNDLED}/
  * {@link ModelOrigin#USER}, model listing, and model ids are all scoped to one {@link ModelLibrary}
@@ -47,16 +56,23 @@ public class ModelLibraryManager
 	public static final String BUNDLED_CATEGORY = "Sample";
 
 	private final ModelLibraryRegistryStore store;
+	private final ModelFavouritesStore favouritesStore;
 	private final ModelLibrary bundled;
 	private final List<ModelLibrary> userLibraries = new ArrayList<>();
+	private final Set<FavouriteRef> favourites = new LinkedHashSet<>();
 
 	private volatile List<ModelLibrary> librariesView;
 	private String activeLibraryId;
 
-	/** @param store where the open library set and active selection are persisted, or {@code null} to disable persistence */
-	public ModelLibraryManager(ModelLibraryRegistryStore store)
+	/**
+	 * @param store           where the open library set and active selection are persisted, or
+	 *                        {@code null} to disable persistence
+	 * @param favouritesStore where favourites are persisted, or {@code null} to disable persistence
+	 */
+	public ModelLibraryManager(ModelLibraryRegistryStore store, ModelFavouritesStore favouritesStore)
 	{
 		this.store = store;
+		this.favouritesStore = favouritesStore;
 		this.bundled = ModelLibrary.openBundled();
 		rebuildLibrariesView();
 		restore();
@@ -114,7 +130,7 @@ public class ModelLibraryManager
 		if (archiveFile == null || !Files.isRegularFile(archiveFile))
 			throw new IllegalArgumentException("archiveFile must be an existing regular file: " + archiveFile);
 
-		Optional<ModelLibrary> existing = findUserLibrary(canonicalId(archiveFile));
+		Optional<ModelLibrary> existing = findUserLibraryByPath(archiveFile);
 		if (existing.isPresent())
 			return existing.get();
 
@@ -122,19 +138,31 @@ public class ModelLibraryManager
 	}
 
 	/**
-	 * Create a new, empty user archive at {@code archiveFile} and open it, adding it to the open
-	 * set. See {@link #openLibrary} for the active-library and persistence behaviour.
+	 * Create a new, empty user archive at {@code archiveFile} with no library-level name/description
+	 * set. See {@link #createLibrary(Path, String, String)}.
 	 *
 	 * @throws IllegalArgumentException if {@code archiveFile} already exists — use {@link #openLibrary}
 	 */
 	public ModelLibrary createLibrary(Path archiveFile) throws IOException
+	{
+		return createLibrary(archiveFile, null, null);
+	}
+
+	/**
+	 * Create a new, empty user archive at {@code archiveFile}, carrying {@code name}/
+	 * {@code description} as its library-level metadata, and open it, adding it to the open set.
+	 * See {@link #openLibrary} for the active-library and persistence behaviour.
+	 *
+	 * @throws IllegalArgumentException if {@code archiveFile} already exists — use {@link #openLibrary}
+	 */
+	public ModelLibrary createLibrary(Path archiveFile, String name, String description) throws IOException
 	{
 		if (archiveFile == null)
 			throw new IllegalArgumentException("archiveFile must not be null");
 		if (Files.exists(archiveFile))
 			throw new IllegalArgumentException("archiveFile already exists — use openLibrary: " + archiveFile);
 
-		RbxmlibArchive.create(archiveFile);
+		RbxmlibArchive.create(archiveFile, name, description);
 		return register(ModelLibrary.openUser(archiveFile));
 	}
 
@@ -184,6 +212,52 @@ public class ModelLibraryManager
 		return active.addModel(sourceFile, description, categories);
 	}
 
+	/** Whether {@code (libraryId, modelId)} is currently favourited. */
+	public boolean isFavourite(String libraryId, String modelId)
+	{
+		return favourites.contains(new FavouriteRef(libraryId, modelId));
+	}
+
+	/**
+	 * Favourite or unfavourite {@code (libraryId, modelId)}.
+	 *
+	 * @return {@code true} if this call changed the favourited state — favouriting a model that
+	 *         doesn't resolve via {@link #findById(String, String)} is refused (returns
+	 *         {@code false}) rather than storing a dead reference; unfavouriting never validates
+	 */
+	public boolean setFavourite(String libraryId, String modelId, boolean favourite)
+	{
+		FavouriteRef ref = new FavouriteRef(libraryId, modelId);
+		boolean changed;
+		if (favourite)
+		{
+			changed = findById(libraryId, modelId).isPresent() && favourites.add(ref);
+		}
+		else
+		{
+			changed = favourites.remove(ref);
+		}
+
+		if (changed)
+			persistFavourites();
+		return changed;
+	}
+
+	/** Every current favourite, in insertion order. */
+	public List<FavouriteRef> getFavourites()
+	{
+		return List.copyOf(favourites);
+	}
+
+	/** Every current favourite resolved against its (open) library; a favourite whose library is closed is skipped. */
+	public List<RbxModel> getFavouriteModels()
+	{
+		return favourites.stream()
+				.map(ref -> findById(ref.getLibraryId(), ref.getModelId()))
+				.flatMap(Optional::stream)
+				.toList();
+	}
+
 	/** Reload every open library (bundled and user) from disk, picking up any external changes. */
 	public void reload()
 	{
@@ -192,8 +266,22 @@ public class ModelLibraryManager
 			library.reload();
 	}
 
+	/**
+	 * Add {@code library} to the open set, resolving a {@code libraryId} collision against an
+	 * already-open library first (e.g. the user copied a {@code .rbxmlib} file — both copies carry
+	 * the same minted id). A writable newcomer is re-minted a fresh id; a read-only one falls back
+	 * to its path id instead, since it can't be backfilled. Either way the collision is logged —
+	 * this is expected to be rare.
+	 */
 	private ModelLibrary register(ModelLibrary library)
 	{
+		if (findUserLibrary(library.getId()).isPresent())
+		{
+			LOGGER.warn("Model library id collision — another open library already uses id {}: {}",
+					library.getId(), library.getPath());
+			library = reidentify(library);
+		}
+
 		userLibraries.add(library);
 		rebuildLibrariesView();
 		if (activeLibraryId == null && library.isWritable())
@@ -204,11 +292,39 @@ public class ModelLibraryManager
 		return library;
 	}
 
+	/**
+	 * Re-mint a fresh {@code libraryId} for a writable colliding library and reopen it; a read-only
+	 * one can't be backfilled, so it falls back to its path as id instead
+	 * ({@link ModelLibrary#openUserWithPathId}).
+	 */
+	private ModelLibrary reidentify(ModelLibrary library)
+	{
+		if (!library.isWritable())
+			return ModelLibrary.openUserWithPathId(library.getPath(), false);
+
+		try
+		{
+			RbxmlibArchive.setLibraryId(library.getPath(), UUID.randomUUID().toString());
+			return ModelLibrary.openUser(library.getPath());
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to re-mint colliding model library id — falling back to its path as id: {}", library.getPath(), e);
+			return ModelLibrary.openUserWithPathId(library.getPath(), false);
+		}
+	}
+
 	private Optional<ModelLibrary> findUserLibrary(String libraryId)
 	{
 		if (libraryId == null)
 			return Optional.empty();
 		return userLibraries.stream().filter(l -> l.getId().equals(libraryId)).findFirst();
+	}
+
+	private Optional<ModelLibrary> findUserLibraryByPath(Path archiveFile)
+	{
+		String canonical = canonicalId(archiveFile);
+		return userLibraries.stream().filter(l -> canonicalId(l.getPath()).equals(canonical)).findFirst();
 	}
 
 	private void rebuildLibrariesView()
@@ -230,30 +346,49 @@ public class ModelLibraryManager
 
 	private void restore()
 	{
-		if (store == null)
-			return;
+		Set<String> droppedLibraryIds = new LinkedHashSet<>();
 
-		boolean droppedAny = false;
-		for (PersistedLibraryRef ref : store.load())
+		if (store != null)
 		{
-			Path path = Path.of(ref.getPath());
-			if (!Files.isRegularFile(path))
+			boolean droppedAny = false;
+			for (PersistedLibraryRef ref : store.load())
 			{
-				LOGGER.warn("Skipping persisted model library — file no longer exists: {}", path);
-				droppedAny = true;
-				continue;
+				Path path = Path.of(ref.getPath());
+				if (!Files.isRegularFile(path))
+				{
+					LOGGER.warn("Skipping persisted model library — file no longer exists: {}", path);
+					droppedAny = true;
+					if (ref.getLibraryId() != null)
+						droppedLibraryIds.add(ref.getLibraryId());
+					continue;
+				}
+				userLibraries.add(ModelLibrary.openUser(path));
 			}
-			userLibraries.add(ModelLibrary.openUser(path));
+			rebuildLibrariesView();
+
+			String activeId = store.loadActiveLibraryId();
+			Optional<ModelLibrary> active = findUserLibrary(activeId);
+			activeLibraryId = active.isPresent() && active.get().isWritable() ? active.get().getId() : fallbackActiveLibraryId();
+
+			if (droppedAny)
+				persist();
+			persistActive();
 		}
-		rebuildLibrariesView();
 
-		String activePath = store.loadActiveLibraryPath();
-		Optional<ModelLibrary> active = findUserLibrary(activePath);
-		activeLibraryId = active.isPresent() && active.get().isWritable() ? active.get().getId() : fallbackActiveLibraryId();
-
-		if (droppedAny)
-			persist();
-		persistActive();
+		if (favouritesStore != null)
+		{
+			List<FavouriteRef> loaded = favouritesStore.load();
+			boolean prunedAny = false;
+			for (FavouriteRef ref : loaded)
+			{
+				if (droppedLibraryIds.contains(ref.getLibraryId()))
+					prunedAny = true;
+				else
+					favourites.add(ref);
+			}
+			if (prunedAny)
+				persistFavourites();
+		}
 	}
 
 	private void persist()
@@ -262,7 +397,7 @@ public class ModelLibraryManager
 			return;
 
 		List<PersistedLibraryRef> refs = userLibraries.stream()
-				.map(l -> new PersistedLibraryRef(l.getPath().toString(), l.getDisplayName()))
+				.map(l -> new PersistedLibraryRef(l.getPath().toString(), l.getDisplayName(), l.getId()))
 				.toList();
 		store.save(refs);
 	}
@@ -272,7 +407,15 @@ public class ModelLibraryManager
 		if (store == null)
 			return;
 
-		store.saveActiveLibraryPath(activeLibraryId);
+		store.saveActiveLibraryId(activeLibraryId);
+	}
+
+	private void persistFavourites()
+	{
+		if (favouritesStore == null)
+			return;
+
+		favouritesStore.save(List.copyOf(favourites));
 	}
 
 	private static String canonicalId(Path path)

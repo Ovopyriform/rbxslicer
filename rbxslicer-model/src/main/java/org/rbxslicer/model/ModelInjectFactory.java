@@ -6,8 +6,9 @@ import io.avaje.inject.Bean;
 import io.avaje.inject.Factory;
 
 /**
- * Provides {@link ModelLibraryRegistryStore} — {@link ModelLibraryManager} itself is a
- * {@code @Singleton} taking that interface directly, so no bean method is needed for it.
+ * Provides {@link ModelLibraryRegistryStore} and {@link ModelFavouritesStore} —
+ * {@link ModelLibraryManager} itself is a {@code @Singleton} taking both interfaces directly, so
+ * no bean method is needed for it.
  */
 @Factory
 public class ModelInjectFactory
@@ -18,5 +19,11 @@ public class ModelInjectFactory
 	public ModelLibraryRegistryStore modelLibraryRegistryStore()
 	{
 		return new PreferencesModelLibraryRegistryStore(mapper);
+	}
+
+	@Bean
+	public ModelFavouritesStore modelFavouritesStore()
+	{
+		return new PreferencesModelFavouritesStore(mapper);
 	}
 }

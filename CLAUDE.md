@@ -97,7 +97,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
 | `rbxslicer-printprofile` | Print profile library: legacy `.roboxprofile` catalog migrated to a Cura-native JSON `.rbxprintprofile` format (base + quality-delta per head type), a distilled Cura setting schema, and adapters for `rbxslicer-postprocessor`/CuraEngine config emission |
-| `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata), bundled sample model set |
+| `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata, minted per-library `libraryId`), bundled sample model set, per-user favourites |
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (identity, printer/profile references, this project's own print profiles, a nested model/group bed-placement tree, model manifest, one cached gcode slice) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
 | `rbxslicer-macro` | GCode macro library: read-only bundled set of the legacy `.gcode` macro catalog (printer/head/nozzle/safety variant resolution via a deterministic ladder, recursive `Macro:` directive expansion), and the first production `IMacroSource` implementation for `rbxslicer-postprocessor`. Port complete — see `rbxslicer-macro/CLAUDE.md` and `rbxslicer-macro/PORTING_LEDGER.md` |
@@ -250,7 +250,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-model` internals:**
-- `org.rbxslicer.model` — `RbxModel` (a model's catalog metadata: original file name, display name, description, categories, format, size, date added, reserved thumbnail path), `RbxmlibManifest` (the `manifest.json` entry), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container via the NIO ZIP FileSystem provider), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`, no override layer), `ModelLibraryManager` (loads the bundled sample archive + a user archive)
+- `org.rbxslicer.model` — `RbxModel` (a model's catalog metadata: original file name, display name, description, categories, format, size, date added, reserved thumbnail path), `RbxmlibManifest` (the `manifest.json` entry: format version, minted `libraryId`, library name/description, models), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container via the NIO ZIP FileSystem provider), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER`, no override layer), `ModelLibraryManager` (owns the open set of user libraries + the bundled one, active-library selection, and per-user favourites — `ModelFavouritesStore`/`FavouriteRef` — all persisted via `java.util.prefs`)
 - One `.rbxmlib` archive holds the *whole* library (not one archive per model); mesh bytes are stored opaquely — no geometry parsing
 - `org.rbxslicer.model.seed.SeedArchiveBuilder` — one-time tool that produced the committed bundled sample set at `src/main/resources/models/models.rbxmlib`; not run at build time (no legacy catalog exists for this module, unlike material/printhead)
 - `org.rbxslicer.model.debug.ModelLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
@@ -296,6 +296,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `rbxslicer-ui/CLAUDE.md` — how the Lit UI is built against its design prototype: lookup ladder, component map, React→Lit conventions
 - `rbxslicer Design system` (Claude Design project `9d995832-c088-4a5b-bde9-34d650798b0c`, https://claude.ai/design/p/9d995832-c088-4a5b-bde9-34d650798b0c) — the UI's prototype: component library, tokens, icons, and the full click-through app (`ui_kits/rbxslicer/`); domain model and 5-mode IA (Workspace / Library / Materials / History / Settings) live in its `uploads/mockup/CLAUDE.md`. Read-only via the `DesignSync` tool (`/design-login` if unauthorized)
 - `rbxslicer-printer/docs/robox-serial-protocol.md` — Robox wire protocol reference underpinning `rbxslicer-printer/.../protocol/*`
+- `rbxslicer-model/RBXMLIB_FORMAT.md` — `.rbxmlib` format spec: field reference, library-level vs. per-model metadata, companion-file/thumbnail handling, the bundled sample set, known limits
 - `rbxslicer-project/RBXPROJ_FORMAT.md` — `.rbxproj` wire-format spec (archive layout, JSON schemas, field tables)
 - `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` — GCode post-processing behavioural spec, ported from the legacy `nouveau` pipeline with keep/fix/drop verdicts per behaviour
 - `rbxslicer-postprocessor/PORTING_LEDGER.md` — per-behaviour fidelity record for the port (FIXED/KEPT/DEFERRED/DROPPED, legacy citation, golden-diff impact, pinning test)

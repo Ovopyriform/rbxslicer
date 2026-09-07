@@ -16,9 +16,9 @@ public interface ModelLibraryRegistryStore
 	/** Replace the persisted set of open user libraries with {@code refs}. */
 	void save(List<PersistedLibraryRef> refs);
 
-	/** @return the active library's persisted path, or {@code null} if none was persisted */
-	String loadActiveLibraryPath();
+	/** @return the active library's persisted id, or {@code null} if none was persisted */
+	String loadActiveLibraryId();
 
-	/** Persist the active library's path; {@code null} clears it. */
-	void saveActiveLibraryPath(String path);
+	/** Persist the active library's id; {@code null} clears it. */
+	void saveActiveLibraryId(String libraryId);
 }

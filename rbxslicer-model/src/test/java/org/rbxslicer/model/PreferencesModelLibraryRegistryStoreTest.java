@@ -32,8 +32,8 @@ class PreferencesModelLibraryRegistryStoreTest
 		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
 
 		store.save(List.of(
-				new PersistedLibraryRef("/tmp/one.rbxmlib", "One"),
-				new PersistedLibraryRef("/tmp/two.rbxmlib", "Two")));
+				new PersistedLibraryRef("/tmp/one.rbxmlib", "One", "lib-1"),
+				new PersistedLibraryRef("/tmp/two.rbxmlib", "Two", "lib-2")));
 
 		List<PersistedLibraryRef> loaded = store.load();
 
@@ -42,11 +42,13 @@ class PreferencesModelLibraryRegistryStoreTest
 		{
 			assertThat(ref.getPath()).isEqualTo("/tmp/one.rbxmlib");
 			assertThat(ref.getDisplayName()).isEqualTo("One");
+			assertThat(ref.getLibraryId()).isEqualTo("lib-1");
 		});
 		assertThat(loaded).anySatisfy(ref ->
 		{
 			assertThat(ref.getPath()).isEqualTo("/tmp/two.rbxmlib");
 			assertThat(ref.getDisplayName()).isEqualTo("Two");
+			assertThat(ref.getLibraryId()).isEqualTo("lib-2");
 		});
 	}
 
@@ -55,7 +57,7 @@ class PreferencesModelLibraryRegistryStoreTest
 	{
 		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
 
-		store.save(List.of(new PersistedLibraryRef("/tmp/one.rbxmlib", "One")));
+		store.save(List.of(new PersistedLibraryRef("/tmp/one.rbxmlib", "One", "lib-1")));
 		store.save(List.of()); // empty set replaces the previous one
 
 		assertThat(store.load()).isEmpty();
@@ -70,31 +72,31 @@ class PreferencesModelLibraryRegistryStoreTest
 	}
 
 	@Test
-	void activeLibraryPath_roundTrips()
+	void activeLibraryId_roundTrips()
 	{
 		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
 
-		store.saveActiveLibraryPath("/tmp/one.rbxmlib");
+		store.saveActiveLibraryId("lib-1");
 
-		assertThat(store.loadActiveLibraryPath()).isEqualTo("/tmp/one.rbxmlib");
+		assertThat(store.loadActiveLibraryId()).isEqualTo("lib-1");
 	}
 
 	@Test
-	void activeLibraryPath_nullClears()
+	void activeLibraryId_nullClears()
 	{
 		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
-		store.saveActiveLibraryPath("/tmp/one.rbxmlib");
+		store.saveActiveLibraryId("lib-1");
 
-		store.saveActiveLibraryPath(null);
+		store.saveActiveLibraryId(null);
 
-		assertThat(store.loadActiveLibraryPath()).isNull();
+		assertThat(store.loadActiveLibraryId()).isNull();
 	}
 
 	@Test
-	void loadActiveLibraryPath_onFreshNode_returnsNull()
+	void loadActiveLibraryId_onFreshNode_returnsNull()
 	{
 		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
 
-		assertThat(store.loadActiveLibraryPath()).isNull();
+		assertThat(store.loadActiveLibraryId()).isNull();
 	}
 }

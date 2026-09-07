@@ -38,7 +38,7 @@ class ModelLibraryManagerTest
 	@Test
 	void bundledLibraryIsAlwaysPresentAndFirst()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.getLibraries()).hasSize(1);
 		assertThat(manager.getLibraries().get(0).getId()).isEqualTo(ModelLibrary.BUNDLED_ID);
@@ -48,7 +48,7 @@ class ModelLibraryManagerTest
 	@Test
 	void openLibraryAddsToGetLibraries(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 
@@ -61,7 +61,7 @@ class ModelLibraryManagerTest
 	@Test
 	void openLibraryTwiceReturnsSameHandle(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 
@@ -75,7 +75,7 @@ class ModelLibraryManagerTest
 	@Test
 	void openLibraryRejectsMissingFile(@TempDir Path tempDir)
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThatThrownBy(() -> manager.openLibrary(tempDir.resolve("nope.rbxmlib")))
 				.isInstanceOf(IllegalArgumentException.class);
@@ -84,7 +84,7 @@ class ModelLibraryManagerTest
 	@Test
 	void createLibraryWritesEmptyArchiveAndOpensIt(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve(ModelLibraryManager.DEFAULT_LIBRARY_FILENAME);
 
 		ModelLibrary created = manager.createLibrary(libraryFile);
@@ -97,7 +97,7 @@ class ModelLibraryManagerTest
 	@Test
 	void createLibraryRejectsExistingFile(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 
@@ -108,7 +108,7 @@ class ModelLibraryManagerTest
 	@Test
 	void closeLibraryRemovesFromGetLibraries(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 		ModelLibrary opened = manager.openLibrary(libraryFile);
@@ -123,7 +123,7 @@ class ModelLibraryManagerTest
 	@Test
 	void closeLibraryCannotCloseBundled()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.closeLibrary(ModelLibrary.BUNDLED_ID)).isFalse();
 		assertThat(manager.getLibraries()).hasSize(1);
@@ -132,7 +132,7 @@ class ModelLibraryManagerTest
 	@Test
 	void closeLibraryDoesNotDeleteFileOnDisk(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 		ModelLibrary opened = manager.openLibrary(libraryFile);
@@ -145,7 +145,7 @@ class ModelLibraryManagerTest
 	@Test
 	void getLibrariesReportsOrigins(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 		manager.openLibrary(libraryFile);
@@ -159,7 +159,7 @@ class ModelLibraryManagerTest
 	@Test
 	void setActiveLibrarySwitchesAddTarget(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path fileA = tempDir.resolve("a.rbxmlib");
 		Path fileB = tempDir.resolve("b.rbxmlib");
 		RbxmlibArchive.create(fileA);
@@ -181,7 +181,7 @@ class ModelLibraryManagerTest
 	@Test
 	void setActiveLibraryRejectsBundled()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.setActiveLibrary(ModelLibrary.BUNDLED_ID)).isFalse();
 	}
@@ -189,7 +189,7 @@ class ModelLibraryManagerTest
 	@Test
 	void setActiveLibraryRejectsUnknownId()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.setActiveLibrary("no-such-library")).isFalse();
 	}
@@ -197,7 +197,7 @@ class ModelLibraryManagerTest
 	@Test
 	void closeActiveLibraryFallsBackToAnotherOpenLibrary(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path fileA = tempDir.resolve("a.rbxmlib");
 		Path fileB = tempDir.resolve("b.rbxmlib");
 		RbxmlibArchive.create(fileA);
@@ -214,7 +214,7 @@ class ModelLibraryManagerTest
 	@Test
 	void closeLastLibraryLeavesActiveEmptyAndAddThrows(@TempDir Path tempDir) throws Exception
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		Path fileA = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(fileA);
 		ModelLibrary a = manager.openLibrary(fileA);
@@ -229,7 +229,7 @@ class ModelLibraryManagerTest
 	@Test
 	void nullStoreDisablesPersistenceAndAddModelWithNoLibraryThrows()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThatThrownBy(() -> manager.addModel(fixtureCube(), "", List.of()))
 				.isInstanceOf(IllegalStateException.class);
@@ -249,7 +249,7 @@ class ModelLibraryManagerTest
 		RbxmlibArchive.addModel(fileA, modelWithId("M_COLLIDE"), fixtureCube());
 		RbxmlibArchive.addModel(fileB, modelWithId("M_COLLIDE"), fixtureCube());
 
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 		ModelLibrary a = manager.openLibrary(fileA);
 		ModelLibrary b = manager.openLibrary(fileB);
 
@@ -262,7 +262,7 @@ class ModelLibraryManagerTest
 	@Test
 	void findByIdUnknownLibraryIsEmpty()
 	{
-		ModelLibraryManager manager = new ModelLibraryManager(null);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.findById("no-such-library", "SAMPLE-CUBE")).isEmpty();
 	}
@@ -275,13 +275,49 @@ class ModelLibraryManagerTest
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 		FakeStore store = new FakeStore();
-		ModelLibraryManager first = new ModelLibraryManager(store);
-		first.openLibrary(libraryFile);
+		ModelLibraryManager first = new ModelLibraryManager(store, null);
+		String openedId = first.openLibrary(libraryFile).getId();
 
-		ModelLibraryManager second = new ModelLibraryManager(store);
+		ModelLibraryManager second = new ModelLibraryManager(store, null);
 
 		assertThat(second.getLibraries()).hasSize(2);
-		assertThat(second.findLibrary(libraryFile.toAbsolutePath().normalize().toString())).isPresent();
+		assertThat(second.findLibrary(openedId)).isPresent();
+	}
+
+	@Test
+	void idSurvivesTheArchiveBeingMovedAcrossARelaunch(@TempDir Path tempDir) throws Exception
+	{
+		Path original = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(original);
+		FakeStore store = new FakeStore();
+		ModelLibrary opened = new ModelLibraryManager(store, null).openLibrary(original);
+		String id = opened.getId();
+
+		Path moved = tempDir.resolve("moved.rbxmlib");
+		Files.move(original, moved);
+		// simulate the user reopening the moved file after a relaunch that dropped the stale entry
+		ModelLibraryManager relaunched = new ModelLibraryManager(store, null);
+		assertThat(relaunched.getLibraries()).hasSize(1); // the stale path entry was dropped
+
+		ModelLibrary reopened = relaunched.openLibrary(moved);
+
+		assertThat(reopened.getId()).isEqualTo(id);
+	}
+
+	@Test
+	void openingACopiedArchiveReMintsAFreshIdOnCollision(@TempDir Path tempDir) throws Exception
+	{
+		Path original = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(original);
+		Path copy = tempDir.resolve("a-copy.rbxmlib");
+		Files.copy(original, copy); // carries the same libraryId as `original`
+
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+		ModelLibrary first = manager.openLibrary(original);
+		ModelLibrary second = manager.openLibrary(copy);
+
+		assertThat(second.getId()).isNotEqualTo(first.getId());
+		assertThat(manager.getLibraries()).extracting(ModelLibrary::getId).doesNotHaveDuplicates();
 	}
 
 	@Test
@@ -290,10 +326,10 @@ class ModelLibraryManagerTest
 		Path libraryFile = tempDir.resolve("a.rbxmlib");
 		RbxmlibArchive.create(libraryFile);
 		FakeStore store = new FakeStore();
-		new ModelLibraryManager(store).openLibrary(libraryFile);
+		new ModelLibraryManager(store, null).openLibrary(libraryFile);
 		Files.delete(libraryFile);
 
-		ModelLibraryManager reopened = new ModelLibraryManager(store);
+		ModelLibraryManager reopened = new ModelLibraryManager(store, null);
 
 		assertThat(reopened.getLibraries()).hasSize(1);
 		assertThat(store.refs).isEmpty();
@@ -307,12 +343,12 @@ class ModelLibraryManagerTest
 		RbxmlibArchive.create(fileA);
 		RbxmlibArchive.create(fileB);
 		FakeStore store = new FakeStore();
-		ModelLibraryManager first = new ModelLibraryManager(store);
+		ModelLibraryManager first = new ModelLibraryManager(store, null);
 		first.openLibrary(fileA);
 		ModelLibrary b = first.openLibrary(fileB);
 		first.setActiveLibrary(b.getId());
 
-		ModelLibraryManager second = new ModelLibraryManager(store);
+		ModelLibraryManager second = new ModelLibraryManager(store, null);
 
 		assertThat(second.getActiveLibrary().map(ModelLibrary::getId)).contains(b.getId());
 	}
@@ -325,23 +361,109 @@ class ModelLibraryManagerTest
 		RbxmlibArchive.create(fileA);
 		RbxmlibArchive.create(fileB);
 		FakeStore store = new FakeStore();
-		ModelLibraryManager first = new ModelLibraryManager(store);
+		ModelLibraryManager first = new ModelLibraryManager(store, null);
 		first.openLibrary(fileA);
 		ModelLibrary b = first.openLibrary(fileB);
 		first.setActiveLibrary(b.getId());
 		Files.delete(fileB);
 
-		ModelLibraryManager second = new ModelLibraryManager(store);
+		ModelLibraryManager second = new ModelLibraryManager(store, null);
 
 		assertThat(second.getActiveLibrary()).isPresent();
 		assertThat(second.getActiveLibrary().orElseThrow().getId()).isNotEqualTo(b.getId());
+	}
+
+	// --- favourites ---
+
+	@Test
+	void setFavouriteMarksAKnownModelFavourited(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+		ModelLibrary library = manager.openLibrary(libraryFile);
+		RbxModel model = library.addModel(fixtureCube(), "", List.of());
+
+		boolean changed = manager.setFavourite(library.getId(), model.getId(), true);
+
+		assertThat(changed).isTrue();
+		assertThat(manager.isFavourite(library.getId(), model.getId())).isTrue();
+		assertThat(manager.getFavourites()).containsExactly(new FavouriteRef(library.getId(), model.getId()));
+		assertThat(manager.getFavouriteModels()).extracting(RbxModel::getId).containsExactly(model.getId());
+	}
+
+	@Test
+	void setFavouriteRejectsAnUnknownModel()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+
+		boolean changed = manager.setFavourite(ModelLibrary.BUNDLED_ID, "NO-SUCH-MODEL", true);
+
+		assertThat(changed).isFalse();
+		assertThat(manager.isFavourite(ModelLibrary.BUNDLED_ID, "NO-SUCH-MODEL")).isFalse();
+	}
+
+	@Test
+	void setFavouriteFalseUnfavourites()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+		manager.setFavourite(ModelLibrary.BUNDLED_ID, "SAMPLE-CUBE", true);
+
+		boolean changed = manager.setFavourite(ModelLibrary.BUNDLED_ID, "SAMPLE-CUBE", false);
+
+		assertThat(changed).isTrue();
+		assertThat(manager.isFavourite(ModelLibrary.BUNDLED_ID, "SAMPLE-CUBE")).isFalse();
+	}
+
+	@Test
+	void setFavouriteIsANoOpWhenStateAlreadyMatches()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+
+		assertThat(manager.setFavourite(ModelLibrary.BUNDLED_ID, "SAMPLE-CUBE", false)).isFalse();
+	}
+
+	@Test
+	void favouriteSurvivesLibraryCloseAndReopen(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		FakeFavouritesStore favouritesStore = new FakeFavouritesStore();
+		ModelLibraryManager manager = new ModelLibraryManager(null, favouritesStore);
+		ModelLibrary library = manager.openLibrary(libraryFile);
+		RbxModel model = library.addModel(fixtureCube(), "", List.of());
+		manager.setFavourite(library.getId(), model.getId(), true);
+
+		manager.closeLibrary(library.getId());
+		manager.openLibrary(libraryFile);
+
+		assertThat(manager.isFavourite(library.getId(), model.getId())).isTrue();
+	}
+
+	@Test
+	void favouritePrunedWhenItsLibraryFileIsGoneAtRestore(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		FakeStore store = new FakeStore();
+		FakeFavouritesStore favouritesStore = new FakeFavouritesStore();
+		ModelLibraryManager first = new ModelLibraryManager(store, favouritesStore);
+		ModelLibrary library = first.openLibrary(libraryFile);
+		RbxModel model = library.addModel(fixtureCube(), "", List.of());
+		first.setFavourite(library.getId(), model.getId(), true);
+		Files.delete(libraryFile);
+
+		ModelLibraryManager second = new ModelLibraryManager(store, favouritesStore);
+
+		assertThat(second.getFavourites()).isEmpty();
+		assertThat(favouritesStore.refs).isEmpty();
 	}
 
 	/** In-memory {@link ModelLibraryRegistryStore}, so manager tests never touch real {@link java.util.prefs.Preferences}. */
 	private static final class FakeStore implements ModelLibraryRegistryStore
 	{
 		private List<PersistedLibraryRef> refs = new ArrayList<>();
-		private String activeLibraryPath;
+		private String activeLibraryId;
 
 		@Override
 		public List<PersistedLibraryRef> load()
@@ -356,15 +478,33 @@ class ModelLibraryManagerTest
 		}
 
 		@Override
-		public String loadActiveLibraryPath()
+		public String loadActiveLibraryId()
 		{
-			return activeLibraryPath;
+			return activeLibraryId;
 		}
 
 		@Override
-		public void saveActiveLibraryPath(String path)
+		public void saveActiveLibraryId(String libraryId)
 		{
-			this.activeLibraryPath = path;
+			this.activeLibraryId = libraryId;
+		}
+	}
+
+	/** In-memory {@link ModelFavouritesStore}, so manager tests never touch real {@link java.util.prefs.Preferences}. */
+	private static final class FakeFavouritesStore implements ModelFavouritesStore
+	{
+		private List<FavouriteRef> refs = new ArrayList<>();
+
+		@Override
+		public List<FavouriteRef> load()
+		{
+			return List.copyOf(refs);
+		}
+
+		@Override
+		public void save(List<FavouriteRef> refs)
+		{
+			this.refs = new ArrayList<>(refs);
 		}
 	}
 }
