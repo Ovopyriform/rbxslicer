@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -367,5 +368,154 @@ class MaterialLibraryManagerTest
 		assertThat(entries.stream().filter(e -> e.getOrigin() == MaterialOrigin.DEFAULT).count()).isEqualTo(162);
 		assertThat(entries.stream().filter(e -> e.getOrigin() == MaterialOrigin.OVERRIDDEN).count()).isEqualTo(1);
 		assertThat(entries.stream().filter(e -> e.getOrigin() == MaterialOrigin.USER).count()).isEqualTo(1);
+	}
+
+	// --- favourites ---
+
+	@Test
+	void setFavouriteMarksAKnownMaterialFavourited()
+	{
+		FakeMaterialFavouritesStore fake = new FakeMaterialFavouritesStore();
+		MaterialLibraryManager manager = new MaterialLibraryManager(null, fake);
+
+		boolean changed = manager.setFavourite("RBX-PLA-NT001", true);
+
+		assertThat(changed).isTrue();
+		assertThat(manager.isFavourite("RBX-PLA-NT001")).isTrue();
+		assertThat(manager.getFavourites()).containsExactly("RBX-PLA-NT001");
+		assertThat(manager.getFavouriteMaterials()).extracting(RbxMaterial::getId).containsExactly("RBX-PLA-NT001");
+		assertThat(fake.ids).containsExactly("RBX-PLA-NT001");
+	}
+
+	@Test
+	void setFavouriteRejectsAnUnknownMaterial()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null, new FakeMaterialFavouritesStore());
+
+		boolean changed = manager.setFavourite("NO-SUCH-ID", true);
+
+		assertThat(changed).isFalse();
+		assertThat(manager.isFavourite("NO-SUCH-ID")).isFalse();
+		assertThat(manager.getFavourites()).isEmpty();
+	}
+
+	@Test
+	void setFavouriteFalseUnfavourites()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null, new FakeMaterialFavouritesStore());
+		manager.setFavourite("RBX-PLA-NT001", true);
+
+		boolean changed = manager.setFavourite("RBX-PLA-NT001", false);
+
+		assertThat(changed).isTrue();
+		assertThat(manager.isFavourite("RBX-PLA-NT001")).isFalse();
+	}
+
+	@Test
+	void setFavouriteIsANoOpWhenStateAlreadyMatches()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null, new FakeMaterialFavouritesStore());
+
+		assertThat(manager.setFavourite("RBX-PLA-NT001", false)).isFalse();
+	}
+
+	@Test
+	void favouritesWorkWithoutAStore()
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(null);
+
+		assertThat(manager.setFavourite("RBX-PLA-NT001", true)).isTrue();
+		assertThat(manager.isFavourite("RBX-PLA-NT001")).isTrue();
+	}
+
+	@Test
+	void favouritesRoundTripThroughTheStore(@TempDir Path tempDir) throws Exception
+	{
+		FakeMaterialFavouritesStore fake = new FakeMaterialFavouritesStore();
+		MaterialLibraryManager first = new MaterialLibraryManager(tempDir, fake);
+		first.setFavourite("RBX-PLA-NT001", true);
+
+		MaterialLibraryManager second = new MaterialLibraryManager(tempDir, fake);
+
+		assertThat(second.isFavourite("RBX-PLA-NT001")).isTrue();
+		assertThat(second.getFavouriteMaterials()).extracting(RbxMaterial::getId).containsExactly("RBX-PLA-NT001");
+	}
+
+	@Test
+	void favouritePrunedWhenDeletingAUserOnlyMaterial(@TempDir Path tempDir) throws Exception
+	{
+		FakeMaterialFavouritesStore fake = new FakeMaterialFavouritesStore();
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir, fake);
+		RbxMaterial userMaterial = new RbxMaterial("U1234567890ABCDE", "Custom Blend", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+		manager.saveUserMaterial(userMaterial);
+		manager.setFavourite("U1234567890ABCDE", true);
+
+		boolean removed = manager.deleteUserMaterial("U1234567890ABCDE");
+
+		assertThat(removed).isTrue();
+		assertThat(manager.isFavourite("U1234567890ABCDE")).isFalse();
+		assertThat(manager.getFavourites()).isEmpty();
+		assertThat(fake.ids).isEmpty();
+	}
+
+	@Test
+	void favouriteSurvivesSavingThenResettingAnOverride(@TempDir Path tempDir) throws Exception
+	{
+		FakeMaterialFavouritesStore fake = new FakeMaterialFavouritesStore();
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir, fake);
+		RbxMaterial original = manager.findById("RBX-PLA-NT001").orElseThrow();
+		manager.setFavourite("RBX-PLA-NT001", true);
+
+		RbxMaterial override = new RbxMaterial(original.getId(), "Edited Clear", original.getMaterial(),
+				original.getBrand(), original.getCategory(), original.getDiameterMm(),
+				original.getFilamentMultiplier(), original.getFeedRateMultiplier(),
+				original.getAmbientTemperatureC(), original.getFirstLayerBedTemperatureC(),
+				original.getBedTemperatureC(), original.getFirstLayerNozzleTemperatureC(),
+				original.getNozzleTemperatureC(), original.getDisplayColourHex(),
+				original.getCostGbpPerKg(), original.getDefaultLengthM(), original.isFilled());
+		manager.saveUserMaterial(override);
+
+		assertThat(manager.classify("RBX-PLA-NT001")).isEqualTo(MaterialOrigin.OVERRIDDEN);
+		assertThat(manager.isFavourite("RBX-PLA-NT001")).isTrue();
+
+		boolean removed = manager.deleteUserMaterial("RBX-PLA-NT001");
+
+		assertThat(removed).isTrue();
+		assertThat(manager.classify("RBX-PLA-NT001")).isEqualTo(MaterialOrigin.DEFAULT);
+		assertThat(manager.isFavourite("RBX-PLA-NT001")).isTrue();
+		assertThat(manager.getFavouriteMaterials()).extracting(RbxMaterial::getId).containsExactly("RBX-PLA-NT001");
+		assertThat(fake.ids).containsExactly("RBX-PLA-NT001");
+	}
+
+	@Test
+	void favouriteThatNoLongerResolvesIsKeptButNotListed()
+	{
+		FakeMaterialFavouritesStore fake = new FakeMaterialFavouritesStore();
+		fake.ids.add("U1234567890ABCDE");
+
+		MaterialLibraryManager manager = new MaterialLibraryManager(null, fake);
+
+		assertThat(manager.getFavourites()).containsExactly("U1234567890ABCDE");
+		assertThat(manager.getFavouriteMaterials()).isEmpty();
+		assertThat(fake.ids).containsExactly("U1234567890ABCDE");
+	}
+
+	/** In-memory {@link MaterialFavouritesStore}, so manager tests never touch real {@link java.util.prefs.Preferences}. */
+	private static final class FakeMaterialFavouritesStore implements MaterialFavouritesStore
+	{
+		private List<String> ids = new ArrayList<>();
+
+		@Override
+		public List<String> load()
+		{
+			return new ArrayList<>(ids);
+		}
+
+		@Override
+		public void save(List<String> ids)
+		{
+			this.ids = new ArrayList<>(ids);
+		}
 	}
 }

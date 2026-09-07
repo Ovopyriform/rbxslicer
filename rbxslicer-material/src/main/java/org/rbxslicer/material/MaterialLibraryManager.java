@@ -7,10 +7,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -34,6 +36,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * and {@link #reload()} are expected to be called from a single thread (e.g. the JavaFX
  * Application Thread); the effective view is published via a volatile swap so readers on other
  * threads always see a consistent snapshot.
+ *
+ * <p>Also tracks a per-user set of favourited material ids — {@link #isFavourite}/
+ * {@link #setFavourite}/{@link #getFavourites}/{@link #getFavouriteMaterials} — persisted via the
+ * injected {@link MaterialFavouritesStore} ({@code null} keeps them in memory only, for this
+ * manager's lifetime). A favourite is a bare id, not a qualified reference as in
+ * {@code rbxslicer-model}, because a material id is global across DEFAULT/OVERRIDDEN/USER and
+ * survives a save-override-then-reset round trip unchanged (see {@link #rebuild()}). It is dropped
+ * only when {@link #deleteUserMaterial} makes the id vanish outright — not, unlike
+ * {@code rbxslicer-model}'s registry-backed pruning, at load: this manager has no library registry
+ * to compare against, and a manager constructed with a {@code null} or different user directory
+ * (as several consumers' tests do) must not have that treated as every user favourite disappearing.
  */
 public class MaterialLibraryManager
 {
@@ -59,20 +72,37 @@ public class MaterialLibraryManager
 	private static final String NEW_MATERIAL_COLOUR_HEX = "000000";
 
 	private final Path userMaterialDirectory;
+	private final MaterialFavouritesStore favouritesStore;
 	private final List<RbxMaterial> bundledDefaults;
 	private final Map<String, RbxMaterial> defaultsById;
 
 	private volatile List<MaterialEntry> entries;
 	private volatile Map<String, MaterialEntry> entriesById;
 
+	/** Copy-on-write, published volatile like {@link #entries}/{@link #entriesById} — see this class's thread-safety note. */
+	private volatile Set<String> favourites = Set.of();
+
 	/**
 	 * @param userMaterialDirectory directory to scan for user-saved {@code .rbxmaterial} files,
 	 *                              or {@code null} to load only the bundled default set
+	 * @see #MaterialLibraryManager(Path, MaterialFavouritesStore) to also persist favourites
 	 */
 	public MaterialLibraryManager(Path userMaterialDirectory)
 	{
+		this(userMaterialDirectory, null);
+	}
+
+	/**
+	 * @param userMaterialDirectory directory to scan for user-saved {@code .rbxmaterial} files,
+	 *                              or {@code null} to load only the bundled default set
+	 * @param favouritesStore       where per-user favourites are persisted, or {@code null} to keep
+	 *                              them in memory only for this manager's lifetime
+	 */
+	public MaterialLibraryManager(Path userMaterialDirectory, MaterialFavouritesStore favouritesStore)
+	{
 		this.userMaterialDirectory = userMaterialDirectory == null
 			? null : userMaterialDirectory.toAbsolutePath().normalize();
+		this.favouritesStore = favouritesStore;
 		this.bundledDefaults = List.copyOf(loadBundledDefaults());
 
 		Map<String, RbxMaterial> byId = new LinkedHashMap<>();
@@ -81,6 +111,7 @@ public class MaterialLibraryManager
 		this.defaultsById = Collections.unmodifiableMap(byId);
 
 		rebuild();
+		restoreFavourites();
 	}
 
 	/** All effective materials: bundled defaults (overrides replacing them in place) followed by user-only materials. */
@@ -177,8 +208,62 @@ public class MaterialLibraryManager
 		Path target = resolveUserMaterialPath(id);
 		boolean removed = Files.deleteIfExists(target);
 		if (removed)
+		{
 			rebuild();
+			pruneFavouriteIfVanished(id);
+		}
 		return removed;
+	}
+
+	/** Whether {@code id} is currently favourited. */
+	public boolean isFavourite(String id)
+	{
+		return favourites.contains(id);
+	}
+
+	/**
+	 * Favourite or unfavourite {@code id}.
+	 *
+	 * <p>Unlike {@code rbxslicer-model}'s equivalent, a material id is global — it needs no
+	 * qualifying library id, and it survives a {@code DEFAULT} → {@code OVERRIDDEN} → {@code DEFAULT}
+	 * round trip unchanged, so saving an override and later resetting it never disturbs a favourite.
+	 *
+	 * @return {@code true} if this call changed the favourited state — favouriting a material that
+	 *         doesn't resolve via {@link #findById(String)} is refused (returns {@code false})
+	 *         rather than storing a dead reference; unfavouriting never validates
+	 */
+	public boolean setFavourite(String id, boolean favourite)
+	{
+		Set<String> updated = new LinkedHashSet<>(favourites);
+		boolean changed = favourite
+				? findById(id).isPresent() && updated.add(id)
+				: updated.remove(id);
+
+		if (changed)
+		{
+			this.favourites = Collections.unmodifiableSet(updated);
+			persistFavourites();
+		}
+		return changed;
+	}
+
+	/** Every current favourite id, in insertion order. */
+	public List<String> getFavourites()
+	{
+		return List.copyOf(favourites);
+	}
+
+	/**
+	 * Every current favourite resolved against the effective library; a favourite whose id no
+	 * longer resolves is skipped rather than dropped, so it comes back if the material does (see
+	 * {@link #restoreFavourites()}).
+	 */
+	public List<RbxMaterial> getFavouriteMaterials()
+	{
+		return favourites.stream()
+				.map(this::findById)
+				.flatMap(Optional::stream)
+				.toList();
 	}
 
 	/**
@@ -276,6 +361,46 @@ public class MaterialLibraryManager
 	public RbxMaterial importLegacy(Path legacyFile) throws IOException
 	{
 		return LegacyRoboxFilamentReader.read(legacyFile);
+	}
+
+	/**
+	 * Loads persisted favourites verbatim — deliberately without validating each id against the
+	 * effective library. Unlike {@code rbxslicer-model}'s {@code restore()}, which prunes
+	 * favourites belonging to a library it is dropping, this manager's effective view depends
+	 * entirely on which user directory it was constructed with: a manager built with {@code null}
+	 * (bundled defaults only, as several consumers' tests do) or pointed at a different user
+	 * directory would otherwise have every user material's favourite silently destroyed. An
+	 * unresolvable favourite is inert — {@link #getFavouriteMaterials()} skips it — and the one
+	 * place an id can permanently vanish, {@link #deleteUserMaterial(String)}, prunes it explicitly.
+	 */
+	private void restoreFavourites()
+	{
+		if (favouritesStore == null)
+			return;
+
+		this.favourites = Collections.unmodifiableSet(new LinkedHashSet<>(favouritesStore.load()));
+	}
+
+	private void persistFavourites()
+	{
+		if (favouritesStore == null)
+			return;
+
+		favouritesStore.save(List.copyOf(favourites));
+	}
+
+	/**
+	 * Drops {@code id}'s favourite if deleting its user file made the id disappear entirely — i.e.
+	 * it was a {@link MaterialOrigin#USER} material. Deleting an {@link MaterialOrigin#OVERRIDDEN}
+	 * material's file only resurfaces the bundled default under the same id, which is still a real
+	 * material, so the favourite is left alone. Must be called after {@link #rebuild()}.
+	 */
+	private void pruneFavouriteIfVanished(String id)
+	{
+		if (findById(id).isPresent())
+			return;
+
+		setFavourite(id, false);
 	}
 
 	private void rebuild()

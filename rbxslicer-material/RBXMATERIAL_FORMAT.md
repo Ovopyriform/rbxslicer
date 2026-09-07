@@ -128,6 +128,21 @@ override file restores the bundled default. Whether a material is user-editable 
 this load source, not from any convention in `id` — there is deliberately no `mutable` field on the
 wire (`RbxMaterial`'s class javadoc). Full detail: `MaterialLibraryManager`'s own javadoc.
 
+## Favourites are not file content
+
+A per-user favourite is **not** part of a `.rbxmaterial` file and never appears on the wire — there
+is no `favourite` field, and adding one would be wrong: a bundled default is shared read-only by
+every user of the machine. `MaterialLibraryManager` keeps favourites in `java.util.prefs`
+(`MaterialFavouritesStore`/`PreferencesMaterialFavouritesStore`, node
+`/org/rbxslicer/materialfavourites`).
+
+A favourite is keyed on the bare `id`. Because an override reuses the shadowed default's `id`
+verbatim (above), a favourite is stable across `DEFAULT` → `OVERRIDDEN` → `DEFAULT`: saving an
+override, then resetting it, leaves the favourite intact. It is dropped only when the `id` itself
+disappears — deleting a `MaterialOrigin.USER` material's file. Contrast `rbxslicer-model`, whose
+model ids are only library-unique and whose favourites therefore key on a qualified
+`(libraryId, modelId)` pair (`RBXMLIB_FORMAT.md`, "Identity is per-library, not global").
+
 ## The bundled set and `index.json`
 
 `src/main/resources/materials/` ships 163 `.rbxmaterial` files plus `index.json` — a flat JSON
@@ -188,3 +203,5 @@ file* rather than applying a default. This reader doesn't reproduce that failure
 - **No validation layer.** An out-of-range scalar (negative, absurdly large) or a malformed
   `displayColourHex` is accepted silently by `RbxMaterialCodec`/`RbxMaterial`. `MaterialLibraryManager`
   logs and skips a file that fails to parse at all, but does not validate one that parses.
+- **Favourites are per-machine-user, not per-file.** Copying a `.rbxmaterial` to another machine
+  does not carry its favourited state — see "Favourites are not file content" above.

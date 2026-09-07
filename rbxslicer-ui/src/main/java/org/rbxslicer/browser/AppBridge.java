@@ -122,6 +122,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_DELETE_MATERIAL -> handleDeleteMaterial(msg, callback);
 				case BridgeContract.CMD_GET_MATERIAL_TYPES -> handleGetMaterialTypes(msg, callback);
 				case BridgeContract.CMD_ADD_MATERIAL -> handleAddMaterial(msg, callback);
+				case BridgeContract.CMD_SET_FAVOURITE -> handleSetFavourite(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -390,6 +391,48 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 	}
 
+	/**
+	 * Favourites or unfavourites one material — a per-user preference persisted outside the
+	 * {@code .rbxmaterial} file, never material file content (Rule P-2). See
+	 * {@link BridgeContract#CMD_SET_FAVOURITE}. Runs on the material-io thread alongside the other
+	 * material writes/reads so a subsequent {@code getMaterials} observes it (see class Javadoc).
+	 * {@link MaterialLibraryManager#setFavourite}'s {@code boolean} result (whether the state
+	 * actually changed) is deliberately ignored — re-favouriting an already-favourited id is a
+	 * successful no-op, not a conflict, and this handler always responds with the refreshed array.
+	 */
+	public void handleSetFavourite(JsonNode msg, CefQueryCallback callback)
+	{
+		String id = msg.path("id").asText(null);
+		boolean favourite = msg.path("favourite").asBoolean(false);
+		materialIo.submit(() -> {
+			try
+			{
+				MaterialJson.requireSafeId(id);
+				if (materialLibraryManager.findEntryById(id).isEmpty())
+					throw new NoSuchElementException("Unknown material: " + id);
+				materialLibraryManager.setFavourite(id, favourite);
+				callback.success(materialsArrayJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("setFavourite failed for id '{}'", id, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
 	/** The full effective library, marshalled the same way for a plain read and after a write. */
 	private String materialsArrayJson()
 	{
@@ -402,7 +445,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		ArrayNode materials = MAPPER.createArrayNode();
 		for (MaterialEntry entry : materialLibraryManager.getEntries())
-			materials.add(MaterialJson.materialSummaryJson(entry));
+			materials.add(MaterialJson.materialSummaryJson(entry,
+				materialLibraryManager.isFavourite(entry.getMaterial().getId())));
 		return materials;
 	}
 }

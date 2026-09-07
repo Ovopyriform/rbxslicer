@@ -23,6 +23,11 @@ const PATHS = {
   pencil: '<path d="M3 13h2.2l7-7-2.2-2.2-7 7V13z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M10.3 2.6l1.4-1.4 2.2 2.2-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   check: '<path d="M3 8.5l3.2 3.2L13 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
   plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  // starFilled is deliberately fill-based (design-sourced, assets/icons/star-filled.svg) — every
+  // other glyph here is stroke-only, but the <svg> wrapper's fill="none" doesn't apply to a path
+  // that sets its own fill, so it renders correctly as-is. Not a bug to "fix" into a stroke glyph.
+  star: '<path d="M8 1.5l1.8 4.2 4.5.4-3.4 3 1 4.4L8 11.3l-3.9 2.2 1-4.4L1.7 6.1l4.5-.4L8 1.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
+  starFilled: '<path d="M8 1.5l1.8 4.2 4.5.4-3.4 3 1 4.4L8 11.3l-3.9 2.2 1-4.4L1.7 6.1l4.5-.4L8 1.5z" fill="currentColor"/>',
 };
 
 /**

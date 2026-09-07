@@ -13,13 +13,13 @@ import { html, fixture, expect } from '@open-wc/testing';
 const MATERIALS = [
   { id: 'RBX-PLA-A50001', name: 'Atomic Grey', materialCode: 'PLA', materialName: 'PLA',
     brand: 'Robox', category: 'Generic', displayColourHex: '888780', nozzleTemperatureC: 215,
-    origin: 'DEFAULT', mutable: false, deletable: false, resettable: false },
+    origin: 'DEFAULT', mutable: false, deletable: false, resettable: false, favourite: false },
   { id: 'RBX-PTG-B10002', name: 'Clear Blue', materialCode: 'PTG', materialName: 'PETG',
     brand: 'Robox', category: 'Generic', displayColourHex: '185FA5', nozzleTemperatureC: 240,
-    origin: 'OVERRIDDEN', mutable: true, deletable: true, resettable: true },
+    origin: 'OVERRIDDEN', mutable: true, deletable: true, resettable: true, favourite: false },
   { id: 'U0123456789ABCDE', name: 'My Custom PLA', materialCode: 'PLA', materialName: 'PLA',
     brand: 'Acme', category: 'User', displayColourHex: 'D85A30', nozzleTemperatureC: 210,
-    origin: 'USER', mutable: true, deletable: true, resettable: false },
+    origin: 'USER', mutable: true, deletable: true, resettable: false, favourite: true },
 ];
 
 /**
@@ -32,7 +32,7 @@ let materials = MATERIALS.map((m) => ({ ...m }));
 const MATERIAL_TYPES = [{ code: 'PLA', name: 'PLA' }, { code: 'ABS', name: 'ABS' }];
 
 window.javaCall = ({ request, onSuccess, onFailure }) => {
-  const { command, id, patch, materialCode } = JSON.parse(request);
+  const { command, id, patch, materialCode, favourite } = JSON.parse(request);
   if (command === 'getMaterials') {
     materials = MATERIALS.map((m) => ({ ...m }));
     onSuccess(JSON.stringify(materials));
@@ -70,6 +70,13 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     } else {
       materials.splice(index, 1);
     }
+    onSuccess(JSON.stringify(materials));
+    return;
+  }
+  if (command === 'setFavourite') {
+    const index = materials.findIndex((m) => m.id === id);
+    if (index === -1) { onFailure(404, `Unknown material: ${id}`); return; }
+    materials[index] = { ...materials[index], favourite };
     onSuccess(JSON.stringify(materials));
   }
 };
@@ -379,6 +386,88 @@ describe('materials-mode', () => {
 
     expect(creatingDialog(el).errorMessage).to.equal('Name must not be empty');
     expect(creatingDialog(el).material).to.not.equal(null);
+  });
+
+  // ── Favourites ──────────────────────────────────────────────────────────────
+
+  function favEl(el, name) {
+    const row = [...el.shadowRoot.querySelectorAll('tbody tr')]
+      .find((r) => r.querySelector('.name').textContent === name);
+    return row.querySelector('.fav');
+  }
+
+  it('renders a filled star for a favourited row and an outline star otherwise', async () => {
+    const el = await loadedFixture();
+
+    expect(favEl(el, 'My Custom PLA').querySelector('rbx-icon').name).to.equal('starFilled');
+    expect(favEl(el, 'Atomic Grey').querySelector('rbx-icon').name).to.equal('star');
+  });
+
+  it('clicking a star calls setFavourite with the negated flag and updates the row', async () => {
+    const el = await loadedFixture();
+
+    favEl(el, 'Atomic Grey').click();
+    await settle(el);
+
+    expect(favEl(el, 'Atomic Grey').querySelector('rbx-icon').name).to.equal('starFilled');
+  });
+
+  it('clicking a star does not open the detail dialog', async () => {
+    const el = await loadedFixture();
+    const dialog = () => el.shadowRoot.querySelector('material-detail-dialog');
+
+    favEl(el, 'Atomic Grey').click();
+    await settle(el);
+
+    expect(dialog().material).to.equal(null);
+  });
+
+  it('pressing Enter on a focused star toggles it', async () => {
+    const el = await loadedFixture();
+
+    favEl(el, 'Atomic Grey').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+    await settle(el);
+
+    expect(favEl(el, 'Atomic Grey').querySelector('rbx-icon').name).to.equal('starFilled');
+  });
+
+  it('the "Favourites" sidebar item filters to favourited rows and titles the toolbar', async () => {
+    const el = await loadedFixture();
+    const favItem = [...el.shadowRoot.querySelectorAll('.item')]
+      .find((i) => i.querySelector('.label')?.textContent === 'Favourites');
+
+    favItem.click();
+    await el.updateComplete;
+
+    expect(rowNames(el)).to.deep.equal(['My Custom PLA']);
+    expect(el.shadowRoot.querySelector('.toolbar h2').textContent).to.equal('Favourites');
+  });
+
+  it('the "Favourites" sidebar count respects the search box', async () => {
+    const el = await loadedFixture();
+    const input = el.shadowRoot.querySelector('.search input');
+    input.value = 'no such material anywhere';
+    input.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+
+    const favItem = [...el.shadowRoot.querySelectorAll('.item')]
+      .find((i) => i.querySelector('.label')?.textContent === 'Favourites');
+
+    expect(favItem.querySelector('.count').textContent).to.equal('0');
+  });
+
+  it('a rejected setFavourite leaves the star unchanged and shows a toolbar error', async () => {
+    const el = await loadedFixture();
+    // Delete the row's backing material out from under the stub, then try to favourite it —
+    // the bridge stub responds 404, mirroring AppBridge#handleSetFavourite's own presence check.
+    materials = materials.filter((m) => m.id !== 'RBX-PLA-A50001');
+
+    favEl(el, 'Atomic Grey').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('.toolbar .fav-error').textContent)
+      .to.equal('Unknown material: RBX-PLA-A50001');
+    expect(favEl(el, 'Atomic Grey').querySelector('rbx-icon').name).to.equal('star');
   });
 
 });

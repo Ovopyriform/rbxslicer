@@ -227,7 +227,7 @@ class MaterialJsonTest
 		var entry = new org.rbxslicer.material.MaterialEntry(baseMaterial(),
 			org.rbxslicer.material.MaterialOrigin.DEFAULT);
 
-		JsonNode json = MaterialJson.materialSummaryJson(entry);
+		JsonNode json = MaterialJson.materialSummaryJson(entry, false);
 
 		assertThat(json.get("id").asText()).isEqualTo("RBX-PLA-A50001");
 		assertThat(json.get("origin").asText()).isEqualTo("DEFAULT");
@@ -245,10 +245,35 @@ class MaterialJsonTest
 		var entry = new org.rbxslicer.material.MaterialEntry(override,
 			org.rbxslicer.material.MaterialOrigin.OVERRIDDEN, def);
 
-		JsonNode json = MaterialJson.materialSummaryJson(entry);
+		JsonNode json = MaterialJson.materialSummaryJson(entry, false);
 
 		assertThat(json.has("original")).isTrue();
 		assertThat(json.get("original").get("name").asText()).isEqualTo(def.getName());
+	}
+
+	@Test
+	void materialSummaryJsonReflectsTheFavouriteFlagPassedIn()
+	{
+		var entry = new org.rbxslicer.material.MaterialEntry(baseMaterial(),
+			org.rbxslicer.material.MaterialOrigin.DEFAULT);
+
+		assertThat(MaterialJson.materialSummaryJson(entry, true).get("favourite").asBoolean()).isTrue();
+		assertThat(MaterialJson.materialSummaryJson(entry, false).get("favourite").asBoolean()).isFalse();
+	}
+
+	@Test
+	void materialSummaryJsonsOriginalBlockHasNoFavouriteKey()
+	{
+		// The shadowed default has no independent favourite state — a material id is global
+		// across DEFAULT/OVERRIDDEN/USER, so there is only ever one favourite flag per id.
+		RbxMaterial def = baseMaterial();
+		RbxMaterial override = def.copy(def.getId(), "Overridden name");
+		var entry = new org.rbxslicer.material.MaterialEntry(override,
+			org.rbxslicer.material.MaterialOrigin.OVERRIDDEN, def);
+
+		JsonNode json = MaterialJson.materialSummaryJson(entry, true);
+
+		assertThat(json.get("original").has("favourite")).isFalse();
 	}
 
 	private static java.util.Set<String> fieldNames(JsonNode json)

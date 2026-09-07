@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 4;
+export const BRIDGE_VERSION = 5;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -77,6 +77,16 @@ export const CMD_GET_MATERIAL_TYPES = 'getMaterialTypes';
  * @type {string}
  */
 export const CMD_ADD_MATERIAL = 'addMaterial';
+
+/**
+ * Favourites or unfavourites one material. Payload: { id, favourite }. A favourite is a per-user
+ * preference persisted outside the .rbxmaterial file — it never promotes a DEFAULT material to
+ * OVERRIDDEN, unlike {@link CMD_SAVE_MATERIAL}. Responds with the full refreshed
+ * MaterialSummary[], same convention as the other material writes.
+ *
+ * @type {string}
+ */
+export const CMD_SET_FAVOURITE = 'setFavourite';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -145,6 +155,8 @@ export const CMD_ADD_MATERIAL = 'addMaterial';
  * @property {boolean} resettable
  * @property {MaterialFields} [original] — the bundled default this entry shadows, present only
  *   when origin is 'OVERRIDDEN'; lets the detail dialog flag which fields were changed
+ * @property {boolean} favourite — per-user preference, persisted outside the .rbxmaterial file;
+ *   survives a DEFAULT → OVERRIDDEN → DEFAULT round trip unchanged, since a material id is global
  */
 
 /**

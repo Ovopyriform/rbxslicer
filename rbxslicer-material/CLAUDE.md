@@ -7,18 +7,26 @@ Guidance for Claude Code when working in `rbxslicer-material`.
 Standalone material (filament) library. Part of the `rbxslicer-*` reimplementation (see root
 `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxfilament` format, defines a new JSON `.rbxmaterial` format, and ships a bundled default
-set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
-version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
-still builds standalone from this directory, Java 25.
+set migrated from the legacy catalog. Also tracks a per-user set of favourited material ids,
+persisted via `java.util.prefs` — see "Favourites" below. Not part of the `openautomaker-parent`
+reactor. Inherits version/plugin management from `rbxslicer-parent` (a sibling module — see root
+CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.material`) is committed
 and live — the real Maven build compiles under it, not just the classpath. Exports
 `org.rbxslicer.material` only; `debug`/`migrate` stay unexported (no external caller needs them).
 `opens org.rbxslicer.material to com.fasterxml.jackson.databind` for `@JsonCreator`-based
-deserialization. `requires io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension
-with org.rbxslicer.material.MaterialModule;` — `MaterialLibraryManager` is provided as a
-container-managed singleton by `MaterialInjectFactory`'s `@Bean` method (its user-override
-directory resolved from `rbxslicer.userdir.materials`/`rbxslicer.userdir`, defaulting to
+deserialization. **`requires java.prefs`** — `PreferencesMaterialFavouritesStore` persists
+per-user favourites (see "Favourites" below); a JDK platform module, so no new Maven dependency,
+and the favourites types stayed in the existing (already `exports`ed) `org.rbxslicer.material`
+package specifically to avoid a second `exports` clause — no new `opens` needed either, since a
+favourite is a bare id with no Jackson involved. `requires io.avaje.inject;` and `provides
+io.avaje.inject.spi.InjectExtension with org.rbxslicer.material.MaterialModule;` —
+`MaterialLibraryManager` is provided as a container-managed singleton by `MaterialInjectFactory`,
+which now has **two** `@Bean` methods: one for `MaterialFavouritesStore`
+(`PreferencesMaterialFavouritesStore`) and one for `MaterialLibraryManager` itself, which takes
+the favourites store as a method parameter so avaje wires it in (its user-override directory
+resolved from `rbxslicer.userdir.materials`/`rbxslicer.userdir`, defaulting to
 `~/.rbxslicer/materials`; see root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story,
 including the pinned `avaje-inject.version`). When adding a new package or a dependency on a
 JDK/third-party module, update this file and verify with a real `mvn -o compile` — IDE
@@ -38,9 +46,9 @@ mvn exec:exec                      # MaterialLibraryTestApp debug UI
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials) |
+| `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials, tracks per-user favourites), `MaterialFavouritesStore`/`PreferencesMaterialFavouritesStore` (persist favourited material ids — see "Favourites" below) |
 | `org.rbxslicer.material.migrate` | `LegacyFilamentMigrator` — one-time tool that converts a directory of `.roboxfilament` files to `.rbxmaterial` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
-| `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — Swing debug harness, `mvn exec:exec` |
+| `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — Swing debug harness, `mvn exec:exec` — now with a favourites toggle column, a "Toggle favourite" button, and a "Show favourites only" filter |
 
 ## The `.rbxmaterial` Format
 
@@ -51,10 +59,51 @@ is a breaking change for every bundled file and any user material saved by an ol
 the two calibration scalars `rbxslicer-workflow` now bakes into gcode, with a hard firmware
 neutralisation contract that document explains.
 
+## Favourites
+
+A per-user set of favourited material ids — `MaterialLibraryManager#isFavourite`/`setFavourite`/
+`getFavourites`/`getFavouriteMaterials`, backed by a `volatile Set<String>` (copy-on-write, matching
+the class's existing publication discipline for `entries`/`entriesById`).
+
+**A favourite is a bare id, not a qualified ref DTO.** This is the one structural difference from
+`rbxslicer-model`'s otherwise-identical feature, whose `FavouriteRef` is a `(libraryId, modelId)`
+pair because model ids are only library-unique. A material id is global across
+`DEFAULT`/`OVERRIDDEN`/`USER` — an override reuses the shadowed default's id verbatim
+(`MaterialLibraryManager#rebuild`) — so there is nothing to qualify it with, and
+`PreferencesMaterialFavouritesStore` writes the raw id per entry rather than JSON (no `ObjectMapper`
+involved anywhere in this path, unlike `rbxslicer-model`'s stores).
+
+`setFavourite(id, true)` refuses to favourite an id that doesn't resolve via `findById` rather than
+storing a dead reference; unfavouriting never validates. Favourites are **not** `.rbxmaterial` file
+content — they live entirely in `java.util.prefs` (node `/org/rbxslicer/materialfavourites`), the
+same schema-versioned, index-keyed-entries pattern as `rbxslicer-model`'s two stores and
+`rbxslicer-printer`/`rbxslicer-project`'s.
+
+**A favourite survives an override round trip and is dropped only when its id truly vanishes.**
+Saving an override and later resetting it both leave the id in the effective library, so the
+favourite is untouched throughout. `deleteUserMaterial(id)` is the only place an id can disappear —
+for a `USER`-only material — and it prunes and re-persists the favourite after `rebuild()` if
+`findById(id)` is then empty.
+
+**Nothing is pruned at load.** Unlike `ModelLibraryManager#restore()`, which prunes favourites for a
+library it is dropping, this manager loads the persisted set verbatim: whether a favourite resolves
+depends on which user directory the manager was pointed at (`rbxslicer.userdir.materials`, or
+`null` for bundled-only, as several consumers' tests construct it), so pruning at load would
+silently destroy every user material's favourite in a bundled-only manager. An unresolvable
+favourite is inert — `getFavouriteMaterials()` skips it — and returns if the material does.
+
+`MaterialLibraryManager`'s one-arg `(Path)` constructor is kept as a convenience overload
+delegating to `(Path, MaterialFavouritesStore)` with `null`, because `rbxslicer-printer` and
+`rbxslicer-workflow` tests call it directly; `null` keeps favourites in memory for that manager's
+lifetime rather than disabling the API.
+
+`MaterialEntry` deliberately carries **no** `favourite` field — it has no back-reference to the
+manager, so it could only ever report `false`. Look favourites up on the manager.
+
 ## Reference Docs
 
 - `RBXMATERIAL_FORMAT.md` — the `.rbxmaterial` format spec: field reference, the calibration-scalar
-  semantics, the legacy `.roboxfilament` key mapping, and known limits.
+  semantics, the legacy `.roboxfilament` key mapping, favourites, and known limits.
 
 ## Bundled Default Materials
 
@@ -85,6 +134,14 @@ JUnit 5 + AssertJ. `LegacyRoboxFilamentReaderTest` fixtures live in `src/test/re
 real `.roboxfilament` files (including one with the optional keys omitted, to guard the
 back-compat default path). `MaterialLibraryManagerTest` exercises the bundled set directly —
 if the bundled count changes (re-migration), update the expected count there.
+
+`MaterialLibraryManagerTest`'s favourites tests use a hand-rolled in-memory
+`FakeMaterialFavouritesStore implements MaterialFavouritesStore` so they never touch real
+`Preferences`, and include the material-specific case with no `rbxslicer-model` analog: a
+favourite survives `saveUserMaterial`-then-`deleteUserMaterial` on an override, because the
+bundled default resurfaces under the same id. `PreferencesMaterialFavouritesStoreTest`
+round-trips against a real but throwaway `Preferences` node (`/org/rbxslicer/materialfavourites`,
+removed in `@AfterEach`) — never touch the real node from a test without cleanup.
 
 ## Style
 

@@ -94,7 +94,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 |---|---|
 | `rbxslicer-parent` | Shared version/plugin management + build aggregator for the library modules below |
 | `rbxslicer-printer` | Robox printer discovery + comms library consumed over the CEF bridge |
-| `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set |
+| `rbxslicer-material` | Material (filament) library: legacy `.roboxfilament` reader, JSON `.rbxmaterial` format, bundled default material set, per-user favourites |
 | `rbxslicer-printhead` | Print head library: legacy `.roboxhead` reader, JSON `.rbxprinthead` format, bundled default print head set |
 | `rbxslicer-printprofile` | Print profile library: legacy `.roboxprofile` catalog migrated to a Cura-native JSON `.rbxprintprofile` format (base + quality-delta per head type), a distilled Cura setting schema, and adapters for `rbxslicer-postprocessor`/CuraEngine config emission |
 | `rbxslicer-model` | 3D model library: ZIP-container `.rbxmlib` format (opaque mesh bytes + catalog metadata, minted per-library `libraryId`), bundled sample model set, per-user favourites |
@@ -229,7 +229,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Tests: JUnit 5 + Mockito + AssertJ
 
 **`rbxslicer-material` internals:**
-- `org.rbxslicer.material` — `RbxMaterial` (`.rbxmaterial` JSON model), `MaterialType` (material family + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec`, `MaterialLibraryManager` (loads bundled defaults + user materials)
+- `org.rbxslicer.material` — `RbxMaterial` (`.rbxmaterial` JSON model), `MaterialType` (material family + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec`, `MaterialLibraryManager` (loads bundled defaults + user materials, and tracks per-user favourited material ids — `MaterialFavouritesStore`, persisted via `java.util.prefs`; a bare id, not a qualified ref like `rbxslicer-model`'s `FavouriteRef`, because material ids are global)
 - `org.rbxslicer.material.migrate.LegacyFilamentMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/materials` from the legacy `.roboxfilament` catalog; not run at build time
 - `org.rbxslicer.material.debug.MaterialLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ
@@ -282,7 +282,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `browser.*` — `BrowserPanel` (windowed/heavyweight JCEF browser in a `JPanel`), `AppBridge`, `BridgeContract`, `ClasspathResourceHandler`
 - `shell.*` — `MainWindow` (`JFrame`), `MenuBarFactory` (`JMenuBar`, keyed items for Rule M-3), `AppMenus`, `TrayManager` (`java.awt.SystemTray`), `WindowStateStore`
 - `settings.SettingsStore`, `i18n.Messages`
-- Frontend: `ui/` — Lit 3 + Vite 6; tested with `@web/test-runner` (Playwright). Maven runs `npm install` + `npm run build` at `generate-resources`, emitting into `src/main/resources/ui/`. Unaffected by the Java-side shell/embedding choice — the bridge contract (`window.javaCall`) is the same shape under JCEF as it was under CEFFX.
+- Frontend: `ui/` — Lit 3 + Vite 6; tested with `@web/test-runner` (Playwright). Maven runs `npm install` + `npm run build` at `generate-resources`, emitting into `src/main/resources/ui/`. Unaffected by the Java-side shell/embedding choice — the bridge contract (`window.javaCall`) is the same shape under JCEF as it was under CEFFX. `ui/src/components/materials-mode.js` is the only built-out mode (bridge version 5); it surfaces `rbxslicer-material`'s per-user favourites over `CMD_SET_FAVOURITE` — a trailing star cell per row and a "Favourites" sidebar facet, per the `rbxslicer Design system`'s `MaterialsScreen`.
 
 ### Stack Notes
 

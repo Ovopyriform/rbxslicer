@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 4;
+	public static final int VERSION = 5;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -88,6 +88,15 @@ public final class BridgeContract
 	 * follow-up read.
 	 */
 	public static final String CMD_ADD_MATERIAL = "addMaterial";
+
+	/**
+	 * Favourites or unfavourites one material. Payload: {@code { id, favourite } }. A favourite is
+	 * a per-user preference persisted outside the {@code .rbxmaterial} file (Rule P-2) — it is
+	 * never material file content, so unlike {@link #CMD_SAVE_MATERIAL} this never promotes a
+	 * {@code DEFAULT} entry to {@code OVERRIDDEN}. Responds with the full refreshed
+	 * {@code MaterialSummary[]}, same convention as the other material writes.
+	 */
+	public static final String CMD_SET_FAVOURITE = "setFavourite";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

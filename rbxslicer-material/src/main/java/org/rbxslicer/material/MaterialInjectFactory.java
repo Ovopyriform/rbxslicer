@@ -6,7 +6,8 @@ import io.avaje.inject.Bean;
 import io.avaje.inject.Factory;
 
 /**
- * Provides {@link MaterialLibraryManager} as a container-managed singleton.
+ * Provides {@link MaterialLibraryManager} and its {@link MaterialFavouritesStore} as
+ * container-managed singletons.
  *
  * <p>The user-override directory is resolved from a system property rather than hardcoded, so a
  * future settings UI can point it elsewhere without touching this class:
@@ -17,6 +18,8 @@ import io.avaje.inject.Factory;
  * </ul>
  * Either property set to the literal {@code "none"} disables the user-override layer (bundled
  * defaults only), matching every current call site's {@code new MaterialLibraryManager(null)}.
+ * This does <b>not</b> affect favourites — they are a separate, always-on persistence path (a
+ * per-user preference, not a per-directory one), backed by {@link PreferencesMaterialFavouritesStore}.
  */
 @Factory
 public class MaterialInjectFactory
@@ -24,9 +27,15 @@ public class MaterialInjectFactory
 	private static final String NONE = "none";
 
 	@Bean
-	public MaterialLibraryManager materialLibraryManager()
+	public MaterialFavouritesStore materialFavouritesStore()
 	{
-		return new MaterialLibraryManager(resolveUserDirectory());
+		return new PreferencesMaterialFavouritesStore();
+	}
+
+	@Bean
+	public MaterialLibraryManager materialLibraryManager(MaterialFavouritesStore favouritesStore)
+	{
+		return new MaterialLibraryManager(resolveUserDirectory(), favouritesStore);
 	}
 
 	private static Path resolveUserDirectory()

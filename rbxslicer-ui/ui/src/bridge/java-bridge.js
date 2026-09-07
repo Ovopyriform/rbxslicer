@@ -22,6 +22,7 @@ import {
   CMD_DELETE_MATERIAL,
   CMD_GET_MATERIAL_TYPES,
   CMD_ADD_MATERIAL,
+  CMD_SET_FAVOURITE,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -139,4 +140,14 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').AddMaterialResponse>}
    */
   addMaterial: (materialCode, patch) => call(CMD_ADD_MATERIAL, { materialCode, patch }),
+
+  /**
+   * Favourites or unfavourites one material. A favourite is a per-user preference, not material
+   * file content — this never promotes a DEFAULT material to OVERRIDDEN.
+   *
+   * @param {string} id
+   * @param {boolean} favourite
+   * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>} the refreshed library
+   */
+  setFavourite: (id, favourite) => call(CMD_SET_FAVOURITE, { id, favourite }),
 };

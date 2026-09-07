@@ -37,15 +37,22 @@ final class MaterialJson
 
 	private MaterialJson() {}
 
-	/** Flattens a {@link MaterialEntry} into the JSON shape the UI's material list/detail dialog consumes. */
-	static ObjectNode materialSummaryJson(MaterialEntry entry)
+	/**
+	 * Flattens a {@link MaterialEntry} into the JSON shape the UI's material list/detail dialog
+	 * consumes. {@code favourite} is passed in rather than read off {@code entry} — a
+	 * {@link MaterialEntry} has no back-reference to the owning
+	 * {@link org.rbxslicer.material.MaterialLibraryManager}, so it could only ever report
+	 * {@code false} (see {@code rbxslicer-material/CLAUDE.md}'s "Favourites" section).
+	 */
+	static ObjectNode materialSummaryJson(MaterialEntry entry, boolean favourite)
 	{
 		ObjectNode json = materialFieldsJson(entry.getMaterial())
 			.put("id", entry.getMaterial().getId())
 			.put("origin", entry.getOrigin().name())
 			.put("mutable", entry.isMutable())
 			.put("deletable", entry.isDeletable())
-			.put("resettable", entry.isResettable());
+			.put("resettable", entry.isResettable())
+			.put("favourite", favourite);
 
 		// The bundled default this entry shadows, so the detail dialog can flag which fields
 		// were changed by the override (Rule B-5 — Java marshals it, the UI does the diffing).
@@ -55,7 +62,13 @@ final class MaterialJson
 		return json;
 	}
 
-	/** The value fields shared by a material and, for an overridden entry, the default it shadows. */
+	/**
+	 * The value fields shared by a material and, for an overridden entry, the default it shadows.
+	 * Deliberately carries no {@code favourite} field: the shadowed default (the {@code original}
+	 * block of an {@code OVERRIDDEN} {@link #materialSummaryJson}) has no independent favourite
+	 * state — a material id is global across DEFAULT/OVERRIDDEN/USER, so there is only ever one
+	 * favourite flag per id, not one per shadowed layer.
+	 */
 	static ObjectNode materialFieldsJson(RbxMaterial material)
 	{
 		return MAPPER.createObjectNode()

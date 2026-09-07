@@ -39,10 +39,12 @@ const BLANK_DRAFT = {
  * {@link bridge.getMaterials}, with search and faceting (by type, by definition) done
  * entirely client-side (Rule B-5 — Java marshals data, the UI filters it).
  *
- * `_filter` selects a single facet at a time (`'all'`, `'type:PLA'`, `'def:User'`, ...),
+ * `_filter` selects a single facet at a time (`'all'`, `'fav'`, `'type:PLA'`, `'def:User'`, ...),
  * following the design system's `MaterialsScreen` sidebar exactly — a material belongs to
  * exactly one type and one definition, so an exclusive selection (not independent
- * multi-select checkboxes) is the correct model, not an arbitrary simplification.
+ * multi-select checkboxes) is the correct model, not an arbitrary simplification. `'fav'` is
+ * exclusive with type/definition for the same reason: the design's own `MaterialsScreen` puts
+ * "Favourites" in this same single-value `filter` state, not behind an independent toggle.
  */
 class MaterialsMode extends LitElement {
   static properties = {
@@ -55,6 +57,7 @@ class MaterialsMode extends LitElement {
     _selected: { state: true },
     _saving: { state: true },
     _writeError: { state: true },
+    _favouriteError: { state: true },
     /** @type {MaterialTypeOption[]} */
     _materialTypes: { state: true },
     _newOpen: { state: true },
@@ -197,6 +200,11 @@ class MaterialsMode extends LitElement {
       color: var(--text-3);
     }
 
+    .toolbar .fav-error {
+      font-size: var(--fs-12);
+      color: var(--danger);
+    }
+
     .toolbar .spacer {
       flex: 1;
     }
@@ -313,6 +321,37 @@ class MaterialsMode extends LitElement {
     .state.error {
       color: var(--danger);
     }
+
+    .fav-th {
+      width: 46px;
+    }
+
+    .fav-cell {
+      text-align: right;
+      width: 34px;
+    }
+
+    .fav {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      color: var(--text-4);
+    }
+    tbody tr:hover .fav {
+      color: var(--text-3);
+    }
+    .fav.on,
+    tbody tr:hover .fav.on {
+      color: var(--brand);
+    }
+    .fav:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
   `;
 
   constructor() {
@@ -326,6 +365,7 @@ class MaterialsMode extends LitElement {
     this._selected = null;
     this._saving = false;
     this._writeError = '';
+    this._favouriteError = '';
     this._materialTypes = /** @type {MaterialTypeOption[]} */ ([]);
     this._newOpen = false;
     this._draft = null;
@@ -390,6 +430,7 @@ class MaterialsMode extends LitElement {
   /** Applies `_filter` to an already-searched row set. */
   _filterRows(rows) {
     if (this._filter === 'all') return rows;
+    if (this._filter === 'fav') return rows.filter((m) => m.favourite);
     const [facet, value] = this._filter.split(':');
     if (facet === 'type') return rows.filter((m) => m.materialName === value);
     if (facet === 'def') return rows.filter((m) => DEFINITION_LABEL[m.origin] === value);
@@ -501,6 +542,29 @@ class MaterialsMode extends LitElement {
     this.#write(async () => ({ materials: await bridge.deleteMaterial(id), id }));
   }
 
+  // ── Favourite toggle — a table-row affordance, not a #write() call: unlike a save/delete, it
+  // must never open the detail dialog when it's closed, and must never disable an already-open
+  // one via `_saving` (Rule A-4: keyboard-reachable, so this also handles Enter/Space) ──────────
+
+  async #onToggleFavourite(e, m) {
+    e.stopPropagation(); // the row itself opens the detail dialog on click
+    this._favouriteError = '';
+    try {
+      const materials = await bridge.setFavourite(m.id, !m.favourite);
+      this._materials = materials;
+      if (this._selected) this._selected = materials.find((x) => x.id === this._selected.id) ?? null;
+    } catch (err) {
+      console.error('setFavourite failed:', err);
+      this._favouriteError = err.message;
+    }
+  }
+
+  #onFavouriteKeydown(e, m) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); // Space must not also scroll the table
+    this.#onToggleFavourite(e, m);
+  }
+
   // ── Add material: a two-step flow — the chooser (new-material-modal), then the same detail
   // dialog opened against a local, unsaved draft in its `creating` mode ──────────────────────
 
@@ -576,7 +640,8 @@ class MaterialsMode extends LitElement {
             />
           </div>
           <div class="block">
-            ${this._renderItem('all', null, 'All materials', searched.length)}
+            ${this._renderItem('all', null, 'All materials', searched.length, 'reel')}
+            ${this._renderItem('fav', null, 'Favourites', searched.filter((m) => m.favourite).length, 'star')}
           </div>
           <div class="block">
             <div class="block-title">By type</div>
@@ -600,6 +665,7 @@ class MaterialsMode extends LitElement {
         <div class="toolbar">
           <h2>${this._filterTitle()}</h2>
           <span class="meta">${rows.length} of ${this._materials.length} material${this._materials.length === 1 ? '' : 's'}</span>
+          ${this._favouriteError ? html`<span class="fav-error">${this._favouriteError}</span>` : null}
           <div class="spacer"></div>
           <select .value=${this._sort} @change=${this.#onSortChange}>
             ${SORTS.map((s) => html`<option value=${s}>Sort: ${s}</option>`)}
@@ -617,6 +683,7 @@ class MaterialsMode extends LitElement {
                     <th>Category</th>
                     <th>Colour</th>
                     <th>Definition</th>
+                    <th class="fav-th" aria-label="Favourite"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -652,9 +719,10 @@ class MaterialsMode extends LitElement {
     `;
   }
 
-  _renderItem(id, dotStatus, label, count) {
+  _renderItem(id, dotStatus, label, count, icon) {
     return html`
       <div class=${classMap({ item: true, active: id === this._filter })} @click=${() => this.#selectFilter(id)}>
+        ${icon ? html`<rbx-icon name=${icon} size="12"></rbx-icon>` : null}
         ${dotStatus ? html`<status-dot status=${dotStatus} size="6"></status-dot>` : null}
         <span class="label">${label}</span>
         <span class="count">${count}</span>
@@ -693,12 +761,26 @@ class MaterialsMode extends LitElement {
           </span>
         </td>
         <td>${tone ? html`<rbx-pill tone=${tone}>${definition}</rbx-pill>` : ''}</td>
+        <td class="fav-cell">
+          <span
+            class=${classMap({ fav: true, on: m.favourite })}
+            role="button"
+            tabindex="0"
+            aria-pressed=${m.favourite ? 'true' : 'false'}
+            title=${m.favourite ? 'Remove from favourites' : 'Add to favourites'}
+            @click=${(e) => this.#onToggleFavourite(e, m)}
+            @keydown=${(e) => this.#onFavouriteKeydown(e, m)}
+          >
+            <rbx-icon name=${m.favourite ? 'starFilled' : 'star'} size="13"></rbx-icon>
+          </span>
+        </td>
       </tr>
     `;
   }
 
   _filterTitle() {
     if (this._filter === 'all') return 'All materials';
+    if (this._filter === 'fav') return 'Favourites';
     const [, value] = this._filter.split(':');
     return value;
   }
