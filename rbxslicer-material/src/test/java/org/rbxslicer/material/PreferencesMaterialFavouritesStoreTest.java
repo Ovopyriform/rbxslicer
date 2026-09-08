@@ -7,26 +7,42 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Round-trip test for {@link PreferencesMaterialFavouritesStore} against a real (but throwaway)
- * {@link Preferences} node — removed in {@link #cleanUp()} so this never pollutes the developer's
- * real favourites. Same discipline as
- * {@code org.rbxslicer.model.PreferencesModelFavouritesStoreTest}.
+ * Round-trip test for {@link PreferencesMaterialFavouritesStore} against a throwaway
+ * {@link Preferences} node under a {@code /org/rbxslicer/test/...} path — never the real
+ * {@code /org/rbxslicer/materialfavourites} node the production constructor resolves, via the
+ * package-private test seam constructor — so this can never touch, let alone wipe, this machine's
+ * real favourites. Wiped before and after each test regardless, since the node is still a real OS
+ * preferences node that could carry leftover state from a previous crashed run.
  */
 class PreferencesMaterialFavouritesStoreTest
 {
+	private static final String TEST_NODE = "/org/rbxslicer/test/materialfavourites";
+
+	@BeforeEach
+	void cleanNode() throws BackingStoreException
+	{
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
 	@AfterEach
 	void cleanUp() throws BackingStoreException
 	{
-		Preferences.userRoot().node("/org/rbxslicer/materialfavourites").removeNode();
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
+	private static PreferencesMaterialFavouritesStore newStore()
+	{
+		return new PreferencesMaterialFavouritesStore(Preferences.userRoot().node(TEST_NODE));
 	}
 
 	@Test
 	void save_thenLoad_roundTripsEntries()
 	{
-		PreferencesMaterialFavouritesStore store = new PreferencesMaterialFavouritesStore();
+		PreferencesMaterialFavouritesStore store = newStore();
 
 		store.save(List.of("RBX-PLA-NT001", "U1234567890ABCDE"));
 
@@ -36,7 +52,7 @@ class PreferencesMaterialFavouritesStoreTest
 	@Test
 	void save_replacesPreviousEntries()
 	{
-		PreferencesMaterialFavouritesStore store = new PreferencesMaterialFavouritesStore();
+		PreferencesMaterialFavouritesStore store = newStore();
 
 		store.save(List.of("RBX-PLA-NT001"));
 		store.save(List.of()); // empty set replaces the previous one
@@ -47,7 +63,7 @@ class PreferencesMaterialFavouritesStoreTest
 	@Test
 	void load_onFreshNode_returnsEmpty()
 	{
-		PreferencesMaterialFavouritesStore store = new PreferencesMaterialFavouritesStore();
+		PreferencesMaterialFavouritesStore store = newStore();
 
 		assertThat(store.load()).isEmpty();
 	}

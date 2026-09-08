@@ -7,25 +7,40 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Round-trip test for {@link PreferencesProjectRegistryStore} against a real (but throwaway)
- * {@link Preferences} node — removed in {@link #cleanUp()} so this never pollutes the user's real
- * project preferences.
+ * Round-trip test for {@link PreferencesProjectRegistryStore} against a throwaway
+ * {@link Preferences} node under a {@code /org/rbxslicer/test/...} path — never the real
+ * {@code /org/rbxslicer/projects} node the production constructor resolves, via the
+ * package-private test seam constructor — so this can never touch, let alone wipe, the user's real
+ * project preferences. Wiped before and after each test regardless, since the node is still a real
+ * OS preferences node that could carry leftover state from a previous crashed run.
  */
 class PreferencesProjectRegistryStoreTest {
 
+	private static final String TEST_NODE = "/org/rbxslicer/test/projects";
+
+	@BeforeEach
+	void cleanNode() throws BackingStoreException {
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
 	@AfterEach
 	void cleanUp() throws BackingStoreException {
-		Preferences.userRoot().node("/org/rbxslicer/projects").removeNode();
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
+	private static PreferencesProjectRegistryStore newStore() {
+		return new PreferencesProjectRegistryStore(new ObjectMapper(), Preferences.userRoot().node(TEST_NODE));
 	}
 
 	@Test
 	void save_thenLoad_roundTripsEntries() {
-		PreferencesProjectRegistryStore store = new PreferencesProjectRegistryStore(new ObjectMapper());
+		PreferencesProjectRegistryStore store = newStore();
 
 		store.save(List.of(
 				new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z"),
@@ -46,7 +61,7 @@ class PreferencesProjectRegistryStoreTest {
 
 	@Test
 	void save_replacesPreviousEntries() {
-		PreferencesProjectRegistryStore store = new PreferencesProjectRegistryStore(new ObjectMapper());
+		PreferencesProjectRegistryStore store = newStore();
 
 		store.save(List.of(new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z")));
 		store.save(List.of()); // empty set replaces the previous one
@@ -56,7 +71,7 @@ class PreferencesProjectRegistryStoreTest {
 
 	@Test
 	void load_onFreshNode_returnsEmpty() {
-		PreferencesProjectRegistryStore store = new PreferencesProjectRegistryStore(new ObjectMapper());
+		PreferencesProjectRegistryStore store = newStore();
 		assertThat(store.load()).isEmpty();
 	}
 }

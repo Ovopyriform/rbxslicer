@@ -35,7 +35,17 @@ public class PreferencesMaterialFavouritesStore implements MaterialFavouritesSto
 
 	public PreferencesMaterialFavouritesStore()
 	{
-		this.prefs = Preferences.userRoot().node(PREF_NODE);
+		this(Preferences.userRoot().node(PREF_NODE));
+	}
+
+	/**
+	 * Test-only seam: lets a test point this store at a throwaway {@link Preferences} node instead
+	 * of the real per-user node the no-arg constructor above resolves, so tests never touch this
+	 * machine's real favourites.
+	 */
+	PreferencesMaterialFavouritesStore(Preferences prefsNode)
+	{
+		this.prefs = prefsNode;
 		this.entries = prefs.node(ENTRIES_NODE);
 		migrate();
 	}

@@ -49,8 +49,18 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 
 	public PreferencesModelLibraryRegistryStore(ObjectMapper objectMapper)
 	{
+		this(objectMapper, Preferences.userRoot().node(PREF_NODE));
+	}
+
+	/**
+	 * Test-only seam: lets a test point this store at a throwaway {@link Preferences} node instead
+	 * of the real per-user node the two-arg constructor above resolves, so tests never touch this
+	 * machine's real model library registry.
+	 */
+	PreferencesModelLibraryRegistryStore(ObjectMapper objectMapper, Preferences prefsNode)
+	{
 		this.objectMapper = objectMapper;
-		this.prefs = Preferences.userRoot().node(PREF_NODE);
+		this.prefs = prefsNode;
 		this.entries = prefs.node(ENTRIES_NODE);
 		this.bundled = prefs.node(BUNDLED_NODE);
 		migrate();

@@ -36,8 +36,17 @@ public class PreferencesProjectRegistryStore implements ProjectRegistryStore {
 	private final ObjectMapper objectMapper;
 
 	public PreferencesProjectRegistryStore(ObjectMapper objectMapper) {
+		this(objectMapper, Preferences.userRoot().node(PREF_NODE));
+	}
+
+	/**
+	 * Test-only seam: lets a test point this store at a throwaway {@link Preferences} node instead
+	 * of the real per-user node the two-arg constructor above resolves, so tests never touch this
+	 * machine's real project registry.
+	 */
+	PreferencesProjectRegistryStore(ObjectMapper objectMapper, Preferences prefsNode) {
 		this.objectMapper = objectMapper;
-		this.prefs = Preferences.userRoot().node(PREF_NODE);
+		this.prefs = prefsNode;
 		this.entries = prefs.node(ENTRIES_NODE);
 		migrate();
 	}

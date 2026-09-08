@@ -7,6 +7,7 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
@@ -14,22 +15,38 @@ import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Round-trip test for {@link PreferencesRegisteredPrinterStore} against a real (but throwaway)
- * {@link Preferences} node — removed in {@link #cleanUp()} so this never pollutes the user's real
- * printer preferences.
+ * Round-trip test for {@link PreferencesRegisteredPrinterStore} against a throwaway
+ * {@link Preferences} node under a {@code /org/rbxslicer/test/...} path — never the real
+ * {@code /org/rbxslicer/printers} node the production constructor resolves, via the
+ * package-private test seam constructor — so this can never touch, let alone wipe, the user's real
+ * registered printers. Wiped before and after each test regardless, since the node is still a real
+ * OS preferences node that could carry leftover state from a previous crashed run.
  */
 class PreferencesRegisteredPrinterStoreTest
 {
+	private static final String TEST_NODE = "/org/rbxslicer/test/printers";
+
+	@BeforeEach
+	void cleanNode() throws BackingStoreException
+	{
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
 	@AfterEach
 	void cleanUp() throws BackingStoreException
 	{
-		Preferences.userRoot().node("/org/rbxslicer/printers").removeNode();
+		Preferences.userRoot().node(TEST_NODE).removeNode();
+	}
+
+	private static PreferencesRegisteredPrinterStore newStore()
+	{
+		return new PreferencesRegisteredPrinterStore(new ObjectMapper(), Preferences.userRoot().node(TEST_NODE));
 	}
 
 	@Test
 	void save_thenLoad_roundTripsUsbNetworkAndVirtualEntries()
 	{
-		PreferencesRegisteredPrinterStore store = new PreferencesRegisteredPrinterStore(new ObjectMapper());
+		PreferencesRegisteredPrinterStore store = newStore();
 
 		DiscoveredPrinter usbDp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm",
 				"0001", "D768", "My Robox", "FF8800");
@@ -68,7 +85,7 @@ class PreferencesRegisteredPrinterStoreTest
 	@Test
 	void save_replacesPreviousEntries()
 	{
-		PreferencesRegisteredPrinterStore store = new PreferencesRegisteredPrinterStore(new ObjectMapper());
+		PreferencesRegisteredPrinterStore store = newStore();
 		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm",
 				"0001", "D768", "My Robox", "FF8800");
 
@@ -81,7 +98,7 @@ class PreferencesRegisteredPrinterStoreTest
 	@Test
 	void load_onFreshNode_returnsEmpty()
 	{
-		PreferencesRegisteredPrinterStore store = new PreferencesRegisteredPrinterStore(new ObjectMapper());
+		PreferencesRegisteredPrinterStore store = newStore();
 		assertThat(store.load()).isEmpty();
 	}
 }
