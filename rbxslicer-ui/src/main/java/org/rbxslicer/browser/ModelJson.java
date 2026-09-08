@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
 
 /**
@@ -70,10 +71,13 @@ final class ModelJson
 	/** One {@link ModelLibrary} flattened to the shape the sidebar's "By library" facet consumes. */
 	static ObjectNode librarySummaryJson(ModelLibrary library)
 	{
+		String path = library.getOrigin() == ModelOrigin.BUNDLED ? null : library.getPath().toString();
 		return MAPPER.createObjectNode()
 			.put("id", library.getId())
 			.put("name", library.getDisplayName())
 			.put("description", library.getDescription())
+			.put("colour", library.getColour())
+			.put("path", path)
 			.put("origin", library.getOrigin().name())
 			.put("writable", library.isWritable())
 			.put("modelCount", library.getModels().size());
@@ -128,6 +132,41 @@ final class ModelJson
 	{
 		if (model.getDisplayName() == null || model.getDisplayName().isBlank())
 			throw new IllegalArgumentException("Name must not be empty");
+	}
+
+	/** `^#[0-9A-Fa-f]{6}$` — the manifest's {@code colour} wire shape (see {@code RBXMLIB_FORMAT.md}). */
+	private static final Pattern COLOUR = Pattern.compile("^#[0-9A-Fa-f]{6}$");
+
+	/** The three values to call {@link ModelLibrary#updateLibraryMetadata(String, String, String)} with. */
+	record LibraryEdit(String name, String description, String colour) {}
+
+	/**
+	 * Merges {@code patch}'s editable fields ({@code name}/{@code description}/{@code colour}) onto
+	 * {@code library}'s current values. A key absent from {@code patch} keeps the library's current
+	 * value; a present {@code colour} key with a JSON null clears it.
+	 */
+	static LibraryEdit applyLibraryPatch(ModelLibrary library, JsonNode patch)
+	{
+		String name = patch.path("name").asText(library.getDisplayName());
+		String description = patch.path("description").asText(library.getDescription());
+		String colour = patch.has("colour")
+			? (patch.get("colour").isNull() ? null : patch.get("colour").asText())
+			: library.getColour();
+		return new LibraryEdit(name, description, colour);
+	}
+
+	/**
+	 * Validates a merged library's name/colour before it is written to disk. Every message here is
+	 * shown to the user verbatim (the bridge discards failure codes).
+	 *
+	 * @throws IllegalArgumentException with a user-presentable message if a value is invalid
+	 */
+	static void validateLibrary(String name, String colour)
+	{
+		if (name == null || name.isBlank())
+			throw new IllegalArgumentException("Name must not be empty");
+		if (colour != null && !COLOUR.matcher(colour).matches())
+			throw new IllegalArgumentException("Colour must be a 6-digit hex value, e.g. #639922");
 	}
 
 	/**

@@ -1,5 +1,6 @@
 package org.rbxslicer.browser;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -7,11 +8,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.RbxModel;
+import org.rbxslicer.model.RbxmlibArchive;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -174,9 +177,32 @@ class ModelJsonTest
 
 		assertThat(json.get("id").asText()).isEqualTo(bundled.getId());
 		assertThat(json.get("name").asText()).isEqualTo(bundled.getDisplayName());
+		assertThat(json.get("colour").asText()).isEqualTo(bundled.getColour());
 		assertThat(json.get("origin").asText()).isEqualTo(bundled.getOrigin().name());
 		assertThat(json.get("writable").asBoolean()).isEqualTo(bundled.isWritable());
 		assertThat(json.get("modelCount").asInt()).isEqualTo(bundled.getModels().size());
+	}
+
+	@Test
+	void librarySummaryJsonOmitsPathForABundledLibrary()
+	{
+		ModelLibrary bundled = bundledLibrary();
+
+		ObjectNode json = ModelJson.librarySummaryJson(bundled);
+
+		assertThat(json.get("path").isNull()).isTrue();
+	}
+
+	@Test
+	void librarySummaryJsonCarriesTheArchivePathForAUserLibrary(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = tempDir.resolve("library.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = new ModelLibraryManager(null, null).openLibrary(libraryFile);
+
+		ObjectNode json = ModelJson.librarySummaryJson(library);
+
+		assertThat(json.get("path").asText()).isEqualTo(libraryFile.toString());
 	}
 
 	@Test

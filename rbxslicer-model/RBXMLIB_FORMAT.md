@@ -24,7 +24,7 @@ set" below.
 Archive layout (see the bundled sample library for the full byte-faithful example table below):
 
 ```
-manifest.json                      — RbxmlibManifest: version, libraryId, name, description, models[]
+manifest.json                      — RbxmlibManifest: version, libraryId, name, description, colour, models[]
 models/<id>/<originalFileName>     — the model's bytes, verbatim, original file name preserved
 models/<id>/<companionFileName>    — an .obj's companion .mtl, if one was found alongside it at import
 models/<id>/thumbnail.png          — reserved; no writer exists yet (see "Thumbnails" below)
@@ -41,6 +41,7 @@ than a random UUID — see "The bundled set" below):
   "libraryId" : "bundled",
   "name" : "Bundled models",
   "description" : "Models bundled with rbxslicer.  This library contains models originally bundled with the original AutoMaker package from CEL.",
+  "colour" : "#639922",
   "models" : [ {
     "id" : "SAMPLE-CUBE",
     "originalFileName" : "cube.stl",
@@ -65,7 +66,7 @@ models/SAMPLE-CUBE/cube.stl    1255 bytes
 
 ## Field reference
 
-### `RbxmlibManifest` — 5 fields, constructor order (`RbxmlibManifest.java`)
+### `RbxmlibManifest` — 6 fields, constructor order (`RbxmlibManifest.java`)
 
 | Field | JSON type | Description |
 |---|---|---|
@@ -73,10 +74,11 @@ models/SAMPLE-CUBE/cube.stl    1255 bytes
 | `libraryId` | string, nullable | The library's own minted identifier (a random UUID string) — see "Identity is per-library, not global" below. `null` on an unbackfilled version-1 manifest. |
 | `name` | string, nullable | The **library's own** display name, e.g. `"Bundled models"`. `null` for an archive created before this field existed, or whose caller declined to set it. |
 | `description` | string, nullable | The **library's own** description. Same nullability as `name`. |
+| `colour` | string, nullable | The **library's own** accent colour, an RGB hex string (e.g. `"#639922"`) matching the `rbxslicer Design system`'s library-list "dot". `null` for a user library that has never had one set — editable via `ModelLibrary.updateLibraryMetadata(name, description, colour)` / `RbxmlibArchive.updateLibraryMetadata(path, name, description, colour)`, or set unconditionally via `RbxmlibArchive.setColour` (used to stamp the bundled archives). |
 | `models` | array of objects | Every model's catalog metadata — see `RbxModel` below. `null` on read is normalised to an empty list (`RbxmlibManifest`'s constructor: `models == null ? List.of() : List.copyOf(models)`), never returned as `null`. |
 
 `RbxmlibManifest.withModels(List<RbxModel>)` returns a copy with only the model list replaced —
-`version`, `libraryId`, `name`, and `description` all carried over. `RbxmlibArchive.addModel`/
+`version`, `libraryId`, `name`, `description`, and `colour` all carried over. `RbxmlibArchive.addModel`/
 `removeModel`/`updateModel` use it, so a model-level edit no longer touches the library's own
 identity or metadata (an earlier version of this code round-tripped those three operations through
 a 2-arg constructor that silently dropped `name`/`description`; that bug is fixed as part of adding
@@ -217,6 +219,11 @@ other archive's manifest carries, since `ModelLibrary#openBundled()` always uses
 constant regardless of what the manifest says (it has no move/rename problem to begin with — it's
 extracted to a fresh temp file every run).
 
+`colour` is stamped to `ModelLibrary.BUNDLED_COLOUR` (`"#639922"`) via `RbxmlibArchive.setColour` —
+the `rbxslicer Design system`'s own bundled-library dot colour (`--success`, `tokens/colors.css`).
+`SeedArchiveBuilder.build` stamps it automatically, so a regenerated archive keeps it without
+further action.
+
 | id | originalFileName | format | fileSizeBytes |
 |---|---|---|---|
 | `SAMPLE-CUBE` | `cube.stl` | stl | 1,255 |
@@ -257,6 +264,14 @@ fixed id constant on `ModelLibrary` (`SUNGLASSES_BUNDLED_ID`/`PACKING_CLIPS_BUND
 way `ModelLibrary.BUNDLED_ID` is stamped into the main archive's — see "The bundled set" above.
 Unlike `models.rbxmlib`'s models, each model in these four carries its own descriptive
 `description` rather than the generic `"Bundled sample model."` string.
+
+Each curated archive's `colour` is also stamped from the design system's token set (`tokens/colors.css`,
+`tokens/feature-colors.css`), one hue apart from every sibling and from the main bundled archive's
+`--success` green: `sunglasses.rbxmlib` → `#185FA5` (`--info`), `packing-clips.rbxmlib` → `#BA7517`
+(`--warning`), `money-box.rbxmlib` → `#534AB7` (`--accent-purple`), `cookie-cutter.rbxmlib` →
+`#B4B2A9` (`--text-4`). `--brand` is deliberately not used for any library dot — it's rationed to
+the single primary action per view, the EPROM chip, the Preview scrubber, and "currently doing"
+indicators (see `rbxslicer-ui/CLAUDE.md`'s "Non-negotiables from `readme.md`").
 
 **`sunglasses.rbxmlib`** — `name: "Sunglasses"`, 3 models (frame + left/right temple arms, all
 copied from `openautomaker-test-environment`'s model set):

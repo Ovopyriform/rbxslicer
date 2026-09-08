@@ -7,6 +7,7 @@ import '../design-system/segmented-control.js';
 import '../design-system/tag-pill.js';
 import './model-card.js';
 import './model-detail-dialog.js';
+import './library-info-dialog.js';
 import { formatFileSize, formatDateAdded } from './model-format.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
@@ -30,11 +31,20 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * its own library. Every lookup, every write, and `_selected`'s re-pointing after a write all
  * carry both.
  *
- * Library management (open/create/close/set-active) and add/remove-model are out of scope for
- * this increment — the sidebar footer's "Add model"/"Open library…" buttons render disabled
- * (Rule L-9's source guidance: "the app never hides an unavailable action"). Without them, a
- * fresh install has no writable library, so the detail dialog's Edit affordance stays disabled
- * for every model until a user library is opened via `rbxslicer-model`'s own debug harness.
+ * Library management is still mostly out of scope for this increment — the sidebar footer's
+ * "Add model"/"Open library…" buttons render disabled (Rule L-9's source guidance: "the app never
+ * hides an unavailable action"). Without "Open library…", a fresh install has no writable
+ * library, so the detail dialog's Edit affordance stays disabled for every model until a user
+ * library is opened via `rbxslicer-model`'s own debug harness. Library **info** and **eject**,
+ * however, are ported: each "By library" row exposes hover-revealed `infoCircle`/`eject` actions
+ * (`SidebarItem.jsx`'s `actions` prop — see `_renderItem`), and info opens `<library-info-dialog>`
+ * (`Library.jsx`'s `LibraryInfoModal`). Eject calls `bridge.closeLibrary` directly, no confirm —
+ * non-destructive (the archive file is untouched; for a user library, only the open set and the
+ * persisted registry row are dropped). A bundled library can be ejected too — it persists a
+ * "don't reopen this one" preference on the Java side (`ModelLibraryManager#closeLibrary`) and
+ * disappears from the sidebar for the rest of the session; there is no re-add affordance in this
+ * UI yet, so ejecting one is currently one-way from the user's perspective (Rule L-9: the row's
+ * eject action itself is never disabled, matching the design's own always-enabled trailing action).
  */
 class ModelLibraryMode extends LitElement {
   static properties = {
@@ -54,6 +64,10 @@ class ModelLibraryMode extends LitElement {
     _saving: { state: true },
     _writeError: { state: true },
     _favouriteError: { state: true },
+    /** Library id whose info dialog is open, or `null`. */
+    _libraryInfo: { state: true },
+    _librarySaving: { state: true },
+    _libraryWriteError: { state: true },
   };
 
   static styles = css`
@@ -164,12 +178,72 @@ class ModelLibraryMode extends LitElement {
       text-overflow: ellipsis;
     }
 
+    /* Trailing slot: a count by default, swapped for hover/focus-revealed action buttons when
+       the row has any (the "By library" facet only) — SidebarItem.jsx's own composition. Both
+       are kept in the DOM and toggled via opacity (not display), so the actions stay reachable
+       by Tab even before they're visually revealed (Rule A-4). */
+    .item .trailing {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+      flex-shrink: 0;
+      min-width: 42px;
+      height: 14px;
+      margin-right: -4px;
+    }
+
     .item .count {
       font-size: var(--fs-11);
       color: var(--text-4);
     }
     .item.active .count {
       color: var(--text-3);
+    }
+    .item:hover .count,
+    .item:focus-within .count {
+      opacity: 0;
+    }
+
+    .item .actions {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .item:hover .actions,
+    .item:focus-within .actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .item-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      color: var(--text-3);
+    }
+    .item-action:hover {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+    .item-action:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+    .item-action[aria-disabled='true'] {
+      opacity: 0.4;
+      cursor: default;
     }
 
     .main {
@@ -380,6 +454,9 @@ class ModelLibraryMode extends LitElement {
     this._saving = false;
     this._writeError = '';
     this._favouriteError = '';
+    this._libraryInfo = null;
+    this._librarySaving = false;
+    this._libraryWriteError = '';
   }
 
   connectedCallback() {
@@ -527,6 +604,69 @@ class ModelLibraryMode extends LitElement {
     this.#write(() => bridge.saveModel(libraryId, modelId, patch), libraryId, modelId);
   }
 
+  // ── Library info + eject — deliberately not #write(): a library write must never touch
+  // `_selected`, which is a model, not a library (mirrors the favourite toggle's own carve-out
+  // above) ─────────────────────────────────────────────────────────────────────────────────────
+
+  #openLibraryInfo(libraryId) {
+    this._libraryInfo = libraryId;
+  }
+
+  #closeLibraryInfo() {
+    this._libraryInfo = null;
+    this._libraryWriteError = '';
+  }
+
+  /**
+   * Runs one library write (`fn`, resolving to a {@link import('../bridge/bridge-contract.js').ModelLibraryState}),
+   * replacing `_libraries`/`_models`/`_activeLibraryId` with the refreshed state. Shared by a
+   * dialog save and a sidebar eject — an eject's failure sets `_libraryWriteError` same as a
+   * save's would, but nothing renders it unless the info dialog for that library happens to be
+   * open; eject failing at all should be rare (both bundled and user libraries can now be
+   * closed — see `#ejectLibrary`).
+   */
+  async #writeLibrary(fn) {
+    this._librarySaving = true;
+    this._libraryWriteError = '';
+    try {
+      const state = await fn();
+      this._libraries = state.libraries;
+      this._models = state.models;
+      this._activeLibraryId = state.activeLibraryId;
+      return true;
+    } catch (err) {
+      console.error('library write failed:', err);
+      this._libraryWriteError = err.message;
+      return false;
+    } finally {
+      this._librarySaving = false;
+    }
+  }
+
+  #onLibrarySave(e) {
+    const { libraryId, patch } = e.detail;
+    this.#writeLibrary(() => bridge.saveLibrary(libraryId, patch));
+  }
+
+  /** Fire-and-forget — reveal has no effect on `ModelLibraryState`, so there is nothing to await
+   *  the dialog's busy state for; a failure (e.g. no supported file manager) is logged only. */
+  #onLibraryReveal(e) {
+    bridge.revealLibrary(e.detail.libraryId).catch((err) => console.error('revealLibrary failed:', err));
+  }
+
+  /** No confirm (Rule matches the design source exactly) — closing is non-destructive: for a user
+   *  library, the `.rbxmlib` file is untouched, only the open set and the persisted registry row
+   *  are dropped; for a bundled library, nothing is deleted either — the Java side just persists a
+   *  "don't reopen this one" preference (see `ModelLibraryManager#closeLibrary`), so it stays out
+   *  of the sidebar until that preference is flipped back and the app relaunched. */
+  async #ejectLibrary(libraryId) {
+    const wasFilteredOnThisLibrary = this._filter === `lib:${libraryId}`;
+    const ok = await this.#writeLibrary(() => bridge.closeLibrary(libraryId));
+    if (!ok) return;
+    if (this._libraryInfo === libraryId) this._libraryInfo = null;
+    if (wasFilteredOnThisLibrary) this._filter = 'all';
+  }
+
   // ── Favourite toggle — not a #write() call: unlike a save, it must never open the detail
   // dialog when it's closed, and must never disable an already-open one via `_saving` ──────────
 
@@ -577,9 +717,14 @@ class ModelLibraryMode extends LitElement {
             <div class="block-title">By library</div>
             ${this._libraries.map((lib) => this._renderItem(
               `lib:${lib.id}`,
-              lib.origin === 'BUNDLED' ? 'var(--text-4)' : 'var(--info)',
+              this._libraryDotColour(lib),
               lib.name,
               searched.filter((m) => m.libraryId === lib.id).length,
+              null,
+              [
+                { icon: 'infoCircle', title: 'Library info', onClick: () => this.#openLibraryInfo(lib.id) },
+                { icon: 'eject', title: 'Close library', onClick: () => this.#ejectLibrary(lib.id) },
+              ],
             ))}
           </div>
           <div class="block">
@@ -627,22 +772,77 @@ class ModelLibraryMode extends LitElement {
         @close=${this.#closeDetail}
         @model-save=${this.#onModelSave}
       ></model-detail-dialog>
+      <library-info-dialog
+        .library=${this._libraryOf(this._libraryInfo) ?? null}
+        ?saving=${this._librarySaving}
+        .errorMessage=${this._libraryWriteError}
+        @close=${this.#closeLibraryInfo}
+        @library-save=${this.#onLibrarySave}
+        @library-reveal=${this.#onLibraryReveal}
+      ></library-info-dialog>
     `;
   }
 
-  _renderItem(id, dot, label, count, icon) {
+  /**
+   * `actions` (optional) — trailing hover/focus-revealed buttons that replace the count, per
+   * `SidebarItem.jsx`'s own `actions` prop (only the "By library" facet uses this so far). Each
+   * entry is `{icon, title, onClick, disabled}`; `disabled` renders the button inert with its
+   * `title` explaining why, rather than hiding it (Rule L-9).
+   */
+  _renderItem(id, dot, label, count, icon, actions) {
     return html`
       <div class=${classMap({ item: true, active: id === this._filter })} @click=${() => this.#selectFilter(id)}>
         ${icon ? html`<rbx-icon name=${icon} size="12"></rbx-icon>` : null}
         ${dot ? html`<span class="dot" style="background:${dot}"></span>` : null}
         <span class="label">${label}</span>
-        <span class="count">${count}</span>
+        <span class="trailing">
+          <span class="count">${count}</span>
+          ${actions ? html`
+            <span class="actions">
+              ${actions.map((a) => html`
+                <span
+                  class="item-action"
+                  role="button"
+                  tabindex="0"
+                  aria-disabled=${a.disabled ? 'true' : 'false'}
+                  title=${a.title ?? ''}
+                  @click=${(e) => this.#onItemAction(e, a)}
+                  @keydown=${(e) => this.#onItemActionKeydown(e, a)}
+                >
+                  <rbx-icon name=${a.icon} size="12"></rbx-icon>
+                </span>
+              `)}
+            </span>
+          ` : null}
+        </span>
       </div>
     `;
   }
 
+  #onItemAction(e, action) {
+    e.stopPropagation(); // the row itself selects the facet on click
+    if (action.disabled) return;
+    action.onClick();
+  }
+
+  #onItemActionKeydown(e, action) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); // Space must not also scroll the sidebar
+    e.stopPropagation();
+    if (action.disabled) return;
+    action.onClick();
+  }
+
   _libraryOf(libraryId) {
     return this._libraries.find((l) => l.id === libraryId);
+  }
+
+  /** A library's own manifest `colour` when set, falling back to the old fixed
+   *  bundled/user distinction otherwise — so a library with no colour ever set (every user
+   *  library, until the info dialog's Edit is used) looks exactly as it did before this field
+   *  existed. */
+  _libraryDotColour(lib) {
+    return lib.colour ?? (lib.origin === 'BUNDLED' ? 'var(--text-4)' : 'var(--info)');
   }
 
   _renderGrid(rows) {
@@ -672,7 +872,7 @@ class ModelLibraryMode extends LitElement {
 
   _libraryDot(m) {
     const lib = this._libraryOf(m.libraryId);
-    return lib && lib.origin !== 'BUNDLED' ? 'var(--info)' : 'var(--text-4)';
+    return lib ? this._libraryDotColour(lib) : 'var(--text-4)';
   }
 
   _renderList(rows) {

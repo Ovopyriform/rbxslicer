@@ -18,6 +18,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * existed, or whose caller declined to set it, has neither; {@link ModelLibrary#getDisplayName()}
  * falls back to the archive's file name in that case. Edited via
  * {@link RbxmlibArchive#updateLibraryMetadata}.
+ *
+ * <p>{@code colour} is the library's own accent colour, an RGB hex string (e.g. {@code "#639922"})
+ * matching the {@code rbxslicer Design system}'s library-list "dot" — nullable, {@code null} for
+ * an archive that never had one set (every user library, until an editing path for it exists).
  */
 public final class RbxmlibManifest
 {
@@ -25,6 +29,7 @@ public final class RbxmlibManifest
 	private final String libraryId;
 	private final String name;
 	private final String description;
+	private final String colour;
 	private final List<RbxModel> models;
 
 	@JsonCreator
@@ -33,12 +38,14 @@ public final class RbxmlibManifest
 			@JsonProperty("libraryId") String libraryId,
 			@JsonProperty("name") String name,
 			@JsonProperty("description") String description,
+			@JsonProperty("colour") String colour,
 			@JsonProperty("models") List<RbxModel> models)
 	{
 		this.version = version;
 		this.libraryId = libraryId;
 		this.name = name;
 		this.description = description;
+		this.colour = colour;
 		this.models = models == null ? List.of() : List.copyOf(models);
 	}
 
@@ -53,11 +60,14 @@ public final class RbxmlibManifest
 	/** Library-level description, or {@code null} if never set. */
 	public String getDescription() { return description; }
 
+	/** Library-level accent colour, an RGB hex string (e.g. {@code "#639922"}), or {@code null} if never set. */
+	public String getColour() { return colour; }
+
 	public List<RbxModel> getModels() { return models; }
 
 	/** This manifest with {@code models} replacing its model list; every other field carried over. */
 	public RbxmlibManifest withModels(List<RbxModel> models)
 	{
-		return new RbxmlibManifest(version, libraryId, name, description, models);
+		return new RbxmlibManifest(version, libraryId, name, description, colour, models);
 	}
 }

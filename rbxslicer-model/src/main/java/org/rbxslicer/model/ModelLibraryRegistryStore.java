@@ -21,4 +21,15 @@ public interface ModelLibraryRegistryStore
 
 	/** Persist the active library's id; {@code null} clears it. */
 	void saveActiveLibraryId(String libraryId);
+
+	/**
+	 * Whether the bundled library {@code bundledId} (one of {@link ModelLibrary#BUNDLED_ID} and its
+	 * curated siblings) should be opened by {@link ModelLibrary#openAllBundled(java.util.function.Predicate)}.
+	 * No persisted preference for {@code bundledId} defaults to {@code true} — a bundled library
+	 * loads unless the user has explicitly ejected it (see {@link ModelLibraryManager#closeLibrary}).
+	 */
+	boolean isBundledLibraryEnabled(String bundledId);
+
+	/** Persist whether the bundled library {@code bundledId} should be opened at startup. */
+	void setBundledLibraryEnabled(String bundledId, boolean enabled);
 }

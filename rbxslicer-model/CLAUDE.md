@@ -114,11 +114,26 @@ library, or to none if none remains (`addModel` then throws `IllegalStateExcepti
 read-only library — it's a "try to switch" operation a caller can use to enable/disable UI without
 exception-driven control flow.
 
-**`closeLibrary` un-registers a library — it does not delete the archive file, and it also drops
-the entry from the persisted registry.** Unlike `rbxslicer-project`'s `ProjectManager`, there is no
-separate close-vs-forget split: "the libraries the user chose to open" *is* what's persisted, so
-closing one is the same act as forgetting it. `closeLibrary(ModelLibrary.BUNDLED_ID)` always
-returns `false` — the bundled library can't be closed or made active.
+**`closeLibrary` un-registers a library — it does not delete the archive file.** For a user library
+it also drops the entry from the persisted registry; unlike `rbxslicer-project`'s `ProjectManager`,
+there is no separate close-vs-forget split — "the libraries the user chose to open" *is* what's
+persisted, so closing one is the same act as forgetting it. `closeLibrary` also accepts a bundled
+library id — see "Ejecting a Bundled Library" below — but `setActiveLibrary(ModelLibrary.BUNDLED_ID)`
+still always returns `false`; a bundled library can never be made active, open or ejected.
+
+**Ejecting a Bundled Library.** Each bundled library loads by default every launch, but
+`closeLibrary(bundledId)` can eject one for the rest of the session *and* persist a
+per-library "don't reopen this one" preference via the injected `ModelLibraryRegistryStore`
+(`isBundledLibraryEnabled`/`setBundledLibraryEnabled` — a `Preferences` boolean per bundled id
+under `PreferencesModelLibraryRegistryStore`'s child `bundledLibraries` node; no key means
+enabled). `ModelLibrary.openAllBundled(Predicate<String>)` is the constructor-time filter
+`ModelLibraryManager` calls with that preference so an ejected bundled library isn't even
+extracted/opened on the next launch. There is no "re-enable" call on `ModelLibraryManager`
+itself — flipping a bundled library back on is a preference change (`setBundledLibraryEnabled(id,
+true)`) that takes effect on the next relaunch, not a live re-open. Ejecting the main bundled
+library makes `getBundledLibrary()` return `null` for the rest of the session; `getBundledLibraries()`
+reflects the reduced set immediately. This does not touch favourites (never archive- or
+bundled-set-scoped) or the user-library registry/active selection.
 
 **Writability is per-library, sampled at open.** `ModelLibrary` runs a best-effort repair
 (`File#setWritable(true)`) on an existing-but-not-writable file when opened; if that fails, the
@@ -151,7 +166,9 @@ blob — to stay under `Preferences#MAX_VALUE_LENGTH` (8192 chars). The store ne
 entry is skipped with a warning, a `BackingStoreException` is warned and the read/write degrades
 gracefully. `PersistedLibraryRef`'s `libraryId` is nullable (an entry saved before format version 2
 has none) and exists so `restore()` can prune favourites for a library it's dropping without
-needing to reopen the (now-missing) archive to learn its id — see "Favourites" below.
+needing to reopen the (now-missing) archive to learn its id — see "Favourites" below. The same
+store also carries each bundled library's enabled/ejected preference under a separate child
+`bundledLibraries` node — see "Ejecting a Bundled Library" above.
 
 **The active library is a separate scalar key (`activeLibraryId`)** on the parent node — not a
 flag on `PersistedLibraryRef` — so a corrupt registry can't claim two (or zero) active libraries
@@ -205,16 +222,18 @@ of real sample parts (also copied from `openautomaker-test-environment`'s model 
 live in the single bundled archive, each with its own library-level `name`/`description` and a
 per-model `description` (rather than the generic `"Bundled sample model."` string). These **are**
 wired in alongside the main bundled archive: an internal `ModelLibrary.BUNDLED_SPECS` list names
-all five (resource, fixed id, fallback display name), `ModelLibrary#openAllBundled()` extracts and opens
-every one (main library first), and `ModelLibraryManager` opens that whole list at construction
-(`bundledLibraries`, `getBundledLibraries()`) instead of the single `bundled` field it used to
-have — `getBundledLibrary()` still returns just the main one for callers that only care about
-that. Each has its own fixed `*_BUNDLED_ID` constant on `ModelLibrary`
+all five (resource, fixed id, fallback display name), `ModelLibrary#openAllBundled(Predicate<String>)`
+extracts and opens every spec the predicate accepts (main library first), and `ModelLibraryManager`
+opens that filtered list at construction (`bundledLibraries`, `getBundledLibraries()`) instead of
+the single `bundled` field it used to have — `getBundledLibrary()` still returns just the main one
+for callers that only care about that (or `null` if it's been ejected — see "Ejecting a Bundled
+Library" above). Each has its own fixed `*_BUNDLED_ID` constant on `ModelLibrary`
 (`SUNGLASSES_BUNDLED_ID`/`PACKING_CLIPS_BUNDLED_ID`/`MONEY_BOX_BUNDLED_ID`/
-`COOKIE_CUTTER_BUNDLED_ID`), all read-only and un-closeable exactly like the main bundled library
-(`ModelLibraryManager#closeLibrary`/`#setActiveLibrary` reject any id in `getBundledLibraries()`,
-not just `ModelLibrary.BUNDLED_ID`). See `RBXMLIB_FORMAT.md`'s "The bundled set" and "The curated
-sample sets" for the full per-archive model listing.
+`COOKIE_CUTTER_BUNDLED_ID`), all read-only and un-writable/un-activatable exactly like the main
+bundled library (`ModelLibraryManager#setActiveLibrary` rejects any id in `getBundledLibraries()`),
+but — like the main one — closeable/ejectable via `ModelLibraryManager#closeLibrary`. See
+`RBXMLIB_FORMAT.md`'s "The bundled set" and "The curated sample sets" for the full per-archive
+model listing.
 
 Because the NIO ZIP FileSystem provider needs a real, seekable `Path` (a ZIP's central directory
 is read from the end of the file) and a classpath resource is only available as an

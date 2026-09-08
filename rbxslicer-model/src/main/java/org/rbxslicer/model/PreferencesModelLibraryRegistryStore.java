@@ -23,6 +23,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * grows. The active library's id is a separate scalar key on the parent node rather than a flag
  * on an entry, so a corrupt registry can't claim two (or zero) active libraries independently of
  * the open set.
+ *
+ * <p>Bundled-library enabled state lives under its own child {@code bundledLibraries} node, one
+ * boolean per bundled id — only ever written for a bundled library the user has ejected
+ * ({@code false}); a re-enabled or never-touched id has no key at all, defaulting to {@code true}.
  */
 public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistryStore
 {
@@ -36,9 +40,11 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 	private static final String KEY_ACTIVE_LIBRARY_PATH = "activeLibraryPath";
 	private static final String KEY_ACTIVE_LIBRARY_ID = "activeLibraryId";
 	private static final String ENTRIES_NODE = "entries";
+	private static final String BUNDLED_NODE = "bundledLibraries";
 
 	private final Preferences prefs;
 	private final Preferences entries;
+	private final Preferences bundled;
 	private final ObjectMapper objectMapper;
 
 	public PreferencesModelLibraryRegistryStore(ObjectMapper objectMapper)
@@ -46,6 +52,7 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 		this.objectMapper = objectMapper;
 		this.prefs = Preferences.userRoot().node(PREF_NODE);
 		this.entries = prefs.node(ENTRIES_NODE);
+		this.bundled = prefs.node(BUNDLED_NODE);
 		migrate();
 	}
 
@@ -115,6 +122,29 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 		catch (BackingStoreException ex)
 		{
 			LOGGER.warn("Failed to persist active model library", ex);
+		}
+	}
+
+	@Override
+	public boolean isBundledLibraryEnabled(String bundledId)
+	{
+		return bundled.getBoolean(bundledId, true);
+	}
+
+	@Override
+	public void setBundledLibraryEnabled(String bundledId, boolean enabled)
+	{
+		try
+		{
+			if (enabled)
+				bundled.remove(bundledId); // default is already true — no key needed
+			else
+				bundled.putBoolean(bundledId, false);
+			bundled.flush();
+		}
+		catch (BackingStoreException ex)
+		{
+			LOGGER.warn("Failed to persist bundled model library enabled state for {}", bundledId, ex);
 		}
 	}
 

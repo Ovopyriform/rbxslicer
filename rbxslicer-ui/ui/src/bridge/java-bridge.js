@@ -26,6 +26,9 @@ import {
   CMD_GET_MODEL_LIBRARIES,
   CMD_SET_MODEL_FAVOURITE,
   CMD_SAVE_MODEL,
+  CMD_SAVE_LIBRARY,
+  CMD_CLOSE_LIBRARY,
+  CMD_REVEAL_LIBRARY,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -184,4 +187,32 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
    */
   saveModel: (libraryId, modelId, patch) => call(CMD_SAVE_MODEL, { libraryId, modelId, patch }),
+
+  /**
+   * Persists an edit to one library's own name/description/colour metadata. Fails with a
+   * conflict if the library is read-only (including the always-read-only bundled libraries).
+   *
+   * @param {string} libraryId
+   * @param {import('./bridge-contract.js').LibraryPatch} patch
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  saveLibrary: (libraryId, patch) => call(CMD_SAVE_LIBRARY, { libraryId, patch }),
+
+  /**
+   * Closes (un-registers) one open user library. Non-destructive — the archive file on disk is
+   * untouched. Fails with a conflict for a bundled library, which can never be closed.
+   *
+   * @param {string} libraryId
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  closeLibrary: (libraryId) => call(CMD_CLOSE_LIBRARY, { libraryId }),
+
+  /**
+   * Reveals one library's `.rbxmlib` archive in the platform file manager. Fails with a conflict
+   * for a bundled library — its path is a per-run temp extraction.
+   *
+   * @param {string} libraryId
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>}
+   */
+  revealLibrary: (libraryId) => call(CMD_REVEAL_LIBRARY, { libraryId }),
 };

@@ -17,11 +17,18 @@ import org.apache.logging.log4j.Logger;
 import jakarta.inject.Singleton;
 
 /**
- * Owns the open set of {@link ModelLibrary} archives: the always-present, read-only bundled
- * sample libraries (the main library plus the curated sunglasses/packing-clips/money-box/
- * cookie-cutter libraries — see {@link ModelLibrary#openAllBundled()}), plus zero or more user
+ * Owns the open set of {@link ModelLibrary} archives: the read-only bundled sample libraries (the
+ * main library plus the curated sunglasses/packing-clips/money-box/cookie-cutter libraries — see
+ * {@link ModelLibrary#openAllBundled(java.util.function.Predicate)}), plus zero or more user
  * libraries opened from paths of the user's choosing. One open user library is the
  * <em>active</em> library — the target of {@link #addModel} — switched via {@link #setActiveLibrary}.
+ *
+ * <p>Each bundled library loads by default, but the user can eject one via {@link #closeLibrary}
+ * just like a user library; doing so persists a per-library "don't reopen this one" preference
+ * (via the same {@link ModelLibraryRegistryStore}, {@link ModelLibraryRegistryStore#isBundledLibraryEnabled}/
+ * {@link ModelLibraryRegistryStore#setBundledLibraryEnabled}) so it stays closed across a relaunch
+ * too, unlike a user library's registry entry there is no per-bundled-library re-enable operation
+ * on this class — that preference is expected to be flipped back directly in the store.
  *
  * <p>The open set and the active selection are persisted via the injected
  * {@link ModelLibraryRegistryStore} ({@code null} disables persistence, matching the
@@ -74,9 +81,15 @@ public class ModelLibraryManager
 	{
 		this.store = store;
 		this.favouritesStore = favouritesStore;
-		this.bundledLibraries = ModelLibrary.openAllBundled();
+		this.bundledLibraries = new ArrayList<>(ModelLibrary.openAllBundled(this::isBundledLibraryEnabled));
 		rebuildLibrariesView();
 		restore();
+	}
+
+	/** {@code true} unless the store has a persisted "ejected" preference for {@code bundledId}. */
+	private boolean isBundledLibraryEnabled(String bundledId)
+	{
+		return store == null || store.isBundledLibraryEnabled(bundledId);
 	}
 
 	/** Every open library: every bundled library first (main library first among those), then user libraries in the order they were opened. */
@@ -85,16 +98,21 @@ public class ModelLibraryManager
 		return librariesView;
 	}
 
-	/** The main bundled sample library ({@link ModelLibrary#BUNDLED_ID}) — see {@link #getBundledLibraries()} for the full bundled set. */
+	/**
+	 * The main bundled sample library ({@link ModelLibrary#BUNDLED_ID}), or {@code null} if the
+	 * user has ejected it (see {@link #closeLibrary}) — see {@link #getBundledLibraries()} for the
+	 * full (possibly reduced) bundled set.
+	 */
 	public ModelLibrary getBundledLibrary()
 	{
-		return bundledLibraries.get(0);
+		return findBundledLibrary(ModelLibrary.BUNDLED_ID).orElse(null);
 	}
 
-	/** Every always-present, read-only bundled library, main library first. */
+	/** Every currently open, read-only bundled library, main library first — a bundled library the
+	 *  user has ejected (see {@link #closeLibrary}) is absent until it's re-enabled and the app relaunched. */
 	public List<ModelLibrary> getBundledLibraries()
 	{
-		return bundledLibraries;
+		return Collections.unmodifiableList(bundledLibraries);
 	}
 
 	public Optional<ModelLibrary> findLibrary(String libraryId)
@@ -175,18 +193,33 @@ public class ModelLibraryManager
 	}
 
 	/**
-	 * Remove {@code libraryId} from the open set and the persisted registry. The archive file on
-	 * disk is never touched — this only stops the manager from reopening it next time. If the
-	 * closed library was active, the manager falls back to the first remaining open, writable user
-	 * library, or to no active library if none remains.
+	 * Remove {@code libraryId} from the open set. For a user library, this also drops it from the
+	 * persisted registry — the archive file on disk is never touched, this only stops the manager
+	 * from reopening it next time — and if it was active, the manager falls back to the first
+	 * remaining open, writable user library, or to no active library if none remains.
 	 *
-	 * @return {@code true} if {@code libraryId} named an open user library and it was closed;
-	 *         {@code false} for an unknown id or a bundled library (none of which can be closed)
+	 * <p>For a bundled library, ejecting it persists an "opt out" preference (see
+	 * {@link ModelLibraryRegistryStore#setBundledLibraryEnabled}) so {@link ModelLibrary#openAllBundled}
+	 * skips it on the next relaunch too; it stays un-openable and un-closeable again this session
+	 * regardless (there is no "reopen a specific bundled library" operation — re-enabling it is a
+	 * preference change that takes effect on the next launch).
+	 *
+	 * @return {@code true} if {@code libraryId} named an open library (user or bundled) and it was
+	 *         closed; {@code false} for an unknown or already-closed id
 	 */
 	public boolean closeLibrary(String libraryId)
 	{
 		if (isBundledId(libraryId))
-			return false;
+		{
+			boolean removed = bundledLibraries.removeIf(l -> l.getId().equals(libraryId));
+			if (!removed)
+				return false;
+
+			rebuildLibrariesView();
+			if (store != null)
+				store.setBundledLibraryEnabled(libraryId, false);
+			return true;
+		}
 
 		boolean removed = userLibraries.removeIf(l -> l.getId().equals(libraryId));
 		if (!removed)
@@ -347,6 +380,11 @@ public class ModelLibraryManager
 	private boolean isBundledId(String libraryId)
 	{
 		return bundledLibraries.stream().anyMatch(l -> l.getId().equals(libraryId));
+	}
+
+	private Optional<ModelLibrary> findBundledLibrary(String libraryId)
+	{
+		return bundledLibraries.stream().filter(l -> l.getId().equals(libraryId)).findFirst();
 	}
 
 	private String fallbackActiveLibraryId()

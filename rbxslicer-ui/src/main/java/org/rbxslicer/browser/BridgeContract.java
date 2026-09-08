@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 6;
+	public static final int VERSION = 7;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -124,6 +124,33 @@ public final class BridgeContract
 	 * full refreshed {@code ModelLibraryState}.
 	 */
 	public static final String CMD_SAVE_MODEL = "saveModel";
+
+	/**
+	 * Persists an edit to one library's own name/description/colour metadata (as opposed to a
+	 * model's — see {@link #CMD_SAVE_MODEL}). Payload: {@code { libraryId, patch } } where
+	 * {@code patch} carries only {@code name}/{@code description}/{@code colour}. Fails with a
+	 * conflict for a read-only library (including the always-read-only bundled libraries).
+	 * Responds with the full refreshed {@code ModelLibraryState}.
+	 */
+	public static final String CMD_SAVE_LIBRARY = "saveLibrary";
+
+	/**
+	 * Closes (un-registers) one open user library. Payload: {@code { libraryId } }.
+	 * Non-destructive — the {@code .rbxmlib} file on disk is never touched, only the open set and
+	 * the persisted registry entry are dropped; that library's favourites are kept, since they are
+	 * not archive content. Fails with a conflict for a bundled library, which can never be closed.
+	 * Responds with the full refreshed {@code ModelLibraryState}.
+	 */
+	public static final String CMD_CLOSE_LIBRARY = "closeLibrary";
+
+	/**
+	 * Reveals one library's {@code .rbxmlib} archive in the platform file manager. Payload:
+	 * {@code { libraryId } }. Fails with a conflict for a bundled library — its path is a per-run
+	 * temp extraction with no stable location to reveal. Responds with the full refreshed
+	 * {@code ModelLibraryState}, though the reveal itself never changes it — the response is only
+	 * for calling-convention consistency with the other model-library commands.
+	 */
+	public static final String CMD_REVEAL_LIBRARY = "revealLibrary";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

@@ -63,7 +63,7 @@ class RbxModelJsonTest
 	@Test
 	void manifestRoundTripsThroughJson() throws Exception
 	{
-		RbxmlibManifest original = new RbxmlibManifest(1, null, null, null, List.of(sample()));
+		RbxmlibManifest original = new RbxmlibManifest(1, null, null, null, null, List.of(sample()));
 		String json = MAPPER.writeValueAsString(original);
 		RbxmlibManifest parsed = MAPPER.readValue(json, RbxmlibManifest.class);
 
@@ -71,33 +71,36 @@ class RbxModelJsonTest
 		assertThat(parsed.getLibraryId()).isNull();
 		assertThat(parsed.getName()).isNull();
 		assertThat(parsed.getDescription()).isNull();
+		assertThat(parsed.getColour()).isNull();
 		assertThat(parsed.getModels()).hasSize(1);
 		assertThat(parsed.getModels().get(0).getId()).isEqualTo("SAMPLE-CUBE");
 	}
 
 	@Test
-	void manifestLibraryIdNameAndDescriptionRoundTripThroughJson() throws Exception
+	void manifestLibraryIdNameDescriptionAndColourRoundTripThroughJson() throws Exception
 	{
 		RbxmlibManifest original = new RbxmlibManifest(2, "9f3c1a2b-0000-4000-8000-000000000000",
-				"Workshop Parts", "Parts for the workshop project", List.of(sample()));
+				"Workshop Parts", "Parts for the workshop project", "#639922", List.of(sample()));
 		String json = MAPPER.writeValueAsString(original);
 		RbxmlibManifest parsed = MAPPER.readValue(json, RbxmlibManifest.class);
 
 		assertThat(parsed.getLibraryId()).isEqualTo("9f3c1a2b-0000-4000-8000-000000000000");
 		assertThat(parsed.getName()).isEqualTo("Workshop Parts");
 		assertThat(parsed.getDescription()).isEqualTo("Parts for the workshop project");
+		assertThat(parsed.getColour()).isEqualTo("#639922");
 	}
 
 	@Test
 	void manifestJsonFieldNamesMatchExpectedContract() throws Exception
 	{
 		String json = MAPPER.writeValueAsString(new RbxmlibManifest(2, "9f3c1a2b-0000-4000-8000-000000000000",
-				"Workshop Parts", "Parts for the workshop project", List.of(sample())));
+				"Workshop Parts", "Parts for the workshop project", "#639922", List.of(sample())));
 
 		assertThat(json).contains("\"version\"");
 		assertThat(json).contains("\"libraryId\"");
 		assertThat(json).contains("\"name\"");
 		assertThat(json).contains("\"description\"");
+		assertThat(json).contains("\"colour\"");
 		assertThat(json).contains("\"models\"");
 	}
 
@@ -105,7 +108,7 @@ class RbxModelJsonTest
 	void withModelsCarriesEveryOtherFieldOver() throws Exception
 	{
 		RbxmlibManifest original = new RbxmlibManifest(2, "9f3c1a2b-0000-4000-8000-000000000000",
-				"Workshop Parts", "Parts for the workshop project", List.of(sample()));
+				"Workshop Parts", "Parts for the workshop project", "#639922", List.of(sample()));
 
 		RbxmlibManifest replaced = original.withModels(List.of());
 
@@ -113,6 +116,7 @@ class RbxModelJsonTest
 		assertThat(replaced.getLibraryId()).isEqualTo(original.getLibraryId());
 		assertThat(replaced.getName()).isEqualTo(original.getName());
 		assertThat(replaced.getDescription()).isEqualTo(original.getDescription());
+		assertThat(replaced.getColour()).isEqualTo(original.getColour());
 		assertThat(replaced.getModels()).isEmpty();
 	}
 }

@@ -62,6 +62,7 @@ public final class SeedArchiveBuilder
 		// consistent with what every other library's manifest carries, if this is ever inspected
 		// directly or the bundled-library-identity decision changes later.
 		RbxmlibArchive.setLibraryId(outputArchive, ModelLibrary.BUNDLED_ID);
+		RbxmlibArchive.setColour(outputArchive, ModelLibrary.BUNDLED_COLOUR);
 
 		return count;
 	}

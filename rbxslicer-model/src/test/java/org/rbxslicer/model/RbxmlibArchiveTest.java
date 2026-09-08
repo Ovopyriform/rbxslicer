@@ -227,6 +227,51 @@ class RbxmlibArchiveTest
 		assertThat(RbxmlibArchive.readManifest(archive).getLibraryId()).isEqualTo(libraryId);
 	}
 
+	@Test
+	void updateLibraryMetadataPreservesColour(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		RbxmlibArchive.create(archive, "Original Name", "Original description");
+		RbxmlibArchive.setColour(archive, "#639922");
+
+		RbxmlibArchive.updateLibraryMetadata(archive, "New Name", "New description");
+
+		assertThat(RbxmlibArchive.readManifest(archive).getColour()).isEqualTo("#639922");
+	}
+
+	@Test
+	void updateLibraryMetadataWithColourReplacesAllThree(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		RbxmlibArchive.create(archive, "Original Name", "Original description");
+		RbxmlibArchive.setColour(archive, "#639922");
+
+		RbxmlibArchive.updateLibraryMetadata(archive, "New Name", "New description", "#185FA5");
+
+		RbxmlibManifest manifest = RbxmlibArchive.readManifest(archive);
+		assertThat(manifest.getName()).isEqualTo("New Name");
+		assertThat(manifest.getDescription()).isEqualTo("New description");
+		assertThat(manifest.getColour()).isEqualTo("#185FA5");
+	}
+
+	@Test
+	void setColourReplacesColourOnlyLeavingEverythingElseUntouched(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		Path cube = fixtureCube();
+		RbxmlibArchive.create(archive, "Original Name", "Original description");
+		RbxModel model = modelFor(cube, "M000000000000001");
+		RbxmlibArchive.addModel(archive, model, cube);
+
+		RbxmlibArchive.setColour(archive, "#185FA5");
+
+		RbxmlibManifest manifest = RbxmlibArchive.readManifest(archive);
+		assertThat(manifest.getColour()).isEqualTo("#185FA5");
+		assertThat(manifest.getName()).isEqualTo("Original Name");
+		assertThat(manifest.getDescription()).isEqualTo("Original description");
+		assertThat(manifest.getModels()).extracting(RbxModel::getId).containsExactly("M000000000000001");
+	}
+
 	// --- libraryId (format version 2) ---
 
 	@Test

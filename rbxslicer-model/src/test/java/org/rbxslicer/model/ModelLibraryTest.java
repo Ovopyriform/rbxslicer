@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +77,33 @@ class ModelLibraryTest
 				ModelLibrary.BUNDLED_ID, ModelLibrary.SUNGLASSES_BUNDLED_ID, ModelLibrary.PACKING_CLIPS_BUNDLED_ID,
 				ModelLibrary.MONEY_BOX_BUNDLED_ID, ModelLibrary.COOKIE_CUTTER_BUNDLED_ID);
 		assertThat(all).allMatch(library -> library.getOrigin() == ModelOrigin.BUNDLED && !library.isWritable());
+	}
+
+	@Test
+	void openAllBundledWithAPredicateSkipsTheLibrariesItRejects()
+	{
+		List<ModelLibrary> all = ModelLibrary.openAllBundled(id -> !id.equals(ModelLibrary.BUNDLED_ID));
+
+		assertThat(all).extracting(ModelLibrary::getId).containsExactly(
+				ModelLibrary.SUNGLASSES_BUNDLED_ID, ModelLibrary.PACKING_CLIPS_BUNDLED_ID,
+				ModelLibrary.MONEY_BOX_BUNDLED_ID, ModelLibrary.COOKIE_CUTTER_BUNDLED_ID);
+	}
+
+	@Test
+	void bundledLibrariesCarryTheirDesignSystemColours()
+	{
+		// Hex values are the rbxslicer Design system's own tokens (tokens/colors.css,
+		// tokens/feature-colors.css) — --success/--info/--warning/--accent-purple/--text-4. --brand
+		// is deliberately not used here: it's rationed to primary actions/EPROM chip/scrubber/
+		// "currently doing" indicators, not library-list dots.
+		List<ModelLibrary> all = ModelLibrary.openAllBundled();
+
+		assertThat(all).extracting(ModelLibrary::getId, ModelLibrary::getColour).containsExactly(
+				Tuple.tuple(ModelLibrary.BUNDLED_ID, ModelLibrary.BUNDLED_COLOUR),
+				Tuple.tuple(ModelLibrary.SUNGLASSES_BUNDLED_ID, "#185FA5"),
+				Tuple.tuple(ModelLibrary.PACKING_CLIPS_BUNDLED_ID, "#BA7517"),
+				Tuple.tuple(ModelLibrary.MONEY_BOX_BUNDLED_ID, "#534AB7"),
+				Tuple.tuple(ModelLibrary.COOKIE_CUTTER_BUNDLED_ID, "#B4B2A9"));
 	}
 
 	@Test
@@ -365,6 +393,47 @@ class ModelLibraryTest
 		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
 
 		assertThatThrownBy(() -> library.updateLibraryMetadata("x", "x"))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void updateLibraryMetadataWithColourOverridesNameDescriptionAndColour(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		library.updateLibraryMetadata("Workshop Parts", "Parts for the workshop project", "#185FA5");
+
+		assertThat(library.getDisplayName()).isEqualTo("Workshop Parts");
+		assertThat(library.getDescription()).isEqualTo("Parts for the workshop project");
+		assertThat(library.getColour()).isEqualTo("#185FA5");
+
+		ModelLibrary reopened = ModelLibrary.openUser(libraryFile);
+		assertThat(reopened.getColour()).isEqualTo("#185FA5");
+	}
+
+	@Test
+	void updateLibraryMetadataWithoutColourPreservesExistingColour(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		RbxmlibArchive.setColour(libraryFile, "#639922");
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		library.updateLibraryMetadata("Workshop Parts", "Parts for the workshop project");
+
+		assertThat(library.getColour()).isEqualTo("#639922");
+	}
+
+	@Test
+	void readOnlyUserLibraryRejectsLibraryMetadataEditWithColour(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
+
+		assertThatThrownBy(() -> library.updateLibraryMetadata("x", "x", "#185FA5"))
 				.isInstanceOf(IllegalStateException.class);
 	}
 

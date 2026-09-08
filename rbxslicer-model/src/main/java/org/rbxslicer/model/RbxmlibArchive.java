@@ -76,10 +76,10 @@ public final class RbxmlibArchive
 
 	/**
 	 * Create a new, empty archive at {@code archivePath} (and its parent directory, if absent) with
-	 * an empty manifest carrying {@code name}/{@code description} as its library-level metadata.
-	 * Unlike {@link #addModel}, which also creates the archive lazily on first use, this lets a
-	 * caller (e.g. {@link ModelLibraryManager#createLibrary}) persist an empty library that
-	 * survives a restart before any model is added to it.
+	 * an empty manifest carrying {@code name}/{@code description} as its library-level metadata (no
+	 * {@code colour} — see {@link #setColour}). Unlike {@link #addModel}, which also creates the
+	 * archive lazily on first use, this lets a caller (e.g. {@link ModelLibraryManager#createLibrary})
+	 * persist an empty library that survives a restart before any model is added to it.
 	 *
 	 * @throws IOException if {@code archivePath} already exists
 	 */
@@ -93,20 +93,54 @@ public final class RbxmlibArchive
 
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of("create", "true")))
 		{
-			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, mintLibraryId(), name, description, List.of()));
+			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, mintLibraryId(), name, description, null, List.of()));
 		}
 	}
 
 	/**
 	 * Update the library-level {@code name}/{@code description} metadata in {@code archivePath}'s
-	 * manifest, leaving its format version, {@code libraryId} and model list untouched.
+	 * manifest, leaving its format version, {@code libraryId}, {@code colour} and model list
+	 * untouched. Equivalent to {@link #updateLibraryMetadata(Path, String, String, String)} passing
+	 * the manifest's current colour.
 	 */
 	public static void updateLibraryMetadata(Path archivePath, String name, String description) throws IOException
 	{
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
 		{
 			RbxmlibManifest manifest = readManifest(zip);
-			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), manifest.getLibraryId(), name, description, manifest.getModels()));
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), manifest.getLibraryId(), name, description,
+					manifest.getColour(), manifest.getModels()));
+		}
+	}
+
+	/**
+	 * Update the library-level {@code name}/{@code description}/{@code colour} metadata in
+	 * {@code archivePath}'s manifest, leaving its format version, {@code libraryId} and model list
+	 * untouched.
+	 */
+	public static void updateLibraryMetadata(Path archivePath, String name, String description, String colour) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), manifest.getLibraryId(), name, description,
+					colour, manifest.getModels()));
+		}
+	}
+
+	/**
+	 * Unconditionally set {@code archivePath}'s manifest {@code colour} to {@code colour} (an RGB
+	 * hex string, e.g. {@code "#639922"}, or {@code null} to clear it), leaving every other field
+	 * untouched. Used to stamp the bundled archives with the {@code rbxslicer Design system}'s
+	 * library-list colours — see {@code RBXMLIB_FORMAT.md}'s "The bundled set".
+	 */
+	public static void setColour(Path archivePath, String colour) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			writeManifest(zip, new RbxmlibManifest(manifest.getVersion(), manifest.getLibraryId(), manifest.getName(),
+					manifest.getDescription(), colour, manifest.getModels()));
 		}
 	}
 
@@ -126,7 +160,7 @@ public final class RbxmlibArchive
 
 			String libraryId = mintLibraryId();
 			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, libraryId, manifest.getName(),
-					manifest.getDescription(), manifest.getModels()));
+					manifest.getDescription(), manifest.getColour(), manifest.getModels()));
 			return libraryId;
 		}
 	}
@@ -143,7 +177,7 @@ public final class RbxmlibArchive
 		{
 			RbxmlibManifest manifest = readManifest(zip);
 			writeManifest(zip, new RbxmlibManifest(FORMAT_VERSION, libraryId, manifest.getName(),
-					manifest.getDescription(), manifest.getModels()));
+					manifest.getDescription(), manifest.getColour(), manifest.getModels()));
 		}
 	}
 
@@ -292,7 +326,7 @@ public final class RbxmlibArchive
 
 	private static RbxmlibManifest emptyManifest()
 	{
-		return new RbxmlibManifest(FORMAT_VERSION, null, null, null, List.of());
+		return new RbxmlibManifest(FORMAT_VERSION, null, null, null, null, List.of());
 	}
 
 	private static String mintLibraryId()

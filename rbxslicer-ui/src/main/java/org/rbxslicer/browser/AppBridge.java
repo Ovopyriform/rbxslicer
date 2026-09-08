@@ -1,7 +1,10 @@
 package org.rbxslicer.browser;
 
+import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Callable;
@@ -31,6 +34,7 @@ import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
 
 /**
@@ -156,6 +160,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_MODEL_LIBRARIES -> handleGetModelLibraries(msg, callback);
 				case BridgeContract.CMD_SET_MODEL_FAVOURITE -> handleSetModelFavourite(msg, callback);
 				case BridgeContract.CMD_SAVE_MODEL -> handleSaveModel(msg, callback);
+				case BridgeContract.CMD_SAVE_LIBRARY -> handleSaveLibrary(msg, callback);
+				case BridgeContract.CMD_CLOSE_LIBRARY -> handleCloseLibrary(msg, callback);
+				case BridgeContract.CMD_REVEAL_LIBRARY -> handleRevealLibrary(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -585,6 +592,135 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				callback.failure(500, String.valueOf(e.getMessage()));
 			}
 		});
+	}
+
+	/**
+	 * Persists an edit to one library's own name/description/colour metadata. See
+	 * {@link BridgeContract#CMD_SAVE_LIBRARY}.
+	 */
+	public void handleSaveLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		JsonNode patch = msg.path("patch");
+		modelIo.submit(() -> {
+			try
+			{
+				ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+				ModelJson.LibraryEdit edit = ModelJson.applyLibraryPatch(library, patch);
+				ModelJson.validateLibrary(edit.name(), edit.colour());
+				library.updateLibraryMetadata(edit.name(), edit.description(), edit.colour());
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("saveLibrary failed for '{}'", libraryId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Closes (ejects) one open library — user or bundled. See {@link BridgeContract#CMD_CLOSE_LIBRARY}.
+	 * Ejecting a bundled library persists a "don't reopen this one" preference (see
+	 * {@link ModelLibraryManager#closeLibrary}) rather than deleting anything.
+	 */
+	public void handleCloseLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		modelIo.submit(() -> {
+			try
+			{
+				modelLibraryManager.findLibrary(libraryId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+				if (!modelLibraryManager.closeLibrary(libraryId))
+					throw new IllegalStateException("Failed to close library: " + libraryId);
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("closeLibrary failed for '{}'", libraryId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Reveals one library's {@code .rbxmlib} archive in the platform file manager. See
+	 * {@link BridgeContract#CMD_REVEAL_LIBRARY}. The {@link Desktop} call is AWT, not model I/O, so
+	 * it's dispatched via {@link SwingUtilities#invokeLater} rather than the {@code model-io}
+	 * thread; the bridge replies immediately without waiting on it (Rule B-4).
+	 */
+	public void handleRevealLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		modelIo.submit(() -> {
+			try
+			{
+				ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+				if (library.getOrigin() == ModelOrigin.BUNDLED)
+					throw new IllegalStateException("Bundled libraries have no file on disk");
+				Path path = library.getPath();
+				SwingUtilities.invokeLater(() -> revealInFileManager(path));
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("revealLibrary failed for '{}'", libraryId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/** Best-effort — logs and gives up rather than surfacing a failure back over the bridge, since
+	 *  {@link #handleRevealLibrary} has already replied success by the time this runs on the EDT. */
+	private void revealInFileManager(Path path)
+	{
+		try
+		{
+			if (!Desktop.isDesktopSupported())
+				return;
+			Desktop desktop = Desktop.getDesktop();
+			if (desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR))
+				desktop.browseFileDirectory(path.toFile());
+			else if (desktop.isSupported(Desktop.Action.OPEN) && path.getParent() != null)
+				desktop.open(path.getParent().toFile());
+			else
+				LOGGER.warn("No supported way to reveal '{}' in the file manager", path);
+		}
+		catch (IOException | UnsupportedOperationException e)
+		{
+			LOGGER.warn("Failed to reveal '{}' in the file manager", path, e);
+		}
 	}
 
 	/** The full model library state, marshalled the same way for a plain read and after a write. */

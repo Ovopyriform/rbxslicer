@@ -199,7 +199,13 @@ class ModelPreview extends LitElement {
 
     const radius = Math.max(Math.hypot(bounds.width, bounds.height, bounds.depth) / 2, 1);
     const camera = new THREE.PerspectiveCamera(35, 1, radius * 0.01, radius * 50);
-    camera.position.set(radius * 1.6, radius * 1.3, radius * 1.6);
+    // Distance so the bounding sphere is inscribed in the (now-square, so equal on both axes)
+    // frustum, plus 10% headroom — sin-based, not tan-based, since a sphere's silhouette edge is
+    // tangent to the frustum, not flush with a plane at distance d. A fixed multiplier here was
+    // fine while the viewport was 4:3 (vertical fov was always the tighter constraint, horizontal
+    // had slack); now that both axes share the same fov, it must be computed, not eyeballed.
+    const fitDistance = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.1;
+    camera.position.copy(new THREE.Vector3(1.6, 1.3, 1.6).normalize().multiplyScalar(fitDistance));
 
     const controls = new TrackballControls(camera, renderer.domElement);
     controls.staticMoving = true; // no inertia — see class javadoc, matches the old enableDamping=false intent

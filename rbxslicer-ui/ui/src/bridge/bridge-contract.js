@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 6;
+export const BRIDGE_VERSION = 7;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -118,6 +118,39 @@ export const CMD_SET_MODEL_FAVOURITE = 'setModelFavourite';
  * @type {string}
  */
 export const CMD_SAVE_MODEL = 'saveModel';
+
+/**
+ * Persists an edit to one library's own name/description/colour metadata (as opposed to a
+ * model's — see {@link CMD_SAVE_MODEL}). Payload: { libraryId, patch } where patch carries only
+ * {@link LibraryPatch}'s three fields. Fails with a conflict for a read-only library (including
+ * the always-read-only bundled libraries). Responds with the full refreshed
+ * {@link ModelLibraryState}.
+ *
+ * @type {string}
+ */
+export const CMD_SAVE_LIBRARY = 'saveLibrary';
+
+/**
+ * Closes (un-registers) one open user library. Payload: { libraryId }. Non-destructive — the
+ * `.rbxmlib` file on disk is never touched, only the open set and the persisted registry entry
+ * are dropped; that library's favourites are kept (they are not archive content). Fails with a
+ * conflict for a bundled library, which can never be closed. Responds with the full refreshed
+ * {@link ModelLibraryState}.
+ *
+ * @type {string}
+ */
+export const CMD_CLOSE_LIBRARY = 'closeLibrary';
+
+/**
+ * Reveals one library's `.rbxmlib` archive in the platform file manager (Finder on macOS).
+ * Payload: { libraryId }. Fails with a conflict for a bundled library — its path is a per-run
+ * temp extraction with no stable location to reveal. Responds with the full refreshed
+ * {@link ModelLibraryState}, though the reveal itself never changes it — the response is only
+ * for calling-convention consistency with the other model-library commands.
+ *
+ * @type {string}
+ */
+export const CMD_REVEAL_LIBRARY = 'revealLibrary';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -275,6 +308,9 @@ export const CMD_SAVE_MODEL = 'saveModel';
  * @property {string}  name — ModelLibrary#getDisplayName(): the manifest's name, or the archive
  *   file's base name if unset
  * @property {?string} description
+ * @property {?string} colour — manifest accent hex, e.g. "#639922"; `null` if never set
+ * @property {?string} path — absolute archive path; `null` for a `BUNDLED` library (its path is a
+ *   per-run temp extraction, meaningless to show a user)
  * @property {'BUNDLED'|'USER'} origin
  * @property {boolean} writable
  * @property {number}  modelCount
@@ -310,4 +346,13 @@ export const CMD_SAVE_MODEL = 'saveModel';
  * @typedef {Object} ModelPatch
  * @property {string} [displayName]
  * @property {string} [description]
+ */
+
+/**
+ * The three fields a user can edit in the library info dialog's edit mode.
+ *
+ * @typedef {Object} LibraryPatch
+ * @property {string} [name]
+ * @property {string} [description]
+ * @property {?string} [colour] — "#RRGGBB", or `null` to clear
  */

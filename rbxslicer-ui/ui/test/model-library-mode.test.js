@@ -11,8 +11,8 @@
 import { html, fixture, expect } from '@open-wc/testing';
 
 const LIBRARIES = [
-  { id: 'bundled', name: 'Sample Models', description: null, origin: 'BUNDLED', writable: false, modelCount: 2 },
-  { id: 'lib-user-1', name: 'My models', description: null, origin: 'USER', writable: true, modelCount: 1 },
+  { id: 'bundled', name: 'Sample Models', description: null, colour: '#639922', path: null, origin: 'BUNDLED', writable: false, modelCount: 2 },
+  { id: 'lib-user-1', name: 'My models', description: null, colour: null, path: '/home/user/Model Library.rbxmlib', origin: 'USER', writable: true, modelCount: 1 },
 ];
 
 const MODELS = [
@@ -34,19 +34,21 @@ const MODELS = [
  *  time `getModelLibraries` is called — every test starts with `loadedFixture()`, so this
  *  isolates each test's writes without a manual reset step (mirrors materials-mode.test.js). */
 let models = MODELS.map((m) => ({ ...m }));
+let libraries = LIBRARIES.map((l) => ({ ...l }));
 
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command, libraryId, modelId, favourite, patch } = JSON.parse(request);
   if (command === 'getModelLibraries') {
     models = MODELS.map((m) => ({ ...m }));
-    onSuccess(JSON.stringify({ libraries: LIBRARIES, activeLibraryId: 'lib-user-1', models }));
+    libraries = LIBRARIES.map((l) => ({ ...l }));
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
   if (command === 'setModelFavourite') {
     const index = models.findIndex((m) => m.libraryId === libraryId && m.id === modelId);
     if (index === -1) { onFailure(404, `Unknown model: ${libraryId}/${modelId}`); return; }
     models[index] = { ...models[index], favourite };
-    onSuccess(JSON.stringify({ libraries: LIBRARIES, activeLibraryId: 'lib-user-1', models }));
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
   if (command === 'saveModel') {
@@ -54,7 +56,30 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     if (index === -1) { onFailure(404, `Unknown model: ${libraryId}/${modelId}`); return; }
     if (models[index].origin === 'BUNDLED') { onFailure(409, 'Library is read-only: Sample Models'); return; }
     models[index] = { ...models[index], ...patch };
-    onSuccess(JSON.stringify({ libraries: LIBRARIES, activeLibraryId: 'lib-user-1', models }));
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'saveLibrary') {
+    const index = libraries.findIndex((l) => l.id === libraryId);
+    if (index === -1) { onFailure(404, `Unknown model library: ${libraryId}`); return; }
+    if (libraries[index].origin === 'BUNDLED') { onFailure(409, 'Library is read-only: Sample Models'); return; }
+    libraries[index] = { ...libraries[index], ...patch };
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'closeLibrary') {
+    const index = libraries.findIndex((l) => l.id === libraryId);
+    if (index === -1) { onFailure(404, `Unknown model library: ${libraryId}`); return; }
+    libraries = libraries.filter((l) => l.id !== libraryId);
+    models = models.filter((m) => m.libraryId !== libraryId);
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'revealLibrary') {
+    const index = libraries.findIndex((l) => l.id === libraryId);
+    if (index === -1) { onFailure(404, `Unknown model library: ${libraryId}`); return; }
+    if (libraries[index].origin === 'BUNDLED') { onFailure(409, 'Bundled libraries have no file on disk'); return; }
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
   }
 };
 
@@ -284,5 +309,89 @@ describe('model-library-mode', () => {
     expect(dialog.model).to.not.be.null;
     expect(dialog._editing).to.be.true;
     expect(dialog.errorMessage).to.include('read-only');
+  });
+
+  // ── Library info + eject ─────────────────────────────────────────────────
+
+  it('a library row carries info and eject actions, both enabled for a bundled library too', async () => {
+    const el = await loadedFixture();
+
+    const bundledActions = [...sidebarItem(el, 'Sample Models').querySelectorAll('.item-action')];
+    expect(bundledActions).to.have.lengthOf(2);
+    const bundledEject = bundledActions.find((a) => a.title === 'Close library');
+    expect(bundledEject.getAttribute('aria-disabled')).to.equal('false');
+
+    const userActions = [...sidebarItem(el, 'My models').querySelectorAll('.item-action')];
+    const userEject = userActions.find((a) => a.title === 'Close library');
+    expect(userEject.getAttribute('aria-disabled')).to.equal('false');
+  });
+
+  it('clicking the info action opens the library info dialog without selecting the row', async () => {
+    const el = await loadedFixture();
+    const infoAction = sidebarItem(el, 'My models').querySelector('.item-action[title="Library info"]');
+
+    infoAction.click();
+    await el.updateComplete;
+
+    expect(el._filter).to.equal('all'); // the row click was not also triggered
+    const dialog = el.shadowRoot.querySelector('library-info-dialog');
+    expect(dialog.library.id).to.equal('lib-user-1');
+  });
+
+  it('ejecting a bundled library removes it from the sidebar and its models from the grid', async () => {
+    const el = await loadedFixture();
+
+    sidebarItem(el, 'Sample Models').querySelector('.item-action[title="Close library"]').click();
+    await settle(el);
+
+    expect(el._libraries.map((l) => l.id)).to.not.include('bundled');
+    expect(cardNames(el)).to.deep.equal(['Cable clip']);
+  });
+
+  it('ejecting the library the sidebar is currently filtered on resets the filter to all models', async () => {
+    const el = await loadedFixture();
+    sidebarItem(el, 'My models').click();
+    await el.updateComplete;
+    expect(el._filter).to.equal('lib:lib-user-1');
+
+    sidebarItem(el, 'My models').querySelector('.item-action[title="Close library"]').click();
+    await settle(el);
+
+    expect(el._filter).to.equal('all');
+    expect(el._libraries.map((l) => l.id)).to.not.include('lib-user-1');
+    expect(cardNames(el)).to.deep.equal(['3DBenchy', 'Calibration cube']);
+  });
+
+  it("a library row's dot uses its manifest colour when set, and the old fallback when it is not", async () => {
+    const el = await loadedFixture();
+
+    expect(sidebarItem(el, 'Sample Models').querySelector('.dot').style.background).to.equal('rgb(99, 153, 34)'); // #639922
+    expect(sidebarItem(el, 'My models').querySelector('.dot').style.background).to.equal('var(--info)');
+  });
+
+  it('opening library info, editing, and saving refreshes the sidebar dot colour', async () => {
+    const el = await loadedFixture();
+    sidebarItem(el, 'My models').querySelector('.item-action[title="Library info"]').click();
+    await settle(el);
+
+    const dialog = el.shadowRoot.querySelector('library-info-dialog');
+    [...dialog.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Edit library').shadowRoot.querySelector('button').click();
+    await dialog.updateComplete;
+
+    const colourField = dialog.shadowRoot.querySelector('colour-field');
+    await colourField.updateComplete;
+    const colourFieldTrigger = colourField.shadowRoot.querySelector('icon-button');
+    await colourFieldTrigger.updateComplete;
+    colourFieldTrigger.shadowRoot.querySelector('button').click();
+    await colourField.updateComplete;
+    colourField.shadowRoot.querySelector('.swatches button[title="#185FA5"]').click();
+    await dialog.updateComplete;
+
+    [...dialog.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Save changes').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(sidebarItem(el, 'My models').querySelector('.dot').style.background).to.equal('rgb(24, 95, 165)'); // #185FA5
   });
 });

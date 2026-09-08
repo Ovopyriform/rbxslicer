@@ -31,6 +31,8 @@ const PATHS = {
   modelCube: '<path d="M8 2l5.3 2.7v6.6L8 14l-5.3-2.7V4.7L8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2.7 4.7L8 7.3l5.3-2.6M8 7.3V14" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
   list: '<path d="M3 4h10M3 8h10M3 12h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   folder: '<path d="M2 6c0-1 .9-2 2-2h2.5l1.5 2H12c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
+  eject: '<path d="M8 3l5 6H3l5-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M3 12h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  infoCircle: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 11v.5M7 6.5a1 1 0 112 0c0 .8-1 1-1 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
 };
 
 /**

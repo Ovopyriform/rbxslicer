@@ -99,4 +99,34 @@ class PreferencesModelLibraryRegistryStoreTest
 
 		assertThat(store.loadActiveLibraryId()).isNull();
 	}
+
+	@Test
+	void isBundledLibraryEnabled_onFreshNode_defaultsToTrue()
+	{
+		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
+
+		assertThat(store.isBundledLibraryEnabled("bundled")).isTrue();
+	}
+
+	@Test
+	void setBundledLibraryEnabled_roundTrips()
+	{
+		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
+
+		store.setBundledLibraryEnabled("bundled", false);
+
+		assertThat(store.isBundledLibraryEnabled("bundled")).isFalse();
+		assertThat(store.isBundledLibraryEnabled("bundled-sunglasses")).isTrue(); // untouched id stays default
+	}
+
+	@Test
+	void setBundledLibraryEnabled_backToTrue_clearsThePreference()
+	{
+		PreferencesModelLibraryRegistryStore store = new PreferencesModelLibraryRegistryStore(new ObjectMapper());
+		store.setBundledLibraryEnabled("bundled", false);
+
+		store.setBundledLibraryEnabled("bundled", true);
+
+		assertThat(store.isBundledLibraryEnabled("bundled")).isTrue();
+	}
 }

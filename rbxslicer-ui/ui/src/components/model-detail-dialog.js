@@ -124,7 +124,7 @@ class ModelDetailDialog extends LitElement {
     }
 
     .preview {
-      aspect-ratio: 4 / 3;
+      aspect-ratio: 1 / 1;
       background: linear-gradient(180deg, var(--thumb-from) 0%, var(--thumb-to) 100%);
       border: var(--hairline) solid var(--border);
       border-radius: var(--r-md);

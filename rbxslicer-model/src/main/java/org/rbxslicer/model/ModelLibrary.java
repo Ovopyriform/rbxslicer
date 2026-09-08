@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
@@ -57,6 +58,13 @@ public final class ModelLibrary
 	public static final String MONEY_BOX_BUNDLED_ID = "bundled-money-box";
 	public static final String COOKIE_CUTTER_BUNDLED_ID = "bundled-cookie-cutter";
 
+	/** Main bundled library's accent colour — the {@code rbxslicer Design system}'s own bundled
+	 *  library-list dot ({@code --success}, {@code tokens/colors.css}). Used by
+	 *  {@code SeedArchiveBuilder} to stamp a regenerated archive; the curated archives' colours are
+	 *  hand-stamped since they're hand-built (see {@code RBXMLIB_FORMAT.md}'s "The curated sample
+	 *  sets"). */
+	public static final String BUNDLED_COLOUR = "#639922";
+
 	private static final String BUNDLED_RESOURCE = "/models/models.rbxmlib";
 	private static final String BUNDLED_DISPLAY_NAME = "Sample Models";
 
@@ -91,6 +99,7 @@ public final class ModelLibrary
 	private volatile Map<String, RbxModel> modelsById;
 	private volatile String libraryName;
 	private volatile String libraryDescription;
+	private volatile String libraryColour;
 
 	private ModelLibrary(String id, Path path, String displayName, ModelOrigin origin, boolean writable)
 	{
@@ -158,11 +167,27 @@ public final class ModelLibrary
 	/**
 	 * Extract and open every always-present, read-only bundled archive — the main sample library
 	 * plus the curated sunglasses/packing-clips/money-box/cookie-cutter libraries, main library
-	 * first (see {@link #BUNDLED_SPECS}).
+	 * first (see {@link #BUNDLED_SPECS}). Equivalent to {@link #openAllBundled(Predicate)} with a
+	 * predicate that accepts everything.
 	 */
 	static List<ModelLibrary> openAllBundled()
 	{
-		return BUNDLED_SPECS.stream().map(ModelLibrary::openBundled).toList();
+		return openAllBundled(id -> true);
+	}
+
+	/**
+	 * Extract and open every always-present, read-only bundled archive whose id passes
+	 * {@code enabled} — main library first, in {@link #BUNDLED_SPECS} order. Used by
+	 * {@link ModelLibraryManager} to skip a bundled library the user has ejected (see
+	 * {@link ModelLibraryRegistryStore#isBundledLibraryEnabled}) rather than extracting and opening
+	 * an archive nobody wants.
+	 */
+	static List<ModelLibrary> openAllBundled(Predicate<String> enabled)
+	{
+		return BUNDLED_SPECS.stream()
+				.filter(spec -> enabled.test(spec.id()))
+				.map(ModelLibrary::openBundled)
+				.toList();
 	}
 
 	private static ModelLibrary openBundled(BundledSpec spec)
@@ -211,19 +236,35 @@ public final class ModelLibrary
 	/** The manifest's library-level description, or {@code null} if never set. */
 	public String getDescription() { return libraryDescription; }
 
+	/** The manifest's library-level accent colour (an RGB hex string, e.g. {@code "#639922"}), or {@code null} if never set. */
+	public String getColour() { return libraryColour; }
+
 	public ModelOrigin getOrigin() { return origin; }
 	public boolean isWritable() { return writable; }
 
 	/**
 	 * Edit this library's own {@code name}/{@code description} metadata (as opposed to a model's —
-	 * see {@link #updateMetadata}).
+	 * see {@link #updateMetadata}), leaving its {@code colour} untouched. Equivalent to
+	 * {@link #updateLibraryMetadata(String, String, String)} passing this library's current
+	 * {@link #getColour()}.
 	 *
 	 * @throws IllegalStateException if this library is read-only
 	 */
 	public void updateLibraryMetadata(String name, String description) throws IOException
 	{
+		updateLibraryMetadata(name, description, libraryColour);
+	}
+
+	/**
+	 * Edit this library's own {@code name}/{@code description}/{@code colour} metadata (as opposed
+	 * to a model's — see {@link #updateMetadata}).
+	 *
+	 * @throws IllegalStateException if this library is read-only
+	 */
+	public void updateLibraryMetadata(String name, String description, String colour) throws IOException
+	{
 		requireWritable();
-		RbxmlibArchive.updateLibraryMetadata(path, name, description);
+		RbxmlibArchive.updateLibraryMetadata(path, name, description, colour);
 		reload();
 	}
 
@@ -357,11 +398,12 @@ public final class ModelLibrary
 		catch (IOException e)
 		{
 			LOGGER.warn("Failed to read model library archive: {}", path, e);
-			manifest = new RbxmlibManifest(1, null, null, null, List.of());
+			manifest = new RbxmlibManifest(1, null, null, null, null, List.of());
 		}
 
 		this.libraryName = manifest.getName();
 		this.libraryDescription = manifest.getDescription();
+		this.libraryColour = manifest.getColour();
 
 		List<RbxModel> sorted = manifest.getModels().stream()
 				.sorted(Comparator.comparing(RbxModel::getDisplayName, String.CASE_INSENSITIVE_ORDER))

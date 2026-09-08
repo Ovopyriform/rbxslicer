@@ -21,8 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ModelLibraryManagerTest
 {
-	/** Number of always-present bundled libraries — main sample library plus the curated
-	 *  sunglasses/packing-clips/money-box/cookie-cutter libraries (see {@link ModelLibrary#openAllBundled()}). */
+	/** Number of bundled libraries open by default — main sample library plus the curated
+	 *  sunglasses/packing-clips/money-box/cookie-cutter libraries (see {@link ModelLibrary#openAllBundled(java.util.function.Predicate)}). */
 	private static final int BUNDLED_COUNT = 5;
 
 	private static Path fixtureCube() throws URISyntaxException
@@ -65,7 +65,6 @@ class ModelLibraryManagerTest
 		});
 
 		assertThat(manager.findLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID)).isPresent();
-		assertThat(manager.closeLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID)).isFalse();
 	}
 
 	@Test
@@ -144,11 +143,71 @@ class ModelLibraryManagerTest
 	}
 
 	@Test
-	void closeLibraryCannotCloseBundled()
+	void closeLibraryEjectsABundledLibrary()
 	{
 		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
-		assertThat(manager.closeLibrary(ModelLibrary.BUNDLED_ID)).isFalse();
+		assertThat(manager.closeLibrary(ModelLibrary.BUNDLED_ID)).isTrue();
+
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT - 1);
+		assertThat(manager.getBundledLibraries()).hasSize(BUNDLED_COUNT - 1);
+		assertThat(manager.findLibrary(ModelLibrary.BUNDLED_ID)).isEmpty();
+		assertThat(manager.getBundledLibrary()).isNull();
+	}
+
+	@Test
+	void closeLibraryOnAnAlreadyEjectedBundledLibraryIsANoOp()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+		manager.closeLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID);
+
+		assertThat(manager.closeLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID)).isFalse();
+	}
+
+	@Test
+	void closeLibraryOnABundledLibraryDoesNotTouchTheUserLibraryRegistryOrActiveSelection(@TempDir Path tempDir) throws Exception
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+		Path libraryFile = tempDir.resolve("a.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary opened = manager.openLibrary(libraryFile);
+
+		manager.closeLibrary(ModelLibrary.BUNDLED_ID);
+
+		assertThat(manager.getActiveLibrary()).contains(opened);
+	}
+
+	@Test
+	void closeLibraryOnABundledLibraryPersistsAnEjectedPreference()
+	{
+		FakeStore store = new FakeStore();
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+
+		manager.closeLibrary(ModelLibrary.BUNDLED_ID);
+
+		assertThat(store.isBundledLibraryEnabled(ModelLibrary.BUNDLED_ID)).isFalse();
+	}
+
+	@Test
+	void anEjectedBundledLibraryIsNotReopenedOnTheNextRestart()
+	{
+		FakeStore store = new FakeStore();
+		ModelLibraryManager first = new ModelLibraryManager(store, null);
+		first.closeLibrary(ModelLibrary.BUNDLED_ID);
+
+		ModelLibraryManager second = new ModelLibraryManager(store, null);
+
+		assertThat(second.getLibraries()).hasSize(BUNDLED_COUNT - 1);
+		assertThat(second.findLibrary(ModelLibrary.BUNDLED_ID)).isEmpty();
+	}
+
+	@Test
+	void aBundledLibraryLoadsByDefaultWhenNoPreferenceIsPersisted()
+	{
+		FakeStore store = new FakeStore();
+
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+
 		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
 	}
 
@@ -488,6 +547,7 @@ class ModelLibraryManagerTest
 	{
 		private List<PersistedLibraryRef> refs = new ArrayList<>();
 		private String activeLibraryId;
+		private final java.util.Set<String> disabledBundledIds = new java.util.HashSet<>();
 
 		@Override
 		public List<PersistedLibraryRef> load()
@@ -511,6 +571,21 @@ class ModelLibraryManagerTest
 		public void saveActiveLibraryId(String libraryId)
 		{
 			this.activeLibraryId = libraryId;
+		}
+
+		@Override
+		public boolean isBundledLibraryEnabled(String bundledId)
+		{
+			return !disabledBundledIds.contains(bundledId);
+		}
+
+		@Override
+		public void setBundledLibraryEnabled(String bundledId, boolean enabled)
+		{
+			if (enabled)
+				disabledBundledIds.remove(bundledId);
+			else
+				disabledBundledIds.add(bundledId);
 		}
 	}
 
