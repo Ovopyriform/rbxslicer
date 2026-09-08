@@ -9,6 +9,11 @@ This file provides guidance to Claude Code when working in `rbxslicer-ui`.
 Java↔JS bridge, Lit component rules, threading, i18n, persistence, build/deploy, security). This
 file adds what that doc doesn't cover: where the UI's design comes from and how to use it.
 
+`src/main/resources/bed-models/` holds print-bed OBJ/MTL geometry ported from
+`openautomaker-core`'s legacy JavaFX bed visualisation — not wired into any renderer yet (no
+`Viewport`/`Prepare`/`Preview` screen exists here). See `BED_MODELS.md` for what each file is and
+how the legacy `ThreeDViewManager` used it.
+
 ## The prototype: `rbxslicer Design system`
 
 The web UI is built against a Claude Design project, not invented locally:

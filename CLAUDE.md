@@ -294,6 +294,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 - `rbxslicer-ui/jcef-lit-architecture.md` — architecture rules and binding contracts
 - `rbxslicer-ui/CLAUDE.md` — how the Lit UI is built against its design prototype: lookup ladder, component map, React→Lit conventions
+- `rbxslicer-ui/BED_MODELS.md` — print-bed OBJ/MTL geometry ported from the legacy JavaFX bed visualisation (`ThreeDViewManager`); per-file role, brobox (Robox Pro vs classic) variant selection, why `.mtl` colours are inert; not wired into a renderer yet
 - `rbxslicer Design system` (Claude Design project `9d995832-c088-4a5b-bde9-34d650798b0c`, https://claude.ai/design/p/9d995832-c088-4a5b-bde9-34d650798b0c) — the UI's prototype: component library, tokens, icons, and the full click-through app (`ui_kits/rbxslicer/`); domain model and 5-mode IA (Workspace / Library / Materials / History / Settings) live in its `uploads/mockup/CLAUDE.md`. Read-only via the `DesignSync` tool (`/design-login` if unauthorized)
 - `rbxslicer-printer/docs/robox-serial-protocol.md` — Robox wire protocol reference underpinning `rbxslicer-printer/.../protocol/*`
 - `rbxslicer-model/RBXMLIB_FORMAT.md` — `.rbxmlib` format spec: field reference, library-level vs. per-model metadata, companion-file/thumbnail handling, the bundled sample set, known limits

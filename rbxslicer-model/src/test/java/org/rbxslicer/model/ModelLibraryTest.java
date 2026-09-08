@@ -51,7 +51,7 @@ class ModelLibraryTest
 	{
 		ModelLibrary bundled = ModelLibrary.openBundled();
 
-		assertThat(bundled.getModels()).hasSize(16);
+		assertThat(bundled.getModels()).hasSize(8);
 	}
 
 	@Test
@@ -65,6 +65,17 @@ class ModelLibraryTest
 
 		RbxModel cube = bundled.findById("SAMPLE-CUBE").orElseThrow();
 		assertThat(cube.getCategories()).containsExactly(ModelLibraryManager.BUNDLED_CATEGORY);
+	}
+
+	@Test
+	void openAllBundledOpensMainLibraryFirstThenTheCuratedSets()
+	{
+		List<ModelLibrary> all = ModelLibrary.openAllBundled();
+
+		assertThat(all).extracting(ModelLibrary::getId).containsExactly(
+				ModelLibrary.BUNDLED_ID, ModelLibrary.SUNGLASSES_BUNDLED_ID, ModelLibrary.PACKING_CLIPS_BUNDLED_ID,
+				ModelLibrary.MONEY_BOX_BUNDLED_ID, ModelLibrary.COOKIE_CUTTER_BUNDLED_ID);
+		assertThat(all).allMatch(library -> library.getOrigin() == ModelOrigin.BUNDLED && !library.isWritable());
 	}
 
 	@Test

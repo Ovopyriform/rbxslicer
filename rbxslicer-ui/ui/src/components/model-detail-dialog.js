@@ -5,7 +5,7 @@ import '../design-system/rbx-button.js';
 import '../design-system/tag-pill.js';
 import '../design-system/text-input.js';
 import './model-preview.js';
-import { formatFileSize, formatDateAdded, formatDimensions, formatVolume } from './model-format.js';
+import { formatFileSize, formatDateAdded, formatDimensions } from './model-format.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelSummary} ModelSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ModelPatch} ModelPatch */
@@ -24,11 +24,12 @@ import { formatFileSize, formatDateAdded, formatDimensions, formatVolume } from 
  *
  * Only `displayName`/`description` are editable — categories render read-only in both modes,
  * matching the design source, which never exposes a categories editor either. The design's
- * Dimensions/Volume rows and its `Art`/`BedScene` 3D preview are no longer dropped: `<model-preview>`
- * renders the model's real mesh (fetched from `app://model-mesh/<libraryId>/<modelId>`, parsed
- * client-side into a three.js `BufferGeometry`) in place of the static `modelCube` glyph, and its
- * `mesh-loaded` event (`{bounds, volume, triangleCount}`) feeds the Dimensions/Volume rows below —
- * see `#onMeshLoaded`. What the design still has that this doesn't: real card/list thumbnails (the
+ * `Art`/`BedScene` 3D preview is no longer dropped: `<model-preview>` renders the model's real
+ * mesh (fetched from `app://model-mesh/<libraryId>/<modelId>`, parsed client-side into a three.js
+ * `BufferGeometry`) in place of the static `modelCube` glyph, and its `mesh-loaded` event
+ * (`{bounds, volume, triangleCount}`) feeds the Dimensions row below — see `#onMeshLoaded`. File
+ * name and Volume are omitted from the kv-grid by product request. What the design still has
+ * that this doesn't: real card/list thumbnails (the
  * grid and list views keep the glyph — rendering all of them needs offscreen render-and-cache
  * machinery, its own increment), print history, and library management; its "Add to project"
  * primary action renders permanently disabled for the same reason as before — no Workspace mode or
@@ -49,8 +50,6 @@ class ModelDetailDialog extends LitElement {
     /** Set from `<model-preview>`'s `mesh-loaded` event; `null` until that model's geometry has
      *  loaded. @type {import('./mesh-geometry.js').MeshBounds | null} */
     _dimensions: { state: true },
-    /** Volume in mm³ from the same `mesh-loaded` event, or `null`. @type {number | null} */
-    _volume: { state: true },
   };
 
   static styles = css`
@@ -230,7 +229,6 @@ class ModelDetailDialog extends LitElement {
     this._editing = false;
     this._draft = null;
     this._dimensions = null;
-    this._volume = null;
   }
 
   connectedCallback() {
@@ -245,20 +243,18 @@ class ModelDetailDialog extends LitElement {
 
   /** Reset edit state — and any geometry from the *previous* model — whenever a different model
    *  is opened (or the dialog is closed). `<model-preview>` re-fetches on its own when `modelId`
-   *  changes; this just clears the stale Dimensions/Volume rows until its next `mesh-loaded`. */
+   *  changes; this just clears the stale Dimensions row until its next `mesh-loaded`. */
   willUpdate(changed) {
     if (changed.has('model')) {
       this._editing = false;
       this._draft = null;
       this._dimensions = null;
-      this._volume = null;
     }
   }
 
-  /** `<model-preview>`'s `mesh-loaded` event feeds the Dimensions/Volume rows below. */
+  /** `<model-preview>`'s `mesh-loaded` event feeds the Dimensions row below. */
   #onMeshLoaded(e) {
     this._dimensions = e.detail.bounds;
-    this._volume = e.detail.volume;
   }
 
   updated(changed) {
@@ -374,12 +370,10 @@ class ModelDetailDialog extends LitElement {
               </div>
               ${!this._editing ? html`
                 <div class="kv-grid">
-                  ${this._kv('File', this.model.originalFileName)}
+                  ${this._dimensions ? this._kv('Dimensions', formatDimensions(this._dimensions)) : ''}
                   ${this._kv('Format', (this.model.format ?? '').toUpperCase())}
                   ${this._kv('File size', formatFileSize(this.model.fileSizeBytes))}
                   ${this._kv('Added', formatDateAdded(this.model.dateAdded))}
-                  ${this._dimensions ? this._kv('Dimensions', formatDimensions(this._dimensions)) : ''}
-                  ${this._volume != null ? this._kv('Volume', formatVolume(this._volume)) : ''}
                 </div>
               ` : ''}
             </div>

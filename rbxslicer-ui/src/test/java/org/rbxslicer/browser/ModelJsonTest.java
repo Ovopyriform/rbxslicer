@@ -180,13 +180,15 @@ class ModelJsonTest
 	}
 
 	@Test
-	void modelLibraryStateJsonListsTheBundledLibraryWithNoActiveLibrary()
+	void modelLibraryStateJsonListsEveryBundledLibraryWithNoActiveLibrary()
 	{
 		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		JsonNode state = ModelJson.modelLibraryStateJson(manager);
 
-		assertThat(state.get("libraries").size()).isEqualTo(1);
+		// Main sample library plus the curated sunglasses/packing-clips/money-box/cookie-cutter
+		// libraries — see ModelLibrary#openAllBundled().
+		assertThat(state.get("libraries").size()).isEqualTo(manager.getBundledLibraries().size());
 		assertThat(state.get("activeLibraryId").isNull()).isTrue();
 		assertThat(state.get("models").size()).isGreaterThan(0);
 	}

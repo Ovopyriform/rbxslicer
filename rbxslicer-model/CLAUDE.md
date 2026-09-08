@@ -13,7 +13,8 @@ format. Not part of the `openautomaker-parent` reactor. Inherits version/plugin 
 directory, Java 25.
 
 `ModelLibraryManager` opens **multiple** user libraries at once (`ModelLibrary`, one per open
-archive) alongside the single always-present, read-only bundled library, tracks one of them as the
+archive) alongside the always-present, read-only bundled libraries (the main sample set plus four
+curated ones — see "Bundled Sample Models" below), tracks one user library as the
 *active* (write-target) library, and persists the open set + active selection via
 `java.util.prefs` so a relaunch reopens what the user had open. It also tracks a per-user set of
 favourited models, persisted separately. See "Multiple Libraries", "Persistence", and "Favourites"
@@ -75,8 +76,8 @@ reference, the bundled sample set, and known limits.
 
 ## Multiple Libraries
 
-`ModelLibraryManager` opens the bundled library (always, first, read-only, `getId() ==
-ModelLibrary.BUNDLED_ID`) plus zero or more user `ModelLibrary`s. There is deliberately **no
+`ModelLibraryManager` opens the bundled libraries (always, main library first, all read-only —
+`getBundledLibraries()`) plus zero or more user `ModelLibrary`s. There is deliberately **no
 merged cross-library view** — `getLibraries()` returns handles; a caller reads a library's models
 by calling `getModels()`/`findById(modelId)` on the handle it wants, and merges itself if it wants
 a combined listing. `ModelLibraryManager.findById(libraryId, modelId)` is the one qualified
@@ -93,10 +94,11 @@ fallback id does *not* survive a move. Two libraries with the same file name in 
 directories always got distinct ids for free under the old path-based scheme; under this one that's
 still true (independently minted ids), and `getDisplayName()` (the manifest's `name`, falling back
 to the archive file's base name if unset — see `RBXMLIB_FORMAT.md`'s "Library-level vs. per-model
-metadata") may still collide, which is a presentation concern, not an identity bug. The bundled
+metadata") may still collide, which is a presentation concern, not an identity bug. Each bundled
 library has no stable on-disk path of its own (extracted to a fresh temp file every run) so it uses
-the fixed constant `ModelLibrary.BUNDLED_ID`, never consulting the manifest's `libraryId` at all —
-see `RBXMLIB_FORMAT.md`'s "The bundled set" for why the committed bundled archive stays at version 1.
+its own fixed id constant (`ModelLibrary.BUNDLED_ID` and its four `*_BUNDLED_ID` siblings — see
+"Bundled Sample Models" below), never consulting the manifest's `libraryId` at all — see
+`RBXMLIB_FORMAT.md`'s "The bundled set" for the full detail.
 
 **A copied archive collides.** Copying a `.rbxmlib` file copies its `libraryId` too; opening both
 copies in the same session is detected by `ModelLibraryManager#register` (an id collision against
@@ -183,19 +185,36 @@ pruned entries aren't re-warned on every future launch.
 
 ## Bundled Sample Models
 
-`src/main/resources/models/models.rbxmlib` is the bundled sample set (16 models as of writing —
-2 tiny synthetic fixtures (cube/pyramid) plus 13 real sample parts copied from
-`openautomaker-test-environment`'s model set (rbx_cookie_cutter, rbx_cookie_cutter_logo,
-rbx_espresso, rbx_money_box_l, rbx_money_box_window, rbx_robot, RBX_ROBOT_MM,
-rbx_spiral_cup_branded, rbx_sunglasses, rbx_sunglasses_side_l, rbx_sunglasses_side_r, rbx_vase,
-test_100sq) plus `bicube.stl` (test fixture from `openautomaker-project`'s importer tests) — see
-`ModelLibraryTest.loadsBundledSampleSet`), tagged with `ModelLibraryManager.BUNDLED_CATEGORY`
-(`"Sample"`) so a consumer can distinguish shipped samples from user models. **This file is
-committed to source control** — it is not regenerated at build or run time. Because it's a single
-archive (not per-file classpath resources), there is no `index.json` file-listing trick here
-unlike the sibling modules — the archive's own `manifest.json` is the index. Regenerate via
-`SeedArchiveBuilder.main(sourceDir, outputPath)` and commit the result if the seed set changes;
-bundled models' `dateAdded` is a build-time stamp with no meaning as a user action.
+`src/main/resources/models/models.rbxmlib` is the bundled sample set (8 models as of writing —
+2 tiny synthetic fixtures (`cube`/`bicube`, the latter a test fixture from
+`openautomaker-project`'s importer tests) plus 6 real sample parts copied from
+`openautomaker-test-environment`'s model set: `rbx_robot`, `RBX_ROBOT_MM`, `rbx_espresso`,
+`rbx_spiral_cup_branded`, `rbx_vase`, `test_100sq` — see `ModelLibraryTest.loadsBundledSampleSet`),
+tagged with `ModelLibraryManager.BUNDLED_CATEGORY` (`"Sample"`) so a consumer can distinguish
+shipped samples from user models. **This file is committed to source control** — it is not
+regenerated at build or run time. Because it's a single archive (not per-file classpath
+resources), there is no `index.json` file-listing trick here unlike the sibling modules — the
+archive's own `manifest.json` is the index. Regenerate via `SeedArchiveBuilder.main(sourceDir,
+outputPath)` and commit the result if the seed set changes; bundled models' `dateAdded` is a
+build-time stamp with no meaning as a user action. `pyramid.obj` (a tiny synthetic fixture) was
+dropped from this archive as unneeded filler; it is not shipped anywhere.
+
+**Four more curated `.rbxmlib` archives ship alongside it** — `sunglasses.rbxmlib`,
+`packing-clips.rbxmlib`, `money-box.rbxmlib`, `cookie-cutter.rbxmlib`, each grouping a related set
+of real sample parts (also copied from `openautomaker-test-environment`'s model set) that used to
+live in the single bundled archive, each with its own library-level `name`/`description` and a
+per-model `description` (rather than the generic `"Bundled sample model."` string). These **are**
+wired in alongside the main bundled archive: an internal `ModelLibrary.BUNDLED_SPECS` list names
+all five (resource, fixed id, fallback display name), `ModelLibrary#openAllBundled()` extracts and opens
+every one (main library first), and `ModelLibraryManager` opens that whole list at construction
+(`bundledLibraries`, `getBundledLibraries()`) instead of the single `bundled` field it used to
+have — `getBundledLibrary()` still returns just the main one for callers that only care about
+that. Each has its own fixed `*_BUNDLED_ID` constant on `ModelLibrary`
+(`SUNGLASSES_BUNDLED_ID`/`PACKING_CLIPS_BUNDLED_ID`/`MONEY_BOX_BUNDLED_ID`/
+`COOKIE_CUTTER_BUNDLED_ID`), all read-only and un-closeable exactly like the main bundled library
+(`ModelLibraryManager#closeLibrary`/`#setActiveLibrary` reject any id in `getBundledLibraries()`,
+not just `ModelLibrary.BUNDLED_ID`). See `RBXMLIB_FORMAT.md`'s "The bundled set" and "The curated
+sample sets" for the full per-archive model listing.
 
 Because the NIO ZIP FileSystem provider needs a real, seekable `Path` (a ZIP's central directory
 is read from the end of the file) and a classpath resource is only available as an

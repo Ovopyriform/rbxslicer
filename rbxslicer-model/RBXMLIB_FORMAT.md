@@ -16,7 +16,8 @@ ever sees a manifest whose `version` is *newer* than that. Nothing branches on `
 `2` at read time beyond `ModelLibrary#openUser`'s libraryId backfill — a version-1 manifest is
 otherwise read exactly like a version-2 one; the field mainly documents which manifests still need
 that backfill. **The committed bundled archive (`src/main/resources/models/models.rbxmlib`) is
-deliberately left at version 1 with no `libraryId`** — see "The bundled set" below.
+version 2 with `libraryId` stamped to the fixed `ModelLibrary.BUNDLED_ID`** — see "The bundled
+set" below.
 
 ## Shape
 
@@ -30,13 +31,14 @@ models/<id>/thumbnail.png          — reserved; no writer exists yet (see "Thum
 ```
 
 `manifest.json` from the real bundled archive (`src/main/resources/models/models.rbxmlib`),
-truncated to two entries — the full 16-model manifest is in "The bundled set" below. This is a
-version-1 example with no `libraryId`; a freshly created or backfilled archive is version 2 and
-carries one — see "Identity is per-library, not global" below for the shape of that field:
+truncated to one entry — the full 8-model manifest is in "The bundled set" below. This is a
+version-2 example with a real `libraryId` (stamped to the fixed `ModelLibrary.BUNDLED_ID` rather
+than a random UUID — see "The bundled set" below):
 
 ```json
 {
-  "version" : 1,
+  "version" : 2,
+  "libraryId" : "bundled",
   "name" : "Bundled models",
   "description" : "Models bundled with rbxslicer.  This library contains models originally bundled with the original AutoMaker package from CEL.",
   "models" : [ {
@@ -47,18 +49,7 @@ carries one — see "Identity is per-library, not global" below for the shape of
     "categories" : [ "Sample" ],
     "format" : "stl",
     "fileSizeBytes" : 1255,
-    "dateAdded" : "2026-07-19T22:12:22.403619Z",
-    "thumbnailPath" : null,
-    "companionFileName" : null
-  }, {
-    "id" : "SAMPLE-PYRAMID",
-    "originalFileName" : "pyramid.obj",
-    "displayName" : "pyramid",
-    "description" : "Bundled sample model.",
-    "categories" : [ "Sample" ],
-    "format" : "obj",
-    "fileSizeBytes" : 78,
-    "dateAdded" : "2026-07-19T22:12:22.878446Z",
+    "dateAdded" : "2026-09-08T00:00:00Z",
     "thumbnailPath" : null,
     "companionFileName" : null
   } ]
@@ -145,10 +136,12 @@ manifest's own `libraryId` — a minted random UUID string, independent of the a
 (`RbxmlibArchive#ensureLibraryId`, bumping the manifest to `version 2`) for a writable version-1
 archive that predates the field. A **read-only** version-1 archive can't be backfilled, so it falls
 back to its absolute, normalized path string instead, with a warning — that fallback id does not
-survive the archive being moved, unlike a real `libraryId`. The one bundled library uses the fixed
-constant `ModelLibrary.BUNDLED_ID` (`"bundled"`) instead of either — it has no stable on-disk path
-of its own (extracted to a fresh temp file every run), so `openBundled()` never consults the
-manifest's `libraryId` at all (see "The bundled set" below).
+survive the archive being moved, unlike a real `libraryId`. Every bundled library uses a fixed
+constant instead of either — `ModelLibrary.BUNDLED_ID` (`"bundled"`) for the main one,
+`SUNGLASSES_BUNDLED_ID`/`PACKING_CLIPS_BUNDLED_ID`/`MONEY_BOX_BUNDLED_ID`/`COOKIE_CUTTER_BUNDLED_ID`
+for the four curated ones — since none has a stable on-disk path of its own (each is extracted to
+a fresh temp file every run), so `openBundled()`/`openAllBundled()` never consult the manifest's
+`libraryId` at all (see "The bundled set" below).
 
 **A copied archive** carries its source's `libraryId` verbatim — opening both copies in the same
 session collides. `ModelLibraryManager#register` detects this (a second library id-equal to an
@@ -171,9 +164,9 @@ an `.obj`, it looks — case-insensitively, existence only, the `.obj`'s own con
 — for a sibling `<baseName>.mtl` next to the source file at import time. If found, its bytes are
 stored alongside the model's own at `models/<id>/<companionFileName>` and recorded on
 `RbxModel.getCompanionFileName()`; `RbxmlibArchiveTest`'s `cube.obj`/`cube.mtl` fixture pair
-exercises this (`addModelWithCompanionStoresBothFiles`). No match leaves the field `null` — this is
-the common case even for bundled `.obj` models: the bundled `SAMPLE-PYRAMID` (`pyramid.obj`) has no
-`.mtl` and so carries `companionFileName: null`. Retrieve the stored bytes via
+exercises this (`addModelWithCompanionStoresBothFiles`). No match leaves the field `null`; none of
+the bundled archives currently ship an `.obj` model, so every bundled `RbxModel` today carries
+`companionFileName: null` regardless. Retrieve the stored bytes via
 `ModelLibrary#openCompanionData(modelId)` / `RbxmlibArchive.readCompanionData(archivePath, model)`
 — both return `Optional.empty()` for a model with none.
 
@@ -212,48 +205,98 @@ should use `ensureLibraryId` instead, which mints its own id rather than taking 
 
 ## The bundled set
 
-`src/main/resources/models/models.rbxmlib` — 16 models, `name: "Bundled models"`,
+`src/main/resources/models/models.rbxmlib` — 8 models, `name: "Bundled models"`,
 `description: "Models bundled with rbxslicer.  This library contains models originally bundled
 with the original AutoMaker package from CEL."` (double space after the first sentence is verbatim
 in the committed file). Every entry carries `categories: ["Sample"]`,
 `description: "Bundled sample model."`, and `thumbnailPath`/`companionFileName` both `null`.
 
-**This archive is deliberately left at `version 1` with no `libraryId`** rather than being
-regenerated when the field was added — it has no move/rename problem to begin with (it's extracted
-to a fresh temp file every run, and `ModelLibrary#openBundled()` always uses the fixed
-`ModelLibrary.BUNDLED_ID` regardless of what the manifest says), and regenerating it would rewrite
-every model's `dateAdded` and churn a multi-MB binary in git for no behavioural gain.
-`SeedArchiveBuilder` does stamp `libraryId = ModelLibrary.BUNDLED_ID` (via
-`RbxmlibArchive.setLibraryId`, so a future regeneration stays consistent) but has not been re-run
-to produce the currently-committed file.
+This archive is `version 2` with `libraryId` stamped to the fixed `ModelLibrary.BUNDLED_ID`
+(`"bundled"`) via `RbxmlibArchive.setLibraryId` — consulted only for consistency with what every
+other archive's manifest carries, since `ModelLibrary#openBundled()` always uses the fixed
+constant regardless of what the manifest says (it has no move/rename problem to begin with — it's
+extracted to a fresh temp file every run).
 
 | id | originalFileName | format | fileSizeBytes |
 |---|---|---|---|
 | `SAMPLE-CUBE` | `cube.stl` | stl | 1,255 |
 | `SAMPLE-RBX-ROBOT-MM` | `RBX_ROBOT_MM.stl` | stl | 3,472,884 |
 | `SAMPLE-RBX-ROBOT` | `rbx_robot.stl` | stl | 5,000,984 |
-| `SAMPLE-RBX-SUNGLASSES-SIDE-L` | `rbx_sunglasses_side_l.stl` | stl | 1,238,284 |
 | `SAMPLE-TEST-100SQ` | `test_100sq.stl` | stl | 355,584 |
 | `SAMPLE-RBX-SPIRAL-CUP-BRANDED` | `rbx_spiral_cup_branded.stl` | stl | 981,884 |
 | `SAMPLE-RBX-ESPRESSO` | `rbx_espresso.stl` | stl | 813,684 |
-| `SAMPLE-RBX-COOKIE-CUTTER` | `rbx_cookie_cutter.stl` | stl | 4,711,984 |
 | `SAMPLE-RBX-VASE` | `rbx_vase.stl` | stl | 1,139,384 |
-| `SAMPLE-RBX-MONEY-BOX-L` | `rbx_money_box_l.stl` | stl | 3,693,584 |
-| `SAMPLE-RBX-MONEY-BOX-WINDOW` | `rbx_money_box_window.stl` | stl | 2,508,284 |
-| `SAMPLE-PYRAMID` | `pyramid.obj` | obj | 78 |
-| `SAMPLE-RBX-SUNGLASSES` | `rbx_sunglasses.stl` | stl | 4,718,184 |
-| `SAMPLE-RBX-COOKIE-CUTTER-LOGO` | `rbx_cookie_cutter_logo.stl` | stl | 4,772,184 |
-| `SAMPLE-RBX-SUNGLASSES-SIDE-R` | `rbx_sunglasses_side_r.stl` | stl | 1,571,984 |
 | `SAMPLE-BICUBE` | `bicube.stl` | stl | 73,384 |
 
-13 of these (everything except `cube`, `pyramid`, `bicube`) are real sample parts copied from
-`openautomaker-test-environment`'s model set; `cube`/`pyramid` are tiny synthetic fixtures and
-`bicube` is a test fixture borrowed from `openautomaker-project`'s importer tests. All 16
-`dateAdded` values are a single seed-build-time stamp (`SeedArchiveBuilder`, run once,
-2026-07-19), not a real per-model import history. Regenerate via
+6 of these (everything except `cube`/`bicube`) are real sample parts copied from
+`openautomaker-test-environment`'s model set; `cube` is a tiny synthetic fixture and `bicube` is a
+test fixture borrowed from `openautomaker-project`'s importer tests. All 8 `dateAdded` values are a
+single seed-build-time stamp, not a real per-model import history. Regenerate via
 `SeedArchiveBuilder.main(sourceDir, outputPath)` and commit the result if the seed set changes —
 see `CLAUDE.md`'s "Bundled Sample Models" for the full regeneration/test-count-update procedure.
 This file is committed to source control and is **not** regenerated at build or run time.
+
+`pyramid.obj`, a tiny synthetic fixture with no real-world counterpart, previously shipped here and
+has been dropped — it added no value beyond `cube`/`bicube`, which already exercise the same
+"tiny synthetic STL" role. `SAMPLE-RBX-SUNGLASSES-SIDE-L`/`SAMPLE-RBX-SUNGLASSES`/
+`SAMPLE-RBX-SUNGLASSES-SIDE-R`, `SAMPLE-RBX-COOKIE-CUTTER`/`SAMPLE-RBX-COOKIE-CUTTER-LOGO`, and
+`SAMPLE-RBX-MONEY-BOX-L`/`SAMPLE-RBX-MONEY-BOX-WINDOW` also previously shipped here and have moved
+into their own curated archives instead — see "The curated sample sets" below.
+
+## The curated sample sets
+
+Four more `.rbxmlib` archives ship in the same `src/main/resources/models/` directory, each
+grouping a related multi-part model that used to live in the single bundled archive above. Each is
+extracted and opened alongside `models.rbxmlib` by `ModelLibrary#openAllBundled()` — the
+five-entry `ModelLibrary.BUNDLED_SPECS` list names every bundled resource, its fixed id, and a
+fallback display name — and `ModelLibraryManager` opens that whole set at construction
+(`getBundledLibraries()`), so all five appear in `getLibraries()` from startup, main library first,
+each read-only (`ModelOrigin.BUNDLED`) and un-closeable exactly like the main one. Each has its own
+fixed id constant on `ModelLibrary` (`SUNGLASSES_BUNDLED_ID`/`PACKING_CLIPS_BUNDLED_ID`/
+`MONEY_BOX_BUNDLED_ID`/`COOKIE_CUTTER_BUNDLED_ID`) stamped into its manifest's `libraryId` the same
+way `ModelLibrary.BUNDLED_ID` is stamped into the main archive's — see "The bundled set" above.
+Unlike `models.rbxmlib`'s models, each model in these four carries its own descriptive
+`description` rather than the generic `"Bundled sample model."` string.
+
+**`sunglasses.rbxmlib`** — `name: "Sunglasses"`, 3 models (frame + left/right temple arms, all
+copied from `openautomaker-test-environment`'s model set):
+
+| id | originalFileName | displayName | fileSizeBytes |
+|---|---|---|---|
+| `SAMPLE-RBX-SUNGLASSES` | `rbx_sunglasses.stl` | Sunglasses frame | 4,718,184 |
+| `SAMPLE-RBX-SUNGLASSES-SIDE-L` | `rbx_sunglasses_side_l.stl` | Sunglasses left arm | 1,238,284 |
+| `SAMPLE-RBX-SUNGLASSES-SIDE-R` | `rbx_sunglasses_side_r.stl` | Sunglasses right arm | 1,571,984 |
+
+**`packing-clips.rbxmlib`** — `name: "Packing Clips"`, 5 models (bed/gantry/Z-carriage transit
+clips, all copied from `openautomaker-test-environment`'s model set):
+
+| id | originalFileName | displayName | fileSizeBytes |
+|---|---|---|---|
+| `SAMPLE-RBX-BED-PACKING-CLIP` | `rbx_bed_packing_clip.stl` | Bed packing clip | 240,884 |
+| `SAMPLE-RBX-GANTRY-PACKING-CLIP` | `rbx_gantry_packing_clip.stl` | Gantry packing clip | 238,584 |
+| `SAMPLE-RBX-Z-CARRIAGE-PACKING-CLIP-L` | `rbx_z-carriage_packing_clip_l.stl` | Z-carriage packing clip (left) | 254,884 |
+| `SAMPLE-RBX-Z-CARRIAGE-PACKING-CLIP-R-L` | `rbx_z-carriage_packing_clip_r_l.stl` | Z-carriage packing clip (right, lower) | 48,884 |
+| `SAMPLE-RBX-Z-CARRIAGE-PACKING-CLIP-R-U` | `rbx_z-carriage_packing_clip_r_u.stl` | Z-carriage packing clip (right, upper) | 963,884 |
+
+**`money-box.rbxmlib`** — `name: "Money Box"`, 2 models (box body + coin-slot window insert, both
+copied from `openautomaker-test-environment`'s model set):
+
+| id | originalFileName | displayName | fileSizeBytes |
+|---|---|---|---|
+| `SAMPLE-RBX-MONEY-BOX-L` | `rbx_money_box_l.stl` | Money box body | 3,693,584 |
+| `SAMPLE-RBX-MONEY-BOX-WINDOW` | `rbx_money_box_window.stl` | Money box window | 2,508,284 |
+
+**`cookie-cutter.rbxmlib`** — `name: "Cookie Cutter"`, 2 models (cutter body + embossed logo
+insert, both copied from `openautomaker-test-environment`'s model set):
+
+| id | originalFileName | displayName | fileSizeBytes |
+|---|---|---|---|
+| `SAMPLE-RBX-COOKIE-CUTTER` | `rbx_cookie_cutter.stl` | Cookie cutter | 4,711,984 |
+| `SAMPLE-RBX-COOKIE-CUTTER-LOGO` | `rbx_cookie_cutter_logo.stl` | Cookie cutter logo | 4,772,184 |
+
+All four are hand-built (not via `SeedArchiveBuilder`, which only tags a flat directory of files
+with the generic bundled name/description/category) and committed to source control; regenerate by
+rebuilding via `RbxmlibArchive.create`/`addModel` directly if their source set ever changes.
 
 ## Consumers
 

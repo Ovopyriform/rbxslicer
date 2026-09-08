@@ -2,15 +2,19 @@ package org.rbxslicer.browser;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.RbxModel;
+import org.rbxslicer.model.RbxmlibArchive;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,12 +60,18 @@ class ModelMeshResourceHandlerTest
 	}
 
 	@Test
-	void readsAKnownObjModelToo() throws Exception
+	void readsAKnownObjModelToo(@TempDir Path tempDir) throws Exception
 	{
+		// The bundled sample set is stl-only by design (rbxslicer-model's CLAUDE.md — pyramid.obj
+		// was deliberately dropped as unneeded filler), so obj coverage needs a real user library.
+		Path objFile = tempDir.resolve("triangle.obj");
+		Files.writeString(objFile, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+
 		ModelLibraryManager manager = new ModelLibraryManager(null, null);
-		ModelLibrary library = manager.getBundledLibrary();
-		ModelEntry entry = firstEntryWithFormat(library, "obj");
-		RbxModel model = entry.getModel();
+		Path libraryFile = tempDir.resolve("user.rbxmlib");
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = manager.openLibrary(libraryFile);
+		RbxModel model = library.addModel(objFile, "", List.of());
 
 		byte[] bytes = handlerFor(manager, "app://model-mesh/" + library.getId() + "/" + model.getId())
 			.readMesh();

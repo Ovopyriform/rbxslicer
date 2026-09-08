@@ -21,6 +21,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ModelLibraryManagerTest
 {
+	/** Number of always-present bundled libraries — main sample library plus the curated
+	 *  sunglasses/packing-clips/money-box/cookie-cutter libraries (see {@link ModelLibrary#openAllBundled()}). */
+	private static final int BUNDLED_COUNT = 5;
+
 	private static Path fixtureCube() throws URISyntaxException
 	{
 		return Path.of(ModelLibraryManagerTest.class.getResource("/cube.stl").toURI());
@@ -40,9 +44,28 @@ class ModelLibraryManagerTest
 	{
 		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
-		assertThat(manager.getLibraries()).hasSize(1);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
 		assertThat(manager.getLibraries().get(0).getId()).isEqualTo(ModelLibrary.BUNDLED_ID);
 		assertThat(manager.getBundledLibrary().getOrigin()).isEqualTo(ModelOrigin.BUNDLED);
+	}
+
+	@Test
+	void allCuratedBundledLibrariesAreOpenAndReadOnly()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+
+		assertThat(manager.getBundledLibraries()).extracting(ModelLibrary::getId).containsExactly(
+				ModelLibrary.BUNDLED_ID, ModelLibrary.SUNGLASSES_BUNDLED_ID, ModelLibrary.PACKING_CLIPS_BUNDLED_ID,
+				ModelLibrary.MONEY_BOX_BUNDLED_ID, ModelLibrary.COOKIE_CUTTER_BUNDLED_ID);
+		assertThat(manager.getBundledLibraries()).allSatisfy(library ->
+		{
+			assertThat(library.getOrigin()).isEqualTo(ModelOrigin.BUNDLED);
+			assertThat(library.isWritable()).isFalse();
+			assertThat(library.getModels()).isNotEmpty();
+		});
+
+		assertThat(manager.findLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID)).isPresent();
+		assertThat(manager.closeLibrary(ModelLibrary.SUNGLASSES_BUNDLED_ID)).isFalse();
 	}
 
 	@Test
@@ -54,7 +77,7 @@ class ModelLibraryManagerTest
 
 		ModelLibrary opened = manager.openLibrary(libraryFile);
 
-		assertThat(manager.getLibraries()).hasSize(2);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT + 1);
 		assertThat(manager.findLibrary(opened.getId())).contains(opened);
 	}
 
@@ -69,7 +92,7 @@ class ModelLibraryManagerTest
 		ModelLibrary second = manager.openLibrary(libraryFile);
 
 		assertThat(second).isSameAs(first);
-		assertThat(manager.getLibraries()).hasSize(2);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT + 1);
 	}
 
 	@Test
@@ -91,7 +114,7 @@ class ModelLibraryManagerTest
 
 		assertThat(created.getModels()).isEmpty();
 		assertThat(Files.exists(libraryFile)).isTrue();
-		assertThat(manager.getLibraries()).hasSize(2);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT + 1);
 	}
 
 	@Test
@@ -116,7 +139,7 @@ class ModelLibraryManagerTest
 		boolean closed = manager.closeLibrary(opened.getId());
 
 		assertThat(closed).isTrue();
-		assertThat(manager.getLibraries()).hasSize(1);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
 		assertThat(manager.findLibrary(opened.getId())).isEmpty();
 	}
 
@@ -126,7 +149,7 @@ class ModelLibraryManagerTest
 		ModelLibraryManager manager = new ModelLibraryManager(null, null);
 
 		assertThat(manager.closeLibrary(ModelLibrary.BUNDLED_ID)).isFalse();
-		assertThat(manager.getLibraries()).hasSize(1);
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
 	}
 
 	@Test
@@ -150,8 +173,9 @@ class ModelLibraryManagerTest
 		RbxmlibArchive.create(libraryFile);
 		manager.openLibrary(libraryFile);
 
-		assertThat(manager.getLibraries()).extracting(ModelLibrary::getOrigin)
-				.containsExactly(ModelOrigin.BUNDLED, ModelOrigin.USER);
+		List<ModelOrigin> origins = manager.getLibraries().stream().map(ModelLibrary::getOrigin).toList();
+		assertThat(origins.subList(0, BUNDLED_COUNT)).containsOnly(ModelOrigin.BUNDLED);
+		assertThat(origins.get(BUNDLED_COUNT)).isEqualTo(ModelOrigin.USER);
 	}
 
 	// --- active library ---
@@ -280,7 +304,7 @@ class ModelLibraryManagerTest
 
 		ModelLibraryManager second = new ModelLibraryManager(store, null);
 
-		assertThat(second.getLibraries()).hasSize(2);
+		assertThat(second.getLibraries()).hasSize(BUNDLED_COUNT + 1);
 		assertThat(second.findLibrary(openedId)).isPresent();
 	}
 
@@ -297,7 +321,7 @@ class ModelLibraryManagerTest
 		Files.move(original, moved);
 		// simulate the user reopening the moved file after a relaunch that dropped the stale entry
 		ModelLibraryManager relaunched = new ModelLibraryManager(store, null);
-		assertThat(relaunched.getLibraries()).hasSize(1); // the stale path entry was dropped
+		assertThat(relaunched.getLibraries()).hasSize(BUNDLED_COUNT); // the stale path entry was dropped
 
 		ModelLibrary reopened = relaunched.openLibrary(moved);
 
@@ -331,7 +355,7 @@ class ModelLibraryManagerTest
 
 		ModelLibraryManager reopened = new ModelLibraryManager(store, null);
 
-		assertThat(reopened.getLibraries()).hasSize(1);
+		assertThat(reopened.getLibraries()).hasSize(BUNDLED_COUNT);
 		assertThat(store.refs).isEmpty();
 	}
 

@@ -17,10 +17,11 @@ import org.apache.logging.log4j.Logger;
 import jakarta.inject.Singleton;
 
 /**
- * Owns the open set of {@link ModelLibrary} archives: the single always-present, read-only
- * bundled sample library, plus zero or more user libraries opened from paths of the user's
- * choosing. One open user library is the <em>active</em> library — the target of
- * {@link #addModel} — switched via {@link #setActiveLibrary}.
+ * Owns the open set of {@link ModelLibrary} archives: the always-present, read-only bundled
+ * sample libraries (the main library plus the curated sunglasses/packing-clips/money-box/
+ * cookie-cutter libraries — see {@link ModelLibrary#openAllBundled()}), plus zero or more user
+ * libraries opened from paths of the user's choosing. One open user library is the
+ * <em>active</em> library — the target of {@link #addModel} — switched via {@link #setActiveLibrary}.
  *
  * <p>The open set and the active selection are persisted via the injected
  * {@link ModelLibraryRegistryStore} ({@code null} disables persistence, matching the
@@ -57,7 +58,7 @@ public class ModelLibraryManager
 
 	private final ModelLibraryRegistryStore store;
 	private final ModelFavouritesStore favouritesStore;
-	private final ModelLibrary bundled;
+	private final List<ModelLibrary> bundledLibraries;
 	private final List<ModelLibrary> userLibraries = new ArrayList<>();
 	private final Set<FavouriteRef> favourites = new LinkedHashSet<>();
 
@@ -73,20 +74,27 @@ public class ModelLibraryManager
 	{
 		this.store = store;
 		this.favouritesStore = favouritesStore;
-		this.bundled = ModelLibrary.openBundled();
+		this.bundledLibraries = ModelLibrary.openAllBundled();
 		rebuildLibrariesView();
 		restore();
 	}
 
-	/** Every open library: the bundled library first, then user libraries in the order they were opened. */
+	/** Every open library: every bundled library first (main library first among those), then user libraries in the order they were opened. */
 	public List<ModelLibrary> getLibraries()
 	{
 		return librariesView;
 	}
 
+	/** The main bundled sample library ({@link ModelLibrary#BUNDLED_ID}) — see {@link #getBundledLibraries()} for the full bundled set. */
 	public ModelLibrary getBundledLibrary()
 	{
-		return bundled;
+		return bundledLibraries.get(0);
+	}
+
+	/** Every always-present, read-only bundled library, main library first. */
+	public List<ModelLibrary> getBundledLibraries()
+	{
+		return bundledLibraries;
 	}
 
 	public Optional<ModelLibrary> findLibrary(String libraryId)
@@ -104,7 +112,7 @@ public class ModelLibraryManager
 	 * Make the open, writable user library {@code libraryId} the active library.
 	 *
 	 * @return {@code true} if {@code libraryId} named an open, writable user library and it was
-	 *         made active; {@code false} otherwise (unknown id, the bundled library, or a
+	 *         made active; {@code false} otherwise (unknown id, a bundled library, or a
 	 *         read-only library) — the active selection is left unchanged
 	 */
 	public boolean setActiveLibrary(String libraryId)
@@ -173,11 +181,11 @@ public class ModelLibraryManager
 	 * library, or to no active library if none remains.
 	 *
 	 * @return {@code true} if {@code libraryId} named an open user library and it was closed;
-	 *         {@code false} for an unknown id or the bundled library (which can't be closed)
+	 *         {@code false} for an unknown id or a bundled library (none of which can be closed)
 	 */
 	public boolean closeLibrary(String libraryId)
 	{
-		if (ModelLibrary.BUNDLED_ID.equals(libraryId))
+		if (isBundledId(libraryId))
 			return false;
 
 		boolean removed = userLibraries.removeIf(l -> l.getId().equals(libraryId));
@@ -261,7 +269,8 @@ public class ModelLibraryManager
 	/** Reload every open library (bundled and user) from disk, picking up any external changes. */
 	public void reload()
 	{
-		bundled.reload();
+		for (ModelLibrary library : bundledLibraries)
+			library.reload();
 		for (ModelLibrary library : userLibraries)
 			library.reload();
 	}
@@ -330,9 +339,14 @@ public class ModelLibraryManager
 	private void rebuildLibrariesView()
 	{
 		List<ModelLibrary> built = new ArrayList<>();
-		built.add(bundled);
+		built.addAll(bundledLibraries);
 		built.addAll(userLibraries);
 		this.librariesView = Collections.unmodifiableList(built);
+	}
+
+	private boolean isBundledId(String libraryId)
+	{
+		return bundledLibraries.stream().anyMatch(l -> l.getId().equals(libraryId));
 	}
 
 	private String fallbackActiveLibraryId()

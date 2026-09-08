@@ -48,11 +48,33 @@ public final class ModelLibrary
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
-	/** Fixed id for the single bundled sample library — it has no stable on-disk path of its own. */
+	/** Fixed id for the main bundled sample library — it has no stable on-disk path of its own. */
 	public static final String BUNDLED_ID = "bundled";
+
+	/** Fixed ids for the curated bundled sample libraries alongside the main one — see {@link #BUNDLED_SPECS}. */
+	public static final String SUNGLASSES_BUNDLED_ID = "bundled-sunglasses";
+	public static final String PACKING_CLIPS_BUNDLED_ID = "bundled-packing-clips";
+	public static final String MONEY_BOX_BUNDLED_ID = "bundled-money-box";
+	public static final String COOKIE_CUTTER_BUNDLED_ID = "bundled-cookie-cutter";
 
 	private static final String BUNDLED_RESOURCE = "/models/models.rbxmlib";
 	private static final String BUNDLED_DISPLAY_NAME = "Sample Models";
+
+	/** One entry per always-present, read-only bundled classpath archive. */
+	private record BundledSpec(String resource, String id, String displayName) { }
+
+	/**
+	 * Every bundled archive opened by {@link #openAllBundled()}, main library first. The curated
+	 * archives (sunglasses/packing clips/money box/cookie cutter) each hold one multi-part sample
+	 * model that used to live in the main archive — see {@code RBXMLIB_FORMAT.md}'s "The curated
+	 * sample sets".
+	 */
+	private static final List<BundledSpec> BUNDLED_SPECS = List.of(
+			new BundledSpec(BUNDLED_RESOURCE, BUNDLED_ID, BUNDLED_DISPLAY_NAME),
+			new BundledSpec("/models/sunglasses.rbxmlib", SUNGLASSES_BUNDLED_ID, "Sunglasses"),
+			new BundledSpec("/models/packing-clips.rbxmlib", PACKING_CLIPS_BUNDLED_ID, "Packing Clips"),
+			new BundledSpec("/models/money-box.rbxmlib", MONEY_BOX_BUNDLED_ID, "Money Box"),
+			new BundledSpec("/models/cookie-cutter.rbxmlib", COOKIE_CUTTER_BUNDLED_ID, "Cookie Cutter"));
 
 	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
 	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
@@ -124,13 +146,29 @@ public final class ModelLibrary
 	}
 
 	/**
-	 * Extract and open the bundled sample archive (classpath resource {@link #BUNDLED_RESOURCE}),
-	 * marked read-only on disk as defense-in-depth on top of this class's own read-only guards.
+	 * Extract and open the main bundled sample archive (classpath resource
+	 * {@link #BUNDLED_RESOURCE}), marked read-only on disk as defense-in-depth on top of this
+	 * class's own read-only guards. See {@link #openAllBundled()} for the full bundled set.
 	 */
 	static ModelLibrary openBundled()
 	{
-		Path temp = extractBundledArchive();
-		return new ModelLibrary(BUNDLED_ID, temp, BUNDLED_DISPLAY_NAME, ModelOrigin.BUNDLED, false);
+		return openBundled(BUNDLED_SPECS.get(0));
+	}
+
+	/**
+	 * Extract and open every always-present, read-only bundled archive — the main sample library
+	 * plus the curated sunglasses/packing-clips/money-box/cookie-cutter libraries, main library
+	 * first (see {@link #BUNDLED_SPECS}).
+	 */
+	static List<ModelLibrary> openAllBundled()
+	{
+		return BUNDLED_SPECS.stream().map(ModelLibrary::openBundled).toList();
+	}
+
+	private static ModelLibrary openBundled(BundledSpec spec)
+	{
+		Path temp = extractBundledArchive(spec.resource());
+		return new ModelLibrary(spec.id(), temp, spec.displayName(), ModelOrigin.BUNDLED, false);
 	}
 
 	/**
@@ -391,23 +429,32 @@ public final class ModelLibrary
 	}
 
 	/**
-	 * Copy the bundled {@code /models/models.rbxmlib} classpath resource to a temp file. The NIO
-	 * ZIP FileSystem provider needs a real, seekable {@link Path} (a ZIP's central directory is
-	 * read from the end of the file) — a classpath {@link InputStream} can't be opened that way,
-	 * unlike the plain-JSON classpath resources the sibling library modules read directly.
+	 * Extract the main bundled archive ({@link #BUNDLED_RESOURCE}) — see
+	 * {@link #extractBundledArchive(String)}.
+	 */
+	static Path extractBundledArchive()
+	{
+		return extractBundledArchive(BUNDLED_RESOURCE);
+	}
+
+	/**
+	 * Copy a bundled classpath {@code .rbxmlib} resource to a temp file. The NIO ZIP FileSystem
+	 * provider needs a real, seekable {@link Path} (a ZIP's central directory is read from the end
+	 * of the file) — a classpath {@link InputStream} can't be opened that way, unlike the
+	 * plain-JSON classpath resources the sibling library modules read directly.
 	 *
 	 * @return the temp file's path, or a path to a deliberately nonexistent file if the resource
 	 *         is missing or extraction fails — {@link #reload()} degrades that to an empty library
 	 *         with a warning, since {@link RbxmlibArchive#readManifest} treats a missing archive
 	 *         as an empty one rather than throwing
 	 */
-	static Path extractBundledArchive()
+	private static Path extractBundledArchive(String resource)
 	{
-		try (InputStream in = ModelLibrary.class.getResourceAsStream(BUNDLED_RESOURCE))
+		try (InputStream in = ModelLibrary.class.getResourceAsStream(resource))
 		{
 			if (in == null)
 			{
-				LOGGER.warn("Bundled model archive not found on classpath: {}", BUNDLED_RESOURCE);
+				LOGGER.warn("Bundled model archive not found on classpath: {}", resource);
 				return missingBundledArchivePlaceholder();
 			}
 
@@ -420,7 +467,7 @@ public final class ModelLibrary
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Failed to extract bundled model archive: {}", BUNDLED_RESOURCE, e);
+			LOGGER.warn("Failed to extract bundled model archive: {}", resource, e);
 			return missingBundledArchivePlaceholder();
 		}
 	}
