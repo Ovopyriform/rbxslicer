@@ -31,6 +31,9 @@ import {
   CMD_REVEAL_LIBRARY,
   CMD_OPEN_LIBRARY,
   CMD_ADD_MODEL,
+  CMD_GET_LIBRARY_PREFERENCES,
+  CMD_SET_LIBRARY_PREFERENCE,
+  CMD_OPEN_EXTERNAL_URL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -235,4 +238,29 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
    */
   addModel: (libraryId) => call(CMD_ADD_MODEL, { libraryId }),
+
+  /**
+   * Fetches the user's enable/disable preference for each bundled model library.
+   *
+   * @returns {Promise<import('./bridge-contract.js').LibraryPreference[]>}
+   */
+  getLibraryPreferences: () => call(CMD_GET_LIBRARY_PREFERENCES),
+
+  /**
+   * Sets one bundled library's enable/disable preference. Disabling a currently-open library
+   * ejects it immediately; enabling only takes effect on the next relaunch.
+   *
+   * @param {string} id
+   * @param {boolean} enabled
+   * @returns {Promise<import('./bridge-contract.js').LibraryPreference[]>} the refreshed list
+   */
+  setLibraryPreference: (id, enabled) => call(CMD_SET_LIBRARY_PREFERENCE, { id, enabled }),
+
+  /**
+   * Opens a URL in the platform's default browser. Rejects for anything other than `https://`.
+   *
+   * @param {string} url
+   * @returns {Promise<void>}
+   */
+  openExternalUrl: (url) => call(CMD_OPEN_EXTERNAL_URL, { url }),
 };

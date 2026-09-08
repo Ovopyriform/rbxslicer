@@ -56,6 +56,20 @@ class ModelLibraryTest
 	}
 
 	@Test
+	void bundledLibraryInfoListsAllFiveCatalogsRegardlessOfEnabledState()
+	{
+		List<ModelLibrary.BundledLibraryInfo> info = ModelLibrary.bundledLibraryInfo();
+
+		assertThat(info).extracting(ModelLibrary.BundledLibraryInfo::id, ModelLibrary.BundledLibraryInfo::displayName)
+				.containsExactly(
+						Tuple.tuple(ModelLibrary.BUNDLED_ID, "Sample Models"),
+						Tuple.tuple(ModelLibrary.SUNGLASSES_BUNDLED_ID, "Sunglasses"),
+						Tuple.tuple(ModelLibrary.PACKING_CLIPS_BUNDLED_ID, "Packing Clips"),
+						Tuple.tuple(ModelLibrary.MONEY_BOX_BUNDLED_ID, "Money Box"),
+						Tuple.tuple(ModelLibrary.COOKIE_CUTTER_BUNDLED_ID, "Cookie Cutter"));
+	}
+
+	@Test
 	void bundledLibraryIsReadOnlyAndCategorized()
 	{
 		ModelLibrary bundled = ModelLibrary.openBundled();

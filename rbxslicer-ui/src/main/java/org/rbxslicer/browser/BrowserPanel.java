@@ -37,6 +37,7 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelLibraryRegistryStore;
 
 /**
  * Swing panel hosting the JCEF browser (windowed / heavyweight rendering).
@@ -78,6 +79,7 @@ public class BrowserPanel extends JPanel
 	private final boolean isDev;
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
+	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -94,15 +96,17 @@ public class BrowserPanel extends JPanel
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
+	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager,
-		ModelLibraryManager modelLibraryManager)
+		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
+		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -335,7 +339,8 @@ public class BrowserPanel extends JPanel
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager, modelLibraryManager);
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager, modelLibraryManager,
+			modelLibraryRegistryStore);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

@@ -10,9 +10,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelLibraryRegistryStore;
+import org.rbxslicer.model.PersistedLibraryRef;
 import org.rbxslicer.model.RbxModel;
 import org.rbxslicer.model.RbxmlibArchive;
 
@@ -217,5 +222,103 @@ class ModelJsonTest
 		assertThat(state.get("libraries").size()).isEqualTo(manager.getBundledLibraries().size());
 		assertThat(state.get("activeLibraryId").isNull()).isTrue();
 		assertThat(state.get("models").size()).isGreaterThan(0);
+	}
+
+	// ── libraryPreferencesJson ──────────────────────────────────────────────
+
+	/** In-memory {@link ModelLibraryRegistryStore} so this test never touches real {@code
+	 *  Preferences} — same discipline as {@code rbxslicer-model}'s own test-only {@code FakeStore}. */
+	private static final class InMemoryRegistryStore implements ModelLibraryRegistryStore
+	{
+		private final Set<String> disabled = new HashSet<>();
+
+		@Override
+		public List<PersistedLibraryRef> load() { return List.of(); }
+
+		@Override
+		public void save(List<PersistedLibraryRef> refs) { }
+
+		@Override
+		public String loadActiveLibraryId() { return null; }
+
+		@Override
+		public void saveActiveLibraryId(String libraryId) { }
+
+		@Override
+		public boolean isBundledLibraryEnabled(String bundledId) { return !disabled.contains(bundledId); }
+
+		@Override
+		public void setBundledLibraryEnabled(String bundledId, boolean enabled)
+		{
+			if (enabled) disabled.remove(bundledId);
+			else disabled.add(bundledId);
+		}
+	}
+
+	@Test
+	void libraryPreferencesJsonListsAllFiveBundledLibrariesInFixedOrder()
+	{
+		InMemoryRegistryStore store = new InMemoryRegistryStore();
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+
+		JsonNode rows = ModelJson.libraryPreferencesJson(manager, store);
+
+		assertThat(rows).hasSize(5);
+		assertThat(rows.get(0).get("id").asText()).isEqualTo(ModelLibrary.BUNDLED_ID);
+		assertThat(rows.get(1).get("id").asText()).isEqualTo(ModelLibrary.SUNGLASSES_BUNDLED_ID);
+		assertThat(rows.get(2).get("id").asText()).isEqualTo(ModelLibrary.PACKING_CLIPS_BUNDLED_ID);
+		assertThat(rows.get(3).get("id").asText()).isEqualTo(ModelLibrary.MONEY_BOX_BUNDLED_ID);
+		assertThat(rows.get(4).get("id").asText()).isEqualTo(ModelLibrary.COOKIE_CUTTER_BUNDLED_ID);
+	}
+
+	@Test
+	void libraryPreferencesJsonReportsAnEnabledOpenLibraryTruthfully()
+	{
+		InMemoryRegistryStore store = new InMemoryRegistryStore();
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+
+		JsonNode row = findRow(ModelJson.libraryPreferencesJson(manager, store), ModelLibrary.BUNDLED_ID);
+
+		assertThat(row.get("displayName").asText()).isEqualTo("Sample Models");
+		assertThat(row.get("enabled").asBoolean()).isTrue();
+		assertThat(row.get("open").asBoolean()).isTrue();
+	}
+
+	@Test
+	void libraryPreferencesJsonReportsADisabledLibraryAsNeitherEnabledNorOpen()
+	{
+		InMemoryRegistryStore store = new InMemoryRegistryStore();
+		store.setBundledLibraryEnabled(ModelLibrary.SUNGLASSES_BUNDLED_ID, false);
+		// The predicate is only consulted at ModelLibraryManager construction time.
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+
+		JsonNode row = findRow(ModelJson.libraryPreferencesJson(manager, store), ModelLibrary.SUNGLASSES_BUNDLED_ID);
+
+		assertThat(row.get("enabled").asBoolean()).isFalse();
+		assertThat(row.get("open").asBoolean()).isFalse();
+	}
+
+	@Test
+	void libraryPreferencesJsonReportsAReEnabledButNotYetReopenedLibraryTruthfully()
+	{
+		InMemoryRegistryStore store = new InMemoryRegistryStore();
+		store.setBundledLibraryEnabled(ModelLibrary.SUNGLASSES_BUNDLED_ID, false);
+		ModelLibraryManager manager = new ModelLibraryManager(store, null);
+		// Flipping the preference back on doesn't reopen it in this session — see
+		// ModelLibraryManager's own documented contract (no live-reopen operation).
+		store.setBundledLibraryEnabled(ModelLibrary.SUNGLASSES_BUNDLED_ID, true);
+
+		JsonNode row = findRow(ModelJson.libraryPreferencesJson(manager, store), ModelLibrary.SUNGLASSES_BUNDLED_ID);
+
+		assertThat(row.get("enabled").asBoolean()).isTrue();
+		assertThat(row.get("open").asBoolean()).isFalse();
+	}
+
+	private static JsonNode findRow(JsonNode rows, String id)
+	{
+		for (JsonNode row : rows)
+			if (row.get("id").asText().equals(id))
+				return row;
+		throw new AssertionError("No row for id: " + id);
 	}
 }

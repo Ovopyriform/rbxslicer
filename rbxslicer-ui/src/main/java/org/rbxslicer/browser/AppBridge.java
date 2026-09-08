@@ -4,6 +4,8 @@ import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,7 @@ import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
 
@@ -75,6 +78,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
+	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -97,13 +101,15 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private volatile Map<String, JMenuItem> menuItems = Map.of();
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
-		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager)
+		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager,
+		ModelLibraryRegistryStore modelLibraryRegistryStore)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
 		this.titleBar = titleBar;
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
+		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 	}
 
 	/** Shuts down the material-io and model-io threads. Call on shell close (Rule J-5), alongside
@@ -166,6 +172,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_REVEAL_LIBRARY -> handleRevealLibrary(msg, callback);
 				case BridgeContract.CMD_OPEN_LIBRARY -> handleOpenLibrary(msg, callback);
 				case BridgeContract.CMD_ADD_MODEL -> handleAddModel(msg, callback);
+				case BridgeContract.CMD_GET_LIBRARY_PREFERENCES -> handleGetLibraryPreferences(msg, callback);
+				case BridgeContract.CMD_SET_LIBRARY_PREFERENCE -> handleSetLibraryPreference(msg, callback);
+				case BridgeContract.CMD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -822,9 +831,107 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 	}
 
+	/**
+	 * Returns the user's enable/disable preference for each bundled model library. See
+	 * {@link BridgeContract#CMD_GET_LIBRARY_PREFERENCES}. Backs the Settings &gt; Libraries page.
+	 */
+	public void handleGetLibraryPreferences(JsonNode msg, CefQueryCallback callback)
+	{
+		modelIo.submit(() -> {
+			try
+			{
+				callback.success(libraryPreferencesJson());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("getLibraryPreferences failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Sets one bundled library's enable/disable preference. See
+	 * {@link BridgeContract#CMD_SET_LIBRARY_PREFERENCE}. Disabling a currently-open library ejects
+	 * it immediately via {@link ModelLibraryManager#closeLibrary} (which also persists the
+	 * preference); disabling an already-ejected one just persists the preference directly.
+	 * Enabling only ever persists the preference — {@link ModelLibraryManager} has no live-reopen
+	 * operation for a bundled library, so it takes effect on the next relaunch.
+	 */
+	public void handleSetLibraryPreference(JsonNode msg, CefQueryCallback callback)
+	{
+		String id = msg.path("id").asText(null);
+		boolean enabled = msg.path("enabled").asBoolean(false);
+		modelIo.submit(() -> {
+			try
+			{
+				if (!enabled && modelLibraryManager.findLibrary(id).isPresent())
+					modelLibraryManager.closeLibrary(id);
+				else
+					modelLibraryRegistryStore.setBundledLibraryEnabled(id, enabled);
+				callback.success(libraryPreferencesJson());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("setLibraryPreference failed for '{}'", id, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Opens a URL in the platform's default browser. See {@link BridgeContract#CMD_OPEN_EXTERNAL_URL}.
+	 * Not routed through {@code model-io}/{@code material-io} — it touches neither manager, just AWT.
+	 */
+	public void handleOpenExternalUrl(JsonNode msg, CefQueryCallback callback)
+	{
+		String urlText = msg.path("url").asText(null);
+		URI uri;
+		try
+		{
+			if (urlText == null)
+				throw new IllegalArgumentException("Missing url");
+			uri = new URI(urlText);
+			if (!"https".equalsIgnoreCase(uri.getScheme()))
+				throw new IllegalArgumentException("Only https URLs may be opened: " + urlText);
+		}
+		catch (URISyntaxException | IllegalArgumentException e)
+		{
+			callback.failure(400, e.getMessage());
+			return;
+		}
+
+		SwingUtilities.invokeLater(() -> openInSystemBrowser(uri, callback));
+	}
+
+	private void openInSystemBrowser(URI uri, CefQueryCallback callback)
+	{
+		try
+		{
+			if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
+			{
+				callback.failure(500, "Opening links in the system browser is not supported here");
+				return;
+			}
+			Desktop.getDesktop().browse(uri);
+			callback.success("{}");
+		}
+		catch (IOException e)
+		{
+			LOGGER.error("openExternalUrl failed for '{}'", uri, e);
+			callback.failure(500, String.valueOf(e.getMessage()));
+		}
+	}
+
 	/** The full model library state, marshalled the same way for a plain read and after a write. */
 	private String modelLibraryStateJson()
 	{
 		return ModelJson.modelLibraryStateJson(modelLibraryManager).toString();
+	}
+
+	/** The Settings &gt; Libraries page's data, marshalled the same way for a plain read and after a write. */
+	private String libraryPreferencesJson()
+	{
+		return ModelJson.libraryPreferencesJson(modelLibraryManager, modelLibraryRegistryStore).toString();
 	}
 }

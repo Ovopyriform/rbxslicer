@@ -221,7 +221,7 @@ class AppRoot extends LitElement {
         });
         break;
       case 'help.about':
-        // TODO: open about dialog in the Lit layer
+        this.renderRoot.querySelector('app-shell')?.openSettings('information');
         break;
       default:
         console.warn('Unhandled menu action:', action);

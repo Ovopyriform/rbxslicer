@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 7;
+export const BRIDGE_VERSION = 9;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -173,6 +173,37 @@ export const CMD_OPEN_LIBRARY = 'openLibrary';
  * @type {string}
  */
 export const CMD_ADD_MODEL = 'addModel';
+
+/**
+ * Returns the user's per-library enable/disable preference for each of rbxslicer-model's
+ * always-present bundled libraries, as a flat array of {@link LibraryPreference}. `enabled` is the
+ * persisted preference; `open` is whether that library is actually loaded this session — the two
+ * can disagree, since turning a library back on only takes effect on the next relaunch (see
+ * {@link CMD_SET_LIBRARY_PREFERENCE}). Backs the Settings > Libraries page.
+ *
+ * @type {string}
+ */
+export const CMD_GET_LIBRARY_PREFERENCES = 'getLibraryPreferences';
+
+/**
+ * Sets one bundled library's enable/disable preference. Payload: { id, enabled }. Disabling a
+ * currently-open library ejects it immediately; enabling only persists the preference — it does
+ * not reopen the library in this session. Responds with the full refreshed
+ * {@link LibraryPreference}[], same shape as {@link CMD_GET_LIBRARY_PREFERENCES}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_LIBRARY_PREFERENCE = 'setLibraryPreference';
+
+/**
+ * Opens a URL in the platform's default web browser — never inside the embedded JCEF browser,
+ * which has no general external-navigation support. Payload: { url }. Backs the Settings >
+ * Information page's third-party library website/license/repository links. Java rejects anything
+ * other than an `https://` URL.
+ *
+ * @type {string}
+ */
+export const CMD_OPEN_EXTERNAL_URL = 'openExternalUrl';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -358,6 +389,18 @@ export const CMD_ADD_MODEL = 'addModel';
  * @property {boolean}  mutable — whether this entry's catalog metadata can be edited (USER origin
  *   in a writable library); the always-read-only bundled library is never mutable
  * @property {boolean}  favourite — per-user preference, persisted outside any `.rbxmlib` archive
+ */
+
+/**
+ * One always-present bundled model library's enable/disable state, as flattened by
+ * AppBridge#libraryPreferencesJson. Backs the Settings > Libraries page.
+ *
+ * @typedef {Object} LibraryPreference
+ * @property {string}  id
+ * @property {string}  displayName
+ * @property {boolean} enabled — the user's persisted preference
+ * @property {boolean} open — whether this library is actually loaded this session; can be false
+ *   even when `enabled` is true, right after re-enabling one (takes effect on next relaunch)
  */
 
 /**

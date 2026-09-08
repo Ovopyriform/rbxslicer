@@ -16,6 +16,7 @@ import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.WindowStateStore;
 
@@ -118,7 +119,8 @@ public class App
 
 			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
 				beanScope.get(MaterialLibraryManager.class),
-				beanScope.get(ModelLibraryManager.class)).show();
+				beanScope.get(ModelLibraryManager.class),
+				beanScope.get(ModelLibraryRegistryStore.class)).show();
 		});
 	}
 }

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 7;
+	public static final int VERSION = 9;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -175,6 +175,39 @@ public final class BridgeContract
 	 * {@code ModelLibraryState}, same convention as the other model-library writes.
 	 */
 	public static final String CMD_ADD_MODEL = "addModel";
+
+	/**
+	 * Returns the user's per-library enable/disable preference for each of
+	 * {@code rbxslicer-model}'s always-present bundled libraries, as a flat JSON array of
+	 * {@code { id, displayName, enabled, open } } — {@code enabled} is the persisted preference
+	 * ({@code ModelLibraryRegistryStore#isBundledLibraryEnabled}), {@code open} is whether that
+	 * library is actually loaded in this running session ({@code ModelLibraryManager#findLibrary}).
+	 * The two can disagree: turning a library back on only takes effect on the next relaunch (see
+	 * {@link #CMD_SET_LIBRARY_PREFERENCE}), so {@code enabled=true, open=false} is an expected,
+	 * truthful state the UI should surface, not a bug. Backs the Settings &gt; Libraries page.
+	 */
+	public static final String CMD_GET_LIBRARY_PREFERENCES = "getLibraryPreferences";
+
+	/**
+	 * Sets one bundled library's enable/disable preference. Payload: {@code { id, enabled } }.
+	 * Disabling a currently-open library ejects it immediately (same effect as
+	 * {@link #CMD_CLOSE_LIBRARY} on a bundled id). Enabling only persists the preference — it does
+	 * not reopen the library in this session; the UI should show it as "reopens next time
+	 * rbxslicer starts" until then. Responds with the full refreshed array, same shape as
+	 * {@link #CMD_GET_LIBRARY_PREFERENCES}.
+	 */
+	public static final String CMD_SET_LIBRARY_PREFERENCE = "setLibraryPreference";
+
+	/**
+	 * Opens a URL in the platform's default web browser (never inside the embedded JCEF browser,
+	 * which has no general external-navigation support — see Rule S-1's app://+localhost
+	 * allowlist). Payload: {@code { url } }. Backs the Settings &gt; Information page's third-party
+	 * library website/license/repository links. Rejects with status 400 for anything other than an
+	 * {@code https://} URL — the caller only ever sends the handful of URLs hardcoded into
+	 * {@code settings-mode.js}, but Java still refuses on principle rather than handing an
+	 * unvalidated string straight to {@code Desktop.browse} (Rule S-3).
+	 */
+	public static final String CMD_OPEN_EXTERNAL_URL = "openExternalUrl";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

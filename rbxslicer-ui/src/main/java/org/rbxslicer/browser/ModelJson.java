@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.rbxslicer.model.ModelEntry;
 import org.rbxslicer.model.ModelLibrary;
 import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
 
@@ -66,6 +67,27 @@ final class ModelJson
 		state.put("activeLibraryId", activeLibraryId);
 		state.set("models", models);
 		return state;
+	}
+
+	/**
+	 * The Settings &gt; Libraries page's data: one row per always-present bundled library
+	 * ({@link ModelLibrary#bundledLibraryInfo()}, main library first), each stamped with the user's
+	 * persisted enable/disable preference ({@code store}) and whether it's actually loaded in this
+	 * running session ({@code manager}) — see {@link org.rbxslicer.browser.BridgeContract#CMD_GET_LIBRARY_PREFERENCES}
+	 * for why those two can disagree.
+	 */
+	static ArrayNode libraryPreferencesJson(ModelLibraryManager manager, ModelLibraryRegistryStore store)
+	{
+		ArrayNode rows = MAPPER.createArrayNode();
+		for (ModelLibrary.BundledLibraryInfo info : ModelLibrary.bundledLibraryInfo())
+		{
+			rows.add(MAPPER.createObjectNode()
+				.put("id", info.id())
+				.put("displayName", info.displayName())
+				.put("enabled", store.isBundledLibraryEnabled(info.id()))
+				.put("open", manager.findLibrary(info.id()).isPresent()));
+		}
+		return rows;
 	}
 
 	/** One {@link ModelLibrary} flattened to the shape the sidebar's "By library" facet consumes. */

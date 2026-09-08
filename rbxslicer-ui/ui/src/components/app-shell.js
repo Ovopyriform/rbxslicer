@@ -3,6 +3,7 @@ import './nav-rail.js';
 import './empty-mode.js';
 import './materials-mode.js';
 import './model-library-mode.js';
+import './settings-mode.js';
 import './status-bar.js';
 
 /** @type {Record<string, {icon: string, heading: string, description: string}>} */
@@ -46,6 +47,8 @@ const MODES = {
 class AppShell extends LitElement {
   static properties = {
     _mode: { state: true },
+    /** Page to seed `settings-mode` with on its next mount — see {@link #openSettings}. */
+    _settingsInitialPage: { state: true },
   };
 
   static styles = css`
@@ -68,6 +71,27 @@ class AppShell extends LitElement {
   constructor() {
     super();
     this._mode = 'workspace';
+    this._settingsInitialPage = null;
+  }
+
+  /**
+   * Switches to Settings, optionally landing directly on one of its pages — the Help > About
+   * native menu path (`app-root.js#_handleMenuAction`) calls this. `updated()` clears
+   * `_settingsInitialPage` back to `null` right after it's passed down once, so a later plain
+   * nav-rail click into Settings (which doesn't call this) gets `settings-mode`'s own default
+   * page instead of re-forcing whatever page was last requested here.
+   *
+   * @param {string} [page]
+   */
+  openSettings(page) {
+    this._mode = 'settings';
+    this._settingsInitialPage = page ?? null;
+  }
+
+  updated(changed) {
+    if (changed.has('_settingsInitialPage') && this._settingsInitialPage) {
+      this._settingsInitialPage = null;
+    }
   }
 
   #onModeChange(e) {
@@ -93,6 +117,9 @@ class AppShell extends LitElement {
   _renderMode(active) {
     if (this._mode === 'materials') return html`<materials-mode></materials-mode>`;
     if (this._mode === 'library') return html`<model-library-mode></model-library-mode>`;
+    if (this._mode === 'settings') {
+      return html`<settings-mode .initialPage=${this._settingsInitialPage}></settings-mode>`;
+    }
     return html`
       <empty-mode
         icon=${active.icon}

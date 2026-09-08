@@ -84,6 +84,24 @@ public final class ModelLibrary
 			new BundledSpec("/models/money-box.rbxmlib", MONEY_BOX_BUNDLED_ID, "Money Box"),
 			new BundledSpec("/models/cookie-cutter.rbxmlib", COOKIE_CUTTER_BUNDLED_ID, "Cookie Cutter"));
 
+	/** One always-present bundled library's id and display name, independent of whether it's
+	 *  currently enabled/open — see {@link #bundledLibraryInfo()}. */
+	public record BundledLibraryInfo(String id, String displayName) { }
+
+	/**
+	 * Every bundled library's id and display name, main library first (same order as
+	 * {@link #openAllBundled}), regardless of the caller's enabled/ejected preference for any of
+	 * them. Lets a caller (e.g. a settings screen) list a currently-ejected bundled library so the
+	 * user can turn it back on, which {@link #openAllBundled(Predicate)} alone can't offer since it
+	 * only opens the ones a given predicate currently accepts.
+	 */
+	public static List<BundledLibraryInfo> bundledLibraryInfo()
+	{
+		return BUNDLED_SPECS.stream()
+				.map(spec -> new BundledLibraryInfo(spec.id(), spec.displayName()))
+				.toList();
+	}
+
 	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
 	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
 
