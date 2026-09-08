@@ -23,6 +23,9 @@ import {
   CMD_GET_MATERIAL_TYPES,
   CMD_ADD_MATERIAL,
   CMD_SET_FAVOURITE,
+  CMD_GET_MODEL_LIBRARIES,
+  CMD_SET_MODEL_FAVOURITE,
+  CMD_SAVE_MODEL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -150,4 +153,35 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>} the refreshed library
    */
   setFavourite: (id, favourite) => call(CMD_SET_FAVOURITE, { id, favourite }),
+
+  /**
+   * Requests every open model library plus every model across all of them, flattened into one
+   * state. One call; search/faceting happens in the UI.
+   *
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>}
+   */
+  getModelLibraries: () => call(CMD_GET_MODEL_LIBRARIES),
+
+  /**
+   * Favourites or unfavourites one model. A favourite is a per-user preference, not archive
+   * content.
+   *
+   * @param {string} libraryId
+   * @param {string} modelId
+   * @param {boolean} favourite
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  setModelFavourite: (libraryId, modelId, favourite) =>
+    call(CMD_SET_MODEL_FAVOURITE, { libraryId, modelId, favourite }),
+
+  /**
+   * Persists an edit to one model's catalog metadata (name/description only — categories are
+   * preserved by Java). Fails with a conflict if the owning library is read-only.
+   *
+   * @param {string} libraryId
+   * @param {string} modelId
+   * @param {import('./bridge-contract.js').ModelPatch} patch
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  saveModel: (libraryId, modelId, patch) => call(CMD_SAVE_MODEL, { libraryId, modelId, patch }),
 };

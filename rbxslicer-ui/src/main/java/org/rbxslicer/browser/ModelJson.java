@@ -1,0 +1,151 @@
+package org.rbxslicer.browser;
+
+import java.util.regex.Pattern;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.rbxslicer.model.ModelEntry;
+import org.rbxslicer.model.ModelLibrary;
+import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.RbxModel;
+
+/**
+ * The outbound JSON shape for the model library (the whole {@code ModelLibraryState} — every
+ * open library plus every model across all of them, flattened), and the guards a metadata save
+ * must pass before it reaches {@link ModelLibrary#updateMetadata}.
+ *
+ * <p>Unlike {@code rbxslicer-material}, this module has no standalone codec class of its own —
+ * models are never serialized as JSON outside a {@code .rbxmlib} archive (see
+ * {@code rbxslicer-model}'s {@code RbxModel} class Javadoc) — so this marshalling is written from
+ * scratch here rather than delegated.
+ *
+ * <p>Model identity is a {@code (libraryId, modelId)} pair, not a single id — a model id is only
+ * unique within its own library ({@code ModelLibraryManager#findById(String, String)}). Every
+ * outbound row is stamped with both, plus a denormalised {@code libraryName} so the UI's card
+ * chip needs no separate lookup.
+ */
+final class ModelJson
+{
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	/** `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` — same shape as {@link MaterialJson}'s id guard. Applied
+	 *  only to {@code modelId}, which is used to build a ZIP entry path
+	 *  ({@code models/<id>/...}) inside the archive — see {@link #requireSafeModelId}. */
+	private static final Pattern SAFE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
+
+	private ModelJson() {}
+
+	/**
+	 * The full state a Library-mode screen needs in one call: every open library's summary, the
+	 * active library id (or {@code null}), and every model across all of them (Rule B-5 — Java
+	 * marshals the raw set, the UI does its own search/facet/sort over it).
+	 */
+	static ObjectNode modelLibraryStateJson(ModelLibraryManager manager)
+	{
+		ArrayNode libraries = MAPPER.createArrayNode();
+		ArrayNode models = MAPPER.createArrayNode();
+
+		for (ModelLibrary library : manager.getLibraries())
+		{
+			libraries.add(librarySummaryJson(library));
+			for (ModelEntry entry : library.getEntries())
+			{
+				boolean favourite = manager.isFavourite(library.getId(), entry.getModel().getId());
+				models.add(modelSummaryJson(library, entry, favourite));
+			}
+		}
+
+		String activeLibraryId = manager.getActiveLibrary().map(ModelLibrary::getId).orElse(null);
+
+		ObjectNode state = MAPPER.createObjectNode();
+		state.set("libraries", libraries);
+		state.put("activeLibraryId", activeLibraryId);
+		state.set("models", models);
+		return state;
+	}
+
+	/** One {@link ModelLibrary} flattened to the shape the sidebar's "By library" facet consumes. */
+	static ObjectNode librarySummaryJson(ModelLibrary library)
+	{
+		return MAPPER.createObjectNode()
+			.put("id", library.getId())
+			.put("name", library.getDisplayName())
+			.put("description", library.getDescription())
+			.put("origin", library.getOrigin().name())
+			.put("writable", library.isWritable())
+			.put("modelCount", library.getModels().size());
+	}
+
+	/**
+	 * One {@link ModelEntry} flattened to the JSON shape the UI's model grid/list/detail dialog
+	 * consumes, qualified with the owning {@code library}'s id/name (Rule B-5 — a model id alone
+	 * is not enough to look it back up).
+	 */
+	static ObjectNode modelSummaryJson(ModelLibrary library, ModelEntry entry, boolean favourite)
+	{
+		RbxModel model = entry.getModel();
+		ObjectNode json = MAPPER.createObjectNode()
+			.put("libraryId", library.getId())
+			.put("libraryName", library.getDisplayName())
+			.put("id", model.getId())
+			.put("displayName", model.getDisplayName())
+			.put("originalFileName", model.getOriginalFileName())
+			.put("description", model.getDescription())
+			.put("format", model.getFormat())
+			.put("fileSizeBytes", model.getFileSizeBytes())
+			.put("dateAdded", model.getDateAdded())
+			.put("origin", entry.getOrigin().name())
+			.put("mutable", entry.isMutable())
+			.put("favourite", favourite);
+		json.set("categories", MAPPER.valueToTree(model.getCategories()));
+		return json;
+	}
+
+	/**
+	 * Merges {@code patch}'s editable fields ({@code displayName}/{@code description}) onto
+	 * {@code base}, preserving id, file name, format, size, date, categories, thumbnail and
+	 * companion file verbatim — none of those ever cross the wire inbound. A key absent from
+	 * {@code patch} keeps {@code base}'s current value.
+	 */
+	static RbxModel applyPatch(RbxModel base, JsonNode patch)
+	{
+		return base.copy(
+			patch.path("displayName").asText(base.getDisplayName()),
+			patch.path("description").asText(base.getDescription()),
+			base.getCategories());
+	}
+
+	/**
+	 * Validates a merged model's catalog metadata before it is written to disk. Every message
+	 * here is shown to the user verbatim (the bridge discards failure codes).
+	 *
+	 * @throws IllegalArgumentException with a user-presentable message if a value is invalid
+	 */
+	static void validate(RbxModel model)
+	{
+		if (model.getDisplayName() == null || model.getDisplayName().isBlank())
+			throw new IllegalArgumentException("Name must not be empty");
+	}
+
+	/**
+	 * Rejects a model id that isn't a plausible shape, before it is ever used to build a ZIP
+	 * entry path inside the archive ({@code models/<id>/...}). Defence in depth — the load-bearing
+	 * guard is that a save/favourite only ever acts on an id already present in the resolved
+	 * library's own {@code findById}, which a traversal string can never be.
+	 *
+	 * <p>Deliberately not applied to {@code libraryId}: a read-only v1 archive's library id can
+	 * fall back to its absolute, normalized <em>path</em> string (see {@code ModelLibrary}'s class
+	 * Javadoc), which this shape would reject. {@code libraryId} is instead validated by exact
+	 * match against {@link ModelLibraryManager#findLibrary}, from which no path is ever built.
+	 *
+	 * @throws IllegalArgumentException if {@code modelId} doesn't match the expected shape
+	 */
+	static void requireSafeModelId(String modelId)
+	{
+		if (modelId == null || !SAFE_ID.matcher(modelId).matches())
+			throw new IllegalArgumentException("Invalid model id");
+	}
+}

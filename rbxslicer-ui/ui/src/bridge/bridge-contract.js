@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 5;
+export const BRIDGE_VERSION = 6;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -87,6 +87,37 @@ export const CMD_ADD_MATERIAL = 'addMaterial';
  * @type {string}
  */
 export const CMD_SET_FAVOURITE = 'setFavourite';
+
+/**
+ * Returns every open model library plus every model across all of them, flattened into one
+ * {@link ModelLibraryState}. Java marshals the full set in one call; search and faceting over it
+ * are the UI's responsibility (Rule B-5), same convention as {@link CMD_GET_MATERIALS}. Model
+ * identity is a `(libraryId, modelId)` pair, not a single id — a model id is only unique within
+ * its own library.
+ *
+ * @type {string}
+ */
+export const CMD_GET_MODEL_LIBRARIES = 'getModelLibraries';
+
+/**
+ * Favourites or unfavourites one model. Payload: { libraryId, modelId, favourite }. A favourite
+ * is a per-user preference persisted outside any `.rbxmlib` archive. Responds with the full
+ * refreshed {@link ModelLibraryState}, same convention as {@link CMD_SET_FAVOURITE}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_MODEL_FAVOURITE = 'setModelFavourite';
+
+/**
+ * Persists an edit to one model's catalog metadata. Payload: { libraryId, modelId, patch } where
+ * patch carries only {@link ModelPatch}'s two fields — categories are preserved by Java, matching
+ * the design's detail modal, which renders them read-only even in edit mode. Fails with a
+ * conflict if the owning library is read-only (including the always-read-only bundled library).
+ * Responds with the full refreshed {@link ModelLibraryState}.
+ *
+ * @type {string}
+ */
+export const CMD_SAVE_MODEL = 'saveModel';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -224,4 +255,59 @@ export const CMD_SET_FAVOURITE = 'setFavourite';
  * @typedef {Object} AddMaterialResponse
  * @property {string} id — the newly created material's id
  * @property {MaterialSummary[]} materials — the full refreshed effective library
+ */
+
+/**
+ * Response to {@link CMD_GET_MODEL_LIBRARIES}, and every model-library write below.
+ *
+ * @typedef {Object} ModelLibraryState
+ * @property {ModelLibrarySummary[]} libraries
+ * @property {?string} activeLibraryId — the library {@link CMD_SAVE_MODEL}'s implicit "add"
+ *   analogue would target; `null` if none is active
+ * @property {ModelSummary[]} models — flattened across every open library
+ */
+
+/**
+ * One open `.rbxmlib` library, as flattened by AppBridge#librarySummaryJson.
+ *
+ * @typedef {Object} ModelLibrarySummary
+ * @property {string}  id
+ * @property {string}  name — ModelLibrary#getDisplayName(): the manifest's name, or the archive
+ *   file's base name if unset
+ * @property {?string} description
+ * @property {'BUNDLED'|'USER'} origin
+ * @property {boolean} writable
+ * @property {number}  modelCount
+ */
+
+/**
+ * One model in one library, as flattened by AppBridge#modelSummaryJson. `libraryId`/`libraryName`
+ * are denormalised onto every row so a card can chip its owning library with no separate lookup.
+ *
+ * @typedef {Object} ModelSummary
+ * @property {string}   libraryId
+ * @property {string}   libraryName
+ * @property {string}   id — unique within `libraryId` only, NOT globally — two different
+ *   libraries may legitimately use the same id for unrelated models
+ * @property {string}   displayName
+ * @property {string}   originalFileName — the file name as originally imported, with extension
+ * @property {?string}  description
+ * @property {string[]} categories
+ * @property {string}   format — lower-case file extension, no dot, e.g. "stl"
+ * @property {number}   fileSizeBytes
+ * @property {string}   dateAdded — ISO-8601 instant string, passed through verbatim
+ * @property {'BUNDLED'|'USER'} origin
+ * @property {boolean}  mutable — whether this entry's catalog metadata can be edited (USER origin
+ *   in a writable library); the always-read-only bundled library is never mutable
+ * @property {boolean}  favourite — per-user preference, persisted outside any `.rbxmlib` archive
+ */
+
+/**
+ * The two fields a user can edit in the model detail dialog. Categories are deliberately absent —
+ * they're read-only even in edit mode, matching the design source — so Java always preserves the
+ * existing entry's categories on a {@link CMD_SAVE_MODEL} write.
+ *
+ * @typedef {Object} ModelPatch
+ * @property {string} [displayName]
+ * @property {string} [description]
  */

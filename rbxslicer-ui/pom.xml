@@ -58,6 +58,19 @@
 			<artifactId>rbxslicer-material</artifactId>
 		</dependency>
 
+		<!-- Model (3D model) library — CMD_GET_MODEL_LIBRARIES marshals ModelLibraryManager's open
+		     libraries to the UI (see AppBridge). -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-model</artifactId>
+		</dependency>
+
+		<!-- Mesh readers — app://model-mesh/ serves parsed geometry for the library preview. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-mesh</artifactId>
+		</dependency>
+
 		<!--
 		  JBR API — thin interface jar, compiles against any JDK. JBR.is*Supported()
 		  returns false off JBR, so this degrades safely rather than requiring JBR to

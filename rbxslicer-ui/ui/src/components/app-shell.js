@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import './nav-rail.js';
 import './empty-mode.js';
 import './materials-mode.js';
+import './model-library-mode.js';
 import './status-bar.js';
 
 /** @type {Record<string, {icon: string, heading: string, description: string}>} */
@@ -14,7 +15,7 @@ const MODES = {
   library: {
     icon: 'grid',
     heading: 'Library',
-    description: 'Browse and manage your models. Not built yet.',
+    description: 'Browse and manage your models. Not built yet.', // unused — model-library-mode has its own screen
   },
   materials: {
     icon: 'reelSpokes',
@@ -38,9 +39,9 @@ const MODES = {
  * app-shell needs to know which nav-rail item is active yet, so a shared
  * reactive controller (Rule L-6) would be premature.
  *
- * Every mode renders `empty-mode` for now (increment 1 scope), except
- * `materials`, which has its own real screen (`materials-mode`); the rest
- * get theirs in a later increment.
+ * Every mode renders `empty-mode` for now, except `materials` and `library` — each has its own
+ * real screen (`materials-mode`/`model-library-mode`, see {@link #_renderMode}); the rest get
+ * theirs in a later increment.
  */
 class AppShell extends LitElement {
   static properties = {
@@ -78,15 +79,7 @@ class AppShell extends LitElement {
     return html`
       <div class="body">
         <nav-rail .value=${this._mode} @mode-change=${this.#onModeChange}></nav-rail>
-        ${this._mode === 'materials'
-          ? html`<materials-mode></materials-mode>`
-          : html`
-            <empty-mode
-              icon=${active.icon}
-              heading=${active.heading}
-              description=${active.description}
-            ></empty-mode>
-          `}
+        ${this._renderMode(active)}
       </div>
       <status-bar
         status="idle"
@@ -94,6 +87,18 @@ class AppShell extends LitElement {
         state="Not connected"
         .items=${[]}
       ></status-bar>
+    `;
+  }
+
+  _renderMode(active) {
+    if (this._mode === 'materials') return html`<materials-mode></materials-mode>`;
+    if (this._mode === 'library') return html`<model-library-mode></model-library-mode>`;
+    return html`
+      <empty-mode
+        icon=${active.icon}
+        heading=${active.heading}
+        description=${active.description}
+      ></empty-mode>
     `;
   }
 }

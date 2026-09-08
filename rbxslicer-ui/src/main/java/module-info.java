@@ -22,6 +22,8 @@ module org.rbxslicer.ui
 	requires jcef;
 	requires jetbrains.runtime.api;
 	requires org.rbxslicer.material;
+	requires org.rbxslicer.model;
+	requires org.rbxslicer.mesh;
 
 	// DI — WindowStateStore/SettingsStore are provided as container-managed singletons,
 	// discovered through the standard InjectExtension ServiceLoader hook. Still launched on

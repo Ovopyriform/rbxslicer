@@ -4,8 +4,10 @@ import java.awt.FileDialog;
 import java.awt.Frame;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
@@ -27,6 +29,9 @@ import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
+import org.rbxslicer.model.ModelLibrary;
+import org.rbxslicer.model.ModelLibraryManager;
+import org.rbxslicer.model.RbxModel;
 
 /**
  * Handles all JavaScript-to-Java bridge calls dispatched by the
@@ -46,7 +51,10 @@ import org.rbxslicer.material.RbxMaterial;
  * than the JCEF callback thread or the EDT: {@link MaterialLibraryManager}'s own contract calls
  * for a single writer, and routing {@code getMaterials} through the same thread as the writes
  * gives total ordering — a read issued after a write is guaranteed to observe it, which is what
- * makes a write's own refreshed-array response trustworthy (Rule T-2 / T-3).
+ * makes a write's own refreshed-array response trustworthy (Rule T-2 / T-3). Model reads and
+ * writes get their own {@code model-io} thread on the same principle — {@link ModelLibraryManager}
+ * is documented not thread-safe at all (not just "not safe for concurrent writers"), so even its
+ * reads must be serialised alongside its writes.
  */
 public class AppBridge extends CefMessageRouterHandlerAdapter
 {
@@ -61,6 +69,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final CustomTitleBar titleBar;
 
 	private final MaterialLibraryManager materialLibraryManager;
+	private final ModelLibraryManager modelLibraryManager;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -71,29 +80,50 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			return t;
 		});
 
+	/** Serialises all model library reads and writes onto one thread (see class Javadoc). */
+	private final ExecutorService modelIo =
+		Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "model-io");
+			t.setDaemon(true);
+			return t;
+		});
+
 	/** Set once {@link org.rbxslicer.shell.MainWindow} builds the menu bar (Rule M-3). */
 	private volatile Map<String, JMenuItem> menuItems = Map.of();
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
-		MaterialLibraryManager materialLibraryManager)
+		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
 		this.titleBar = titleBar;
 		this.materialLibraryManager = materialLibraryManager;
+		this.modelLibraryManager = modelLibraryManager;
 	}
 
-	/** Shuts down the material-io thread. Call on shell close (Rule J-5), alongside the browser
-	 *  panel and CEF app disposal in {@code MainWindow.onClose()}. */
+	/** Shuts down the material-io and model-io threads. Call on shell close (Rule J-5), alongside
+	 *  the browser panel and CEF app disposal in {@code MainWindow.onClose()}. */
 	public void dispose()
 	{
 		materialIo.shutdown();
+		modelIo.shutdown();
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
 	public void setMenuItems(Map<String, JMenuItem> menuItems)
 	{
 		this.menuItems = menuItems;
+	}
+
+	/**
+	 * Runs {@code task} on the same {@code model-io} thread every model-library read and write
+	 * above already serialises through (see class Javadoc). {@link ModelMeshResourceHandler} uses
+	 * this rather than owning a second executor — a second executor would defeat the serialisation
+	 * {@link ModelLibraryManager}'s not-thread-safe-at-all contract requires.
+	 */
+	<T> Future<T> submitModelRead(Callable<T> task)
+	{
+		return modelIo.submit(task);
 	}
 
 	// -------------------------------------------------------------------------
@@ -123,6 +153,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_MATERIAL_TYPES -> handleGetMaterialTypes(msg, callback);
 				case BridgeContract.CMD_ADD_MATERIAL -> handleAddMaterial(msg, callback);
 				case BridgeContract.CMD_SET_FAVOURITE -> handleSetFavourite(msg, callback);
+				case BridgeContract.CMD_GET_MODEL_LIBRARIES -> handleGetModelLibraries(msg, callback);
+				case BridgeContract.CMD_SET_MODEL_FAVOURITE -> handleSetModelFavourite(msg, callback);
+				case BridgeContract.CMD_SAVE_MODEL -> handleSaveModel(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -448,5 +481,115 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			materials.add(MaterialJson.materialSummaryJson(entry,
 				materialLibraryManager.isFavourite(entry.getMaterial().getId())));
 		return materials;
+	}
+
+	// -------------------------------------------------------------------------
+	// Model library
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Returns every open model library plus every model across all of them, flattened into one
+	 * {@code ModelLibraryState} (Rule B-5). Runs on the model-io thread, same as the writes below
+	 * (see class Javadoc).
+	 */
+	public void handleGetModelLibraries(JsonNode msg, CefQueryCallback callback)
+	{
+		modelIo.submit(() -> {
+			try
+			{
+				callback.success(modelLibraryStateJson());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("getModelLibraries failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Favourites or unfavourites one model. See {@link BridgeContract#CMD_SET_MODEL_FAVOURITE}.
+	 * {@link ModelLibraryManager#setFavourite}'s {@code boolean} result (whether the state
+	 * actually changed) is deliberately ignored, matching {@link #handleSetFavourite} — a
+	 * re-favourite is a successful no-op, not a conflict.
+	 */
+	public void handleSetModelFavourite(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		String modelId = msg.path("modelId").asText(null);
+		boolean favourite = msg.path("favourite").asBoolean(false);
+		modelIo.submit(() -> {
+			try
+			{
+				ModelJson.requireSafeModelId(modelId);
+				if (modelLibraryManager.findById(libraryId, modelId).isEmpty())
+					throw new NoSuchElementException("Unknown model: " + libraryId + "/" + modelId);
+				modelLibraryManager.setFavourite(libraryId, modelId, favourite);
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("setModelFavourite failed for '{}/{}'", libraryId, modelId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Persists an edit to one model's catalog metadata. See {@link BridgeContract#CMD_SAVE_MODEL}.
+	 * The owning library must be resolved first — unlike material, this mutator lives on
+	 * {@link ModelLibrary}, not the manager.
+	 */
+	public void handleSaveModel(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		String modelId = msg.path("modelId").asText(null);
+		JsonNode patch = msg.path("patch");
+		modelIo.submit(() -> {
+			try
+			{
+				ModelJson.requireSafeModelId(modelId);
+				ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+				RbxModel existing = library.findById(modelId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model: " + libraryId + "/" + modelId));
+				RbxModel merged = ModelJson.applyPatch(existing, patch);
+				ModelJson.validate(merged);
+				library.updateMetadata(merged.getId(), merged.getDisplayName(), merged.getDescription(),
+					merged.getCategories());
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("saveModel failed for '{}/{}'", libraryId, modelId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/** The full model library state, marshalled the same way for a plain read and after a write. */
+	private String modelLibraryStateJson()
+	{
+		return ModelJson.modelLibraryStateJson(modelLibraryManager).toString();
 	}
 }

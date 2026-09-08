@@ -2,6 +2,7 @@ package org.rbxslicer.browser;
 
 import java.awt.BorderLayout;
 import java.awt.Frame;
+import java.net.URI;
 import java.util.Map;
 
 import javax.swing.JMenuItem;
@@ -35,6 +36,7 @@ import org.cef.network.CefRequest;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.model.ModelLibraryManager;
 
 /**
  * Swing panel hosting the JCEF browser (windowed / heavyweight rendering).
@@ -75,6 +77,7 @@ public class BrowserPanel extends JPanel
 	private final AppBridge appBridge;
 	private final boolean isDev;
 	private final MaterialLibraryManager materialLibraryManager;
+	private final ModelLibraryManager modelLibraryManager;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -90,22 +93,25 @@ public class BrowserPanel extends JPanel
 	 *                       {@link org.rbxslicer.shell.MainWindow})
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
+	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
-		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager)
+		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager,
+		ModelLibraryManager modelLibraryManager)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
 		this.materialLibraryManager = materialLibraryManager;
+		this.modelLibraryManager = modelLibraryManager;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
 
 		wireDisplayHandler();
 		wireLoadHandler(loadingOverlay);
+		appBridge = wireMessageRouter(ownerFrame, titleBar);
 		wireRequestHandler();
 		wireContextMenuHandler();
-		appBridge = wireMessageRouter(ownerFrame, titleBar);
 
 		// windowed browser — false = not OSR (Rule J-1)
 		browser = client.createBrowser(loadUrl, false, false);
@@ -271,7 +277,12 @@ public class BrowserPanel extends JPanel
 					public CefResourceHandler getResourceHandler(CefBrowser browser,
 						CefFrame frame, CefRequest request)
 					{
-						return new ClasspathResourceHandler("/ui", request.getURL());
+						String url = request.getURL();
+						// A second app:// host (Rule J-4) — model-mesh serves parsed geometry for
+						// the library preview; everything else is a classpath UI asset as before.
+						if ("model-mesh".equals(URI.create(url).getHost()))
+							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url);
+						return new ClasspathResourceHandler("/ui", url);
 					}
 				};
 			}
@@ -324,7 +335,7 @@ public class BrowserPanel extends JPanel
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager);
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager, modelLibraryManager);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

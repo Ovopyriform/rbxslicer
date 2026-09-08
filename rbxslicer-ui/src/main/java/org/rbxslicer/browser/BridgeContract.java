@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 5;
+	public static final int VERSION = 6;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -97,6 +97,33 @@ public final class BridgeContract
 	 * {@code MaterialSummary[]}, same convention as the other material writes.
 	 */
 	public static final String CMD_SET_FAVOURITE = "setFavourite";
+
+	/**
+	 * Returns every open model library plus every model across all of them, flattened into one
+	 * response — {@code { libraries, activeLibraryId, models } }. Java marshals the full set in
+	 * one call; search and faceting over it are the UI's responsibility (Rule B-5), same
+	 * convention as {@link #CMD_GET_MATERIALS}. Model identity is a {@code (libraryId, modelId)}
+	 * pair, not a single id — a model id is only unique within its own library.
+	 */
+	public static final String CMD_GET_MODEL_LIBRARIES = "getModelLibraries";
+
+	/**
+	 * Favourites or unfavourites one model. Payload: {@code { libraryId, modelId, favourite } }.
+	 * A favourite is a per-user preference persisted outside any {@code .rbxmlib} archive (Rule
+	 * P-2). Responds with the full refreshed {@code ModelLibraryState}, same convention as
+	 * {@link #CMD_SET_FAVOURITE}.
+	 */
+	public static final String CMD_SET_MODEL_FAVOURITE = "setModelFavourite";
+
+	/**
+	 * Persists an edit to one model's catalog metadata. Payload:
+	 * {@code { libraryId, modelId, patch } } where {@code patch} carries only {@code displayName}/
+	 * {@code description} — categories are preserved from the existing entry, matching the design
+	 * dialog, which renders them read-only even in edit mode. Fails with a conflict if the owning
+	 * library is read-only (including the always-read-only bundled library). Responds with the
+	 * full refreshed {@code ModelLibraryState}.
+	 */
+	public static final String CMD_SAVE_MODEL = "saveModel";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

@@ -28,6 +28,9 @@ const PATHS = {
   // that sets its own fill, so it renders correctly as-is. Not a bug to "fix" into a stroke glyph.
   star: '<path d="M8 1.5l1.8 4.2 4.5.4-3.4 3 1 4.4L8 11.3l-3.9 2.2 1-4.4L1.7 6.1l4.5-.4L8 1.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   starFilled: '<path d="M8 1.5l1.8 4.2 4.5.4-3.4 3 1 4.4L8 11.3l-3.9 2.2 1-4.4L1.7 6.1l4.5-.4L8 1.5z" fill="currentColor"/>',
+  modelCube: '<path d="M8 2l5.3 2.7v6.6L8 14l-5.3-2.7V4.7L8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2.7 4.7L8 7.3l5.3-2.6M8 7.3V14" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  list: '<path d="M3 4h10M3 8h10M3 12h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  folder: '<path d="M2 6c0-1 .9-2 2-2h2.5l1.5 2H12c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
 };
 
 /**
