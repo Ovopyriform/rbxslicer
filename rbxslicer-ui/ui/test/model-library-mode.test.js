@@ -36,11 +36,29 @@ const MODELS = [
 let models = MODELS.map((m) => ({ ...m }));
 let libraries = LIBRARIES.map((l) => ({ ...l }));
 
+/** Set by a test to force the next `addModel` call to fail (or, with `message: 'cancelled'`, to
+ *  simulate a dismissed file dialog) — reset alongside `models`/`libraries` on every fresh load. */
+let addModelFailure = null;
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command, libraryId, modelId, favourite, patch } = JSON.parse(request);
   if (command === 'getModelLibraries') {
     models = MODELS.map((m) => ({ ...m }));
     libraries = LIBRARIES.map((l) => ({ ...l }));
+    addModelFailure = null;
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'addModel') {
+    if (addModelFailure) { onFailure(addModelFailure.code, addModelFailure.message); return; }
+    const library = libraries.find((l) => l.id === libraryId);
+    if (!library) { onFailure(404, `Unknown model library: ${libraryId}`); return; }
+    models = [...models, {
+      libraryId, libraryName: library.name, id: 'NEW-MODEL', displayName: 'new_part',
+      originalFileName: 'new_part.stl', description: '', categories: [],
+      format: 'stl', fileSizeBytes: 4096, dateAdded: '2024-06-01T00:00:00Z',
+      origin: 'USER', mutable: true, favourite: false,
+    }];
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
@@ -116,6 +134,12 @@ function rowNames(el) {
 function sidebarItem(el, label) {
   return [...el.shadowRoot.querySelectorAll('.item')]
     .find((i) => i.querySelector('.label')?.textContent === label);
+}
+
+/** Finds an `<rbx-button>` in the sidebar footer by its exact (trimmed) label text. */
+function footerButton(el, text) {
+  return [...el.shadowRoot.querySelectorAll('.sidebar-footer rbx-button')]
+    .find((b) => b.textContent.trim() === text);
 }
 
 describe('model-library-mode', () => {
@@ -393,5 +417,76 @@ describe('model-library-mode', () => {
     await settle(el);
 
     expect(sidebarItem(el, 'My models').querySelector('.dot').style.background).to.equal('rgb(24, 95, 165)'); // #185FA5
+  });
+
+  // ── Add model ─────────────────────────────────────────────────────────────
+
+  it('Add model is disabled when no open library is writable', async () => {
+    const el = await loadedFixture();
+    el._libraries = el._libraries.map((l) => ({ ...l, writable: false }));
+    await el.updateComplete;
+
+    expect(footerButton(el, 'Add model').hasAttribute('disabled')).to.be.true;
+  });
+
+  it('with exactly one writable library, clicking Add model targets it directly with no picker', async () => {
+    const el = await loadedFixture();
+
+    footerButton(el, 'Add model').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('add-model-library-modal').open).to.be.false;
+    expect(cardNames(el)).to.include('new_part');
+    expect(el._models.find((m) => m.id === 'NEW-MODEL').libraryId).to.equal('lib-user-1');
+  });
+
+  it('with more than one writable library, clicking Add model opens a picker; choosing one adds to it', async () => {
+    const el = await loadedFixture();
+    // Add the second library to the mock's own backing store too, not just the component's
+    // state — the subsequent addModel call resolves libraryId against `libraries`, not `el._libraries`.
+    libraries = [...libraries, {
+      id: 'lib-user-2', name: 'Second models', description: null, colour: null,
+      path: '/home/user/Second.rbxmlib', origin: 'USER', writable: true, modelCount: 0,
+    }];
+    el._libraries = libraries;
+    await el.updateComplete;
+
+    footerButton(el, 'Add model').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+
+    const picker = el.shadowRoot.querySelector('add-model-library-modal');
+    expect(picker.open).to.be.true;
+    expect(picker.libraries.map((l) => l.id)).to.have.members(['lib-user-1', 'lib-user-2']);
+
+    const select = picker.shadowRoot.querySelector('select');
+    select.value = 'lib-user-2';
+    select.dispatchEvent(new Event('change'));
+    await picker.updateComplete;
+    [...picker.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Add').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(picker.open).to.be.false;
+    expect(el._models.find((m) => m.id === 'NEW-MODEL').libraryId).to.equal('lib-user-2');
+  });
+
+  it('a rejected add surfaces its message next to the button', async () => {
+    const el = await loadedFixture();
+    addModelFailure = { code: 409, message: 'Library is read-only: My models' };
+
+    footerButton(el, 'Add model').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('.footer-error')?.textContent).to.include('read-only');
+  });
+
+  it('a cancelled file dialog is a silent no-op', async () => {
+    const el = await loadedFixture();
+    addModelFailure = { code: 0, message: 'cancelled' };
+
+    footerButton(el, 'Add model').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('.footer-error')).to.not.exist;
   });
 });

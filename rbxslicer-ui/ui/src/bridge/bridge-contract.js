@@ -152,6 +152,28 @@ export const CMD_CLOSE_LIBRARY = 'closeLibrary';
  */
 export const CMD_REVEAL_LIBRARY = 'revealLibrary';
 
+/**
+ * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
+ * user model library. Rejects with message 'cancelled' when the dialog is dismissed, matching
+ * {@link CMD_OPEN_FILE}. Responds with the full refreshed {@link ModelLibraryState}, same
+ * convention as the other model-library commands.
+ *
+ * @type {string}
+ */
+export const CMD_OPEN_LIBRARY = 'openLibrary';
+
+/**
+ * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it
+ * into the library named by the required `libraryId` payload field. The caller resolves which
+ * library to target before sending this: directly if exactly one writable library is open, or via
+ * a picker otherwise. Rejects with message 'cancelled' when the dialog is dismissed, matching
+ * {@link CMD_OPEN_LIBRARY}. Responds with the full refreshed {@link ModelLibraryState}, same
+ * convention as the other model-library writes.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_MODEL = 'addModel';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**

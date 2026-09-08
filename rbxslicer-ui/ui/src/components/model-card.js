@@ -15,6 +15,8 @@ import '../design-system/tag-pill.js';
  * `lastPrinted` is dropped (the design's bottom-left "Printed 18m ago" chip) — there is no print
  * history anywhere in this product yet; see `rbxslicer-ui/CLAUDE.md`'s component map.
  *
+ * Thumb is 1:1, not the design source's 1.4:1 — model previews render square here.
+ *
  * The favourite star is interactive here, unlike the design source's static indicator — following
  * the local precedent already established for `materials-mode.js`'s row star cell (Rule A-4):
  * `role="button" tabindex="0"` plus Enter/Space, and `e.stopPropagation()` so it never also opens
@@ -47,7 +49,7 @@ class ModelCard extends LitElement {
 
     .thumb {
       position: relative;
-      aspect-ratio: 1.4 / 1;
+      aspect-ratio: 1 / 1;
       overflow: hidden;
       background: linear-gradient(180deg, var(--thumb-from) 0%, var(--thumb-to) 100%);
     }

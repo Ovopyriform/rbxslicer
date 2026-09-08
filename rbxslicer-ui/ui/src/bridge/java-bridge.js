@@ -29,6 +29,8 @@ import {
   CMD_SAVE_LIBRARY,
   CMD_CLOSE_LIBRARY,
   CMD_REVEAL_LIBRARY,
+  CMD_OPEN_LIBRARY,
+  CMD_ADD_MODEL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -215,4 +217,22 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>}
    */
   revealLibrary: (libraryId) => call(CMD_REVEAL_LIBRARY, { libraryId }),
+
+  /**
+   * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
+   * user model library. Rejects with message 'cancelled' when the user dismisses the dialog.
+   *
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  openLibrary: () => call(CMD_OPEN_LIBRARY),
+
+  /**
+   * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it
+   * into the library named by `libraryId`. Rejects with message 'cancelled' when the user
+   * dismisses the dialog.
+   *
+   * @param {string} libraryId
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  addModel: (libraryId) => call(CMD_ADD_MODEL, { libraryId }),
 };

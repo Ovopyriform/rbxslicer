@@ -5,6 +5,7 @@ import java.awt.FileDialog;
 import java.awt.Frame;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Callable;
@@ -163,6 +164,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SAVE_LIBRARY -> handleSaveLibrary(msg, callback);
 				case BridgeContract.CMD_CLOSE_LIBRARY -> handleCloseLibrary(msg, callback);
 				case BridgeContract.CMD_REVEAL_LIBRARY -> handleRevealLibrary(msg, callback);
+				case BridgeContract.CMD_OPEN_LIBRARY -> handleOpenLibrary(msg, callback);
+				case BridgeContract.CMD_ADD_MODEL -> handleAddModel(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -721,6 +724,102 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		{
 			LOGGER.warn("Failed to reveal '{}' in the file manager", path, e);
 		}
+	}
+
+	/**
+	 * Opens a native file dialog restricted to {@code .rbxmlib} files and, on a selection, opens it
+	 * as a user model library. See {@link BridgeContract#CMD_OPEN_LIBRARY}. The dialog itself must
+	 * run on the EDT (Rule B-4, same as {@link #handleOpenFile}); the actual
+	 * {@link ModelLibraryManager#openLibrary} call is then dispatched onto the model-io thread,
+	 * same as every other model-library mutator (see class Javadoc).
+	 */
+	public void handleOpenLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "Open library", FileDialog.LOAD);
+			dialog.setFilenameFilter((dir, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".rbxmlib"));
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			Path archiveFile = Path.of(dialog.getDirectory(), fileName);
+			modelIo.submit(() -> {
+				try
+				{
+					modelLibraryManager.openLibrary(archiveFile);
+					callback.success(modelLibraryStateJson());
+				}
+				catch (IllegalArgumentException e)
+				{
+					callback.failure(400, e.getMessage());
+				}
+				catch (Exception e)
+				{
+					LOGGER.error("openLibrary failed for '{}'", archiveFile, e);
+					callback.failure(500, String.valueOf(e.getMessage()));
+				}
+			});
+		});
+	}
+
+	/**
+	 * Opens a native file dialog restricted to {@code .stl}/{@code .obj} files and, on a
+	 * selection, imports it into the library named by {@code libraryId}. See
+	 * {@link BridgeContract#CMD_ADD_MODEL}. Same two-phase shape as {@link #handleOpenLibrary}:
+	 * the dialog runs on the EDT (Rule B-4), the actual {@link ModelLibrary#addModel} call is
+	 * dispatched onto the model-io thread (see class Javadoc). The new model's description and
+	 * categories are left blank — editable afterward via {@link #handleSaveModel}, same
+	 * convention as {@code ModelLibraryTestApp}'s own "Add to selected…" debug action.
+	 */
+	public void handleAddModel(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "Add model", FileDialog.LOAD);
+			dialog.setFilenameFilter((dir, name) -> {
+				String lower = name.toLowerCase(java.util.Locale.ROOT);
+				return lower.endsWith(".stl") || lower.endsWith(".obj");
+			});
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			Path sourceFile = Path.of(dialog.getDirectory(), fileName);
+			modelIo.submit(() -> {
+				try
+				{
+					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+					library.addModel(sourceFile, "", List.of());
+					callback.success(modelLibraryStateJson());
+				}
+				catch (NoSuchElementException e)
+				{
+					callback.failure(404, e.getMessage());
+				}
+				catch (IllegalStateException e)
+				{
+					callback.failure(409, e.getMessage());
+				}
+				catch (IllegalArgumentException e)
+				{
+					callback.failure(400, e.getMessage());
+				}
+				catch (Exception e)
+				{
+					LOGGER.error("addModel failed for library '{}'", libraryId, e);
+					callback.failure(500, String.valueOf(e.getMessage()));
+				}
+			});
+		});
 	}
 
 	/** The full model library state, marshalled the same way for a plain read and after a write. */

@@ -8,6 +8,7 @@ import '../design-system/tag-pill.js';
 import './model-card.js';
 import './model-detail-dialog.js';
 import './library-info-dialog.js';
+import './add-model-library-modal.js';
 import { formatFileSize, formatDateAdded } from './model-format.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
@@ -31,12 +32,20 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * its own library. Every lookup, every write, and `_selected`'s re-pointing after a write all
  * carry both.
  *
- * Library management is still mostly out of scope for this increment — the sidebar footer's
- * "Add model"/"Open library…" buttons render disabled (Rule L-9's source guidance: "the app never
- * hides an unavailable action"). Without "Open library…", a fresh install has no writable
- * library, so the detail dialog's Edit affordance stays disabled for every model until a user
- * library is opened via `rbxslicer-model`'s own debug harness. Library **info** and **eject**,
- * however, are ported: each "By library" row exposes hover-revealed `infoCircle`/`eject` actions
+ * "Open library…" and "Add model" are both wired. "Open library…" (`#openLibrary`/
+ * `bridge.openLibrary`) pops a native file chooser restricted to `.rbxmlib` files
+ * (`AppBridge#handleOpenLibrary`) and opens the selection as a user library via
+ * `ModelLibraryManager#openLibrary`. "Add model" (`#onAddModelClick`/`#addModel`/
+ * `bridge.addModel`) is enabled whenever at least one open library is writable: with exactly one,
+ * it's targeted directly; with more than one, `<add-model-library-modal>` asks which one first
+ * (a plain `<select>`, not a ported `Select` component — the same documented value≠label
+ * exception `new-material-modal.js`'s copy-from picker uses). Either way, a native file chooser
+ * restricted to `.stl`/`.obj` (`AppBridge#handleAddModel`, `ModelLibrary#addModel`'s own
+ * supported-format guard as defense in depth) picks the file, imported with a blank description —
+ * editable afterward via the existing detail-dialog save flow, matching
+ * `ModelLibraryTestApp`'s own "Add to selected…" debug action. A cancelled dialog, for either
+ * action, is a silent no-op, matching the design's own dismiss-without-error convention. Library
+ * **info** and **eject** are also ported: each "By library" row exposes hover-revealed `infoCircle`/`eject` actions
  * (`SidebarItem.jsx`'s `actions` prop — see `_renderItem`), and info opens `<library-info-dialog>`
  * (`Library.jsx`'s `LibraryInfoModal`). Eject calls `bridge.closeLibrary` directly, no confirm —
  * non-destructive (the archive file is untouched; for a user library, only the open set and the
@@ -66,8 +75,13 @@ class ModelLibraryMode extends LitElement {
     _favouriteError: { state: true },
     /** Library id whose info dialog is open, or `null`. */
     _libraryInfo: { state: true },
+    _openLibraryError: { state: true },
     _librarySaving: { state: true },
     _libraryWriteError: { state: true },
+    _addModelPickerOpen: { state: true },
+    /** @type {ModelLibrarySummary[]} */
+    _addModelPickerLibraries: { state: true },
+    _addModelError: { state: true },
   };
 
   static styles = css`
@@ -104,6 +118,10 @@ class ModelLibraryMode extends LitElement {
     }
     .sidebar-footer rbx-button {
       width: 100%;
+    }
+    .sidebar-footer .footer-error {
+      font-size: var(--fs-12);
+      color: var(--danger);
     }
 
     .search {
@@ -455,8 +473,12 @@ class ModelLibraryMode extends LitElement {
     this._writeError = '';
     this._favouriteError = '';
     this._libraryInfo = null;
+    this._openLibraryError = '';
     this._librarySaving = false;
     this._libraryWriteError = '';
+    this._addModelPickerOpen = false;
+    this._addModelPickerLibraries = /** @type {ModelLibrarySummary[]} */ ([]);
+    this._addModelError = '';
   }
 
   connectedCallback() {
@@ -667,6 +689,68 @@ class ModelLibraryMode extends LitElement {
     if (wasFilteredOnThisLibrary) this._filter = 'all';
   }
 
+  /**
+   * Pops a native file chooser restricted to `.rbxmlib` files (`AppBridge#handleOpenLibrary`) and,
+   * on a selection, opens it as a user library. A cancelled dialog rejects with message
+   * 'cancelled' — treated as a silent no-op, not an error (Rule matches the design's own
+   * dismiss-without-error convention for other file/folder pickers). Deliberately not
+   * `#writeLibrary()`: that helper's `_libraryWriteError` only renders inside the (not-yet-open)
+   * info dialog, which has nothing to do with this sidebar-footer action.
+   */
+  async #openLibrary() {
+    this._openLibraryError = '';
+    try {
+      const state = await bridge.openLibrary();
+      this._libraries = state.libraries;
+      this._models = state.models;
+      this._activeLibraryId = state.activeLibraryId;
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('openLibrary failed:', err);
+      this._openLibraryError = err.message;
+    }
+  }
+
+  /**
+   * "Add model" click: targets the sole writable library directly, or opens
+   * `<add-model-library-modal>` to ask when there's more than one. The button itself is disabled
+   * when there are none (Rule L-9), so an empty set here shouldn't happen — guarded anyway.
+   */
+  #onAddModelClick() {
+    const writable = this._libraries.filter((l) => l.writable);
+    if (writable.length === 0) return;
+    if (writable.length === 1) {
+      this.#addModel(writable[0].id);
+      return;
+    }
+    this._addModelPickerLibraries = writable;
+    this._addModelPickerOpen = true;
+  }
+
+  /**
+   * Pops a native file chooser restricted to `.stl`/`.obj` files (`AppBridge#handleAddModel`) and,
+   * on a selection, imports it into `libraryId`. A cancelled dialog rejects with message
+   * 'cancelled' — treated as a silent no-op, same as `#openLibrary`.
+   */
+  async #addModel(libraryId) {
+    this._addModelError = '';
+    try {
+      const state = await bridge.addModel(libraryId);
+      this._libraries = state.libraries;
+      this._models = state.models;
+      this._activeLibraryId = state.activeLibraryId;
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('addModel failed:', err);
+      this._addModelError = err.message;
+    }
+  }
+
+  #onAddModelLibraryChosen(e) {
+    this._addModelPickerOpen = false;
+    this.#addModel(e.detail.libraryId);
+  }
+
   // ── Favourite toggle — not a #write() call: unlike a save, it must never open the detail
   // dialog when it's closed, and must never disable an already-open one via `_saving` ──────────
 
@@ -734,14 +818,21 @@ class ModelLibraryMode extends LitElement {
           </div>
         </div>
         <div class="sidebar-footer">
-          <rbx-button variant="outlined" disabled title="Not available yet">
+          <rbx-button
+            variant="outlined"
+            ?disabled=${!this._libraries.some((l) => l.writable)}
+            title=${this._libraries.some((l) => l.writable) ? '' : 'No writable library open'}
+            @click=${this.#onAddModelClick}
+          >
             <rbx-icon name="plus" size="12"></rbx-icon>
             Add model
           </rbx-button>
-          <rbx-button variant="outlined" disabled title="Not available yet">
+          ${this._addModelError ? html`<div class="footer-error">${this._addModelError}</div>` : null}
+          <rbx-button variant="outlined" @click=${this.#openLibrary}>
             <rbx-icon name="folder" size="12"></rbx-icon>
             Open library…
           </rbx-button>
+          ${this._openLibraryError ? html`<div class="footer-error">${this._openLibraryError}</div>` : null}
         </div>
       </div>
       <div class="main">
@@ -780,6 +871,12 @@ class ModelLibraryMode extends LitElement {
         @library-save=${this.#onLibrarySave}
         @library-reveal=${this.#onLibraryReveal}
       ></library-info-dialog>
+      <add-model-library-modal
+        ?open=${this._addModelPickerOpen}
+        .libraries=${this._addModelPickerLibraries}
+        @close=${() => { this._addModelPickerOpen = false; }}
+        @library-chosen=${this.#onAddModelLibraryChosen}
+      ></add-model-library-modal>
     `;
   }
 

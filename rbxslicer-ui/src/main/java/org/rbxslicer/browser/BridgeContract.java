@@ -152,6 +152,30 @@ public final class BridgeContract
 	 */
 	public static final String CMD_REVEAL_LIBRARY = "revealLibrary";
 
+	/**
+	 * Opens a native file chooser restricted to {@code .rbxmlib} files and, on a selection, opens
+	 * it as a user model library (see {@code ModelLibraryManager#openLibrary}) — the "Open
+	 * library…" sidebar footer action in {@code model-library-mode.js}. Re-opening an
+	 * already-open path is idempotent, matching {@code openLibrary}'s own contract. Fails with
+	 * status 0 and message {@code "cancelled"} if the dialog is dismissed, matching
+	 * {@link #CMD_OPEN_FILE}. Responds with the full refreshed {@code ModelLibraryState}, same
+	 * convention as the other model-library commands.
+	 */
+	public static final String CMD_OPEN_LIBRARY = "openLibrary";
+
+	/**
+	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and, on a
+	 * selection, imports it into the library named by the required {@code libraryId} payload
+	 * field — the "Add model" sidebar footer action in {@code model-library-mode.js}. The caller
+	 * resolves which library to target before sending this: directly, if exactly one writable
+	 * library is open, or via the "Add model to which library?" picker otherwise. Fails with
+	 * status 404 for an unknown library, 409 if it's read-only (including a bundled library), 400
+	 * for an unsupported format, and status 0 with message {@code "cancelled"} if the dialog is
+	 * dismissed (matching {@link #CMD_OPEN_LIBRARY}). Responds with the full refreshed
+	 * {@code ModelLibraryState}, same convention as the other model-library writes.
+	 */
+	public static final String CMD_ADD_MODEL = "addModel";
+
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------
