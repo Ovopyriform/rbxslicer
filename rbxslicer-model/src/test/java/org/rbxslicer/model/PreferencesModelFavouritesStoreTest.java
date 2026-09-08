@@ -7,6 +7,7 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,10 +15,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 /**
  * Round-trip test for {@link PreferencesModelFavouritesStore} against a real (but throwaway)
  * {@link Preferences} node — removed in {@link #cleanUp()} so this never pollutes the user's real
- * favourites. Same discipline as {@link PreferencesModelLibraryRegistryStoreTest}.
+ * favourites. Same discipline as {@link PreferencesModelLibraryRegistryStoreTest}, including the
+ * before-each wipe: this is the same real, per-user OS preferences node the production app reads
+ * and writes, so a "fresh node" test must not assume it starts empty on its own.
  */
 class PreferencesModelFavouritesStoreTest
 {
+	@BeforeEach
+	void cleanNode() throws BackingStoreException
+	{
+		Preferences.userRoot().node("/org/rbxslicer/modelfavourites").removeNode();
+	}
+
 	@AfterEach
 	void cleanUp() throws BackingStoreException
 	{

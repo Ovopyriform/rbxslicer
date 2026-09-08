@@ -38,11 +38,13 @@ per-user favourites (see "Persistence" and "Favourites" below); a JDK platform m
 Maven dependency, and both persistence types stayed in the existing (already `exports`/`opens`)
 `org.rbxslicer.model` package specifically to avoid a second `exports`/`opens` pair. **`requires
 io.avaje.inject;`** and `provides io.avaje.inject.spi.InjectExtension with
-org.rbxslicer.model.ModelModule;` — `ModelLibraryManager` carries `@Singleton` directly (its
-constructor already takes the `ModelLibraryRegistryStore` and `ModelFavouritesStore` interfaces);
-`ModelInjectFactory`'s two `@Bean` methods provide those interfaces' `PreferencesModelLibraryRegistryStore`/
-`PreferencesModelFavouritesStore` implementations (see root CLAUDE.md's "RBXSlicer" section for the
-reactor-wide DI story). When adding a new
+org.rbxslicer.model.ModelModule;` — `ModelLibraryManager` is **not** `@Singleton`; it is provided
+by `ModelInjectFactory`, which has three `@Bean` methods: `ModelLibraryRegistryStore`
+(`PreferencesModelLibraryRegistryStore`), `ModelFavouritesStore`
+(`PreferencesModelFavouritesStore`), and `ModelLibraryManager` itself, which takes both stores as
+method parameters plus a user-directory `Path` resolved from
+`rbxslicer.userdir.models`/`rbxslicer.userdir`, defaulting to `~/.rbxslicer` — see "The Default
+User Library" below and root CLAUDE.md's "RBXSlicer" section for the reactor-wide DI story. When adding a new
 package or a dependency on a JDK/third-party module, update this file and verify with a real
 `mvn -o compile` — IDE diagnostics can disagree with the actual build.
 
@@ -150,6 +152,32 @@ the flag goes stale and a write fails naturally with `IOException` instead.
 `ModelEntry` pairs a model with its owning library's `ModelOrigin` *and* writability
 (`isMutable()`/`isDeletable()` are `true` only for a `USER`-origin model in a writable library) —
 without the writability half, a read-only user library would misreport its models as editable.
+
+## The Default User Library
+
+`ModelLibraryManager` bootstraps a writable default library, "My Models"
+(`ModelLibraryManager.DEFAULT_USER_LIBRARY_FILENAME`, `"My Models.rbxmlib"`), at
+`<userDirectory>/My Models.rbxmlib` on construction — see `ensureDefaultUserLibrary()`. Without
+it a fresh install would have only the read-only bundled libraries and nowhere for `addModel` to
+target. The archive sits **directly under `~/.rbxslicer`**, a literal sibling of
+`rbxslicer-material`'s `materials/` directory — not in a `models/` subdirectory — because
+`ModelInjectFactory` resolves `rbxslicer.userdir` verbatim for this module (see its javadoc).
+
+**Existence of the file is the only creation gate; the persisted registry decides whether it's
+open.** On each launch: if the file is missing, it's created (via `createLibrary`, which stamps
+the "My Models" library-level name) and registered exactly like any user-opened library — it
+becomes the active library because it's the first writable library registered on a fresh
+install. If the file already exists, nothing happens at that point; whether it's actually open
+is then purely down to `restore()` and the registry, same as any other user library. Closing it
+therefore keeps it closed across relaunches — there is no separate "re-enable the default
+library" preference, unlike a bundled library's eject/re-enable pair. **Deleting the file
+resurrects it on the next launch** (existence, not "was this ever created", is the check) — a
+deliberate, accepted tradeoff, not a bug.
+
+`userDirectory == null` (the two-arg constructor, or `ModelInjectFactory` resolving
+`rbxslicer.userdir.models`/`rbxslicer.userdir` to the literal `"none"`) disables the bootstrap
+entirely — every existing test using `new ModelLibraryManager(store, favouritesStore)` gets this,
+matching the `MaterialLibraryManager(null)`-style convention.
 
 ## Persistence
 

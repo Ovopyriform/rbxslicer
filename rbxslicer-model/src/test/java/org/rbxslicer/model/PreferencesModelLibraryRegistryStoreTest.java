@@ -7,6 +7,7 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,9 +18,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * model library preferences. Same discipline as
  * {@code org.rbxslicer.project.manager.PreferencesProjectRegistryStoreTest} and
  * {@code org.rbxslicer.printer.manager.PreferencesRegisteredPrinterStoreTest}.
+ *
+ * <p>The node is also removed in {@link #cleanNode()} <em>before</em> each test, not just after —
+ * this node is a real, per-user OS preferences node (backed by
+ * {@code ~/Library/Preferences/org.rbxslicer.modellibraries.plist} on macOS), the very same one
+ * {@code ModelInjectFactory}'s bean and the {@code ModelLibraryTestApp} debug harness read/write
+ * against on this machine. Without a before-each wipe, a "fresh node" test can observe leftover
+ * state from an unrelated real run (the app, the debug harness, or a manual verification) rather
+ * than starting empty, exactly as {@code loadActiveLibraryId_onFreshNode_returnsNull} did here.
  */
 class PreferencesModelLibraryRegistryStoreTest
 {
+	@BeforeEach
+	void cleanNode() throws BackingStoreException
+	{
+		Preferences.userRoot().node("/org/rbxslicer/modellibraries").removeNode();
+	}
+
 	@AfterEach
 	void cleanUp() throws BackingStoreException
 	{

@@ -57,6 +57,8 @@ public class ModelLibraryTestApp
 	private void start(JFrame frame)
 	{
 		this.frame = frame;
+		// Bean-provided manager auto-creates ~/.rbxslicer/My Models.rbxmlib on first run — see
+		// ModelInjectFactory. Override with -Drbxslicer.userdir.models=<path>, or "none" to disable.
 		manager = BeanScope.builder().build().get(ModelLibraryManager.class);
 
 		libraryCombo = new JComboBox<>();

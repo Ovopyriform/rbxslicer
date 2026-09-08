@@ -14,8 +14,6 @@ import java.util.UUID;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import jakarta.inject.Singleton;
-
 /**
  * Owns the open set of {@link ModelLibrary} archives: the read-only bundled sample libraries (the
  * main library plus the curated sunglasses/packing-clips/money-box/cookie-cutter libraries — see
@@ -51,8 +49,12 @@ import jakarta.inject.Singleton;
  *
  * <p>Not thread-safe — expected to be called from a single thread (e.g. the JavaFX Application
  * Thread), matching {@link ModelLibrary}.
+ *
+ * <p>If constructed with a non-null user directory, a default writable library ("My Models",
+ * see {@link #DEFAULT_USER_LIBRARY_FILENAME}) is created and opened there on first run, so a
+ * fresh install has somewhere to import models into rather than only the read-only bundled
+ * libraries — see {@link #ensureDefaultUserLibrary()}.
  */
-@Singleton
 public class ModelLibraryManager
 {
 	private static final Logger LOGGER = LogManager.getLogger();
@@ -60,9 +62,16 @@ public class ModelLibraryManager
 	/** Default file name for a new user library, if the caller has no preference of its own. */
 	public static final String DEFAULT_LIBRARY_FILENAME = "Model Library.rbxmlib";
 
+	/** File name of the default user library auto-created in the user directory on first run. */
+	public static final String DEFAULT_USER_LIBRARY_FILENAME = "My Models.rbxmlib";
+
+	/** Library-level name stamped into the auto-created default user library. */
+	public static final String DEFAULT_USER_LIBRARY_NAME = "My Models";
+
 	/** Category applied to every bundled sample model, so callers can distinguish shipped samples from user models. */
 	public static final String BUNDLED_CATEGORY = "Sample";
 
+	private final Path userDirectory;
 	private final ModelLibraryRegistryStore store;
 	private final ModelFavouritesStore favouritesStore;
 	private final List<ModelLibrary> bundledLibraries;
@@ -73,17 +82,35 @@ public class ModelLibraryManager
 	private String activeLibraryId;
 
 	/**
+	 * No user directory — the default "My Models" library is not bootstrapped. See
+	 * {@link #ModelLibraryManager(Path, ModelLibraryRegistryStore, ModelFavouritesStore)}.
+	 *
 	 * @param store           where the open library set and active selection are persisted, or
 	 *                        {@code null} to disable persistence
 	 * @param favouritesStore where favourites are persisted, or {@code null} to disable persistence
 	 */
 	public ModelLibraryManager(ModelLibraryRegistryStore store, ModelFavouritesStore favouritesStore)
 	{
+		this(null, store, favouritesStore);
+	}
+
+	/**
+	 * @param userDirectory   where the default "My Models" library is created/opened on first
+	 *                        run (see {@link #ensureDefaultUserLibrary()}), or {@code null} to
+	 *                        disable that bootstrap
+	 * @param store           where the open library set and active selection are persisted, or
+	 *                        {@code null} to disable persistence
+	 * @param favouritesStore where favourites are persisted, or {@code null} to disable persistence
+	 */
+	public ModelLibraryManager(Path userDirectory, ModelLibraryRegistryStore store, ModelFavouritesStore favouritesStore)
+	{
+		this.userDirectory = userDirectory == null ? null : userDirectory.toAbsolutePath().normalize();
 		this.store = store;
 		this.favouritesStore = favouritesStore;
 		this.bundledLibraries = new ArrayList<>(ModelLibrary.openAllBundled(this::isBundledLibraryEnabled));
 		rebuildLibrariesView();
 		restore();
+		ensureDefaultUserLibrary();
 	}
 
 	/** {@code true} unless the store has a persisted "ejected" preference for {@code bundledId}. */
@@ -473,5 +500,39 @@ public class ModelLibraryManager
 	private static String canonicalId(Path path)
 	{
 		return path.toAbsolutePath().normalize().toString();
+	}
+
+	/**
+	 * Create and open the default "My Models" library at
+	 * {@code <userDirectory>/}{@value #DEFAULT_USER_LIBRARY_FILENAME} if it isn't there yet, so a
+	 * fresh install has a writable library to import into rather than only the read-only bundled
+	 * ones.
+	 *
+	 * <p>Existence of the file is the only gate: once created, whether it is open (and whether it
+	 * is active) is decided by the persisted registry, exactly like any other user library —
+	 * closing it keeps it closed across relaunches. Deleting the file re-creates it on the next
+	 * launch.
+	 *
+	 * <p>A failure here is logged, not thrown — a missing default library must not stop the
+	 * manager (and therefore the application) from starting.
+	 */
+	private void ensureDefaultUserLibrary()
+	{
+		if (userDirectory == null)
+			return;
+
+		Path defaultLibrary = userDirectory.resolve(DEFAULT_USER_LIBRARY_FILENAME);
+		if (Files.exists(defaultLibrary))
+			return;
+
+		try
+		{
+			createLibrary(defaultLibrary, DEFAULT_USER_LIBRARY_NAME, null);
+			LOGGER.info("Created default model library: {}", defaultLibrary);
+		}
+		catch (IOException | RuntimeException e)
+		{
+			LOGGER.warn("Failed to create the default model library: {}", defaultLibrary, e);
+		}
 	}
 }

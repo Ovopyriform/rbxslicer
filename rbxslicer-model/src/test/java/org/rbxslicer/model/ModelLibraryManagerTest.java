@@ -127,6 +127,73 @@ class ModelLibraryManagerTest
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	// --- default user library ---
+
+	@Test
+	void bootstrapCreatesDefaultLibraryWhenAbsent(@TempDir Path tempDir) throws Exception
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(tempDir, new FakeStore(), null);
+
+		Path defaultLibrary = tempDir.resolve(ModelLibraryManager.DEFAULT_USER_LIBRARY_FILENAME);
+		assertThat(Files.exists(defaultLibrary)).isTrue();
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT + 1);
+		assertThat(manager.getActiveLibrary()).isPresent();
+		assertThat(manager.getActiveLibrary().get().getDisplayName()).isEqualTo(ModelLibraryManager.DEFAULT_USER_LIBRARY_NAME);
+
+		// addModel now has somewhere to land, instead of throwing IllegalStateException.
+		manager.addModel(fixtureCube(), "", List.of());
+		assertThat(manager.getActiveLibrary().get().getModels()).hasSize(1);
+	}
+
+	@Test
+	void bootstrapSkipsWhenTheFileAlreadyExists(@TempDir Path tempDir) throws Exception
+	{
+		Path defaultLibrary = tempDir.resolve(ModelLibraryManager.DEFAULT_USER_LIBRARY_FILENAME);
+		RbxmlibArchive.create(defaultLibrary, ModelLibraryManager.DEFAULT_USER_LIBRARY_NAME, null);
+		String libraryIdBefore = RbxmlibArchive.readManifest(defaultLibrary).getLibraryId();
+
+		// An empty store simulates the user having closed the default library previously.
+		ModelLibraryManager manager = new ModelLibraryManager(tempDir, new FakeStore(), null);
+
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
+		assertThat(RbxmlibArchive.readManifest(defaultLibrary).getLibraryId()).isEqualTo(libraryIdBefore);
+	}
+
+	@Test
+	void defaultLibraryIsReopenedFromTheRegistryOnRelaunch(@TempDir Path tempDir) throws Exception
+	{
+		FakeStore store = new FakeStore();
+		new ModelLibraryManager(tempDir, store, null);
+
+		ModelLibraryManager relaunched = new ModelLibraryManager(tempDir, store, null);
+
+		assertThat(relaunched.getLibraries()).hasSize(BUNDLED_COUNT + 1);
+		assertThat(relaunched.getActiveLibrary()).isPresent();
+		assertThat(relaunched.getActiveLibrary().get().getDisplayName()).isEqualTo(ModelLibraryManager.DEFAULT_USER_LIBRARY_NAME);
+	}
+
+	@Test
+	void noUserDirectorySkipsBootstrap()
+	{
+		ModelLibraryManager manager = new ModelLibraryManager(null, null);
+
+		assertThat(manager.getLibraries()).hasSize(BUNDLED_COUNT);
+		assertThat(manager.getActiveLibrary()).isEmpty();
+	}
+
+	@Test
+	void defaultLibraryIsRecreatedAfterItsFileIsDeleted(@TempDir Path tempDir) throws Exception
+	{
+		FakeStore store = new FakeStore();
+		new ModelLibraryManager(tempDir, store, null);
+		Files.delete(tempDir.resolve(ModelLibraryManager.DEFAULT_USER_LIBRARY_FILENAME));
+
+		ModelLibraryManager relaunched = new ModelLibraryManager(tempDir, store, null);
+
+		assertThat(Files.exists(tempDir.resolve(ModelLibraryManager.DEFAULT_USER_LIBRARY_FILENAME))).isTrue();
+		assertThat(relaunched.getActiveLibrary()).isPresent();
+	}
+
 	@Test
 	void closeLibraryRemovesFromGetLibraries(@TempDir Path tempDir) throws Exception
 	{
