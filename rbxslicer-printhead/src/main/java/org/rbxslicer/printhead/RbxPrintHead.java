@@ -43,8 +43,8 @@ public final class RbxPrintHead
 		this.type = type;
 		this.valves = valves;
 		this.zReductionMm = zReductionMm;
-		this.nozzleHeaters = nozzleHeaters;
-		this.nozzles = nozzles;
+		this.nozzleHeaters = nozzleHeaters == null ? List.of() : List.copyOf(nozzleHeaters);
+		this.nozzles = nozzles == null ? List.of() : List.copyOf(nozzles);
 	}
 
 	/** Unique head type code, e.g. {@code "RBX01-SM"} or a {@code "U..."} user ID. */
@@ -73,8 +73,11 @@ public final class RbxPrintHead
 	@JsonIgnore
 	public Optional<Integer> getNozzleIndexForExtruder(String extruderLetter)
 	{
+		if (extruderLetter == null)
+			return Optional.empty();
+
 		for (int i = 0; i < nozzles.size(); i++)
-			if (nozzles.get(i).getAssociatedExtruder().equalsIgnoreCase(extruderLetter))
+			if (extruderLetter.equalsIgnoreCase(nozzles.get(i).getAssociatedExtruder()))
 				return Optional.of(i);
 
 		return Optional.empty();

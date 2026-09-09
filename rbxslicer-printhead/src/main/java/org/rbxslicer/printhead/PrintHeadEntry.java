@@ -30,10 +30,6 @@ public final class PrintHeadEntry
 	@JsonIgnore
 	public boolean isMutable() { return origin != PrintHeadOrigin.DEFAULT; }
 
-	/** Whether deleting the user file behind this entry restores a bundled default. */
-	@JsonIgnore
-	public boolean isResettable() { return origin == PrintHeadOrigin.OVERRIDDEN; }
-
 	/** Whether the user file behind this entry can be deleted at all. */
 	@JsonIgnore
 	public boolean isDeletable() { return origin != PrintHeadOrigin.DEFAULT; }

@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printhead.LegacyRoboxHeadReader;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printhead.RbxPrintHeadCodec;
@@ -29,6 +31,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  */
 public final class LegacyHeadMigrator
 {
+	private static final Logger LOGGER = LogManager.getLogger();
+
 	private static final String LEGACY_EXTENSION = ".roboxhead";
 	private static final String NEW_EXTENSION = ".rbxprinthead";
 	private static final String INDEX_FILE_NAME = "index.json";
@@ -69,10 +73,17 @@ public final class LegacyHeadMigrator
 		{
 			for (Path legacyFile : stream)
 			{
-				RbxPrintHead head = LegacyRoboxHeadReader.read(legacyFile);
-				String fileName = head.getId() + NEW_EXTENSION;
-				RbxPrintHeadCodec.write(head, outputDir.resolve(fileName));
-				emittedFileNames.add(fileName);
+				try
+				{
+					RbxPrintHead head = LegacyRoboxHeadReader.read(legacyFile);
+					String fileName = head.getId() + NEW_EXTENSION;
+					RbxPrintHeadCodec.write(head, outputDir.resolve(fileName));
+					emittedFileNames.add(fileName);
+				}
+				catch (IOException | RuntimeException e)
+				{
+					LOGGER.warn("Skipping malformed legacy print head: {}", legacyFile, e);
+				}
 			}
 		}
 

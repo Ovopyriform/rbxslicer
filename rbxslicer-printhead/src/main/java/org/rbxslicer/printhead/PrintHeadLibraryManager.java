@@ -2,6 +2,7 @@ package org.rbxslicer.printhead;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -49,8 +50,12 @@ public class PrintHeadLibraryManager
 	private final List<RbxPrintHead> bundledDefaults;
 	private final Map<String, RbxPrintHead> defaultsById;
 
-	private volatile List<PrintHeadEntry> entries;
-	private volatile Map<String, PrintHeadEntry> entriesById;
+	/** Effective entries and their by-id index as one snapshot, published atomically. */
+	private record Snapshot(List<PrintHeadEntry> entries, Map<String, PrintHeadEntry> entriesById)
+	{
+	}
+
+	private volatile Snapshot snapshot;
 
 	/**
 	 * @param userPrintHeadDirectory directory to scan for user-saved {@code .rbxprinthead} files,
@@ -63,7 +68,8 @@ public class PrintHeadLibraryManager
 
 		Map<String, RbxPrintHead> byId = new LinkedHashMap<>();
 		for (RbxPrintHead def : bundledDefaults)
-			byId.put(def.getId(), def);
+			if (byId.put(def.getId(), def) != null)
+				LOGGER.warn("Duplicate bundled print head id '{}'; keeping the last one loaded", def.getId());
 		this.defaultsById = Collections.unmodifiableMap(byId);
 
 		rebuild();
@@ -72,30 +78,25 @@ public class PrintHeadLibraryManager
 	/** All effective print heads: bundled defaults (overrides replacing them in place) followed by user-only heads. */
 	public List<RbxPrintHead> getPrintHeads()
 	{
-		return entries.stream().map(PrintHeadEntry::getHead).toList();
+		return snapshot.entries().stream().map(PrintHeadEntry::getHead).toList();
 	}
 
 	/** All effective print heads paired with their {@link PrintHeadOrigin}. */
 	public List<PrintHeadEntry> getEntries()
 	{
-		return entries;
+		return snapshot.entries();
 	}
 
 	public Optional<RbxPrintHead> findById(String id)
 	{
-		PrintHeadEntry entry = entriesById.get(id);
+		PrintHeadEntry entry = snapshot.entriesById().get(id);
 		return entry == null ? Optional.empty() : Optional.of(entry.getHead());
-	}
-
-	public Optional<PrintHeadEntry> findEntryById(String id)
-	{
-		return Optional.ofNullable(entriesById.get(id));
 	}
 
 	/** How {@code id} is currently classified in the effective library, or {@code null} if unknown. */
 	public PrintHeadOrigin classify(String id)
 	{
-		PrintHeadEntry entry = entriesById.get(id);
+		PrintHeadEntry entry = snapshot.entriesById().get(id);
 		return entry == null ? null : entry.getOrigin();
 	}
 
@@ -115,7 +116,7 @@ public class PrintHeadLibraryManager
 		if (head == null || head.getId() == null)
 			return false;
 
-		PrintHeadEntry entry = entriesById.get(head.getId());
+		PrintHeadEntry entry = snapshot.entriesById().get(head.getId());
 		if (entry != null)
 			return entry.isMutable();
 
@@ -136,7 +137,7 @@ public class PrintHeadLibraryManager
 			throw new IllegalStateException("No user print head directory configured");
 
 		Files.createDirectories(userPrintHeadDirectory);
-		Path target = userPrintHeadDirectory.resolve(head.getId() + USER_PRINTHEAD_EXTENSION);
+		Path target = resolveUserPrintHeadPath(head.getId());
 		RbxPrintHeadCodec.write(head, target);
 		rebuild();
 	}
@@ -154,7 +155,7 @@ public class PrintHeadLibraryManager
 		if (userPrintHeadDirectory == null)
 			throw new IllegalStateException("No user print head directory configured");
 
-		Path target = userPrintHeadDirectory.resolve(id + USER_PRINTHEAD_EXTENSION);
+		Path target = resolveUserPrintHeadPath(id);
 		boolean removed = Files.deleteIfExists(target);
 		if (removed)
 			rebuild();
@@ -187,6 +188,18 @@ public class PrintHeadLibraryManager
 		return copy;
 	}
 
+	/**
+	 * Resolve {@code id} to its user file path, rejecting any id that would escape
+	 * {@link #userPrintHeadDirectory} (e.g. via {@code ..} path segments or a path separator).
+	 */
+	private Path resolveUserPrintHeadPath(String id)
+	{
+		Path target = userPrintHeadDirectory.resolve(id + USER_PRINTHEAD_EXTENSION).normalize();
+		if (!target.getParent().equals(userPrintHeadDirectory.normalize()))
+			throw new IllegalArgumentException("Invalid print head id: " + id);
+		return target;
+	}
+
 	private String generateUniqueUserId()
 	{
 		String id;
@@ -194,7 +207,7 @@ public class PrintHeadLibraryManager
 		{
 			id = generateUserId();
 		}
-		while (entriesById.containsKey(id) || defaultsById.containsKey(id));
+		while (snapshot.entriesById().containsKey(id) || defaultsById.containsKey(id));
 		return id;
 	}
 
@@ -240,8 +253,7 @@ public class PrintHeadLibraryManager
 					byId.put(e.getKey(), entry);
 				});
 
-		this.entries = Collections.unmodifiableList(built);
-		this.entriesById = Collections.unmodifiableMap(byId);
+		this.snapshot = new Snapshot(Collections.unmodifiableList(built), Collections.unmodifiableMap(byId));
 	}
 
 	private List<RbxPrintHead> loadBundledDefaults()
@@ -307,7 +319,7 @@ public class PrintHeadLibraryManager
 				}
 			}
 		}
-		catch (IOException e)
+		catch (IOException | DirectoryIteratorException e)
 		{
 			LOGGER.warn("Failed to list user print head directory: {}", userPrintHeadDirectory, e);
 		}
