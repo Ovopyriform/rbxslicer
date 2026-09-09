@@ -1,0 +1,101 @@
+<!--
+  Native About window content — adapted from the `rbxslicer Design system`'s
+  "About dialog.dc.html" (see rbxslicer-ui/CLAUDE.md's lookup ladder), trimmed from that file's
+  two-card comparison-preview scaffolding down to the single card actually shown here: the native
+  JDialog + JBR custom title bar (see AboutDialog.java) already supplies the window shape/shadow/
+  traffic lights, so there is no outer rounded "card" — this is the card's *content*, filling the
+  window directly.
+
+  Loaded as a `data:text/html;base64,...` URL by AboutDialog#renderHtml, which substitutes every
+  double-curly-brace marker below — text content comes from Messages/BuildInfo (Rule I-2: dialog
+  strings live in the Java resource bundle, not hardcoded here); only markup/styling is static.
+-->
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+  :root {
+    --bg: #ECEAE2;
+    --name: #1A1A1A;
+    --version: #5F5E5A;
+    --dim: #888780;
+    --link-dim: #B4B2A9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #353532;
+      --name: #F0EEE8;
+      --version: #B4B2A9;
+      --dim: #88857D;
+      --link-dim: #5F5E5A;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: calc({{topPad}}px + 10px) 24px 18px;
+  }
+  .name {
+    margin-top: 8px;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.4px;
+    color: var(--name);
+  }
+  .version {
+    margin-top: 18px;
+    font-size: 12px;
+    color: var(--version);
+    white-space: nowrap;
+  }
+  .version .build { color: var(--dim); }
+  .engine {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .copyright {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--dim);
+    line-height: 1.4;
+  }
+  .links {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--link-dim);
+  }
+</style>
+</head>
+<body>
+  <svg width="76" height="76" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+    <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="#D85A30"/>
+    <g transform="translate(264.80,264.80) scale(4.9440)"><g transform="translate(-2,1)">
+      <path d="M18,60 L48,45 L78,60 L78,70 L48,85 L18,70 Z" fill="#FFFFFF"/>
+      <path d="M18,44 L48,29 L78,44 L78,54 L48,69 L18,54 Z" fill="#FFFFFF"/>
+      <path d="M26,28 L56,13 L86,28 L86,38 L56,53 L26,38 Z" fill="#FFFFFF"/>
+      <path d="M18,60 L48,75 L78,60" fill="none" stroke="#C24E27" stroke-opacity="0.45" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M18,44 L48,59 L78,44" fill="none" stroke="#C24E27" stroke-opacity="0.45" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M26,28 L56,43 L86,28" fill="none" stroke="#C24E27" stroke-opacity="0.45" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </g></g>
+  </svg>
+  <div class="name">{{appName}}</div>
+  <div class="version">{{versionLabel}} {{version}} <span class="build">({{build}})</span></div>
+  <div class="engine">{{engineLabel}} {{curaVersion}}</div>
+  <div class="copyright">{{copyright}}</div>
+  <div class="links">{{licencesLabel}} &nbsp;·&nbsp; {{releaseNotesLabel}}</div>
+</body>
+</html>

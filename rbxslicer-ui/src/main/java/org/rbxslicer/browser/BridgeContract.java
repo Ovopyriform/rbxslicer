@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 9;
+	public static final int VERSION = 10;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -36,6 +36,22 @@ public final class BridgeContract
 
 	/** Enables/disables menu items from JS state changes (Rule M-3). */
 	public static final String CMD_SET_MENU_STATE = "setMenuState";
+
+	/**
+	 * Requests the same window close as clicking the frame's close button (Rule M-1's Quit
+	 * action). On macOS, Quit lives in the screen menu bar's application menu and never reaches
+	 * this — it's the win/linux Lit menu bar's "Exit" item calling into shell lifecycle, the one
+	 * menu action that isn't pure JS state (see {@code MenuBarFactory}). No payload.
+	 */
+	public static final String CMD_REQUEST_QUIT = "requestQuit";
+
+	/**
+	 * Shows the native About dialog ({@code org.rbxslicer.shell.AboutDialog}). On macOS, About lives
+	 * in the screen menu bar's application menu and never reaches this — it's the win/linux Lit menu
+	 * bar's "About rbxslicer" item calling into shell lifecycle, the same carve-out
+	 * {@link #CMD_REQUEST_QUIT} is (see {@code MenuBarFactory}). No payload.
+	 */
+	public static final String CMD_SHOW_ABOUT = "showAbout";
 
 	/**
 	 * Returns the custom title bar metrics ({@code supported}, {@code height},

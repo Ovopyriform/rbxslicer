@@ -3,6 +3,7 @@ import { BRIDGE_VERSION } from '../bridge/bridge-contract.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import './window-chrome.js';
+import './menu-bar.js';
 import './app-shell.js';
 
 /**
@@ -27,6 +28,10 @@ class AppRoot extends LitElement {
 
     /** @private internal loading/error state (Rule L-3) */
     _bridgeStatus: { state: true },
+
+    /** @private 'mac' | 'windows' | 'linux', from the handshake response (Rule M-1) — only
+     *  'windows'/'linux' render menu-bar.js; macOS's menu is the real screen menu bar. */
+    _platform: { state: true },
   };
 
   static styles = css`
@@ -89,6 +94,7 @@ class AppRoot extends LitElement {
     super();
     this.appState = {};
     this._bridgeStatus = 'connecting'; // 'connecting' | 'ok' | 'error'
+    this._platform = null; // set from the handshake response; null renders no menu bar (Rule M-1)
     this._appState = new AppStateController(this);
     this._errorMessage = '';
   }
@@ -141,6 +147,9 @@ class AppRoot extends LitElement {
       <div class="titlebar">
         <window-chrome printerLabel="No printer" fileLabel="—"></window-chrome>
       </div>
+      ${this._platform && this._platform !== 'mac'
+        ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
+        : ''}
       <app-shell></app-shell>
     `;
   }
@@ -149,7 +158,7 @@ class AppRoot extends LitElement {
 
   async _runHandshake() {
     try {
-      const { ok, javaVersion } = await bridge.handshake();
+      const { ok, javaVersion, platform } = await bridge.handshake();
       if (!ok) {
         this._fatalError(
           `Bridge version mismatch: ui=${BRIDGE_VERSION}, java=${javaVersion}. ` +
@@ -158,6 +167,7 @@ class AppRoot extends LitElement {
         return;
       }
 
+      this._platform = platform;
       this._bridgeStatus = 'ok';
       // Load initial state from Java
       const state = await bridge.getAppState();
@@ -221,7 +231,14 @@ class AppRoot extends LitElement {
         });
         break;
       case 'help.about':
-        this.renderRoot.querySelector('app-shell')?.openSettings('information');
+        // Only reachable from menu-bar.js (win/linux) — macOS's About lives in the screen menu
+        // bar and opens the native dialog directly in Java, never through this dispatch table.
+        bridge.showAbout().catch(err => console.error('showAbout error:', err));
+        break;
+      case 'file.quit':
+        // Only reachable from menu-bar.js (win/linux) — macOS's Quit lives in the screen menu
+        // bar and closes the window directly in Java, never through this dispatch table.
+        bridge.requestQuit().catch(err => console.error('requestQuit error:', err));
         break;
       default:
         console.warn('Unhandled menu action:', action);

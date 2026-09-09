@@ -39,6 +39,10 @@
 		     configured here, and release/source+target are mutually exclusive (see the plugin
 		     override below, for why this module needs source/target instead). -->
 		<maven.compiler.release></maven.compiler.release>
+		<!-- Indirection for build-info.properties filtering below: Maven does not filter
+		     ${maven.build.timestamp} directly inside a resource, only inside this kind of
+		     property-to-property reference. -->
+		<build.timestamp>${maven.build.timestamp}</build.timestamp>
 	</properties>
 
 	<!-- com.jetbrains:jbr-api is not on Maven Central -->
@@ -125,6 +129,27 @@
 	</dependencies>
 
 	<build>
+		<!--
+		  Two entries so only build-info.properties is Maven-filtered (${...} substitution) —
+		  the rest of src/main/resources is Vite output (ui/) and OBJ/MTL bed geometry
+		  (bed-models/), neither of which should ever be text-scanned/rewritten by filtering.
+		-->
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+				<includes>
+					<include>build-info.properties</include>
+				</includes>
+			</resource>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>false</filtering>
+				<excludes>
+					<exclude>build-info.properties</exclude>
+				</excludes>
+			</resource>
+		</resources>
 		<plugins>
 
 			<!--

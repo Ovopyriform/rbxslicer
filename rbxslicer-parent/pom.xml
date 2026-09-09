@@ -31,6 +31,11 @@
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<maven.compiler.release>25</maven.compiler.release>
+		<maven.build.timestamp.format>yyyyMMdd.HHmm</maven.build.timestamp.format>
+		<!-- Pinned CuraEngine source ref (tag/branch/sha) — lives here, not in rbxslicer-curaengine,
+		     so rbxslicer-ui's About dialog (BuildInfo) can report the same value CuraEngine itself
+		     is actually built at, with one source of truth. Override: -Dcuraengine.ref=5.12.1 -->
+		<curaengine.ref>5.13.0</curaengine.ref>
 		<jackson.version>2.21.2</jackson.version>
 		<log4j.version>2.25.4</log4j.version>
 		<junit.version>5.11.3</junit.version>

@@ -70,9 +70,12 @@ public class App
 
 			// Unlike jcefmaven's CefAppBuilder, JCefAppConfig.getInstance() leaves cache_path
 			// unset, which surfaces as a native "customize CefSettings.root_cache_path" warning
-			// (silenced by setting it explicitly). Platform convention per Rule P-3.
-			File cacheDir = new File(System.getProperty("user.home"),
-				"Library/Application Support/rbxslicer/jcef-cache");
+			// (silenced by setting it explicitly). Kept under the app's own ~/.rbxslicer user
+			// directory (same rbxslicer.userdir convention every other module resolves its
+			// user-override directory from — see root CLAUDE.md's DI section) rather than the
+			// platform-general cache location, so a general cache wipe can't take out the
+			// browser profile CEF depends on.
+			File cacheDir = resolveCacheDir();
 			cacheDir.mkdirs();
 			settings.cache_path = cacheDir.getAbsolutePath();
 
@@ -81,8 +84,17 @@ public class App
 			// INITIALIZED — matches JBR-6668 ("JCEF macOS: sandbox doesn't work if cef binaries
 			// are outside the main bundle"). Revisit once rbxslicer ships as a jpackaged,
 			// code-signed .app (see root CLAUDE.md's "future distributable module" note).
+			//
+			// --disable-background-networking / --disable-client-side-phishing-detection:
+			// this is an embedded, single-purpose browser — Chromium's cloud-messaging (GCM)
+			// check-in and phishing-list downloads have no use case here. Without the first,
+			// startup logs a harmless but noisy "Registration response error message:
+			// DEPRECATED_ENDPOINT" from the GCM registration request hitting a since-retired
+			// Google endpoint.
 			List<String> cefArgList = new ArrayList<>(config.getAppArgsAsList());
 			cefArgList.add("--no-sandbox");
+			cefArgList.add("--disable-background-networking");
+			cefArgList.add("--disable-client-side-phishing-detection");
 			String[] cefArgs = cefArgList.toArray(new String[0]);
 
 			CefApp.addAppHandler(new CefAppHandlerAdapter(cefArgs)
@@ -122,5 +134,28 @@ public class App
 				beanScope.get(ModelLibraryManager.class),
 				beanScope.get(ModelLibraryRegistryStore.class)).show();
 		});
+	}
+
+	/**
+	 * Resolves the JCEF cache directory, following the same {@code rbxslicer.userdir} convention
+	 * every other module resolves its user-override directory from (see root CLAUDE.md's DI
+	 * section):
+	 * <ul>
+	 * <li>{@code rbxslicer.userdir.jcefcache} — used directly if set
+	 * <li>{@code rbxslicer.userdir} — {@code <value>/jcef-cache} if set
+	 * <li>otherwise — {@code ~/.rbxslicer/jcef-cache}
+	 * </ul>
+	 */
+	private static File resolveCacheDir()
+	{
+		String specific = System.getProperty("rbxslicer.userdir.jcefcache");
+		if (specific != null)
+			return new File(specific);
+
+		String shared = System.getProperty("rbxslicer.userdir");
+		if (shared != null)
+			return new File(shared, "jcef-cache");
+
+		return new File(System.getProperty("user.home"), ".rbxslicer/jcef-cache");
 	}
 }

@@ -2,15 +2,21 @@ package org.rbxslicer.shell;
 
 import java.util.Map;
 
+import javax.swing.Action;
 import javax.swing.JMenuBar;
-import javax.swing.JMenuItem;
 
 /**
- * The built {@link JMenuBar} plus its items keyed by bridge command id (Rule M-3), so
- * {@link org.rbxslicer.browser.AppBridge#handleSetMenuState} can enable/disable items by
- * the same id the JS layer uses in {@code setMenuState}.
+ * The built menu, keyed by bridge command id (Rule M-3): {@code bar} is the real macOS screen
+ * menu bar, {@code null} on win/linux, where {@link MenuBarFactory#installAccelerators} binds
+ * the same {@link Action}s' keystrokes directly onto the frame instead and the visible menu
+ * lives in the Lit UI's {@code menu-bar.js} (see {@code jcef-lit-architecture.md} Rule M-1).
  *
- * @param bar   the menu bar to install on the frame
- * @param items menu items keyed by command id, e.g. {@code "file.openFile"}
+ * <p>One {@link Action} per command id, not a {@code JMenuItem}, so
+ * {@link org.rbxslicer.browser.AppBridge#handleSetMenuState} has a single enable/disable target
+ * that works on every platform — a mac {@code JMenuItem} built from an {@code Action} stays in
+ * sync with its enabled state automatically.
+ *
+ * @param bar   the macOS screen menu bar to install on the frame; {@code null} on win/linux
+ * @param items menu actions keyed by command id, e.g. {@code "file.openFile"}
  */
-public record AppMenus(JMenuBar bar, Map<String, JMenuItem> items) {}
+public record AppMenus(JMenuBar bar, Map<String, Action> items) {}

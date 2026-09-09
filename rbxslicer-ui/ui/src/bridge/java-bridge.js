@@ -16,6 +16,8 @@ import {
   CMD_GET_APP_STATE,
   CMD_OPEN_FILE,
   CMD_SET_MENU_STATE,
+  CMD_REQUEST_QUIT,
+  CMD_SHOW_ABOUT,
   CMD_GET_TITLE_BAR,
   CMD_GET_MATERIALS,
   CMD_SAVE_MATERIAL,
@@ -98,6 +100,22 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   setMenuState: (state) => call(CMD_SET_MENU_STATE, { state }),
+
+  /**
+   * Requests the same window close as clicking the frame's close button. Only ever called from
+   * the win/linux menu-bar's "Exit" item — macOS's Quit lives in the screen menu bar instead.
+   *
+   * @returns {Promise<void>}
+   */
+  requestQuit: () => call(CMD_REQUEST_QUIT),
+
+  /**
+   * Shows the native About dialog. Only ever called from the win/linux menu-bar's "About
+   * rbxslicer" item — macOS's About lives in the screen menu bar instead.
+   *
+   * @returns {Promise<void>}
+   */
+  showAbout: () => call(CMD_SHOW_ABOUT),
 
   /**
    * Requests the current custom title bar metrics (full-bleed layout, see MainWindow.java).

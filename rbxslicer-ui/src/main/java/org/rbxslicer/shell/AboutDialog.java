@@ -1,0 +1,207 @@
+package org.rbxslicer.shell;
+
+import java.awt.BorderLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JFrame;
+import javax.swing.KeyStroke;
+import javax.swing.WindowConstants;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.cef.CefApp;
+import org.cef.CefClient;
+import org.cef.browser.CefBrowser;
+import org.rbxslicer.BuildInfo;
+import org.rbxslicer.i18n.Messages;
+
+import com.jetbrains.JBR;
+import com.jetbrains.WindowDecorations.CustomTitleBar;
+
+/**
+ * Native About window: a {@link JDialog} shell — the same JBR custom-title-bar treatment
+ * {@link MainWindow} gives the primary frame, traffic lights included — hosting a small embedded
+ * JCEF browser for its content, rather than hand-built Swing text components.
+ *
+ * <p><b>Why JCEF for the content, not Swing:</b> {@code about.html} (bundled at
+ * {@code /about/about.html}) is adapted near-verbatim from the {@code rbxslicer Design system}'s
+ * "About dialog.dc.html" — real Chromium CSS text layout, the same engine the rest of this app's
+ * UI already renders with. An earlier Swing attempt (a {@code JLabel}/{@code JTextPane} content
+ * panel) hit a genuine Swing HTML-view bug: a centered, width-constrained wrapped line's reported
+ * preferred height disagreed with what the same view then actually painted, silently dropping a
+ * line of the copyright text no matter how the wrap width was forced. Rendering the real CSS in a
+ * real browser sidesteps that whole bug class, and lets {@code prefers-color-scheme} handle
+ * light/dark automatically instead of a hand-rolled Swing luminance heuristic.
+ *
+ * <p>Reached from both platform entry points documented in {@code MenuBarFactory}'s class
+ * Javadoc: macOS's app-menu About and win/linux's Help menu / Lit menu bar (via
+ * {@code BridgeContract#CMD_SHOW_ABOUT}) both call {@link MainWindow#showAbout()}, which calls
+ * {@link #show(JFrame, CefApp)} here — Rule M-1's second carve-out alongside Quit: Java owns
+ * *opening this native window*, even though its content happens to be web-rendered, the same way
+ * {@link MainWindow} itself is a native shell around JCEF content.
+ *
+ * <p><b>Shown immediately, not hidden until loaded:</b> a windowed (non-OSR) CEF browser needs a
+ * realized, visible native peer before it will even start navigating — confirmed empirically here:
+ * keeping this dialog hidden and deferring {@code setVisible(true)} to the browser's first
+ * {@code onLoadEnd} meant {@code onLoadEnd} never fired at all, since the browser never got a real
+ * window to attach to. {@link MainWindow.LoadingOverlay}'s "hidden until loaded" look for the main
+ * window works around exactly this: the frame (and its browser) are shown immediately, and a
+ * separate opaque {@code JWindow} is layered *on top*, removed once loaded — the browser underneath
+ * is realized and loading the whole time, never actually hidden. Reproducing that layered-overlay
+ * shape here, or switching to OSR (which really can render off-screen before any window exists —
+ * see {@code jcef-lit-architecture.md}'s "JCEF, not CEFFX" stack note for why this module is
+ * windowed-only otherwise), would only be worth it if the load were slow; a local {@code data:} URL
+ * with no network fetch completes in on the order of tens of milliseconds, so this dialog is simply
+ * shown right away.
+ */
+public final class AboutDialog
+{
+	private static final Logger LOGGER = LogManager.getLogger();
+
+	private static final float TITLE_BAR_HEIGHT = 38f;
+	private static final int WIDTH = 300;
+	private static final int HEIGHT = 300;
+
+	/** Reused across repeated menu hits so About never stacks a second window. */
+	private static JDialog instance;
+
+	/** Owns the About browser's {@code CefBrowser}; disposed alongside the dialog. */
+	private static CefClient client;
+	private static CefBrowser browser;
+
+	private AboutDialog() {}
+
+	/** Shows the About window, building it on first use and reusing it thereafter. */
+	public static void show(JFrame owner, CefApp cefApp)
+	{
+		if (instance != null)
+		{
+			instance.setVisible(true);
+			instance.toFront();
+			instance.requestFocus();
+			return;
+		}
+
+		instance = build(owner, cefApp);
+		instance.setVisible(true);
+	}
+
+	private static JDialog build(JFrame owner, CefApp cefApp)
+	{
+		boolean customTitleBar = JBR.isWindowDecorationsSupported();
+
+		JDialog dialog = new JDialog(owner, Messages.get("about.title"), false);
+		dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+		dialog.setResizable(false);
+		dialog.setLayout(new BorderLayout());
+		dialog.setSize(WIDTH, HEIGHT);
+
+		if (customTitleBar)
+		{
+			CustomTitleBar titleBar = JBR.getWindowDecorations().createCustomTitleBar();
+			titleBar.setHeight(TITLE_BAR_HEIGHT); // must be set before setCustomTitleBar
+			JBR.getWindowDecorations().setCustomTitleBar(dialog, titleBar);
+		}
+		else
+		{
+			LOGGER.debug("WindowDecorations unsupported (not running on JBR) — system title bar kept for About");
+		}
+
+		// The page's own body padding reserves this space (see about.html) so its background
+		// shares the strip's colour, with the traffic lights painted over it — off JBR the system
+		// title bar already reserves its own space, so no extra padding is needed.
+		int topPad = customTitleBar ? Math.round(TITLE_BAR_HEIGHT) : 0;
+		String dataUrl = "data:text/html;base64,"
+			+ Base64.getEncoder().encodeToString(renderHtml(topPad).getBytes(StandardCharsets.UTF_8));
+
+		client = cefApp.createClient();
+		browser = client.createBrowser(dataUrl, false, false);
+		dialog.add(browser.getUIComponent(), BorderLayout.CENTER);
+
+		dialog.addWindowListener(new WindowAdapter()
+		{
+			@Override
+			public void windowClosed(WindowEvent e)
+			{
+				browser.close(true);
+				client.dispose();
+				browser = null;
+				client = null;
+				instance = null;
+			}
+		});
+
+		installEscapeToClose(dialog);
+		dialog.setLocationRelativeTo(owner);
+		return dialog;
+	}
+
+	private static void installEscapeToClose(JDialog dialog)
+	{
+		KeyStroke escape = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
+		dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(escape, "close");
+		dialog.getRootPane().getActionMap().put("close", new AbstractAction()
+		{
+			@Override
+			public void actionPerformed(ActionEvent e)
+			{
+				dialog.dispose();
+			}
+		});
+	}
+
+	/**
+	 * Reads {@code /about/about.html} and substitutes its {@code {{placeholder}}}s with real
+	 * values — {@code Messages}/{@code BuildInfo} for text (Rule I-2: dialog strings live in the
+	 * Java resource bundle, not hardcoded in the HTML), {@code topPad} for the title-bar-height
+	 * body padding. A missing/unreadable template is logged and falls back to a minimal inline
+	 * page rather than throwing — About is decorative and must never be able to crash the app.
+	 */
+	static String renderHtml(int topPad)
+	{
+		String template = readTemplate();
+		if (template == null)
+			return "<html><body>" + Messages.get("about.appName") + " " + BuildInfo.version() + "</body></html>";
+
+		return template
+			.replace("{{title}}", Messages.get("about.title"))
+			.replace("{{appName}}", Messages.get("about.appName"))
+			.replace("{{versionLabel}}", Messages.get("about.version"))
+			.replace("{{version}}", BuildInfo.version())
+			.replace("{{build}}", BuildInfo.build())
+			.replace("{{engineLabel}}", Messages.get("about.engine"))
+			.replace("{{curaVersion}}", BuildInfo.curaEngineVersion())
+			.replace("{{copyright}}", Messages.get("about.copyright"))
+			.replace("{{licencesLabel}}", Messages.get("about.licences"))
+			.replace("{{releaseNotesLabel}}", Messages.get("about.releaseNotes"))
+			.replace("{{topPad}}", Integer.toString(topPad));
+	}
+
+	private static String readTemplate()
+	{
+		try (InputStream in = AboutDialog.class.getResourceAsStream("/about/about.html"))
+		{
+			if (in == null)
+			{
+				LOGGER.warn("about.html not found on the classpath");
+				return null;
+			}
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Failed to read about.html", e);
+			return null;
+		}
+	}
+}

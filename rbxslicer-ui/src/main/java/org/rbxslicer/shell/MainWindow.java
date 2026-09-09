@@ -82,11 +82,14 @@ public class MainWindow
 		LoadingOverlay loadingOverlay = new LoadingOverlay(frame);
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
-			materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore);
+			this::showAbout, materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
-		frame.setJMenuBar(menus.bar());
+		if (menus.bar() != null)
+			frame.setJMenuBar(menus.bar());
+		else
+			MenuBarFactory.installAccelerators(frame.getRootPane(), menus.items());
 		browserPanel.setMenuItems(menus.items());
 
 		installDesktopHandlers();
@@ -131,6 +134,12 @@ public class MainWindow
 		frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));
 	}
 
+	/** Shows the native About dialog (Rule M-1's second carve-out — see {@link MenuBarFactory}). */
+	public void showAbout()
+	{
+		AboutDialog.show(frame, cefApp);
+	}
+
 	/** Disposes CEF and the tray icon cleanly, then exits the JVM (Rule J-5). */
 	private void onClose()
 	{
@@ -153,7 +162,7 @@ public class MainWindow
 
 		Desktop desktop = Desktop.getDesktop();
 		if (desktop.isSupported(Desktop.Action.APP_ABOUT))
-			desktop.setAboutHandler(e -> browserPanel.pushMenuAction("help.about"));
+			desktop.setAboutHandler(e -> showAbout());
 		if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER))
 			desktop.setQuitHandler((e, response) -> {
 				onClose();

@@ -5,7 +5,7 @@ import java.awt.Frame;
 import java.net.URI;
 import java.util.Map;
 
-import javax.swing.JMenuItem;
+import javax.swing.Action;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
@@ -94,12 +94,13 @@ public class BrowserPanel extends JPanel
 	 * @param titleBar       the frame's custom title bar, or {@code null} off JBR (see
 	 *                       {@link org.rbxslicer.shell.MainWindow})
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
+	 * @param showAboutAction shows the native About dialog (win/linux's {@code CMD_SHOW_ABOUT})
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
 	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
-		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager,
+		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore)
 	{
 		super(new BorderLayout());
@@ -113,7 +114,7 @@ public class BrowserPanel extends JPanel
 
 		wireDisplayHandler();
 		wireLoadHandler(loadingOverlay);
-		appBridge = wireMessageRouter(ownerFrame, titleBar);
+		appBridge = wireMessageRouter(ownerFrame, titleBar, showAboutAction);
 		wireRequestHandler();
 		wireContextMenuHandler();
 
@@ -155,7 +156,7 @@ public class BrowserPanel extends JPanel
 	}
 
 	/** Wires built menu items into the bridge so JS {@code setMenuState} calls can reach them (Rule M-3). */
-	public void setMenuItems(Map<String, JMenuItem> menuItems)
+	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		appBridge.setMenuItems(menuItems);
 	}
@@ -333,14 +334,14 @@ public class BrowserPanel extends JPanel
 	}
 
 	/** Registers the single {@code javaCall} message router (Rule B-2). */
-	private AppBridge wireMessageRouter(Frame ownerFrame, CustomTitleBar titleBar)
+	private AppBridge wireMessageRouter(Frame ownerFrame, CustomTitleBar titleBar, Runnable showAboutAction)
 	{
 		CefMessageRouterConfig config = new CefMessageRouterConfig();
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager, modelLibraryManager,
-			modelLibraryRegistryStore);
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
+			modelLibraryManager, modelLibraryRegistryStore);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

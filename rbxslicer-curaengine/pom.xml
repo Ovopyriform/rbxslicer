@@ -36,8 +36,8 @@
 	-->
 
 	<properties>
-		<!-- Pinned CuraEngine source ref (tag/branch/sha). Override: -Dcuraengine.ref=5.12.1 -->
-		<curaengine.ref>5.13.0</curaengine.ref>
+		<!-- curaengine.ref itself now lives on rbxslicer-parent (inherited from there) — see that
+		     pom's property comment; this module still honours -Dcuraengine.ref=... overrides. -->
 		<curaengine.repo>https://github.com/Ultimaker/CuraEngine.git</curaengine.repo>
 		<!-- Reuse an existing target/dist/<classifier> instead of re-running clone/conan/relocate -->
 		<curaengine.skipBuild>false</curaengine.skipBuild>

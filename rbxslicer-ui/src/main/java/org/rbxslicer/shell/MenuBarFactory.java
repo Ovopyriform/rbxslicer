@@ -1,13 +1,18 @@
 package org.rbxslicer.shell;
 
 import java.awt.Toolkit;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
+import javax.swing.JComponent;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
+import javax.swing.JRootPane;
 import javax.swing.KeyStroke;
 
 import org.apache.logging.log4j.LogManager;
@@ -16,18 +21,35 @@ import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.i18n.Messages;
 
 /**
- * Constructs the application menu bar.
+ * Builds the application menu: one {@link Action} per command id, always — how those actions
+ * reach the user is platform-dependent (see Rule M-1 in {@code jcef-lit-architecture.md}):
  *
- * <p>{@code JMenuBar} is used on all platforms (not {@code java.awt.MenuBar}): with
- * {@code apple.laf.useScreenMenuBar=true} (set in {@code App.java}) it becomes a genuine
- * AppKit screen menu bar on macOS; on Windows/Linux it renders under the system look and
- * feel. This gives one code path with a real enable/disable API for Rule M-3, which a
- * {@code java.awt.MenuBar} does not have.
+ * <ul>
+ * <li><b>macOS</b> — a real {@code JMenuBar}, made a genuine AppKit screen menu bar by
+ *     {@code apple.laf.useScreenMenuBar=true} (set in {@code App.java}). Each {@code Action}
+ *     becomes a {@code JMenuItem}, which stays in sync with the {@code Action}'s enabled state
+ *     and accelerator automatically — the enable/disable API Rule M-3 needs.
+ * <li><b>Windows/Linux</b> — no {@code JMenuBar} at all. The visible menu is the Lit UI's own
+ *     {@code menu-bar.js}, rendered below the title bar strip when Java's handshake reports
+ *     {@code platform !== 'mac'} (see {@code AppBridge#platformName}). Java still owns the
+ *     keyboard accelerators (Rule M-2 — JS {@code keydown} listeners are unreliable against the
+ *     heavyweight JCEF browser surface, see Rule M-2's own rationale): {@link #installAccelerators}
+ *     binds each {@code Action}'s {@code KeyStroke} directly onto the frame's {@code JRootPane}
+ *     via {@code WHEN_IN_FOCUSED_WINDOW}, with no {@code JMenuItem}/{@code JMenuBar} involved.
+ * </ul>
  *
- * <p>Menu item handlers push actions to the JS layer via the bridge
- * (Rule M-1); they do not directly invoke business logic.
- * All keyboard accelerators are defined here on {@link JMenuItem}s —
- * never in JS {@code keydown} listeners (Rule M-2).
+ * <p>Either way, menu item handlers push actions to the JS layer via the bridge (Rule M-1); they
+ * do not directly invoke business logic. There are two exceptions, both shell lifecycle/native
+ * window concerns rather than JS state:
+ * <ul>
+ * <li><b>Quit/Exit</b> — its {@code Action} calls {@link MainWindow#requestClose} directly, and
+ *     on win/linux the Lit menu bar's own "Quit" click reaches the identical close path through
+ *     {@link org.rbxslicer.browser.BridgeContract#CMD_REQUEST_QUIT} instead (see {@code AppBridge}).
+ * <li><b>About</b> — the design specifies a native window (its own title bar, traffic lights), so
+ *     its {@code Action} calls {@link MainWindow#showAbout} directly, and on win/linux the Lit menu
+ *     bar's "About rbxslicer" click reaches the same dialog through
+ *     {@link org.rbxslicer.browser.BridgeContract#CMD_SHOW_ABOUT} instead.
+ * </ul>
  */
 public final class MenuBarFactory
 {
@@ -36,86 +58,116 @@ public final class MenuBarFactory
 	private MenuBarFactory() {}
 
 	/**
-	 * Builds the menu bar for the given frame and browser panel.
+	 * Builds the menu actions for the given frame and browser panel.
 	 *
 	 * @param frame        the primary frame (for the close-request fired by Quit)
 	 * @param browserPanel used to push menu actions to the JS layer
-	 * @return the built {@link JMenuBar} plus its items keyed by command id (Rule M-3)
+	 * @return the built menu — {@link AppMenus#bar} is {@code null} off macOS
 	 */
 	public static AppMenus build(MainWindow frame, BrowserPanel browserPanel)
 	{
-		Map<String, JMenuItem> items = new LinkedHashMap<>();
+		Map<String, Action> items = new LinkedHashMap<>();
+		boolean mac = isMac();
+
+		items.put("file.newProject", pushAction("file.newProject",
+			Messages.get("menu.file.newProject"), KeyEvent.VK_N, browserPanel));
+		items.put("file.openFile", pushAction("file.openFile",
+			Messages.get("menu.file.openFile"), KeyEvent.VK_O, browserPanel));
+
+		// On macOS, Quit/About live in the screen menu bar's application menu (java.awt.Desktop
+		// quit/about handlers, wired in MainWindow) — a second entry here would duplicate them.
+		if (!mac)
+		{
+			AbstractAction quit = new AbstractAction(Messages.get("menu.file.quit"))
+			{
+				@Override
+				public void actionPerformed(ActionEvent e)
+				{
+					LOGGER.debug("Quit triggered from menu");
+					frame.requestClose();
+				}
+			};
+			quit.putValue(Action.ACCELERATOR_KEY, shortcut(KeyEvent.VK_Q));
+			items.put("file.quit", quit);
+
+			AbstractAction about = new AbstractAction(Messages.get("menu.help.about"))
+			{
+				@Override
+				public void actionPerformed(ActionEvent e)
+				{
+					LOGGER.debug("About triggered from menu");
+					frame.showAbout();
+				}
+			};
+			items.put("help.about", about);
+		}
+
+		if (!mac)
+			return new AppMenus(null, items);
 
 		JMenuBar bar = new JMenuBar();
-		bar.add(buildFileMenu(frame, browserPanel, items));
+		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openFile"));
 
-		JMenu helpMenu = buildHelpMenu(browserPanel, items);
+		// help.about is only ever in `items` on win/linux (see above) — on mac Help would always
+		// be empty, so it's never added at all, matching the old buildHelpMenu's item-count guard.
+		JMenu helpMenu = buildMenu(Messages.get("menu.help"), items);
 		if (helpMenu.getItemCount() > 0)
 			bar.add(helpMenu);
 
 		return new AppMenus(bar, items);
 	}
 
-	// -------------------------------------------------------------------------
-	// File menu
-	// -------------------------------------------------------------------------
-
-	private static JMenu buildFileMenu(MainWindow frame, BrowserPanel browserPanel,
-		Map<String, JMenuItem> items)
+	/**
+	 * Binds every action's accelerator directly onto {@code rootPane} via
+	 * {@code WHEN_IN_FOCUSED_WINDOW} — win/linux's substitute for a {@code JMenuBar}'s automatic
+	 * accelerator registration (see class Javadoc). No-op for an action with no accelerator set
+	 * (e.g. {@code help.about}, which has none on any platform).
+	 */
+	public static void installAccelerators(JRootPane rootPane, Map<String, Action> items)
 	{
-		int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-
-		JMenuItem newProject = new JMenuItem(Messages.get("menu.file.newProject"));
-		newProject.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcutMask));
-		newProject.addActionListener(e -> browserPanel.pushMenuAction("file.newProject"));
-
-		JMenuItem openFile = new JMenuItem(Messages.get("menu.file.openFile"));
-		openFile.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask));
-		openFile.addActionListener(e -> browserPanel.pushMenuAction("file.openFile"));
-
-		items.put("file.newProject", newProject);
-		items.put("file.openFile", openFile);
-
-		JMenu menu = new JMenu(Messages.get("menu.file"));
-		menu.add(newProject);
-		menu.add(openFile);
-
-		// On macOS, Quit lives in the screen menu bar's application menu (java.awt.Desktop
-		// quit handler, wired in MainWindow); adding a second Quit item here would duplicate it.
-		if (!isMac())
+		for (Map.Entry<String, Action> entry : items.entrySet())
 		{
-			JMenuItem quit = new JMenuItem(Messages.get("menu.file.quit"));
-			quit.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcutMask));
-			quit.addActionListener(e -> {
-				LOGGER.debug("Quit triggered from menu");
-				frame.requestClose();
-			});
-			menu.addSeparator();
-			menu.add(quit);
-			items.put("file.quit", quit);
-		}
+			KeyStroke accelerator = (KeyStroke) entry.getValue().getValue(Action.ACCELERATOR_KEY);
+			if (accelerator == null)
+				continue;
 
-		return menu;
+			rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(accelerator, entry.getKey());
+			rootPane.getActionMap().put(entry.getKey(), entry.getValue());
+		}
 	}
 
 	// -------------------------------------------------------------------------
-	// Help menu
+	// Helpers
 	// -------------------------------------------------------------------------
 
-	private static JMenu buildHelpMenu(BrowserPanel browserPanel, Map<String, JMenuItem> items)
+	/** An {@link Action} whose handler just pushes {@code commandId} to the JS layer (Rule M-1). */
+	private static AbstractAction pushAction(String commandId, String label, Integer keyEvent,
+		BrowserPanel browserPanel)
 	{
-		JMenu menu = new JMenu(Messages.get("menu.help"));
-
-		// On macOS, About lives in the screen menu bar's application menu (java.awt.Desktop
-		// about handler, wired in MainWindow).
-		if (!isMac())
+		AbstractAction action = new AbstractAction(label)
 		{
-			JMenuItem about = new JMenuItem(Messages.get("menu.help.about"));
-			about.addActionListener(e -> browserPanel.pushMenuAction("help.about"));
-			menu.add(about);
-			items.put("help.about", about);
-		}
+			@Override
+			public void actionPerformed(ActionEvent e)
+			{
+				browserPanel.pushMenuAction(commandId);
+			}
+		};
+		if (keyEvent != null)
+			action.putValue(Action.ACCELERATOR_KEY, shortcut(keyEvent));
+		return action;
+	}
 
+	private static KeyStroke shortcut(int keyEvent)
+	{
+		int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		return KeyStroke.getKeyStroke(keyEvent, shortcutMask);
+	}
+
+	private static JMenu buildMenu(String label, Map<String, Action> items, String... ids)
+	{
+		JMenu menu = new JMenu(label);
+		for (String id : ids)
+			menu.add(new JMenuItem(items.get(id)));
 		return menu;
 	}
 

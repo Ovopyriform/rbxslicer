@@ -15,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import javax.swing.JMenuItem;
+import javax.swing.Action;
 import javax.swing.SwingUtilities;
 
 import org.apache.logging.log4j.LogManager;
@@ -76,6 +76,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	/** {@code null} off JBR — {@link org.rbxslicer.shell.MainWindow} keeps the system title bar there. */
 	private final CustomTitleBar titleBar;
 
+	/** Shows the native About dialog — {@code CMD_SHOW_ABOUT}'s win/linux entry point (macOS's
+	 *  app-menu About reaches {@code MainWindow#showAbout} directly, bypassing the bridge). */
+	private final Runnable showAboutAction;
+
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
@@ -97,16 +101,22 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			return t;
 		});
 
-	/** Set once {@link org.rbxslicer.shell.MainWindow} builds the menu bar (Rule M-3). */
-	private volatile Map<String, JMenuItem> menuItems = Map.of();
+	/**
+	 * Set once {@link org.rbxslicer.shell.MainWindow} builds the menu (Rule M-3). One
+	 * {@link Action} per command id, shared between mac's real {@code JMenuItem}s (which stay in
+	 * sync with an {@code Action}'s enabled state automatically) and win/linux's accelerator-only
+	 * {@code WHEN_IN_FOCUSED_WINDOW} bindings — see {@code MenuBarFactory}.
+	 */
+	private volatile Map<String, Action> menuItems = Map.of();
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
-		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager,
-		ModelLibraryRegistryStore modelLibraryRegistryStore)
+		Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
+		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
 		this.titleBar = titleBar;
+		this.showAboutAction = showAboutAction;
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
@@ -121,7 +131,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
-	public void setMenuItems(Map<String, JMenuItem> menuItems)
+	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		this.menuItems = menuItems;
 	}
@@ -157,6 +167,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_APP_STATE -> handleGetAppState(msg, callback);
 				case BridgeContract.CMD_OPEN_FILE -> handleOpenFile(msg, callback);
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
+				case BridgeContract.CMD_REQUEST_QUIT -> handleRequestQuit(msg, callback);
+				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
@@ -211,8 +223,24 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 		ObjectNode response = MAPPER.createObjectNode()
 			.put("ok", ok)
-			.put("javaVersion", BridgeContract.VERSION);
+			.put("javaVersion", BridgeContract.VERSION)
+			.put("platform", platformName());
 		callback.success(response.toString());
+	}
+
+	/**
+	 * Which native menu strategy is in play (Rule M-1): {@code "mac"} means the screen menu bar
+	 * already carries File/Help, so the UI renders no menu bar of its own; {@code "windows"}/
+	 * {@code "linux"} means the UI renders {@code menu-bar.js} below the title bar strip.
+	 */
+	private static String platformName()
+	{
+		String osName = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+		if (osName.contains("mac"))
+			return "mac";
+		if (osName.contains("win"))
+			return "windows";
+		return "linux";
 	}
 
 	/**
@@ -260,12 +288,39 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		JsonNode state = msg.path("state");
 		LOGGER.debug("setMenuState: {}", state);
 		SwingUtilities.invokeLater(() -> state.properties().forEach(entry -> {
-			JMenuItem item = menuItems.get(entry.getKey());
+			Action item = menuItems.get(entry.getKey());
 			if (item != null)
 				item.setEnabled(entry.getValue().asBoolean(true));
 			else
 				LOGGER.warn("setMenuState: unknown command id '{}'", entry.getKey());
 		}));
+		callback.success("{}");
+	}
+
+	/**
+	 * Requests the same window close as clicking the frame's close button — see
+	 * {@link BridgeContract#CMD_REQUEST_QUIT}. Dispatches the identical {@code WINDOW_CLOSING}
+	 * event {@link org.rbxslicer.shell.MainWindow#requestClose} uses, so this and a real close-box
+	 * click run through exactly one close path.
+	 */
+	public void handleRequestQuit(JsonNode msg, CefQueryCallback callback)
+	{
+		LOGGER.debug("Quit requested from JS menu bar");
+		SwingUtilities.invokeLater(() ->
+			ownerFrame.dispatchEvent(new java.awt.event.WindowEvent(
+				ownerFrame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+		callback.success("{}");
+	}
+
+	/**
+	 * Shows the native About dialog — see {@link BridgeContract#CMD_SHOW_ABOUT}. Only reachable on
+	 * win/linux (the Lit menu bar's "About rbxslicer" item); macOS's app-menu About calls
+	 * {@link org.rbxslicer.shell.MainWindow#showAbout} directly, bypassing the bridge entirely.
+	 */
+	public void handleShowAbout(JsonNode msg, CefQueryCallback callback)
+	{
+		LOGGER.debug("About requested from JS menu bar");
+		SwingUtilities.invokeLater(showAboutAction);
 		callback.success("{}");
 	}
 

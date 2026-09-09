@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 9;
+export const BRIDGE_VERSION = 10;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -29,6 +29,25 @@ export const CMD_OPEN_FILE = 'openFile';
 
 /** @type {string} */
 export const CMD_SET_MENU_STATE = 'setMenuState';
+
+/**
+ * Requests the same window close as clicking the frame's close button. On macOS, Quit lives in
+ * the screen menu bar's application menu and never sends this — it's the win/linux menu-bar's
+ * "Exit" item calling into shell lifecycle, the one menu action that isn't pure JS state (every
+ * other menu item pushes/is handled entirely in JS — see MenuBarFactory.java). No payload.
+ *
+ * @type {string}
+ */
+export const CMD_REQUEST_QUIT = 'requestQuit';
+
+/**
+ * Shows the native About dialog. On macOS, About lives in the screen menu bar's application menu
+ * and never sends this — it's the win/linux menu-bar's "About rbxslicer" item calling into shell
+ * lifecycle, the same carve-out {@link CMD_REQUEST_QUIT} is (see MenuBarFactory.java). No payload.
+ *
+ * @type {string}
+ */
+export const CMD_SHOW_ABOUT = 'showAbout';
 
 /** @type {string} */
 export const CMD_GET_TITLE_BAR = 'getTitleBar';
@@ -217,6 +236,10 @@ export const CMD_OPEN_EXTERNAL_URL = 'openExternalUrl';
  * @typedef {Object} HandshakeResponse
  * @property {boolean} ok          — true when versions match
  * @property {number}  javaVersion — Java's BRIDGE_VERSION
+ * @property {'mac'|'windows'|'linux'} platform — which native menu strategy is in play: 'mac'
+ *   means the screen menu bar already carries File/Help (menu-bar.js renders nothing);
+ *   'windows'/'linux' means app-root renders menu-bar.js itself, below the title bar strip
+ *   (see MenuBarFactory.java, jcef-lit-architecture.md Rule M-1)
  */
 
 /**
