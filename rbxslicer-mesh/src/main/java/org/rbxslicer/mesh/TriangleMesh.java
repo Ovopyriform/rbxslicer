@@ -15,8 +15,19 @@ package org.rbxslicer.mesh;
  * frame; converting to the engine's frame is the workflow module's job, alongside its other
  * engine-specific adapters.
  *
+ * <p><b>Aliasing contract:</b> this record does <em>not</em> defensively copy {@code vertices} —
+ * neither in the compact constructor nor in the generated {@link #vertices()} accessor. That's
+ * deliberate: it's what makes the zero-copy handoff to {@code ArcusMesh} above possible without an
+ * extra full-mesh copy on the hot slice path. The cost is that this "immutable" record is only as
+ * immutable as its callers make it — the constructing caller and every holder of an instance share
+ * one backing array. A caller that retains the array it passed to the constructor, or mutates the
+ * array returned by {@link #vertices()}, corrupts every other holder's view with no error raised
+ * anywhere. Treat both the constructor argument and the accessor's return value as if they were
+ * copied — don't keep a mutable reference to either — even though nothing enforces that.
+ *
  * @param vertices flat {@code x,y,z} triples, one per triangle vertex; length is always a
- *        multiple of 9 (3 vertices per triangle, 3 floats per vertex)
+ *        multiple of 9 (3 vertices per triangle, 3 floats per vertex). Not defensively copied —
+ *        see "Aliasing contract" above
  */
 public record TriangleMesh(float[] vertices)
 {

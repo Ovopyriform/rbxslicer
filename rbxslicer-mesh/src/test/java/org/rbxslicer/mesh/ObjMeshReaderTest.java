@@ -91,6 +91,15 @@ class ObjMeshReaderTest
 	}
 
 	@Test
+	void tabSeparatedDirectivesAreRecognised() throws Exception
+	{
+		// v/f detection must not depend on a literal single space after the directive letter.
+		TriangleMesh mesh = ObjMeshReader.read(ObjFixtures.withTabs());
+
+		assertThat(mesh.vertices()).containsExactly(TRIANGLE);
+	}
+
+	@Test
 	void skipsAUtf8Bom() throws Exception
 	{
 		TriangleMesh mesh = ObjMeshReader.read(ObjFixtures.withBom());

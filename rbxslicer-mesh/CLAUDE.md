@@ -74,9 +74,20 @@ adapters — see that module's CLAUDE.md.
 
 `MeshTransform.apply`'s rotation composition order (`rotationTurn` about `Y`, then
 `rotationLean` about `X`, then `rotationTwist` about `Y` again) is freshly pinned in this module,
-not inherited from a legacy implementation — no `.rbxproj` predates this project's format version
-(v2), so there was no prior transform math to match. See the class javadoc for the exact
-composition and `MeshTransformTest` for the pinning cases.
+not inherited from a legacy implementation of *this file format* — no `.rbxproj` predates this
+project's format version (v2), so there was no prior `.rbxproj` transform math to match. See the
+class javadoc for the exact composition and `MeshTransformTest` for the pinning cases.
+
+**Known divergence:** the turn/lean/twist *concept*, unlike the file format, does have a legacy
+precedent — `celtech.modelcontrol.ModelContainer.updateTransformsFromLeanTwistTurnAngles`
+(`openautomaker-core`), which rotates Turn and Twist about `Y` (matching this module) but rotates
+**Lean about `Z`**, not `X`. This module rotates `rotationLean` about `X` instead — a real
+behavioural divergence in the same axis-meaning frame, not a differently-labelled equivalent.
+Suspected cause: the legacy code carries the axis as a JavaFX `Rotate`'s `Point3D` field, and this
+module (deliberately JavaFX-free) had nothing to port that value from, so the axis was re-derived
+from the "lean" name rather than checked against the legacy source. Not yet corrected — see
+`MeshTransform`'s class javadoc for the same note, pending a decision on which behaviour is
+authoritative going forward.
 
 **No reader remaps axes at read time.** `StlMeshReader` reads vertices completely verbatim, and
 `ObjMeshReader` does the same — file `X`/`Y`/`Z` become mesh `X`/`Y`/`Z` with no manipulation,

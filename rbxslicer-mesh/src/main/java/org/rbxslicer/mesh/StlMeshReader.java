@@ -81,6 +81,16 @@ public final class StlMeshReader
 		return new TriangleMesh(vertices);
 	}
 
+	private static boolean startsWithUtf8Bom(byte[] bytes)
+	{
+		if (bytes.length < UTF8_BOM.length)
+			return false;
+		for (int i = 0; i < UTF8_BOM.length; i++)
+			if (bytes[i] != UTF8_BOM[i])
+				return false;
+		return true;
+	}
+
 	private static long readUnsignedInt32LE(byte[] bytes, int offset)
 	{
 		return (bytes[offset] & 0xFFL)
@@ -89,9 +99,14 @@ public final class StlMeshReader
 				| ((bytes[offset + 3] & 0xFFL) << 24);
 	}
 
+	private static final byte[] UTF8_BOM = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
+
 	private static TriangleMesh readAscii(byte[] bytes) throws IOException
 	{
-		String text = new String(bytes, StandardCharsets.US_ASCII);
+		// Strip a leading UTF-8 BOM at the byte level, before US_ASCII decoding mangles each of
+		// its 3 bytes into a separate replacement character that stripLeading() wouldn't remove.
+		int bomLength = startsWithUtf8Bom(bytes) ? UTF8_BOM.length : 0;
+		String text = new String(bytes, bomLength, bytes.length - bomLength, StandardCharsets.US_ASCII);
 		String trimmed = text.stripLeading();
 		if (!trimmed.regionMatches(true, 0, "solid", 0, 5))
 			throw new MeshFormatException(

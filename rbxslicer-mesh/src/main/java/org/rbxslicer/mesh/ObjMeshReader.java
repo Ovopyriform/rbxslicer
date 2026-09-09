@@ -66,30 +66,28 @@ public final class ObjMeshReader
 		for (String line : joinLineContinuations(text.split("\\R")))
 		{
 			String trimmedLine = line.strip();
-			if (trimmedLine.startsWith("v ") || trimmedLine.equals("v"))
+			StringTokenizer directiveTokenizer = new StringTokenizer(trimmedLine);
+			String directive = directiveTokenizer.hasMoreTokens() ? directiveTokenizer.nextToken() : "";
+			if (directive.equals("v"))
 			{
 				if (vertCount + 3 > verts.length)
 					verts = grow(verts, vertCount + 3);
 
-				StringTokenizer tokenizer = new StringTokenizer(trimmedLine);
-				tokenizer.nextToken(); // "v"
 				try
 				{
 					for (int i = 0; i < 3; i++)
-						verts[vertCount++] = Float.parseFloat(tokenizer.nextToken());
+						verts[vertCount++] = Float.parseFloat(directiveTokenizer.nextToken());
 				}
 				catch (Exception e)
 				{
 					throw new MeshFormatException("Malformed OBJ vertex line: " + trimmedLine, e);
 				}
 			}
-			else if (trimmedLine.startsWith("f ") || trimmedLine.equals("f"))
+			else if (directive.equals("f"))
 			{
-				StringTokenizer tokenizer = new StringTokenizer(trimmedLine);
-				tokenizer.nextToken(); // "f"
-				String[] tokens = new String[tokenizer.countTokens()];
+				String[] tokens = new String[directiveTokenizer.countTokens()];
 				for (int i = 0; i < tokens.length; i++)
-					tokens[i] = tokenizer.nextToken();
+					tokens[i] = directiveTokenizer.nextToken();
 
 				if (tokens.length < 3)
 					throw new MeshFormatException("OBJ face has fewer than 3 vertices: " + trimmedLine);

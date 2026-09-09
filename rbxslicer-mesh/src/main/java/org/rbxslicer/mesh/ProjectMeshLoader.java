@@ -90,7 +90,8 @@ public final class ProjectMeshLoader
 	private static String extensionOf(IProjectModel leaf)
 	{
 		Path source = leaf.getSourcePath();
-		String name = source != null ? source.getFileName().toString() : leaf.getRbxprojEntryPath();
+		Path sourceFileName = source != null ? source.getFileName() : null;
+		String name = sourceFileName != null ? sourceFileName.toString() : leaf.getRbxprojEntryPath();
 		if (name == null)
 			return "";
 		int dot = name.lastIndexOf('.');

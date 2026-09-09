@@ -25,7 +25,10 @@ public record MeshBounds(float minX, float minY, float minZ, float maxX, float m
 	/**
 	 * Computes the bounding box of {@code vertices} (flat {@code x,y,z} triples).
 	 *
-	 * @throws IllegalArgumentException if {@code vertices} is empty
+	 * @throws IllegalArgumentException if {@code vertices} is empty, or any coordinate is NaN or
+	 *         infinite — such a coordinate would otherwise silently drop out of the min/max
+	 *         comparisons (NaN comparisons are always false, and infinities always "win") and
+	 *         leave the box wrong with no diagnostic
 	 */
 	public static MeshBounds of(float[] vertices)
 	{
@@ -40,6 +43,10 @@ public record MeshBounds(float minX, float minY, float minZ, float maxX, float m
 			float x = vertices[i];
 			float y = vertices[i + 1];
 			float z = vertices[i + 2];
+
+			if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z))
+				throw new IllegalArgumentException(
+						"Non-finite vertex coordinate at index " + i + ": (" + x + ", " + y + ", " + z + ")");
 
 			if (x < minX) minX = x;
 			if (y < minY) minY = y;

@@ -43,6 +43,16 @@ class StlMeshReaderTest
 	}
 
 	@Test
+	void skipsAUtf8BomOnAnAsciiFile() throws Exception
+	{
+		// A binary triangle-count-vs-length check never applies to this content, so the BOM must
+		// survive into the ASCII path without breaking its "solid" prefix check.
+		TriangleMesh mesh = StlMeshReader.read(StlFixtures.asciiWithUtf8Bom("cube", TRIANGLE));
+
+		assertThat(mesh.vertices()).containsExactly(TRIANGLE);
+	}
+
+	@Test
 	void asciiReadingIsCaseAndWhitespaceTolerant() throws Exception
 	{
 		String text = "SOLID Test\n  FACET NORMAL 0 0 0\n\t outer loop\n"

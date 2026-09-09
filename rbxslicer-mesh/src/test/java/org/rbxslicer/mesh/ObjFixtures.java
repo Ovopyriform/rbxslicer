@@ -117,6 +117,12 @@ final class ObjFixtures
 				""");
 	}
 
+	/** Tab-separated directives, as some exporters emit — not the space-separated norm the other fixtures use. */
+	static byte[] withTabs()
+	{
+		return obj("v\t0\t0\t0\nv\t1\t0\t0\nv\t0\t1\t0\nf\t1\t2\t3\n");
+	}
+
 	static byte[] withBom()
 	{
 		byte[] bom = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };

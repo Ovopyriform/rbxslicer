@@ -59,6 +59,17 @@ final class StlFixtures
 		return text.toString().getBytes(StandardCharsets.US_ASCII);
 	}
 
+	/** An ASCII STL prefixed with a UTF-8 BOM, as some editors write. */
+	static byte[] asciiWithUtf8Bom(String solidName, float[]... triangles)
+	{
+		byte[] bom = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
+		byte[] body = ascii(solidName, triangles);
+		byte[] result = new byte[bom.length + body.length];
+		System.arraycopy(bom, 0, result, 0, bom.length);
+		System.arraycopy(body, 0, result, bom.length, body.length);
+		return result;
+	}
+
 	static byte[] emptyAscii()
 	{
 		return "solid empty\nendsolid empty\n".getBytes(StandardCharsets.US_ASCII);
