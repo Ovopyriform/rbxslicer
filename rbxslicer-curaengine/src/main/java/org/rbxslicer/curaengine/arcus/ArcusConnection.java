@@ -5,6 +5,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -22,6 +23,14 @@ final class ArcusConnection implements AutoCloseable
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
+	/**
+	 * Sanity bound on a decoded frame's {@code size} field — real Arcus payloads (a settings list,
+	 * one buffered gcode layer) are nowhere near this; without a bound, a malformed/corrupted frame
+	 * can drive {@code new byte[size]} straight into an OOM or an undeclared
+	 * {@code NegativeArraySizeException} instead of a clean {@link IOException}.
+	 */
+	private static final int MAX_FRAME_SIZE = 512 * 1024 * 1024;
+
 	private final Socket socket;
 	private final DataInputStream in;
 	private final DataOutputStream out;
@@ -31,8 +40,24 @@ final class ArcusConnection implements AutoCloseable
 	{
 		this.socket = socket;
 		this.registry = registry;
-		this.in = new DataInputStream(socket.getInputStream());
-		this.out = new DataOutputStream(socket.getOutputStream());
+
+		DataInputStream in;
+		DataOutputStream out;
+		try
+		{
+			in = new DataInputStream(socket.getInputStream());
+			out = new DataOutputStream(socket.getOutputStream());
+		}
+		catch (IOException e)
+		{
+			// getInputStream()/getOutputStream() can throw after the socket is already live (e.g.
+			// one succeeds, the other fails) — without this, the caller's try-with-resources never
+			// takes ownership of the socket (this constructor never completed), leaking its fd.
+			socket.close();
+			throw e;
+		}
+		this.in = in;
+		this.out = out;
 	}
 
 	void send(Message message) throws IOException
@@ -65,6 +90,15 @@ final class ArcusConnection implements AutoCloseable
 			{
 				header = in.readInt();
 			}
+			catch (SocketTimeoutException e)
+			{
+				// The plain blocking read below has no timeout of its own — the socket's
+				// SO_TIMEOUT (set by the caller) is what turns "peer went silent" into a clean
+				// failure here instead of hanging this thread forever (e.g. an empty-object-list
+				// Slice, which per this module's CLAUDE.md makes CuraEngine loop waiting for the
+				// next Slice with no response at all, not an error).
+				throw new IOException("no Arcus data received within the read timeout — CuraEngine appears stuck", e);
+			}
 			catch (EOFException e)
 			{
 				return null;
@@ -89,6 +123,10 @@ final class ArcusConnection implements AutoCloseable
 
 			int size = in.readInt();
 			int type = in.readInt();
+			if (size < 0 || size > MAX_FRAME_SIZE)
+			{
+				throw new IOException("Arcus frame size out of range: " + size + " bytes");
+			}
 			byte[] data = new byte[size];
 			in.readFully(data);
 

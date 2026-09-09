@@ -431,7 +431,23 @@ public class BuildCuraEngine
 		{
 			return List.of();
 		}
-		return List.of(out.get(0).split(":"));
+		Path binaryDir = binary.toAbsolutePath().getParent();
+		return java.util.Arrays.stream(out.get(0).split(":"))
+				.map(rp -> expandOrigin(rp, binaryDir))
+				.toList();
+	}
+
+	/**
+	 * {@code patchelf --print-rpath} returns RPATH/RUNPATH entries verbatim, {@code $ORIGIN} token
+	 * included — ELF's own "directory containing this binary" placeholder, expanded by the dynamic
+	 * linker at load time, never by patchelf itself. Conan/CMake-built binaries commonly carry
+	 * $ORIGIN-relative entries (e.g. {@code "$ORIGIN/../lib"}); left unexpanded, resolving a
+	 * dependency against one produces a bogus path literally containing "$ORIGIN" as a directory
+	 * name, failing dependency resolution for every such binary.
+	 */
+	private static String expandOrigin(String rpathEntry, Path binaryDir)
+	{
+		return rpathEntry.replace("$ORIGIN", binaryDir.toString()).replace("${ORIGIN}", binaryDir.toString());
 	}
 
 	// -- Windows: no dependency walker available without extra tooling — bundle every DLL
@@ -440,30 +456,50 @@ public class BuildCuraEngine
 
 	private static void relocateWindows(Path deployDir, Path distDir) throws Exception
 	{
-		int[] count = { 0 };
+		// Group every .dll anywhere in the deploy tree by filename. Files.walk's visitation order
+		// is unspecified, so picking "whichever is seen first" (the previous approach) is
+		// nondeterministic across machines/runs whenever two differently-built same-named DLLs
+		// exist anywhere in the tree (two transitive Conan packages, a debug/release leftover).
+		// Sorting candidates makes the pick itself deterministic, and comparing content catches a
+		// genuine conflict instead of resolving it silently.
+		Map<String, List<Path>> byName = new java.util.TreeMap<>();
 		try (Stream<Path> walk = Files.walk(deployDir))
 		{
 			walk.filter(Files::isRegularFile)
 					.filter(p -> p.toString().toLowerCase().endsWith(".dll"))
-					.forEach(dll ->
-					{
-						Path dest = distDir.resolve(dll.getFileName());
-						if (Files.exists(dest))
-						{
-							return;
-						}
-						try
-						{
-							Files.copy(dll, dest, StandardCopyOption.REPLACE_EXISTING);
-							count[0]++;
-						}
-						catch (IOException e)
-						{
-							throw new UncheckedIOException(e);
-						}
-					});
+					.forEach(p -> byName.computeIfAbsent(p.getFileName().toString(), k -> new ArrayList<>()).add(p));
 		}
-		log("Windows relocation: bundled " + count[0] + " DLLs alongside the executable");
+
+		int count = 0;
+		for (Map.Entry<String, List<Path>> entry : byName.entrySet())
+		{
+			List<Path> candidates = entry.getValue();
+			candidates.sort(Comparator.comparing(Path::toString));
+			Path chosen = candidates.get(0);
+
+			if (candidates.size() > 1 && !haveIdenticalContent(candidates))
+			{
+				log("WARNING: " + candidates.size() + " differing copies of " + entry.getKey()
+						+ " found in the deploy tree — bundling " + chosen + "; candidates: " + candidates);
+			}
+
+			Files.copy(chosen, distDir.resolve(entry.getKey()), StandardCopyOption.REPLACE_EXISTING);
+			count++;
+		}
+		log("Windows relocation: bundled " + count + " DLLs alongside the executable");
+	}
+
+	private static boolean haveIdenticalContent(List<Path> files) throws IOException
+	{
+		byte[] first = Files.readAllBytes(files.get(0));
+		for (int i = 1; i < files.size(); i++)
+		{
+			if (!java.util.Arrays.equals(first, Files.readAllBytes(files.get(i))))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// ------------------------------------------------------------------ manifest / license
@@ -499,9 +535,15 @@ public class BuildCuraEngine
 
 	private static void copyLicense(Path deployDir, Path distDir) throws Exception
 	{
-		findFile(deployDir, "LICENSE").ifPresentOrElse(
+		// Prefer curaengine's own LICENSE over another package's — see findFile's javadoc.
+		findFile(deployDir, "LICENSE", "curaengine").ifPresentOrElse(
 				license ->
 				{
+					if (!license.toString().contains("curaengine"))
+					{
+						log("WARNING: no LICENSE found under curaengine's own package dir — bundling " + license
+								+ " instead; verify this is still CuraEngine's (AGPL) license, not a dependency's");
+					}
 					try
 					{
 						Files.copy(license, distDir.resolve("LICENSE"), StandardCopyOption.REPLACE_EXISTING);
@@ -524,57 +566,66 @@ public class BuildCuraEngine
 		}
 
 		Path tmp = Files.createTempDirectory("curaengine-verify-");
-		copyTree(distDir, tmp);
-
-		boolean windows = classifier.startsWith("windows");
-		Path exe = tmp.resolve(windows ? "CuraEngine.exe" : "CuraEngine");
-		makeExecutable(exe);
-
-		// CuraEngine has no --version flag; every subcommand (including the trivial "help")
-		// prints the "Cura_SteamEngine version ..." banner on startup and exits 0.
-		ProcessBuilder pb = new ProcessBuilder(exe.toString(), "help");
-		pb.environment().clear();
-		pb.environment().put("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
-		pb.redirectErrorStream(true);
-		Process p = pb.start();
-		String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-		int exit = p.waitFor();
-
-		if (exit != 0 || !output.contains("Cura_SteamEngine version"))
+		try
 		{
-			throw new IllegalStateException("smoke test failed (exit=" + exit + "): " + output);
-		}
-		log("smoke test ok: " + output.strip());
+			copyTree(distDir, tmp);
 
-		// Load-command paths are what actually matter for portability (LC_RPATH / LC_LOAD_DYLIB
-		// on macOS, DT_NEEDED / RPATH on Linux). We deliberately do NOT byte-scan the whole file
-		// for ".conan2" — statically-linked deps (protobuf inside libArcus) bake in __FILE__
-		// source paths from the conan build tree as diagnostic string literals; those are inert
-		// data, not a runtime search path, and will always be present in any Release C++ build
-		// that doesn't use -ffile-prefix-map. What must NOT reference .conan2 is where the
-		// dynamic linker actually looks.
-		if (windows)
-		{
-			log("no rpath/loader-path concept on Windows — relying on the smoke test above");
-		}
-		else if (classifier.startsWith("osx"))
-		{
-			checkNoConanRpaths(distDir, true);
-		}
-		else
-		{
-			checkNoConanRpaths(distDir, false);
-		}
+			boolean windows = classifier.startsWith("windows");
+			Path exe = tmp.resolve(windows ? "CuraEngine.exe" : "CuraEngine");
+			makeExecutable(exe);
 
-		checkDefinitionsBundled(distDir);
+			// CuraEngine has no --version flag; every subcommand (including the trivial "help")
+			// prints the "Cura_SteamEngine version ..." banner on startup and exits 0.
+			ProcessBuilder pb = new ProcessBuilder(exe.toString(), "help");
+			pb.environment().clear();
+			pb.environment().put("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
+			pb.redirectErrorStream(true);
+			Process p = pb.start();
+			String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			int exit = p.waitFor();
 
-		deleteRecursive(tmp);
-		log("verify ok: " + distDir + " is relocatable (no .conan2 in load-command paths, binary runs standalone)");
+			if (exit != 0 || !output.contains("Cura_SteamEngine version"))
+			{
+				throw new IllegalStateException("smoke test failed (exit=" + exit + "): " + output);
+			}
+			log("smoke test ok: " + output.strip());
+
+			// Load-command paths are what actually matter for portability (LC_RPATH / LC_LOAD_DYLIB
+			// on macOS, DT_NEEDED / RPATH on Linux). We deliberately do NOT byte-scan the whole file
+			// for ".conan2" — statically-linked deps (protobuf inside libArcus) bake in __FILE__
+			// source paths from the conan build tree as diagnostic string literals; those are inert
+			// data, not a runtime search path, and will always be present in any Release C++ build
+			// that doesn't use -ffile-prefix-map. What must NOT reference .conan2 is where the
+			// dynamic linker actually looks.
+			if (windows)
+			{
+				log("no rpath/loader-path concept on Windows — relying on the smoke test above");
+			}
+			else if (classifier.startsWith("osx"))
+			{
+				checkNoConanRpaths(distDir, true);
+			}
+			else
+			{
+				checkNoConanRpaths(distDir, false);
+			}
+
+			checkDefinitionsBundled(distDir);
+
+			log("verify ok: " + distDir + " is relocatable (no .conan2 in load-command paths, binary runs standalone)");
+		}
+		finally
+		{
+			// Was previously deleted only on the success path — any failure above (smoke test,
+			// checkNoConanRpaths, checkDefinitionsBundled) leaked the copied dist tree into the OS
+			// temp dir, accumulating across retries.
+			deleteRecursive(tmp);
+		}
 	}
 
 	/**
-	 * Byte-level sanity check only — {@code BuildCuraEngine.java} has no JSON library on its
-	 * classpath by design (single-file source, no dependencies), so this stops short of parsing.
+	 * Structural sanity check only, not a real JSON parse — {@code BuildCuraEngine.java} has no
+	 * JSON library on its classpath by design (single-file source, no dependencies).
 	 */
 	private static void checkDefinitionsBundled(Path distDir) throws IOException
 	{
@@ -592,21 +643,68 @@ public class BuildCuraEngine
 				throw new IllegalStateException("bundled definition file suspiciously small (" + size + " bytes): " + file);
 			}
 
-			try (var in = Files.newInputStream(file))
-			{
-				int b;
-				do
-				{
-					b = in.read();
-				}
-				while (b != -1 && Character.isWhitespace(b));
-				if (b != '{')
-				{
-					throw new IllegalStateException("bundled definition file doesn't look like JSON: " + file);
-				}
-			}
+			assertBalancedJsonObject(file);
 		}
 		log("definitions ok: fdmprinter.def.json + fdmextruder.def.json bundled and well-formed-looking");
+	}
+
+	/**
+	 * Confirms the file starts with '{', ends with '}', and every brace outside a string literal is
+	 * balanced — enough to catch a truncated download. The previous check (size floor + first-char
+	 * only) passed a file truncated mid-object, since the truncated prefix still starts with '{' and
+	 * clears the size floor.
+	 */
+	private static void assertBalancedJsonObject(Path file) throws IOException
+	{
+		String trimmed = Files.readString(file, StandardCharsets.UTF_8).strip();
+		if (trimmed.isEmpty() || trimmed.charAt(0) != '{' || trimmed.charAt(trimmed.length() - 1) != '}')
+		{
+			throw new IllegalStateException("bundled definition file doesn't look like a JSON object: " + file);
+		}
+
+		int depth = 0;
+		boolean inString = false;
+		boolean escaped = false;
+		for (int i = 0; i < trimmed.length(); i++)
+		{
+			char c = trimmed.charAt(i);
+			if (inString)
+			{
+				if (escaped)
+				{
+					escaped = false;
+				}
+				else if (c == '\\')
+				{
+					escaped = true;
+				}
+				else if (c == '"')
+				{
+					inString = false;
+				}
+				continue;
+			}
+
+			switch (c)
+			{
+				case '"' -> inString = true;
+				case '{' -> depth++;
+				case '}' -> depth--;
+				default ->
+				{
+				}
+			}
+
+			if (depth < 0)
+			{
+				throw new IllegalStateException("bundled definition file has unbalanced braces: " + file);
+			}
+		}
+
+		if (depth != 0 || inString)
+		{
+			throw new IllegalStateException("bundled definition file is truncated or malformed (unbalanced braces): " + file);
+		}
 	}
 
 	private static void checkNoConanRpaths(Path distDir, boolean mac) throws Exception
@@ -692,12 +790,40 @@ public class BuildCuraEngine
 
 	private static java.util.Optional<Path> findFile(Path root, String fileName) throws IOException
 	{
+		return findFile(root, fileName, null);
+	}
+
+	/**
+	 * @param preferredPathSegment when given, a match whose path contains this segment (e.g. the
+	 *        owning Conan package's name, {@code "curaengine"}) wins over any other match with the
+	 *        same file name, before falling back to the shortest-path tiebreak. The full_deploy
+	 *        tree holds many packages (curaengine, arcus, protobuf, boost, spdlog, fmt, libpng,
+	 *        onetbb, cura_resources...), several of which ship their own file with the same generic
+	 *        name (e.g. {@code LICENSE}) — without this, the shortest-path tiebreak alone can pick
+	 *        a dependency's file instead of the package that's actually supposed to own it.
+	 */
+	private static java.util.Optional<Path> findFile(Path root, String fileName, String preferredPathSegment) throws IOException
+	{
+		List<Path> matches;
 		try (Stream<Path> walk = Files.walk(root))
 		{
-			return walk.filter(Files::isRegularFile)
+			matches = walk.filter(Files::isRegularFile)
 					.filter(p -> p.getFileName().toString().equals(fileName))
-					.min(Comparator.comparingInt(p -> p.toString().length()));
+					.toList();
 		}
+
+		if (preferredPathSegment != null)
+		{
+			java.util.Optional<Path> preferred = matches.stream()
+					.filter(p -> p.toString().contains(preferredPathSegment))
+					.min(Comparator.comparingInt(p -> p.toString().length()));
+			if (preferred.isPresent())
+			{
+				return preferred;
+			}
+		}
+
+		return matches.stream().min(Comparator.comparingInt(p -> p.toString().length()));
 	}
 
 	private static void copyTree(Path src, Path dest) throws IOException

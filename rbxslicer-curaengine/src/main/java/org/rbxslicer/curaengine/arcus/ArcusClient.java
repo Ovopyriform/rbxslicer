@@ -39,6 +39,17 @@ public final class ArcusClient
 
 	private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
 
+	/**
+	 * Read timeout applied to the accepted Arcus connection, distinct from {@link #ACCEPT_TIMEOUT}.
+	 * CuraEngine sends periodic keepalive frames while connected — see {@code ArcusConnection},
+	 * whose {@code receive()} loop skips them transparently — so any read resets this timer as long
+	 * as the engine is alive; only genuine silence (a stuck/crashed engine, or the empty-object-list
+	 * case documented in this module's CLAUDE.md where CuraEngine loops with no response at all)
+	 * trips it. Without this, {@code ArcusConnection.receive()}'s blocking read has no bound and
+	 * {@link #slice} can hang the calling thread forever.
+	 */
+	private static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
+
 	/** How long to wait for the child process to exit after the Arcus connection is closed, before forcing termination. */
 	private static final Duration EXIT_TIMEOUT = Duration.ofSeconds(10);
 
@@ -105,6 +116,7 @@ public final class ArcusClient
 		{
 			throw new IOException("CuraEngine never connected back within " + ACCEPT_TIMEOUT, e);
 		}
+		socket.setSoTimeout((int) READ_TIMEOUT.toMillis());
 
 		SliceResult result;
 		try (ArcusConnection connection = new ArcusConnection(socket, new ArcusMessageTypeRegistry()))

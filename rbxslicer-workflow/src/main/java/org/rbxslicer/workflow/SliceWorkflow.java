@@ -101,19 +101,23 @@ public final class SliceWorkflow
 	 */
 	public SliceOutcome run(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress)
 	{
+		// Tracks which phase runOrThrow was actually in when it threw, so the catch blocks below
+		// report the real phase instead of always PREPARE — updated in place as runOrThrow crosses
+		// each phase boundary.
+		SlicePhase[] currentPhase = { SlicePhase.PREPARE };
 		try
 		{
-			return runOrThrow(job, isCancelled, progress);
+			return runOrThrow(job, isCancelled, progress, currentPhase);
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			return SliceOutcome.cancelled(SlicePhase.SLICE);
+			return SliceOutcome.cancelled(currentPhase[0]);
 		}
 		catch (IOException e)
 		{
 			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
-			return SliceOutcome.failed(SlicePhase.PREPARE, "I/O error: " + e.getMessage());
+			return SliceOutcome.failed(currentPhase[0], "I/O error: " + e.getMessage());
 		}
 		catch (MacroNotFoundException | MacroLoadException e)
 		{
@@ -122,12 +126,15 @@ public final class SliceWorkflow
 		}
 	}
 
-	private SliceOutcome runOrThrow(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress)
+	private SliceOutcome runOrThrow(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress, SlicePhase[] currentPhase)
 			throws IOException, InterruptedException
 	{
 		if (isCancelled.getAsBoolean())
 			return SliceOutcome.cancelled(SlicePhase.PREPARE);
 		progress.accept(0.0);
+
+		if (engine == null)
+			return SliceOutcome.failed(SlicePhase.PREPARE, "CuraEngine is not available (no natives bundled for this build)");
 
 		// ---- PREPARE ----
 		Optional<RbxPrintProfile> resolved = ProjectProfileCatalog.resolveSelected(
@@ -170,6 +177,7 @@ public final class SliceWorkflow
 			return SliceOutcome.cancelled(SlicePhase.PREPARE);
 
 		// ---- SLICE ----
+		currentPhase[0] = SlicePhase.SLICE;
 		SliceResult sliceResult = engine.slice(sliceRequest, fraction -> progress.accept(0.10 + fraction * 0.50));
 
 		if (sliceResult.exitCode() != 0)
@@ -182,6 +190,7 @@ public final class SliceWorkflow
 			return SliceOutcome.cancelled(SlicePhase.SLICE);
 
 		// ---- POSTPROCESS ----
+		currentPhase[0] = SlicePhase.POSTPROCESS;
 		String printJobUUID = JobIdGenerator.generate();
 		PostProcessor postProcessor = postProcessorFactory.create(resolvedProfile, job.printContext(), job.project(),
 				orderedLeaves, printJobUUID, PostProcessorFactory.NO_CAMERA_TRIGGER);
@@ -215,6 +224,7 @@ public final class SliceWorkflow
 		progress.accept(0.95);
 
 		// ---- WRITE ----
+		currentPhase[0] = SlicePhase.WRITE;
 		writer.updateGcode(job.rbxprojPath(), postProcessedGcode, candidateSettings, resolvedProfile);
 		progress.accept(1.0);
 
