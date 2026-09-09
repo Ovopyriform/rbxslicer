@@ -77,11 +77,15 @@ public enum MacroId
 	/**
 	 * Reverse lookup from a printer-reported job id back to the {@link MacroId} that started it.
 	 *
-	 * @param printJobId the job id as reported by the printer, e.g. {@code "M13-------------"}
-	 * @return the matching macro, or empty if the id is not one of ours
+	 * @param printJobId the job id as reported by the printer, e.g. {@code "M13-------------"},
+	 * or {@code null}
+	 * @return the matching macro, or empty if the id is not one of ours (including {@code null})
 	 */
 	public static Optional<MacroId> forPrintJobId(String printJobId)
 	{
+		if (printJobId == null)
+			return Optional.empty();
+
 		String trimmed = printJobId.trim();
 		for (MacroId id : values())
 			if (id.getMacroJobId().equalsIgnoreCase(trimmed))

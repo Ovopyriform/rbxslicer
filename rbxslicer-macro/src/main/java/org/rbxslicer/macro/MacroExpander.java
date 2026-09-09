@@ -5,6 +5,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import jakarta.inject.Singleton;
 
 /**
@@ -15,6 +18,7 @@ import jakarta.inject.Singleton;
 @Singleton
 public final class MacroExpander
 {
+	private static final Logger LOGGER = LogManager.getLogger();
 	private static final String DIRECTIVE_PREFIX = "Macro:";
 
 	private final MacroLibrary library;
@@ -47,11 +51,7 @@ public final class MacroExpander
 		List<String> contents = new ArrayList<>();
 		contents.add(requireSafetyFeatures ? "; Printed with safety features ON" : "; Printed with safety features OFF");
 
-		String effectiveHeadTypeCode = headTypeCode != null ? headTypeCode : MacroRequest.DEFAULT_HEAD_TYPE_CODE;
-		NozzleUse nozzleUse = headTypeCode == null ? null : deriveNozzleUse(useNozzle0, useNozzle1);
-		SafetyMode safetyMode = requireSafetyFeatures ? null : SafetyMode.SAFETIES_OFF;
-
-		MacroRequest request = new MacroRequest(printerTypeCode, effectiveHeadTypeCode, nozzleUse, safetyMode);
+		MacroRequest request = buildRequest(printerTypeCode, headTypeCode, useNozzle0, useNozzle1, requireSafetyFeatures);
 
 		Deque<String> parents = new ArrayDeque<>();
 		appendMacroContents(contents, parents, request, macroName);
@@ -59,21 +59,43 @@ public final class MacroExpander
 		return contents;
 	}
 
-	/** Non-blank, non-comment line count, recursing through {@code Macro:} directives — legacy {@code countLinesInMacroFile}. */
+	/**
+	 * Non-blank, non-comment line count, recursing through {@code Macro:} directives — legacy
+	 * {@code countLinesInMacroFile}. Matching legacy's graceful degradation, a macro that can't be
+	 * resolved or loaded (including a circular {@code Macro:} chain) returns {@code -1} rather than
+	 * throwing — this is a best-effort estimate, not a critical path.
+	 */
 	public int operativeLineCount(String macroName, String printerTypeCode, String headTypeCode,
 			boolean useNozzle0, boolean useNozzle1, boolean requireSafetyFeatures)
 	{
-		String effectiveHeadTypeCode = headTypeCode != null ? headTypeCode : MacroRequest.DEFAULT_HEAD_TYPE_CODE;
-		NozzleUse nozzleUse = headTypeCode == null ? null : deriveNozzleUse(useNozzle0, useNozzle1);
-		SafetyMode safetyMode = requireSafetyFeatures ? null : SafetyMode.SAFETIES_OFF;
-
-		MacroRequest request = new MacroRequest(printerTypeCode, effectiveHeadTypeCode, nozzleUse, safetyMode);
-		return operativeLineCount(request, macroName);
+		MacroRequest request = buildRequest(printerTypeCode, headTypeCode, useNozzle0, useNozzle1, requireSafetyFeatures);
+		try
+		{
+			return operativeLineCount(request, new ArrayDeque<>(), macroName);
+		}
+		catch (MacroNotFoundException | MacroLoadException e)
+		{
+			LOGGER.warn("Could not compute operative line count for '{}': {}", macroName, e.getMessage());
+			return -1;
+		}
 	}
 
-	private int operativeLineCount(MacroRequest request, String macroName)
+	private int operativeLineCount(MacroRequest request, Deque<String> parents, String macroName)
 	{
-		MacroVariant variant = resolver.resolve(request, macroName);
+		String cleaned = cleanMacroName(macroName);
+
+		if (parents.contains(cleaned))
+		{
+			StringBuilder chain = new StringBuilder("Macro circular dependency detected in chain: ");
+			for (String parent : parents)
+				chain.append(parent).append("->");
+			chain.append(macroName);
+			throw new MacroLoadException(chain.toString());
+		}
+
+		parents.addLast(cleaned);
+
+		MacroVariant variant = resolver.resolve(request, cleaned);
 		int count = 0;
 		for (String line : library.getBody(variant.resourcePath()))
 		{
@@ -82,12 +104,23 @@ public final class MacroExpander
 				continue;
 			if (isDirective(trimmed))
 			{
-				count += operativeLineCount(request, trimmed.substring(DIRECTIVE_PREFIX.length()).trim());
+				count += operativeLineCount(request, parents, trimmed.substring(DIRECTIVE_PREFIX.length()).trim());
 				continue;
 			}
 			count++;
 		}
+
+		parents.removeLast();
 		return count;
+	}
+
+	private static MacroRequest buildRequest(String printerTypeCode, String headTypeCode,
+			boolean useNozzle0, boolean useNozzle1, boolean requireSafetyFeatures)
+	{
+		String effectiveHeadTypeCode = headTypeCode != null ? headTypeCode : MacroRequest.DEFAULT_HEAD_TYPE_CODE;
+		NozzleUse nozzleUse = headTypeCode == null ? null : deriveNozzleUse(useNozzle0, useNozzle1);
+		SafetyMode safetyMode = requireSafetyFeatures ? null : SafetyMode.SAFETIES_OFF;
+		return new MacroRequest(printerTypeCode, effectiveHeadTypeCode, nozzleUse, safetyMode);
 	}
 
 	private static NozzleUse deriveNozzleUse(boolean useNozzle0, boolean useNozzle1)

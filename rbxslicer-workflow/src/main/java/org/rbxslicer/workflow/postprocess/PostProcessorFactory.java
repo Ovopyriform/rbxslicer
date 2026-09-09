@@ -7,7 +7,7 @@ import java.util.Map;
 
 import org.rbxslicer.postprocessor.IGCodeSink;
 
-import org.rbxslicer.macro.MacroLibrary;
+import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.postprocessor.MacroSourceAdapter;
 import org.rbxslicer.postprocessor.IMacroSource;
 import org.rbxslicer.postprocessor.PostProcessor;
@@ -49,12 +49,12 @@ public final class PostProcessorFactory
 		return new FileGCodeSink(writer);
 	}
 
-	private final MacroLibrary macroLibrary;
+	private final MacroExpander macroExpander;
 
 	@Inject
-	public PostProcessorFactory(MacroLibrary macroLibrary)
+	public PostProcessorFactory(MacroExpander macroExpander)
 	{
-		this.macroLibrary = macroLibrary;
+		this.macroExpander = macroExpander;
 	}
 
 	/**
@@ -77,7 +77,7 @@ public final class PostProcessorFactory
 				printContext.printer().getPrintVolumeWidthMm(), printContext.printer().getPrintVolumeDepthMm(),
 				printContext.printer().getPrintVolumeHeightMm(), printContext.eFitted(), printContext.dFitted());
 		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(orderedLeaves, head);
-		IMacroSource macroSource = new MacroSourceAdapter(macroLibrary, printContext.printerModelId());
+		IMacroSource macroSource = new MacroSourceAdapter(macroExpander, printContext.printerModelId());
 
 		return new PostProcessor(printJobUUID, project.getProjectName(), resolvedProfile.getName(), featureSet,
 				settings, headType, head.getId(), associatedExtruders, printerInfo, objectToNozzleNumberMap,

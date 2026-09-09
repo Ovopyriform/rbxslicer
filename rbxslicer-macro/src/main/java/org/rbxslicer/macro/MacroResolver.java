@@ -32,28 +32,11 @@ public final class MacroResolver
 	{
 		String[] tokens = macroName.split("#");
 		String baseName = tokens[0];
+		QualifierTokens pinned = QualifierTokens.classify(tokens, 1);
 
-		String pinnedHead = null;
-		NozzleUse pinnedNozzle = null;
-		SafetyMode pinnedSafety = null;
-
-		for (int i = 1; i < tokens.length; i++)
-		{
-			String token = tokens[i];
-			NozzleUse asNozzle = NozzleUse.forToken(token);
-			SafetyMode asSafety = SafetyMode.forToken(token);
-
-			if (asNozzle != null)
-				pinnedNozzle = asNozzle;
-			else if (asSafety != null)
-				pinnedSafety = asSafety;
-			else
-				pinnedHead = token;
-		}
-
-		String effectiveHead = pinnedHead != null ? pinnedHead : request.headTypeCode();
-		NozzleUse effectiveNozzle = pinnedNozzle != null ? pinnedNozzle : request.nozzleUse();
-		SafetyMode effectiveSafety = pinnedSafety != null ? pinnedSafety : request.safetyMode();
+		String effectiveHead = pinned.headTypeCode() != null ? pinned.headTypeCode() : request.headTypeCode();
+		NozzleUse effectiveNozzle = pinned.nozzleUse() != null ? pinned.nozzleUse() : request.nozzleUse();
+		SafetyMode effectiveSafety = pinned.safetyMode() != null ? pinned.safetyMode() : request.safetyMode();
 
 		List<MacroVariant> candidates = candidatesFor(request.printerTypeCode(), baseName);
 		MacroVariant found = best(candidates, effectiveHead, effectiveNozzle, effectiveSafety);

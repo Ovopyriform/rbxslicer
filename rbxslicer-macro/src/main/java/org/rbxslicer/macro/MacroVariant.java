@@ -52,24 +52,9 @@ public record MacroVariant(
 		String[] parts = withoutExtension.split("#");
 
 		String baseName = parts[0];
-		String headTypeCode = null;
-		NozzleUse nozzleUse = null;
-		SafetyMode safetyMode = null;
+		QualifierTokens qualifiers = QualifierTokens.classify(parts, 1);
 
-		for (int i = 1; i < parts.length; i++)
-		{
-			String token = parts[i];
-			NozzleUse asNozzle = NozzleUse.forToken(token);
-			SafetyMode asSafety = SafetyMode.forToken(token);
-
-			if (asNozzle != null)
-				nozzleUse = asNozzle;
-			else if (asSafety != null)
-				safetyMode = asSafety;
-			else
-				headTypeCode = token;
-		}
-
-		return new MacroVariant(printerTypeCode, baseName, headTypeCode, nozzleUse, safetyMode, resourcePath);
+		return new MacroVariant(printerTypeCode, baseName, qualifiers.headTypeCode(), qualifiers.nozzleUse(),
+				qualifiers.safetyMode(), resourcePath);
 	}
 }

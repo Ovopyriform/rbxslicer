@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rbxslicer.curaengine.CuraEngineDistribution;
 import org.rbxslicer.curaengine.CuraEngineManifest;
+import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
@@ -57,7 +58,7 @@ class SliceWorkflowIT
 		ISliceEngine engine = ArcusSliceEngine.resolveDefault();
 		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
 		SliceWorkflow workflow = new SliceWorkflow(new PrintProfileLibraryManager(null), reader,
-				new PostProcessorFactory(new MacroLibrary()), engine, manifest);
+				new PostProcessorFactory(new MacroExpander(new MacroLibrary())), engine, manifest);
 
 		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
 		SliceOutcome outcome = workflow.run(job, () -> false, percent -> { });

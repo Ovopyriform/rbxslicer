@@ -3,7 +3,6 @@ package org.rbxslicer.macro.postprocessor;
 import java.util.List;
 
 import org.rbxslicer.macro.MacroExpander;
-import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.postprocessor.IMacroSource;
 
 /**
@@ -18,13 +17,13 @@ public final class MacroSourceAdapter implements IMacroSource
 	private final String printerTypeCode;
 
 	/**
-	 * @param library the macro library to resolve against
+	 * @param expander the (shared, DI-provided) macro expander to resolve against
 	 * @param printerTypeCode the printer this adapter serves, e.g. {@code "RBX10"}, or
 	 * {@code null} if unknown
 	 */
-	public MacroSourceAdapter(MacroLibrary library, String printerTypeCode)
+	public MacroSourceAdapter(MacroExpander expander, String printerTypeCode)
 	{
-		this.expander = new MacroExpander(library);
+		this.expander = expander;
 		this.printerTypeCode = printerTypeCode;
 	}
 

@@ -16,6 +16,8 @@ import org.apache.logging.log4j.Logger;
 import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.curaengine.arcus.SliceResult;
+import org.rbxslicer.macro.MacroLoadException;
+import org.rbxslicer.macro.MacroNotFoundException;
 import org.rbxslicer.mesh.ProjectMeshLoader;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.postprocessor.IGCodeSink;
@@ -112,6 +114,11 @@ public final class SliceWorkflow
 		{
 			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
 			return SliceOutcome.failed(SlicePhase.PREPARE, "I/O error: " + e.getMessage());
+		}
+		catch (MacroNotFoundException | MacroLoadException e)
+		{
+			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
+			return SliceOutcome.failed(SlicePhase.POSTPROCESS, "Macro expansion failed: " + e.getMessage());
 		}
 	}
 

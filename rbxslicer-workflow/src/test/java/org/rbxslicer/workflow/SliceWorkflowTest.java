@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.curaengine.arcus.SliceResult;
+import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
@@ -53,7 +54,7 @@ class SliceWorkflowTest
 	void setUp()
 	{
 		profileLibrary = new PrintProfileLibraryManager(null);
-		postProcessorFactory = new PostProcessorFactory(new MacroLibrary());
+		postProcessorFactory = new PostProcessorFactory(new MacroExpander(new MacroLibrary()));
 
 		RbxPrinter printer = new PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
 		RbxPrintHead head = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();

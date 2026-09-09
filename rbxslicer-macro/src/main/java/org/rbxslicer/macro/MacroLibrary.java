@@ -11,9 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.inject.Singleton;
@@ -32,8 +29,6 @@ import jakarta.inject.Singleton;
 @Singleton
 public final class MacroLibrary
 {
-	private static final Logger LOGGER = LogManager.getLogger();
-
 	private static final String BUNDLED_INDEX = "/macros/index.json";
 	private static final String BUNDLED_MACROS_PATH = "/macros/";
 
@@ -50,8 +45,6 @@ public final class MacroLibrary
 		for (String resourcePath : loadIndex())
 		{
 			List<String> lines = loadBody(resourcePath);
-			if (lines == null)
-				continue;
 
 			loaded.add(MacroVariant.parse(resourcePath));
 			bodies.put(resourcePath, lines);
@@ -90,35 +83,34 @@ public final class MacroLibrary
 		return lines;
 	}
 
+	/**
+	 * These are compiled-in classpath resources — a missing or unreadable index is a packaging
+	 * regression, not a runtime condition to degrade gracefully from, so this fails fast rather
+	 * than silently loading a partial (or empty) library.
+	 */
 	private List<String> loadIndex()
 	{
 		try (InputStream indexStream = MacroLibrary.class.getResourceAsStream(BUNDLED_INDEX))
 		{
 			if (indexStream == null)
-			{
-				LOGGER.warn("Bundled macro index not found on classpath: {}", BUNDLED_INDEX);
-				return List.of();
-			}
+				throw new MacroLoadException("Bundled macro index not found on classpath: " + BUNDLED_INDEX);
 			return INDEX_MAPPER.readValue(indexStream, INDEX_MAPPER.getTypeFactory()
 					.constructCollectionType(List.class, String.class));
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Failed to read bundled macro index: {}", BUNDLED_INDEX, e);
-			return List.of();
+			throw new MacroLoadException("Failed to read bundled macro index: " + BUNDLED_INDEX + ": " + e.getMessage());
 		}
 	}
 
+	/** See {@link #loadIndex()} — same fail-fast rationale. */
 	private List<String> loadBody(String resourcePath)
 	{
 		String resource = BUNDLED_MACROS_PATH + resourcePath;
 		try (InputStream in = MacroLibrary.class.getResourceAsStream(resource))
 		{
 			if (in == null)
-			{
-				LOGGER.warn("Bundled macro resource not found: {}", resource);
-				return null;
-			}
+				throw new MacroLoadException("Bundled macro resource not found: " + resource);
 
 			List<String> lines = new ArrayList<>();
 			try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
@@ -131,8 +123,7 @@ public final class MacroLibrary
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Failed to load bundled macro: {}", resource, e);
-			return null;
+			throw new MacroLoadException("Failed to load bundled macro: " + resource + ": " + e.getMessage());
 		}
 	}
 }
