@@ -310,6 +310,10 @@ public final class ModelLibrary
 	 * files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
 	 * in the same directory, if present, is imported alongside it.
 	 *
+	 * @param sourceFile the {@code .stl} or {@code .obj} file to import
+	 * @param description the new model's description, or {@code null}
+	 * @param categories the new model's categories, or {@code null} for none
+	 * @return the newly imported model's catalog metadata
 	 * @throws IllegalStateException if this library is read-only
 	 * @throws IllegalArgumentException if {@code sourceFile} is not an existing regular file, or
 	 *                                   its format is not {@code stl} or {@code obj}
@@ -371,7 +375,9 @@ public final class ModelLibrary
 
 		RbxModel updated = existing.copy(displayName, description,
 				categories == null ? List.of() : List.copyOf(categories));
-		RbxmlibArchive.updateModel(path, updated);
+		boolean applied = RbxmlibArchive.updateModel(path, updated);
+		if (!applied)
+			throw new IllegalStateException("Model '" + modelId + "' is no longer present in the underlying archive — library state is stale: " + path);
 		reload();
 		return updated;
 	}
@@ -405,7 +411,13 @@ public final class ModelLibrary
 		return RbxmlibArchive.readThumbnail(path, modelId).map(ByteArrayInputStream::new);
 	}
 
-	/** Re-read the archive from disk, picking up any external changes. */
+	/**
+	 * Re-read the archive from disk, picking up any external changes. A read failure on the very
+	 * first load (from the constructor) degrades to an empty library, since there is no previous
+	 * state to fall back on; a failure on a later reload instead keeps whatever was last
+	 * successfully loaded, so a transient read error (e.g. a momentary file lock right after this
+	 * library's own write) doesn't make an otherwise-healthy library appear to have lost everything.
+	 */
 	public void reload()
 	{
 		RbxmlibManifest manifest;
@@ -415,6 +427,11 @@ public final class ModelLibrary
 		}
 		catch (IOException e)
 		{
+			if (models != null)
+			{
+				LOGGER.warn("Failed to read model library archive — keeping previously loaded contents: {}", path, e);
+				return;
+			}
 			LOGGER.warn("Failed to read model library archive: {}", path, e);
 			manifest = new RbxmlibManifest(1, null, null, null, null, List.of());
 		}

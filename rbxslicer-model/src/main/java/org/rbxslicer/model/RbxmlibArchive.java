@@ -44,11 +44,23 @@ public final class RbxmlibArchive
 	private static final String THUMBNAIL_FILENAME = "thumbnail.png";
 	private static final int FORMAT_VERSION = 2;
 
-	private static final ObjectMapper MAPPER = new ObjectMapper()
+	private static final ObjectMapper MAPPER = newObjectMapper()
 			.enable(SerializationFeature.INDENT_OUTPUT);
 
 	private RbxmlibArchive()
 	{
+	}
+
+	/**
+	 * A plain, unconfigured {@link ObjectMapper} — the one place this module builds one, so any
+	 * future shared Jackson configuration (a module registration, a deserialization feature) has a
+	 * single spot to land in rather than drifting between this class's own manifest mapper (which
+	 * layers {@link SerializationFeature#INDENT_OUTPUT} on top) and {@link ModelInjectFactory}'s
+	 * separate mapper for the {@code Preferences}-backed stores.
+	 */
+	static ObjectMapper newObjectMapper()
+	{
+		return new ObjectMapper();
 	}
 
 	/** Read the manifest from an existing archive, or an empty one if {@code archivePath} does not exist. */
@@ -197,6 +209,14 @@ public final class RbxmlibArchive
 	 * is non-{@code null} (an {@code .obj}'s {@code .mtl}), its bytes to
 	 * {@code models/<model.getId()>/<companionFile file name>}. Creates the archive (and its
 	 * parent directory) if absent.
+	 *
+	 * @param archivePath the archive to add {@code model} to
+	 * @param model the new model's catalog metadata (already assigned its id)
+	 * @param sourceFile the model's primary file, copied in verbatim
+	 * @param companionFile the model's companion {@code .mtl} file, or {@code null} if none
+	 * @throws IOException if {@code sourceFile} or {@code companionFile} can't be copied, or the
+	 *                      manifest can't be written — the archive is left without a partial
+	 *                      {@code models/<model.getId()>/} entry either way (see below)
 	 */
 	public static void addModel(Path archivePath, RbxModel model, Path sourceFile, Path companionFile) throws IOException
 	{
@@ -206,15 +226,33 @@ public final class RbxmlibArchive
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of("create", "true")))
 		{
 			Path modelDir = zip.getPath(MODELS_DIR + model.getId());
-			Files.createDirectories(modelDir);
-			Files.copy(sourceFile, modelDir.resolve(model.getOriginalFileName()), StandardCopyOption.REPLACE_EXISTING);
-			if (companionFile != null)
-				Files.copy(companionFile, modelDir.resolve(companionFile.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
+			try
+			{
+				Files.createDirectories(modelDir);
+				Files.copy(sourceFile, modelDir.resolve(model.getOriginalFileName()), StandardCopyOption.REPLACE_EXISTING);
+				if (companionFile != null)
+					Files.copy(companionFile, modelDir.resolve(companionFile.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
 
-			RbxmlibManifest manifest = readManifest(zip);
-			List<RbxModel> updated = new ArrayList<>(manifest.getModels());
-			updated.add(model);
-			writeManifest(zip, manifest.withModels(updated));
+				RbxmlibManifest manifest = readManifest(zip);
+				List<RbxModel> updated = new ArrayList<>(manifest.getModels());
+				updated.add(model);
+				writeManifest(zip, manifest.withModels(updated));
+			}
+			catch (IOException e)
+			{
+				// The zip FileSystem provider commits everything written so far on close(), even when
+				// this block exits via exception — clean up any partial models/<id>/ content now so a
+				// failed add never leaves an orphaned, unindexed blob behind.
+				try
+				{
+					deleteRecursively(modelDir);
+				}
+				catch (IOException cleanupFailure)
+				{
+					e.addSuppressed(cleanupFailure);
+				}
+				throw e;
+			}
 		}
 	}
 
@@ -250,10 +288,14 @@ public final class RbxmlibArchive
 	 * Replace the manifest entry for {@code updated.getId()} with {@code updated} (a metadata-only
 	 * edit; the stored model bytes are untouched).
 	 *
-	 * @return {@code true} if a model with that id was present and replaced, {@code false} otherwise
+	 * @return {@code true} if a model with that id was present and replaced, {@code false} if the
+	 *         archive doesn't exist or has no such entry
 	 */
 	public static boolean updateModel(Path archivePath, RbxModel updated) throws IOException
 	{
+		if (!Files.exists(archivePath))
+			return false;
+
 		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
 		{
 			RbxmlibManifest manifest = readManifest(zip);

@@ -1,6 +1,8 @@
 package org.rbxslicer.model;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
@@ -72,7 +74,9 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 		List<PersistedLibraryRef> result = new ArrayList<>();
 		try
 		{
-			for (String key : entries.keys())
+			String[] keys = entries.keys();
+			Arrays.sort(keys, Comparator.comparingInt(PreferencesModelLibraryRegistryStore::indexOf));
+			for (String key : keys)
 			{
 				String json = entries.get(key, null);
 				if (json == null)
@@ -93,6 +97,25 @@ public class PreferencesModelLibraryRegistryStore implements ModelLibraryRegistr
 			LOGGER.warn("Failed to read persisted model libraries", ex);
 		}
 		return result;
+	}
+
+	/**
+	 * Parse {@code key} (an index written by {@link #save}) back to an {@code int} for sorting —
+	 * {@link Preferences#keys()} gives no ordering guarantee of its own, and {@link ModelLibraryManager}
+	 * documents {@link ModelLibraryManager#getLibraries()} as returning user libraries in the order
+	 * they were opened. An unparseable key (shouldn't happen — every key this store writes is a
+	 * plain integer) sorts last rather than throwing.
+	 */
+	private static int indexOf(String key)
+	{
+		try
+		{
+			return Integer.parseInt(key);
+		}
+		catch (NumberFormatException ex)
+		{
+			return Integer.MAX_VALUE;
+		}
 	}
 
 	@Override

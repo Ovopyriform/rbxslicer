@@ -32,7 +32,7 @@ public class ModelInjectFactory
 {
 	private static final String NONE = "none";
 
-	private final ObjectMapper mapper = new ObjectMapper();
+	private final ObjectMapper mapper = RbxmlibArchive.newObjectMapper();
 
 	@Bean
 	public ModelLibraryRegistryStore modelLibraryRegistryStore()

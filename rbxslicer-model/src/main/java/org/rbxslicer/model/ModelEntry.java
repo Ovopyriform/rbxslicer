@@ -25,8 +25,12 @@ public final class ModelEntry
 	/** Whether this entry's catalog metadata can be edited — {@code USER} origin in a writable library. */
 	public boolean isMutable() { return origin == ModelOrigin.USER && writable; }
 
-	/** Whether this entry can be removed from the library — {@code USER} origin in a writable library. */
-	public boolean isDeletable() { return origin == ModelOrigin.USER && writable; }
+	/**
+	 * Whether this entry can be removed from the library — currently the same condition as
+	 * {@link #isMutable()} ({@code USER} origin in a writable library), kept as its own method
+	 * since editing and deleting are distinct capabilities that could diverge later.
+	 */
+	public boolean isDeletable() { return isMutable(); }
 
 	@Override
 	public String toString()

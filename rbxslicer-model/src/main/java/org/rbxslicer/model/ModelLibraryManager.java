@@ -176,6 +176,8 @@ public class ModelLibraryManager
 	 * re-opening an already-open path returns the existing handle. If no library is currently
 	 * active and {@code archiveFile} turns out to be writable, it becomes the active library.
 	 *
+	 * @param archiveFile the {@code .rbxmlib} file to open
+	 * @return the newly opened (or already-open) library handle
 	 * @throws IllegalArgumentException if {@code archiveFile} is not an existing regular file
 	 */
 	public ModelLibrary openLibrary(Path archiveFile) throws IOException
@@ -344,6 +346,27 @@ public class ModelLibraryManager
 	 */
 	private ModelLibrary register(ModelLibrary library)
 	{
+		library = addToOpenSet(library);
+		rebuildLibrariesView();
+		if (activeLibraryId == null && library.isWritable())
+			activeLibraryId = library.getId();
+
+		persist();
+		persistActive();
+		return library;
+	}
+
+	/**
+	 * Add {@code library} to {@link #userLibraries}, resolving a {@code libraryId} collision
+	 * against an already-open library first — see {@link #register}. Shared by {@link #register}
+	 * and {@link #restore()} so a library reopened at startup goes through the same collision
+	 * check as one opened live; neither {@link #rebuildLibrariesView()} nor persistence is done
+	 * here, since {@link #restore()} batches both across the whole persisted set.
+	 *
+	 * @return {@code library}, or its re-identified replacement if its id collided
+	 */
+	private ModelLibrary addToOpenSet(ModelLibrary library)
+	{
 		if (findUserLibrary(library.getId()).isPresent())
 		{
 			LOGGER.warn("Model library id collision — another open library already uses id {}: {}",
@@ -352,12 +375,6 @@ public class ModelLibraryManager
 		}
 
 		userLibraries.add(library);
-		rebuildLibrariesView();
-		if (activeLibraryId == null && library.isWritable())
-			activeLibraryId = library.getId();
-
-		persist();
-		persistActive();
 		return library;
 	}
 
@@ -432,7 +449,19 @@ public class ModelLibraryManager
 			boolean droppedAny = false;
 			for (PersistedLibraryRef ref : store.load())
 			{
-				Path path = Path.of(ref.getPath());
+				Path path;
+				try
+				{
+					path = Path.of(ref.getPath());
+				}
+				catch (RuntimeException e)
+				{
+					LOGGER.warn("Skipping persisted model library — invalid path: {}", ref.getPath(), e);
+					droppedAny = true;
+					if (ref.getLibraryId() != null)
+						droppedLibraryIds.add(ref.getLibraryId());
+					continue;
+				}
 				if (!Files.isRegularFile(path))
 				{
 					LOGGER.warn("Skipping persisted model library — file no longer exists: {}", path);
@@ -441,7 +470,7 @@ public class ModelLibraryManager
 						droppedLibraryIds.add(ref.getLibraryId());
 					continue;
 				}
-				userLibraries.add(ModelLibrary.openUser(path));
+				addToOpenSet(ModelLibrary.openUser(path));
 			}
 			rebuildLibrariesView();
 
