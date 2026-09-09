@@ -1,9 +1,9 @@
 package org.rbxslicer.mesh;
 
 /**
- * Axis-aligned bounding box of a {@link TriangleMesh}, in the same local (X = width, Y = height,
- * Z = depth) frame the mesh's own vertices are stored in — see {@link TriangleMesh}'s javadoc for
- * the axis convention.
+ * Axis-aligned bounding box of a {@link TriangleMesh}, in the same local (X = width, Y = depth,
+ * Z = height, right-handed, Z-up) frame the mesh's own vertices are stored in — see
+ * {@link TriangleMesh}'s javadoc for the axis convention.
  */
 public record MeshBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
 {
@@ -12,12 +12,12 @@ public record MeshBounds(float minX, float minY, float minZ, float maxX, float m
 		return maxX - minX;
 	}
 
-	public float height()
+	public float depth()
 	{
 		return maxY - minY;
 	}
 
-	public float depth()
+	public float height()
 	{
 		return maxZ - minZ;
 	}

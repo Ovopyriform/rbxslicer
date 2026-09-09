@@ -8,16 +8,17 @@
  * `model-preview.js` so bounds/volume are unit-testable without a WebGL context (see
  * `mesh-geometry.test.js`).
  *
- * Axis frame matches `TriangleMesh`'s own documented convention: X = bed width, Y = height
- * (drop-to-bed axis), Z = bed depth.
+ * Axis frame matches `TriangleMesh`'s own documented convention (see
+ * `rbxslicer-parent/COORDINATES.md`): right-handed, Z-up — X = bed width, Y = bed depth,
+ * Z = height.
  */
 
 /** @typedef {Object} MeshBounds
  *  @property {number} minX @property {number} minY @property {number} minZ
  *  @property {number} maxX @property {number} maxY @property {number} maxZ
  *  @property {number} width  — X extent
- *  @property {number} height — Y extent
- *  @property {number} depth  — Z extent
+ *  @property {number} depth  — Y extent
+ *  @property {number} height — Z extent
  */
 
 /**
@@ -54,8 +55,8 @@ export function computeBounds(vertices) {
   return {
     minX, minY, minZ, maxX, maxY, maxZ,
     width: maxX - minX,
-    height: maxY - minY,
-    depth: maxZ - minZ,
+    depth: maxY - minY,
+    height: maxZ - minZ,
   };
 }
 

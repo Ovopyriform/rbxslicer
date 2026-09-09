@@ -4,16 +4,13 @@ package org.rbxslicer.mesh;
  * A flat interleaved triangle soup — no index buffer, 3 vertices per triangle, {@code x,y,z} per
  * vertex — the exact shape {@code org.rbxslicer.curaengine.arcus.ArcusMesh#vertices()} wants, so
  * a {@link TriangleMesh#vertices()} array can be handed to an {@code ArcusMesh} constructor
- * directly once translated into the engine's own coordinate frame (a workflow-level concern, not
- * this module's — see {@code rbxslicer-workflow}'s settings-assembly package).
+ * directly with no conversion — this frame already <em>is</em> CuraEngine's own frame (see below).
  *
- * <p><b>Axis convention:</b> vertices are stored in the same local frame
- * {@code org.rbxslicer.project.data.ModelTransformData} places objects in — {@code X} = bed
- * width, {@code Y} = height ("drop-to-bed" axis), {@code Z} = bed depth (see
- * {@code RBXPROJ_FORMAT.md}'s "Transform fields" table). This is <em>not</em> CuraEngine's own
- * coordinate frame (which is {@code Z}-up) — {@link MeshTransform#apply} stays in this local
- * frame; converting to the engine's frame is the workflow module's job, alongside its other
- * engine-specific adapters.
+ * <p><b>Axis convention:</b> right-handed, {@code Z}-up. {@code X} = bed width, {@code Y} = bed
+ * depth, {@code Z} = height (up) — the same frame
+ * {@code org.rbxslicer.project.data.ModelTransformData} places objects in and CuraEngine expects
+ * internally. See {@code rbxslicer-parent/COORDINATES.md} for the single authoritative statement
+ * of this convention, including the rotation sign conventions {@link MeshTransform#apply} uses.
  *
  * <p><b>Aliasing contract:</b> this record does <em>not</em> defensively copy {@code vertices} —
  * neither in the compact constructor nor in the generated {@link #vertices()} accessor. That's

@@ -136,6 +136,10 @@ own print profiles), `placements.json` (a nested tree of model/group bed placeme
 `models/manifest.json` + `models/<uuid>-<name>.<ext>` (deduplicated by SHA-256 content hash), and
 `gcode/{output.gcode,settings.json,profile.rbxprintprofile}` for the project's one cached slice.
 
+`ModelTransformData`'s axis/rotation fields (`x`/`y`/`z`, `rotationTurn`/`rotationLean`/
+`rotationTwist`) follow `rbxslicer-parent/COORDINATES.md`'s coordinate system — right-handed,
+`Z`-up — see that doc for the single authoritative statement.
+
 ## Testing
 
 JUnit 5 + Mockito + AssertJ:

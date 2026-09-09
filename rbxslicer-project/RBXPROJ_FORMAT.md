@@ -247,19 +247,21 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 
 ### Transform fields
 
-Positions are in bed coordinates (millimetres). Rotations are in degrees.
+Positions are in bed coordinates (millimetres). Rotations are in degrees. The frame is
+right-handed and `Z`-up — see `rbxslicer-parent/COORDINATES.md` for the single authoritative
+statement of the coordinate system and each rotation's sign convention.
 
 | Field | Type | Description |
 |---|---|---|
 | `x` | double | Position along the X axis (bed width) |
-| `y` | double | Drop-to-bed Y adjustment |
-| `z` | double | Position along the Z axis (bed depth) |
+| `y` | double | Position along the Y axis (bed depth) |
+| `z` | double | Position along the Z axis (height) |
 | `xScale` | double | Scale factor on X axis (1.0 = original size) |
 | `yScale` | double | Scale factor on Y axis |
 | `zScale` | double | Scale factor on Z axis |
-| `rotationTurn` | double | Rotation around the Y axis ("turn"), degrees |
-| `rotationLean` | double | Rotation around the X axis ("lean"), degrees |
-| `rotationTwist` | double | Rotation around the Y axis post-lean ("twist"), degrees |
+| `rotationTurn` | double | Turn (yaw): rotation around Z, `+X` toward `+Y`. Outermost — a flat spin about the world vertical |
+| `rotationLean` | double | Lean (pitch): rotation around X, `+Y` toward `+Z`. Innermost |
+| `rotationTwist` | double | Twist (roll): rotation around Y, `+Z` toward `+X`. Applied after lean, before turn |
 
 ### Why a nested tree, not a flat `modelId`-keyed map
 

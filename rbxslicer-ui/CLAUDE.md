@@ -12,7 +12,14 @@ file adds what that doc doesn't cover: where the UI's design comes from and how 
 `src/main/resources/bed-models/` holds print-bed OBJ/MTL geometry ported from
 `openautomaker-core`'s legacy JavaFX bed visualisation — not wired into any renderer yet (no
 `Viewport`/`Prepare`/`Preview` screen exists here). See `BED_MODELS.md` for what each file is and
-how the legacy `ThreeDViewManager` used it.
+how the legacy `ThreeDViewManager` used it, including the axis remap a future loader needs that
+`ObjMeshReader` deliberately doesn't apply.
+
+Model geometry (`browser/MeshBuffer.java`, `browser/ModelMeshResourceHandler.java`,
+`ui/src/components/mesh-geometry.js`) is frame-agnostic byte packing/parsing — none of it assumes
+an axis convention. `ui/src/components/model-preview.js`'s three.js viewer does: it sets its
+world-up to `Z` to match `rbxslicer-mesh`'s own frame — see
+`rbxslicer-parent/COORDINATES.md` for the single authoritative statement of that frame.
 
 ## The prototype: `rbxslicer Design system`
 

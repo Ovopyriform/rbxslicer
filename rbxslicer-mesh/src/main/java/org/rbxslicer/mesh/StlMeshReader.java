@@ -22,9 +22,11 @@ import java.util.StringTokenizer;
  * attribute byte count). A file failing that arithmetic check is parsed as ASCII instead.
  *
  * <p>Vertex winding order is preserved exactly as read — this reader does not reorder, cull
- * degenerate triangles, or validate normals. No mesh in {@code rbxslicer} is ever authored with a
- * coordinate convention of its own; see {@link TriangleMesh}'s javadoc for the axis frame these
- * vertices are assumed to already be in.
+ * degenerate triangles, or validate normals, and applies no axis remapping. STL is conventionally
+ * authored {@code Z}-up in the wild, matching this reactor's own frame (see {@link TriangleMesh}'s
+ * javadoc and {@code rbxslicer-parent/COORDINATES.md}), so this is usually a no-op in practice; a
+ * file that isn't {@code Z}-up imports lying on its side, correctable with an ordinary
+ * {@code rotationLean}/{@code rotationTwist} placement rather than a reader-level fix-up.
  */
 public final class StlMeshReader
 {

@@ -5,33 +5,16 @@ import org.rbxslicer.project.data.ModelTransformData;
 /**
  * Applies a {@link ModelTransformData} bed placement to a {@link TriangleMesh}, staying in the
  * mesh's own local frame — see {@link TriangleMesh}'s javadoc for the {@code X}=width,
- * {@code Y}=height, {@code Z}=depth axis convention this shares with
- * {@code ModelTransformData} (per {@code RBXPROJ_FORMAT.md}'s "Transform fields" table).
+ * {@code Y}=depth, {@code Z}=height (right-handed, {@code Z}-up) axis convention this shares with
+ * {@code ModelTransformData}, and {@code rbxslicer-parent/COORDINATES.md} for the single
+ * authoritative statement of it.
  *
- * <p><b>Composition order</b> (freshly pinned here — no prior implementation of this
- * <em>file format</em>'s transform exists to match, since no {@code .rbxproj} predates this
- * project's format version; see {@code rbxslicer-project}'s CLAUDE.md): scale about the local
- * origin, then rotate about the local origin, then translate. Rotation itself composes in the
- * order the three fields are named — {@code rotationTurn} (about {@code Y}), then
- * {@code rotationLean} (about {@code X}), then {@code rotationTwist} (about {@code Y} again,
- * post-lean) — each applied to the already-transformed vertex, matching the turntable/lean/twist
- * gizmo order the field names describe. All three are right-handed rotations, angles in degrees.
- *
- * <p><b>Known divergence from the legacy gizmo:</b> although no prior implementation of this
- * *file format* exists, the turn/lean/twist *concept* itself is not new — it is ported from the
- * legacy, JavaFX-based {@code celtech.modelcontrol.ModelContainer}
- * ({@code updateTransformsFromLeanTwistTurnAngles}, in {@code openautomaker-core}), which applies
- * Turn and Twist about {@code Y} (matching this class) but applies **Lean about {@code Z}**, not
- * {@code X}. This class rotates {@code rotationLean} about {@code X} instead. The two frames agree
- * on axis meaning ({@code X}=width, {@code Y}=height, {@code Z}=depth — see {@link TriangleMesh}'s
- * javadoc), so this is a real behavioural divergence, not just a differently-labelled equivalent
- * rotation. Likely cause: the legacy code expresses each rotation as a
- * {@code javafx.scene.transform.Rotate} with an explicit {@code Point3D} axis field, which this
- * (deliberately JavaFX-free, per the root CLAUDE.md) module had no such object to port from —
- * the axis appears to have been re-derived from the "lean" name (intuitively a tilt about the
- * horizontal {@code X} axis) rather than checked against the legacy source. Not corrected here
- * pending a decision on which behaviour is authoritative going forward; see
- * {@code rbxslicer-mesh/CLAUDE.md}'s "Axis Convention" section for the same note.
+ * <p><b>Composition order:</b> scale about the local origin, then rotate about the local origin,
+ * then translate. Rotation composes as {@code rotationLean} (about {@code X}), then
+ * {@code rotationTwist} (about {@code Y}), then {@code rotationTurn} (about {@code Z}) —
+ * turn outermost, so it always behaves as a flat spin about the world vertical regardless of what
+ * lean and twist hold. All three are right-handed rotations, angles in degrees. See
+ * {@code COORDINATES.md}'s "Rotations" table for the exact per-axis sign convention.
  */
 public final class MeshTransform
 {
@@ -44,13 +27,13 @@ public final class MeshTransform
 		float[] source = mesh.vertices();
 		float[] result = new float[source.length];
 
-		double turnRad = Math.toRadians(transform.rotationTurn);
 		double leanRad = Math.toRadians(transform.rotationLean);
 		double twistRad = Math.toRadians(transform.rotationTwist);
+		double turnRad = Math.toRadians(transform.rotationTurn);
 
-		double turnCos = Math.cos(turnRad), turnSin = Math.sin(turnRad);
 		double leanCos = Math.cos(leanRad), leanSin = Math.sin(leanRad);
 		double twistCos = Math.cos(twistRad), twistSin = Math.sin(twistRad);
+		double turnCos = Math.cos(turnRad), turnSin = Math.sin(turnRad);
 
 		for (int i = 0; i < source.length; i += 3)
 		{
@@ -58,20 +41,20 @@ public final class MeshTransform
 			double y = source[i + 1] * transform.yScale;
 			double z = source[i + 2] * transform.zScale;
 
-			// rotationTurn: about Y
-			double x1 = x * turnCos + z * turnSin;
-			double z1 = -x * turnSin + z * turnCos;
-			double y1 = y;
+			// rotationLean: about X, +Y toward +Z
+			double y1 = y * leanCos - z * leanSin;
+			double z1 = y * leanSin + z * leanCos;
+			double x1 = x;
 
-			// rotationLean: about X — legacy ModelContainer rotates Lean about Z instead; see class javadoc
-			double y2 = y1 * leanCos - z1 * leanSin;
-			double z2 = y1 * leanSin + z1 * leanCos;
-			double x2 = x1;
+			// rotationTwist: about Y, +Z toward +X
+			double z2 = z1 * twistCos - x1 * twistSin;
+			double x2 = z1 * twistSin + x1 * twistCos;
+			double y2 = y1;
 
-			// rotationTwist: about Y, post-lean
-			double x3 = x2 * twistCos + z2 * twistSin;
-			double z3 = -x2 * twistSin + z2 * twistCos;
-			double y3 = y2;
+			// rotationTurn: about Z, +X toward +Y
+			double x3 = x2 * turnCos - y2 * turnSin;
+			double y3 = x2 * turnSin + y2 * turnCos;
+			double z3 = z2;
 
 			result[i] = (float) (x3 + transform.x);
 			result[i + 1] = (float) (y3 + transform.y);

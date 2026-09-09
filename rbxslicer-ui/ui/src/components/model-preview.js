@@ -21,6 +21,11 @@ import { meshUrl, computeBounds, computeVolume } from './mesh-geometry.js';
  * bundle is the single heaviest thing this app ships) rather than statically imported at module
  * top, so a session that never opens the model library never pays for it.
  *
+ * The mesh arrives in `rbxslicer-mesh`'s own frame — right-handed, Z-up (see
+ * `rbxslicer-parent/COORDINATES.md`) — so the scene's world-up is set to Z (`THREE.Object3D.DefaultUp`,
+ * before any camera/controls are constructed) to match; three.js otherwise defaults to Y-up, which
+ * would render every model lying on its side.
+ *
  * **`TrackballControls`, not `OrbitControls`** — deliberately. `OrbitControls` constrains
  * rotation to a fixed world-up axis: horizontal drag always spins azimuth around world Y,
  * vertical drag always changes polar angle, regardless of how the camera is currently oriented.
@@ -171,6 +176,10 @@ class ModelPreview extends LitElement {
     const modelBase = style.getPropertyValue('--model-base').trim() || '#A8A6A0';
     const modelDark = style.getPropertyValue('--model-dark').trim() || '#888780';
 
+    // Match rbxslicer-mesh's right-handed, Z-up frame (see rbxslicer-parent/COORDINATES.md) —
+    // three.js otherwise defaults every new Object3D (including the camera below) to Y-up.
+    THREE.Object3D.DefaultUp.set(0, 0, 1);
+
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setClearColor(0x000000, 0); // transparent — the .preview container's gradient shows through
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -194,7 +203,7 @@ class ModelPreview extends LitElement {
 
     scene.add(new THREE.HemisphereLight(0xffffff, modelDark, 1.15));
     const key = new THREE.DirectionalLight(0xffffff, 0.9);
-    key.position.set(1, 1.6, 1.2);
+    key.position.set(1, 1.2, 1.6); // was (1, 1.6, 1.2) under the old Y-up frame — Y/Z swapped to match
     scene.add(key);
 
     const radius = Math.max(Math.hypot(bounds.width, bounds.height, bounds.depth) / 2, 1);
@@ -205,7 +214,8 @@ class ModelPreview extends LitElement {
     // fine while the viewport was 4:3 (vertical fov was always the tighter constraint, horizontal
     // had slack); now that both axes share the same fov, it must be computed, not eyeballed.
     const fitDistance = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.1;
-    camera.position.copy(new THREE.Vector3(1.6, 1.3, 1.6).normalize().multiplyScalar(fitDistance));
+    // was (1.6, 1.3, 1.6) under the old Y-up frame — Y/Z swapped to match the same viewing angle
+    camera.position.copy(new THREE.Vector3(1.6, 1.6, 1.3).normalize().multiplyScalar(fitDistance));
 
     const controls = new TrackballControls(camera, renderer.domElement);
     controls.staticMoving = true; // no inertia — see class javadoc, matches the old enableDamping=false intent

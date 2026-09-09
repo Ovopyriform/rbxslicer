@@ -176,6 +176,30 @@ class CuraSettingsAssemblerTest
 	}
 
 	@Test
+	void meshVerticesReachArcusMeshUnmodifiedInTheSameZUpFrame(@TempDir Path tempDir) throws Exception
+	{
+		// rbxslicer-mesh's local frame already is CuraEngine's own frame (both right-handed,
+		// Z-up) — pins that no axis swap is ever reintroduced between the two.
+		RbxProjectFactory factory = new RbxProjectFactory();
+		Path stl = tempDir.resolve("distinct-axes.stl");
+		Files.write(stl, binaryStlTriangleWithDistinctAxes());
+
+		IProjectModel model = factory.createModel(stl, "tri");
+		model.setExtruder(0);
+		IProject project = factory.create();
+		project.addModel(model);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		TriangleMesh loaded = meshes.values().iterator().next();
+
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+
+		assertThat(request.meshes().get(0).vertices()).containsExactly(loaded.vertices());
+	}
+
+	@Test
 	void leafModelsInGcodeOrderSkipsLeavesWithNoResolvableMesh(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);
@@ -206,6 +230,19 @@ class CuraSettingsAssemblerTest
 		buffer.putInt(1);
 		buffer.putFloat(0f).putFloat(0f).putFloat(0f);
 		for (float v : new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 })
+			buffer.putFloat(v);
+		buffer.putShort((short) 0);
+		return buffer.array();
+	}
+
+	private static byte[] binaryStlTriangleWithDistinctAxes()
+	{
+		// every coordinate distinct so an X/Y or Y/Z swap anywhere in the pipeline is detectable
+		java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(80 + 4 + 50).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+		buffer.position(80);
+		buffer.putInt(1);
+		buffer.putFloat(0f).putFloat(0f).putFloat(0f);
+		for (float v : new float[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 })
 			buffer.putFloat(v);
 		buffer.putShort((short) 0);
 		return buffer.array();

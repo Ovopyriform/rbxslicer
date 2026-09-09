@@ -101,10 +101,10 @@ documentation, not a numeric contract worth pinning independently of the phases 
 No legacy behaviour to port against: legacy's STL export swizzled `(x, z, -y)` from an internal
 Y-up JavaFX scene graph into the slicer's own frame — a quirk of that scene library, not a format
 requirement, and irrelevant here since `rbxslicer-project`'s `.rbxproj` format is a clean v2
-design with its own documented axis convention (`RBXPROJ_FORMAT.md`'s "Transform fields" table:
-`x`=width, `y`=height/"drop-to-bed", `z`=depth). `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform`
-stay in that same local frame; this module's `CuraSettingsAssembler` is the one place a
-CuraEngine-frame conversion could matter.
+design with its own documented axis convention. *(At the time this row was written, that
+convention was `x`=width, `y`=height/"drop-to-bed", `z`=depth — since re-axised; see "Superseded"
+below.)* `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` stay in that same local frame; this
+module's `CuraSettingsAssembler` is the one place a CuraEngine-frame conversion could matter.
 
 **The first implementation shipped with no swap and was wrong.** Reasoning alone (and 32 passing
 unit/fake-engine tests, none of which exercise a real engine's own axis interpretation) concluded
@@ -125,14 +125,25 @@ test cube's own symmetry meant a naive before/after comparison of just the axis 
 have distinguished "correct" from "mirrored" — the garbage-bounds symptom is what actually gave
 it away).
 
-Fixed: `CuraSettingsAssembler.toEngineFrame` swaps local `Y`/`Z` into CuraEngine's `Y`(depth)/
-`Z`(height) *and* swaps the last two vertices of each triangle to restore consistent outward
-winding in the new frame. **Pinned by:** `SliceWorkflowIT` (real engine, real cube, real bed
-placement — now green, with a tight bounding box matching the 20mm input) and
+Fixed (at the time): `CuraSettingsAssembler.toEngineFrame` swapped local `Y`/`Z` into CuraEngine's
+`Y`(depth)/`Z`(height) *and* swapped the last two vertices of each triangle to restore consistent
+outward winding in the new frame. **Pinned by:** `SliceWorkflowIT` (real engine, real cube, real
+bed placement — now green, with a tight bounding box matching the 20mm input) and
 `CuraSettingsAssemblerTest.nestedGroupTransformComposesOntoTheLeafsOwnTransform` (pure transform-
-composition math, independent of engine coordinate assumptions). This row is the concrete argument
-for keeping `SliceWorkflowIT` in the suite even though it needs a native binary and is excluded
-from the default build — it is the only test in this module that can catch either half of this bug.
+composition math, independent of engine coordinate assumptions). This row was the concrete
+argument for keeping `SliceWorkflowIT` in the suite even though it needs a native binary and is
+excluded from the default build — it was the only test in this module that could catch either half
+of this bug.
+
+**Superseded.** `rbxslicer-mesh`'s local frame was later re-axised to be right-handed and `Z`-up —
+identical to CuraEngine's own frame (see `rbxslicer-parent/COORDINATES.md`) — specifically to
+retire this conversion rather than carry it forward as permanent bridging code between two
+`rbxslicer`-internal frames that had no reason to differ. `CuraSettingsAssembler.toEngineFrame` has
+been deleted outright (not left as a no-op); `CuraSettingsAssemblerTest` gained
+`meshVerticesReachArcusMeshUnmodifiedInTheSameZUpFrame` to pin that vertices reach `ArcusMesh`
+unswapped. `SliceWorkflowIT` is still the only test that can catch a *regression* of this kind
+(a reintroduced swap, or a newly-mismatched frame), so it remains load-bearing for the same reason
+this row originally argued for keeping it.
 
 ### W-10 — Object-to-nozzle-number-map keying (NEW, inference)
 

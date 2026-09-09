@@ -182,7 +182,10 @@ public final class CuraSettingsAssembler
 	 * (see {@link IProjectModel#getChildren()}'s javadoc), so each leaf's effective placement is
 	 * its own transform composed with every ancestor group's transform, nearest ancestor applied
 	 * first — matching {@link MeshTransform#apply}'s "already-transformed vertex" composition
-	 * style used for a single node's own turn/lean/twist.
+	 * style used for a single node's own lean/twist/turn. No further conversion is applied before
+	 * handing vertices to {@link ArcusMesh} — {@code rbxslicer-mesh}'s local frame already <em>is</em>
+	 * CuraEngine's own frame (right-handed, {@code Z}-up; see
+	 * {@code rbxslicer-parent/COORDINATES.md}).
 	 */
 	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes)
 	{
@@ -215,50 +218,6 @@ public final class CuraSettingsAssembler
 
 		Map<String, String> meshSettings = Map.of("extruder_nr", Integer.toString(node.getExtruder()));
 		out.add(new ArcusMesh(node.getModelName() != null ? node.getModelName() : "model-" + out.size(),
-				toEngineFrame(placed.vertices()), meshSettings));
-	}
-
-	/**
-	 * Converts {@code rbxslicer-mesh}'s local frame (X=width, Y=height/"drop-to-bed", Z=depth —
-	 * see {@code TriangleMesh}'s javadoc) into CuraEngine's own engine-internal frame (X=width,
-	 * Y=depth, Z=height/build direction). <b>Confirmed by real-engine testing, not assumed:</b>
-	 * {@code MeshGroup.cpp}'s {@code mesh_position_x/y/z} handling applies a plain
-	 * {@code Point3LL(x, y, z)} offset with no relabeling — so whichever local axis a caller sends
-	 * as the third vertex component becomes the layer/build (Z) axis CuraEngine actually slices
-	 * along. Sending vertices unswapped (this class's original implementation) passed every unit
-	 * test but produced a real slice with the object's local "depth" becoming the engine's build
-	 * height and the object's local "height" landing in the engine's Y-bed-depth range, which
-	 * {@code CuraGCodeParser}'s own Y-bounds check on the resulting gcode correctly rejected —
-	 * see {@code PORTING_LEDGER.md} W-09 and {@code SliceWorkflowIT}, the only test that can
-	 * actually catch this class of bug.
-	 *
-	 * <p><b>Swapping two axes mirrors the mesh (determinant -1), so triangle winding is reversed
-	 * to compensate.</b> A first version of this fix swapped only the axes, which still parsed and
-	 * still produced a bed-bounds violation — but a very different one: unrelated to the axis swap
-	 * itself, real-engine output showed a bounding box far larger than the input cube
-	 * (`;MAXX`/`;MAXY` in the hundreds of mm for a 20mm cube), the signature of a slicer computing
-	 * garbage cross-sections from an inside-out mesh. Reversing the last two vertices of each
-	 * triangle restores a consistent outward winding in the new frame.
-	 */
-	private static float[] toEngineFrame(float[] localFrame)
-	{
-		float[] engineFrame = new float[localFrame.length];
-		for (int i = 0; i < localFrame.length; i += 9)
-		{
-			// vertex 0 unchanged; vertices 1 and 2 swapped, both axis-swapped, to undo the
-			// winding reversal the axis swap itself introduces.
-			engineFrame[i] = localFrame[i];
-			engineFrame[i + 1] = localFrame[i + 2];
-			engineFrame[i + 2] = localFrame[i + 1];
-
-			engineFrame[i + 3] = localFrame[i + 6];
-			engineFrame[i + 4] = localFrame[i + 8];
-			engineFrame[i + 5] = localFrame[i + 7];
-
-			engineFrame[i + 6] = localFrame[i + 3];
-			engineFrame[i + 7] = localFrame[i + 5];
-			engineFrame[i + 8] = localFrame[i + 4];
-		}
-		return engineFrame;
+				placed.vertices(), meshSettings));
 	}
 }

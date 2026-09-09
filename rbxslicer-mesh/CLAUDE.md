@@ -65,42 +65,33 @@ No debug app — not requested when this module was created.
 
 ## Axis Convention
 
-`TriangleMesh` and `MeshTransform` stay in the same local frame `ModelTransformData` places
-objects in: `X` = bed width, `Y` = height ("drop-to-bed" axis), `Z` = bed depth — see
-`rbxslicer-project/RBXPROJ_FORMAT.md`'s "Transform fields" table. This is **not** CuraEngine's own
-`Z`-up coordinate frame; converting into that frame (and applying the `mesh_position_x`/`y`
-machine-center offset) is `rbxslicer-workflow`'s job, alongside its other engine-specific
-adapters — see that module's CLAUDE.md.
+See `rbxslicer-parent/COORDINATES.md` for the single authoritative statement of this reactor's
+coordinate system — right-handed, `Z`-up: `X` = bed width, `Y` = bed depth, `Z` = height. This is
+the same frame `ModelTransformData` places objects in and the same frame CuraEngine expects
+internally, so `TriangleMesh` vertices need no conversion anywhere in the pipeline.
 
-`MeshTransform.apply`'s rotation composition order (`rotationTurn` about `Y`, then
-`rotationLean` about `X`, then `rotationTwist` about `Y` again) is freshly pinned in this module,
-not inherited from a legacy implementation of *this file format* — no `.rbxproj` predates this
-project's format version (v2), so there was no prior `.rbxproj` transform math to match. See the
-class javadoc for the exact composition and `MeshTransformTest` for the pinning cases.
-
-**Known divergence:** the turn/lean/twist *concept*, unlike the file format, does have a legacy
-precedent — `celtech.modelcontrol.ModelContainer.updateTransformsFromLeanTwistTurnAngles`
-(`openautomaker-core`), which rotates Turn and Twist about `Y` (matching this module) but rotates
-**Lean about `Z`**, not `X`. This module rotates `rotationLean` about `X` instead — a real
-behavioural divergence in the same axis-meaning frame, not a differently-labelled equivalent.
-Suspected cause: the legacy code carries the axis as a JavaFX `Rotate`'s `Point3D` field, and this
-module (deliberately JavaFX-free) had nothing to port that value from, so the axis was re-derived
-from the "lean" name rather than checked against the legacy source. Not yet corrected — see
-`MeshTransform`'s class javadoc for the same note, pending a decision on which behaviour is
-authoritative going forward.
+`MeshTransform.apply`'s rotation composition (`rotationLean` about `X`, then `rotationTwist` about
+`Y`, then `rotationTurn` about `Z`, turn outermost) and each rotation's right-handed sign
+convention are pinned in `COORDINATES.md`'s "Rotations" table; `MeshTransformTest` pins the same
+cases in code. This deliberately does not match legacy `celtech.modelcontrol.ModelContainer`'s
+Y–Z–Y proper-Euler scheme (`openautomaker-core`) — no `.rbxproj` predates this project's format
+version (v2), so there was no prior `.rbxproj` transform math to match, and the new scheme was
+chosen to give each rotation its own orthogonal axis rather than reusing `Y` for both turn and
+twist.
 
 **No reader remaps axes at read time.** `StlMeshReader` reads vertices completely verbatim, and
 `ObjMeshReader` does the same — file `X`/`Y`/`Z` become mesh `X`/`Y`/`Z` with no manipulation,
-leaving any reorientation to `MeshTransform`'s turn/lean/twist at placement time. This is a
+leaving any reorientation to `MeshTransform`'s lean/twist/turn at placement time. This is a
 deliberate, module-wide convention, not an oversight: it deliberately does **not** carry over the
 legacy, non-rbxslicer `openautomaker-project`'s `ObjImporter`
 (`org.openautomaker.project.importer.ObjImporter`), which applies `(x, y, z) -> (x, -z, y)` at
 parse time, baking in an assumed Y-up OBJ authoring convention. STL and OBJ are conventionally
-authored in different up-axes in the wild (STL de-facto Z-up, OBJ de-facto Y-up) — special-casing
-one format's reader to compensate would make the two behave inconsistently for no principled
-reason, and a wrong-but-uniform orientation is one lean-rotation away from correct, whereas a
-baked-in remap on a file that didn't follow the assumed convention is not recoverable without
-re-import. If a future 3MF reader is added, it should follow this same rule.
+authored in different up-axes in the wild (STL de-facto Z-up, matching this reactor's own frame;
+OBJ de-facto Y-up, needing a `rotationLean = 90` placement to stand upright) — special-casing one
+format's reader to compensate would make the two behave inconsistently for no principled reason,
+and a wrong-but-uniform orientation is one lean-rotation away from correct, whereas a baked-in
+remap on a file that didn't follow the assumed convention is not recoverable without re-import. If
+a future 3MF reader is added, it should follow this same rule.
 
 ## Testing
 

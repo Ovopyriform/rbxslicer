@@ -97,23 +97,24 @@ so this formatter rounds first), everything else numeric by `atof` (tolerant of 
 notation), and `[int]`-shaped lists by a regex tolerant of whitespace around each comma-separated
 element.
 
-**Mesh coordinate convention.** `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` stay in the
-`.rbxproj` format's own local frame (`X`=bed width, `Y`=height/"drop-to-bed", `Z`=bed depth — see
-`RBXPROJ_FORMAT.md`). CuraEngine's own engine-internal frame is `X`=width, `Y`=depth, `Z`=height/
-build direction — confirmed by reading `MeshGroup.cpp`'s `mesh_position_x/y/z` handling (a plain
-`Point3LL(x, y, z)` offset, no relabeling). `CuraSettingsAssembler.toEngineFrame` swaps local
-`Y`/`Z` into CuraEngine's `Y`/`Z` before building each `ArcusMesh` — and, since swapping two axes
-mirrors the mesh (determinant -1), also swaps the last two vertices of each triangle to restore
-correct outward winding in the new frame. Real-engine testing was decisive twice over here, not
-just once: an axis-swap-only fix still parsed but produced a garbage, far-oversized bounding box
-(inside-out winding), and separately, `mesh_position_x`/`y` — copied from legacy's
-`Cura4PlusConfigConvertor` convention on the untested assumption a corner-origin mesh needs
-manual recentring — turned out to be unnecessary and actively harmful once the axis bug was fixed
-(see `PORTING_LEDGER.md` W-12): CuraEngine already placed a single mesh group's footprint
-reasonably with no offset at all. Neither the winding fix nor the "drop the offset entirely" fix
-is the kind of thing a unit test (or reasoning about the C++ source alone) can be trusted to get
-right — see `SliceWorkflowIT` and `PORTING_LEDGER.md` W-09/W-12/W-13 for the full story of what
-shipped wrong past 32 passing unit/fake-engine tests, and what real-engine testing actually caught.
+**Mesh coordinate convention.** `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` and the
+`.rbxproj` format's own local frame are right-handed and `Z`-up (`X`=bed width, `Y`=bed depth,
+`Z`=height — see `rbxslicer-parent/COORDINATES.md`) — the same frame CuraEngine expects
+internally, confirmed by reading `MeshGroup.cpp`'s `mesh_position_x/y/z` handling (a plain
+`Point3LL(x, y, z)` offset, no relabeling). There is exactly one frame in this pipeline, so
+`CuraSettingsAssembler` hands each `ArcusMesh` its vertices unmodified — no axis swap, no winding
+fix. This module used to carry a `toEngineFrame` step that swapped local `Y`/`Z` (and, since
+swapping two axes mirrors the mesh, restored winding by also swapping the last two vertices of
+each triangle) to bridge an earlier `Y`-up mesh frame; that frame no longer exists, so the
+conversion has been deleted rather than kept as a no-op. `PORTING_LEDGER.md` W-09 records the
+history — real-engine testing caught both an inside-out mesh (winding) and a garbage, far-oversized
+bounding box past 32 passing unit/fake-engine tests, which is why `SliceWorkflowIT` remains the
+one test that can catch a regression of this kind (see `PORTING_LEDGER.md` W-09/W-12/W-13).
+Separately, `mesh_position_x`/`y` — copied from legacy's `Cura4PlusConfigConvertor` convention on
+the untested assumption a corner-origin mesh needs manual recentring — turned out to be
+unnecessary and actively harmful (see `PORTING_LEDGER.md` W-12): CuraEngine already places a
+single mesh group's footprint reasonably with no offset at all. That finding is independent of the
+frame change and still stands.
 
 **Per-mesh settings.** Each `ArcusMesh` carries one setting, `extruder_nr`, from the owning leaf
 model's `IProjectModel.getExtruder()` — the direct replacement for legacy's per-mesh `-e{N}` CLI

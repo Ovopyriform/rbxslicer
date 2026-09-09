@@ -7,9 +7,9 @@ import org.junit.jupiter.api.Test;
 import org.rbxslicer.project.data.ModelTransformData;
 
 /**
- * Pins {@link MeshTransform}'s composition order (scale, then turn/lean/twist rotation, then
- * translate) — see the class javadoc for why this is a freshly-authored convention with no prior
- * implementation to match, and {@code rbxslicer-mesh}'s CLAUDE.md "Axis Convention" section.
+ * Pins {@link MeshTransform}'s composition order (scale, then lean/twist/turn rotation, then
+ * translate) and each rotation's right-handed sense — see the class javadoc and
+ * {@code rbxslicer-parent/COORDINATES.md}'s "Rotations" table.
  */
 class MeshTransformTest
 {
@@ -57,23 +57,23 @@ class MeshTransformTest
 	}
 
 	@Test
-	void rotationTurn90DegreesRotatesXTowardNegativeZ()
+	void rotationTurn90DegreesRotatesXTowardPositiveY()
 	{
-		// rotationTurn is about Y: (1,0,0) -> (0,0,-1)
+		// rotationTurn is about Z, right-handed: (1,0,0) -> (0,1,0)
 		TriangleMesh mesh = new TriangleMesh(new float[] { 1, 0, 0, 0, 0, 0, 0, 0, 0 });
 		ModelTransformData transform = new ModelTransformData(0, 0, 0, 1, 1, 1, 90, 0, 0);
 
 		TriangleMesh result = MeshTransform.apply(mesh, transform);
 
 		assertThat(result.vertices()[0]).isEqualTo(0f, within(TOLERANCE));
-		assertThat(result.vertices()[1]).isEqualTo(0f, within(TOLERANCE));
-		assertThat(result.vertices()[2]).isEqualTo(-1f, within(TOLERANCE));
+		assertThat(result.vertices()[1]).isEqualTo(1f, within(TOLERANCE));
+		assertThat(result.vertices()[2]).isEqualTo(0f, within(TOLERANCE));
 	}
 
 	@Test
 	void rotationLean90DegreesRotatesYTowardPositiveZ()
 	{
-		// rotationLean is about X: (0,1,0) -> (0,0,1)
+		// rotationLean is about X, right-handed: (0,1,0) -> (0,0,1)
 		TriangleMesh mesh = new TriangleMesh(new float[] { 0, 1, 0, 0, 0, 0, 0, 0, 0 });
 		ModelTransformData transform = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 90, 0);
 
@@ -85,32 +85,63 @@ class MeshTransformTest
 	}
 
 	@Test
-	void rotationTwistAloneBehavesLikeTurnWhenLeanIsZero()
+	void rotationTwist90DegreesRotatesZTowardPositiveX()
 	{
-		// With rotationLean == 0, turn and twist are both plain Y-axis rotations at different
-		// points in the composition, so applied alone they produce the same result.
-		TriangleMesh mesh = new TriangleMesh(new float[] { 1, 0, 0, 0, 0, 0, 0, 0, 0 });
+		// rotationTwist is about Y, right-handed: (0,0,1) -> (1,0,0)
+		TriangleMesh mesh = new TriangleMesh(new float[] { 0, 0, 1, 0, 0, 0, 0, 0, 0 });
 		ModelTransformData transform = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 90);
+
+		TriangleMesh result = MeshTransform.apply(mesh, transform);
+
+		assertThat(result.vertices()[0]).isEqualTo(1f, within(TOLERANCE));
+		assertThat(result.vertices()[1]).isEqualTo(0f, within(TOLERANCE));
+		assertThat(result.vertices()[2]).isEqualTo(0f, within(TOLERANCE));
+	}
+
+	@Test
+	void leanIsAppliedBeforeTwistNotAfter()
+	{
+		// (0,1,0) under lean90 -> twist90 lands at (1,0,0); the reverse order (twist90 -> lean90)
+		// would land at (0,0,1) instead, since twist alone does nothing to a point with x=z=0.
+		// This pins the composition order against ever being silently swapped.
+		TriangleMesh mesh = new TriangleMesh(new float[] { 0, 1, 0, 0, 0, 0, 0, 0, 0 });
+		ModelTransformData transform = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 90, 90);
+
+		TriangleMesh result = MeshTransform.apply(mesh, transform);
+
+		assertThat(result.vertices()[0]).isEqualTo(1f, within(TOLERANCE));
+		assertThat(result.vertices()[1]).isEqualTo(0f, within(TOLERANCE));
+		assertThat(result.vertices()[2]).isEqualTo(0f, within(TOLERANCE));
+	}
+
+	@Test
+	void turnAloneAlwaysSpinsAboutTheWorldVerticalRegardlessOfLeanAndTwist()
+	{
+		// Turn is outermost, so a pure Z-axis point is unaffected by turn no matter what lean and
+		// twist are set to elsewhere in the same transform — this is what makes turn behave as a
+		// flat spin on the build plate rather than a spin about the (possibly-tilted) object axis.
+		TriangleMesh mesh = new TriangleMesh(new float[] { 0, 0, 5, 0, 0, 0, 0, 0, 0 });
+		ModelTransformData transform = new ModelTransformData(0, 0, 0, 1, 1, 1, 45, 0, 0);
 
 		TriangleMesh result = MeshTransform.apply(mesh, transform);
 
 		assertThat(result.vertices()[0]).isEqualTo(0f, within(TOLERANCE));
 		assertThat(result.vertices()[1]).isEqualTo(0f, within(TOLERANCE));
-		assertThat(result.vertices()[2]).isEqualTo(-1f, within(TOLERANCE));
+		assertThat(result.vertices()[2]).isEqualTo(5f, within(TOLERANCE));
 	}
 
 	@Test
-	void composesScaleTurnLeanTwistAndTranslateInDocumentedOrder()
+	void composesScaleLeanTwistTurnAndTranslateInDocumentedOrder()
 	{
 		TriangleMesh mesh = new TriangleMesh(new float[] { 1, 0, 0, 0, 0, 0, 0, 0, 0 });
 		ModelTransformData transform = new ModelTransformData(5, 5, 5, 1, 1, 1, 90, 90, 90);
 
 		TriangleMesh result = MeshTransform.apply(mesh, transform);
 
-		// hand-traced in the test class javadoc / plan: (1,0,0) -> turn90 -> (0,0,-1)
-		// -> lean90 -> (0,1,0) -> twist90 -> (0,1,0) -> + (5,5,5) -> (5,6,5)
+		// hand-traced: (1,0,0) -> lean90 -> (1,0,0) [x unaffected by lean]
+		// -> twist90 -> (0,0,-1) -> turn90 -> (0,0,-1) [z unaffected by turn] -> + (5,5,5) -> (5,5,4)
 		assertThat(result.vertices()[0]).isEqualTo(5f, within(TOLERANCE));
-		assertThat(result.vertices()[1]).isEqualTo(6f, within(TOLERANCE));
-		assertThat(result.vertices()[2]).isEqualTo(5f, within(TOLERANCE));
+		assertThat(result.vertices()[1]).isEqualTo(5f, within(TOLERANCE));
+		assertThat(result.vertices()[2]).isEqualTo(4f, within(TOLERANCE));
 	}
 }

@@ -293,6 +293,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 ### Reference Docs
 
+- `rbxslicer-parent/COORDINATES.md` — the reactor's single coordinate-system authority: right-handed `Z`-up frame, the turn/lean/twist rotation sign conventions, composition order, and why there is no engine-frame conversion anywhere in the pipeline
 - `rbxslicer-ui/jcef-lit-architecture.md` — architecture rules and binding contracts
 - `rbxslicer-ui/CLAUDE.md` — how the Lit UI is built against its design prototype: lookup ladder, component map, React→Lit conventions
 - `rbxslicer-ui/BED_MODELS.md` — print-bed OBJ/MTL geometry ported from the legacy JavaFX bed visualisation (`ThreeDViewManager`); per-file role, brobox (Robox Pro vs classic) variant selection, why `.mtl` colours are inert; not wired into a renderer yet

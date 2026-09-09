@@ -60,8 +60,16 @@ on either side of the port.
 
 ## For a future port
 
+- **These OBJ files are authored in the legacy JavaFX scene's frame** (Y-up, Y-down-on-screen —
+  see `celtech.modelcontrol.ModelContainer` in `openautomaker-core`), not `rbxslicer`'s own
+  right-handed `Z`-up frame (`rbxslicer-parent/COORDINATES.md`). A future loader must apply
+  `(x, y, z) -> (x, z, -y)` itself when reading them into that frame.
+  `org.rbxslicer.mesh.ObjMeshReader` deliberately does **not** apply this (or any) remap — see its
+  javadoc and `rbxslicer-mesh/CLAUDE.md`'s "Axis Convention" — so reusing it as-is on these files
+  produces a bed lying on its side; the remap belongs in the bed-loading code that calls it, not
+  the reader.
 - `rbxslicer-mesh` already has a Wavefront OBJ reader (`org.rbxslicer.mesh`) — reuse that rather
-  than re-porting `ObjImporter`'s parser.
+  than re-porting `ObjImporter`'s parser, applying the remap above on top of its output.
 - Any port should keep material colours as explicit constants set by the renderer (matching the
   table above), not derived from the `.mtl` files, to match legacy visual behaviour.
 - `scaleHandle.obj`/`.mtl` and `roboxLogo.png` are almost certainly safe to drop rather than port
