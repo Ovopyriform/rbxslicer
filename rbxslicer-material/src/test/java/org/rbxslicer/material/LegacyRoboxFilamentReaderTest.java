@@ -1,7 +1,9 @@
 package org.rbxslicer.material;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 import org.junit.jupiter.api.Test;
@@ -67,5 +69,13 @@ class LegacyRoboxFilamentReaderTest
 		RbxMaterial material = LegacyRoboxFilamentReader.read(fixture("minimal.roboxfilament"));
 
 		assertThat(material.getDisplayColourHex()).isEqualTo("112233");
+	}
+
+	@Test
+	void malformedNumericFieldThrowsIOExceptionRatherThanNumberFormatException()
+	{
+		assertThatThrownBy(() -> LegacyRoboxFilamentReader.read(fixture("malformed-numeric.roboxfilament")))
+				.isInstanceOf(IOException.class)
+				.hasCauseInstanceOf(NumberFormatException.class);
 	}
 }

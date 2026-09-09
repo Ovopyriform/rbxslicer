@@ -1,0 +1,14 @@
+name = Malformed Numeric Test Filament
+material = PLA
+reelID = URESTFIL02
+brand = TestBrand
+category = Test
+diameter_mm = not-a-number
+filament_multiplier = 1.00
+feed_rate_multiplier = 1.00
+ambient_temperature_C = 25
+first_layer_bed_temperature_C = 60
+bed_temperature_C = 50
+first_layer_nozzle_temperature_C = 210
+nozzle_temperature_C = 200
+display_colour = #112233

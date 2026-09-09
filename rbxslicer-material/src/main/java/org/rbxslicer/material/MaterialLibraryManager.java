@@ -179,17 +179,42 @@ public class MaterialLibraryManager
 	 * otherwise it is a new user-only material. The id is used verbatim as the filename — this
 	 * method never rewrites it.
 	 *
-	 * @throws IllegalStateException if this manager was constructed without a user directory
+	 * @throws IllegalStateException   if this manager was constructed without a user directory
+	 * @throws IllegalArgumentException if {@code material}'s id differs only by case from an id
+	 *                                   already in the effective library — on a case-insensitive
+	 *                                   filesystem (macOS APFS default, Windows) both would resolve
+	 *                                   to the same file on disk despite being distinct in-memory ids
 	 */
 	public void saveUserMaterial(RbxMaterial material) throws IOException
 	{
 		if (userMaterialDirectory == null)
 			throw new IllegalStateException("No user material directory configured");
 
+		verifyIdCaseDistinct(material.getId());
 		Path target = resolveUserMaterialPath(material.getId());
 		Files.createDirectories(userMaterialDirectory);
 		RbxMaterialCodec.write(material, target);
 		rebuild();
+	}
+
+	/**
+	 * Guards against two ids that differ only by case aliasing to the same file on a
+	 * case-insensitive filesystem — every in-memory lookup ({@link #entriesById}) is
+	 * case-sensitive and would otherwise let a second save silently overwrite an unrelated
+	 * material's file. Saving over the same id verbatim (an override or a re-save) is not a
+	 * collision.
+	 *
+	 * @throws IllegalArgumentException if {@code id} collides case-insensitively with a
+	 *                                   different id already in the effective library
+	 */
+	private void verifyIdCaseDistinct(String id)
+	{
+		for (String existing : entriesById.keySet())
+		{
+			if (!existing.equals(id) && existing.equalsIgnoreCase(id))
+				throw new IllegalArgumentException(
+						"Material id '" + id + "' collides case-insensitively with existing id '" + existing + "'");
+		}
 	}
 
 	/**
@@ -247,7 +272,14 @@ public class MaterialLibraryManager
 		return changed;
 	}
 
-	/** Every current favourite id, in insertion order. */
+	/**
+	 * Every current favourite id. Order matches insertion order within this manager's lifetime
+	 * (favourite/unfavourite calls preserve it), except immediately after construction: the order
+	 * returned by the injected {@link MaterialFavouritesStore#load()} depends on that store's own
+	 * enumeration order, which {@code java.util.prefs.Preferences} (see
+	 * {@link PreferencesMaterialFavouritesStore}) does not guarantee to match the order favourites
+	 * were originally saved in.
+	 */
 	public List<String> getFavourites()
 	{
 		return List.copyOf(favourites);
@@ -271,6 +303,10 @@ public class MaterialLibraryManager
 	 * would escape it (e.g. containing {@code ..} or a path separator). Defence in depth: this
 	 * is public API in a shared library with callers beyond the one bridge command that
 	 * currently validates ids before they arrive here.
+	 *
+	 * <p>Case-collision protection ({@code verifyIdCaseDistinct}) is enforced by
+	 * {@link #saveUserMaterial}, the one public caller that creates new on-disk ids — this method
+	 * only maps an already-accepted id to its path.
 	 *
 	 * @throws IllegalArgumentException if {@code id} escapes the user material directory
 	 */

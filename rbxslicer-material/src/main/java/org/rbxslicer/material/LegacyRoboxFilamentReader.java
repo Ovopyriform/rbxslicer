@@ -76,18 +76,35 @@ public final class LegacyRoboxFilamentReader
 		String brand = props.getProperty(BRAND, "").trim();
 		String category = props.getProperty(CATEGORY, "").trim();
 
-		float diameterMm = Float.parseFloat(requireProperty(props, DIAMETER));
-		float filamentMultiplier = Float.parseFloat(requireProperty(props, FILAMENT_MULTIPLIER));
-		float feedRateMultiplier = Float.parseFloat(requireProperty(props, FEED_RATE_MULTIPLIER));
-		int ambientTemperatureC = Integer.parseInt(requireProperty(props, AMBIENT_TEMPERATURE_C));
-		int firstLayerBedTemperatureC = Integer.parseInt(requireProperty(props, FIRST_LAYER_BED_TEMPERATURE_C));
-		int bedTemperatureC = Integer.parseInt(requireProperty(props, BED_TEMPERATURE_C));
-		int firstLayerNozzleTemperatureC = Integer.parseInt(requireProperty(props, FIRST_LAYER_NOZZLE_TEMPERATURE_C));
-		int nozzleTemperatureC = Integer.parseInt(requireProperty(props, NOZZLE_TEMPERATURE_C));
-		String displayColourHex = stripHash(requireProperty(props, DISPLAY_COLOUR));
+		float diameterMm;
+		float filamentMultiplier;
+		float feedRateMultiplier;
+		int ambientTemperatureC;
+		int firstLayerBedTemperatureC;
+		int bedTemperatureC;
+		int firstLayerNozzleTemperatureC;
+		int nozzleTemperatureC;
+		float costGbpPerKg;
+		int defaultLengthM;
+		try
+		{
+			diameterMm = Float.parseFloat(requireProperty(props, DIAMETER));
+			filamentMultiplier = Float.parseFloat(requireProperty(props, FILAMENT_MULTIPLIER));
+			feedRateMultiplier = Float.parseFloat(requireProperty(props, FEED_RATE_MULTIPLIER));
+			ambientTemperatureC = Integer.parseInt(requireProperty(props, AMBIENT_TEMPERATURE_C));
+			firstLayerBedTemperatureC = Integer.parseInt(requireProperty(props, FIRST_LAYER_BED_TEMPERATURE_C));
+			bedTemperatureC = Integer.parseInt(requireProperty(props, BED_TEMPERATURE_C));
+			firstLayerNozzleTemperatureC = Integer.parseInt(requireProperty(props, FIRST_LAYER_NOZZLE_TEMPERATURE_C));
+			nozzleTemperatureC = Integer.parseInt(requireProperty(props, NOZZLE_TEMPERATURE_C));
+			costGbpPerKg = Float.parseFloat(props.getProperty(COST_GBP_PER_KG, DEFAULT_COST_GBP_PER_KG).trim());
+			defaultLengthM = Integer.parseInt(props.getProperty(DEFAULT_LENGTH_M, DEFAULT_LENGTH_M_VALUE).trim());
+		}
+		catch (NumberFormatException e)
+		{
+			throw new IOException("Malformed numeric value in .roboxfilament file: " + e.getMessage(), e);
+		}
 
-		float costGbpPerKg = Float.parseFloat(props.getProperty(COST_GBP_PER_KG, DEFAULT_COST_GBP_PER_KG).trim());
-		int defaultLengthM = Integer.parseInt(props.getProperty(DEFAULT_LENGTH_M, DEFAULT_LENGTH_M_VALUE).trim());
+		String displayColourHex = stripHash(requireProperty(props, DISPLAY_COLOUR));
 		boolean filled = props.getProperty(FILLED, DEFAULT_FILLED).trim().equalsIgnoreCase("yes");
 
 		return new RbxMaterial(reelId, name, material, brand, category, diameterMm,

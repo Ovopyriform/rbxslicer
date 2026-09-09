@@ -50,6 +50,14 @@ public class PreferencesMaterialFavouritesStore implements MaterialFavouritesSto
 		migrate();
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p>Returned in whatever order {@link Preferences#keys()} enumerates the {@code entries}
+	 * node — a JDK-implementation detail with no ordering guarantee, so this need not match the
+	 * order {@link #save} originally wrote the ids in (e.g. once past index 9, key {@code "10"}
+	 * can sort before {@code "2"}).
+	 */
 	@Override
 	public List<String> load()
 	{

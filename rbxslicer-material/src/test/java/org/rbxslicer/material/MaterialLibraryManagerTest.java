@@ -137,6 +137,46 @@ class MaterialLibraryManagerTest
 	}
 
 	@Test
+	void saveUserMaterialRejectsIdThatCollidesCaseInsensitivelyWithABundledDefault(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial colliding = new RbxMaterial("rbx-pla-nt001", "Colliding", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+
+		assertThatThrownBy(() -> manager.saveUserMaterial(colliding))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(manager.findById("rbx-pla-nt001")).isEmpty();
+		assertThat(manager.findById("RBX-PLA-NT001").orElseThrow().getName()).isNotEqualTo("Colliding");
+	}
+
+	@Test
+	void saveUserMaterialRejectsIdThatCollidesCaseInsensitivelyWithAUserMaterial(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial userMaterial = new RbxMaterial("U1234567890ABCDE", "Custom Blend", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+		manager.saveUserMaterial(userMaterial);
+		RbxMaterial colliding = userMaterial.copy("u1234567890abcde", "Colliding");
+
+		assertThatThrownBy(() -> manager.saveUserMaterial(colliding))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(manager.findById("u1234567890abcde")).isEmpty();
+	}
+
+	@Test
+	void savingTheSameIdVerbatimIsNotACaseCollision(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);
+		RbxMaterial userMaterial = new RbxMaterial("U1234567890ABCDE", "Custom Blend", MaterialType.PLA,
+				"", "", 1.75f, 1f, 1f, 30, 65, 55, 220, 205, "FFFFFF", 40f, 240, false);
+		manager.saveUserMaterial(userMaterial);
+
+		manager.saveUserMaterial(userMaterial.copy("U1234567890ABCDE", "Renamed"));
+
+		assertThat(manager.findById("U1234567890ABCDE").orElseThrow().getName()).isEqualTo("Renamed");
+	}
+
+	@Test
 	void deleteUserMaterialRejectsIdThatEscapesUserDirectory(@TempDir Path tempDir) throws Exception
 	{
 		MaterialLibraryManager manager = new MaterialLibraryManager(tempDir);

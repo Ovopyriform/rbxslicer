@@ -1,5 +1,8 @@
 package org.rbxslicer.material;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 /**
  * Filament material family. Each constant carries a short wire code (matching the legacy
  * {@code material} key in {@code .roboxfilament} files, e.g. {@code "PLA"}, {@code "PTG"}),
@@ -69,6 +72,8 @@ public enum MaterialType
 	/** Thermoplastic Co-Polyester */
 	TPC("TPC", 1.13);
 
+	private static final Logger LOGGER = LogManager.getLogger();
+
 	private final String friendlyName;
 
 	/** Approximate material density in g/cm^3. */
@@ -109,6 +114,7 @@ public enum MaterialType
 		}
 		catch (IllegalArgumentException e)
 		{
+			LOGGER.warn("Unrecognized material code '{}', falling back to SPC", code);
 			return SPC;
 		}
 	}
