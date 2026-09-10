@@ -9,6 +9,7 @@ import './model-card.js';
 import './model-detail-dialog.js';
 import './library-info-dialog.js';
 import './add-model-library-modal.js';
+import './add-library-modal.js';
 import { formatFileSize, formatDateAdded } from './model-format.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
@@ -32,10 +33,23 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * its own library. Every lookup, every write, and `_selected`'s re-pointing after a write all
  * carry both.
  *
- * "Open library…" and "Add model" are both wired. "Open library…" (`#openLibrary`/
- * `bridge.openLibrary`) pops a native file chooser restricted to `.rbxmlib` files
- * (`AppBridge#handleOpenLibrary`) and opens the selection as a user library via
- * `ModelLibraryManager#openLibrary`. "Add model" (`#onAddModelClick`/`#addModel`/
+ * "Add library" and "Add model" are both wired. "Add library" (`#onAddLibraryClick`) opens
+ * `<add-library-modal>` to ask "Create new library" or "Open existing library" first — there is no
+ * design-source component for this chooser (net-new capability, same footing as
+ * `CMD_OPEN_EXTERNAL_URL`). Choosing open (`#openLibrary`/`bridge.openLibrary`) pops a native file
+ * chooser restricted to `.rbxmlib` files (`AppBridge#handleOpenLibrary`) and opens the selection as
+ * a user library via `ModelLibraryManager#openLibrary`; choosing create (`#createLibrary`/
+ * `bridge.createLibrary`) pops a native SAVE-mode chooser (`AppBridge#handleCreateLibrary`) and
+ * creates a new empty library named from the typed filename via `ModelLibraryManager#createLibrary`.
+ * Both share `_addLibraryError`, and both select the new library in the sidebar afterward
+ * (`#applyLibraryState` points `_filter` at `lib:<id>`) — the response's `libraryId` field names
+ * it regardless of whether it also became `ModelLibraryManager`'s *active* library, a related but
+ * separate notion (`register()` only auto-activates when nothing else is active). The File menu's
+ * "New library…"/"Open library…" items reach the same two native dialogs, but pop them *before*
+ * navigating here — `app-shell.js#openLibrary` calls `bridge.createLibrary`/`bridge.openLibrary`
+ * itself, switches to Library mode only on success (so a cancelled dialog never navigates away
+ * from wherever the user was), then hands the result to {@link applyOpenedLibrary} (or a failure
+ * to {@link showAddLibraryError}) once this mode is mounted. "Add model" (`#onAddModelClick`/`#addModel`/
  * `bridge.addModel`) is enabled whenever at least one open library is writable: with exactly one,
  * it's targeted directly; with more than one, `<add-model-library-modal>` asks which one first
  * (a plain `<select>`, not a ported `Select` component — the same documented value≠label
@@ -75,7 +89,8 @@ class ModelLibraryMode extends LitElement {
     _favouriteError: { state: true },
     /** Library id whose info dialog is open, or `null`. */
     _libraryInfo: { state: true },
-    _openLibraryError: { state: true },
+    _addLibraryModalOpen: { state: true },
+    _addLibraryError: { state: true },
     _librarySaving: { state: true },
     _libraryWriteError: { state: true },
     _addModelPickerOpen: { state: true },
@@ -473,7 +488,8 @@ class ModelLibraryMode extends LitElement {
     this._writeError = '';
     this._favouriteError = '';
     this._libraryInfo = null;
-    this._openLibraryError = '';
+    this._addLibraryModalOpen = false;
+    this._addLibraryError = '';
     this._librarySaving = false;
     this._libraryWriteError = '';
     this._addModelPickerOpen = false;
@@ -690,6 +706,49 @@ class ModelLibraryMode extends LitElement {
   }
 
   /**
+   * "Add library" click: opens `<add-library-modal>` to ask create-vs-open first, rather than
+   * popping a native chooser directly (unlike "Add model", there is no single-writable-library
+   * shortcut here — the choice is always ambiguous until the user picks a mode).
+   */
+  #onAddLibraryClick() {
+    this._addLibraryError = '';
+    this._addLibraryModalOpen = true;
+  }
+
+  #onAddLibraryClose() {
+    this._addLibraryModalOpen = false;
+  }
+
+  #onLibrarySourceChosen(e) {
+    this._addLibraryModalOpen = false;
+    if (e.detail.mode === 'create') this.#createLibrary();
+    else this.#openLibrary();
+  }
+
+  /**
+   * Entry point for the File menu's "New library…"/"Open library…" items — `app-shell.js#openLibrary`
+   * pops the native dialog itself (so navigation to Library mode only happens after it succeeds,
+   * not before) and, once this mode is mounted, hands the resulting state here. Selects the new
+   * library the same way `#openLibrary`/`#createLibrary` do for the in-mode "Add library" flow.
+   *
+   * @param {import('../bridge/bridge-contract.js').ModelLibraryState} state
+   * @param {string} libraryId
+   */
+  applyOpenedLibrary(state, libraryId) {
+    this._addLibraryError = '';
+    this.#applyLibraryState(state, libraryId);
+  }
+
+  /**
+   * Surfaces an error from the File menu's create/open flow in the same footer slot the in-mode
+   * "Add library" flow uses — `app-shell.js#openLibrary` calls this when its own bridge call
+   * (popped before navigating here) fails with something other than a cancelled dialog.
+   */
+  showAddLibraryError(message) {
+    this._addLibraryError = message;
+  }
+
+  /**
    * Pops a native file chooser restricted to `.rbxmlib` files (`AppBridge#handleOpenLibrary`) and,
    * on a selection, opens it as a user library. A cancelled dialog rejects with message
    * 'cancelled' — treated as a silent no-op, not an error (Rule matches the design's own
@@ -698,17 +757,47 @@ class ModelLibraryMode extends LitElement {
    * info dialog, which has nothing to do with this sidebar-footer action.
    */
   async #openLibrary() {
-    this._openLibraryError = '';
+    this._addLibraryError = '';
     try {
       const state = await bridge.openLibrary();
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#applyLibraryState(state, state.libraryId);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error('openLibrary failed:', err);
-      this._openLibraryError = err.message;
+      this._addLibraryError = err.message;
     }
+  }
+
+  /**
+   * Pops a native SAVE-mode file chooser (`AppBridge#handleCreateLibrary`) and, on a typed name,
+   * creates a new empty library there. Same cancelled-is-silent-no-op and error-field convention
+   * as `#openLibrary` — they share `_addLibraryError` since only one of the two can ever be
+   * in flight (the modal that picks between them is modal itself).
+   */
+  async #createLibrary() {
+    this._addLibraryError = '';
+    try {
+      const state = await bridge.createLibrary();
+      this.#applyLibraryState(state, state.libraryId);
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('createLibrary failed:', err);
+      this._addLibraryError = err.message;
+    }
+  }
+
+  /**
+   * Replaces `_libraries`/`_models`/`_activeLibraryId` with a fresh `ModelLibraryState` and, when
+   * `selectLibraryId` is given, points the sidebar's "By library" facet at it — opening or
+   * creating a library always selects it in the library view. Shared by `#openLibrary`/
+   * `#createLibrary` (this mode's own bridge calls) and {@link applyOpenedLibrary} (state handed
+   * off from `app-shell.js#openLibrary`'s own bridge call).
+   */
+  #applyLibraryState(state, selectLibraryId) {
+    this._libraries = state.libraries;
+    this._models = state.models;
+    this._activeLibraryId = state.activeLibraryId;
+    if (selectLibraryId) this._filter = `lib:${selectLibraryId}`;
   }
 
   /**
@@ -828,11 +917,11 @@ class ModelLibraryMode extends LitElement {
             Add model
           </rbx-button>
           ${this._addModelError ? html`<div class="footer-error">${this._addModelError}</div>` : null}
-          <rbx-button variant="outlined" @click=${this.#openLibrary}>
+          <rbx-button variant="outlined" @click=${this.#onAddLibraryClick}>
             <rbx-icon name="folder" size="12"></rbx-icon>
-            Open library…
+            Add library
           </rbx-button>
-          ${this._openLibraryError ? html`<div class="footer-error">${this._openLibraryError}</div>` : null}
+          ${this._addLibraryError ? html`<div class="footer-error">${this._addLibraryError}</div>` : null}
         </div>
       </div>
       <div class="main">
@@ -877,6 +966,11 @@ class ModelLibraryMode extends LitElement {
         @close=${() => { this._addModelPickerOpen = false; }}
         @library-chosen=${this.#onAddModelLibraryChosen}
       ></add-model-library-modal>
+      <add-library-modal
+        ?open=${this._addLibraryModalOpen}
+        @close=${this.#onAddLibraryClose}
+        @library-source-chosen=${this.#onLibrarySourceChosen}
+      ></add-library-modal>
     `;
   }
 

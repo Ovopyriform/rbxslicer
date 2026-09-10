@@ -73,6 +73,10 @@ public final class MenuBarFactory
 			Messages.get("menu.file.newProject"), KeyEvent.VK_N, browserPanel));
 		items.put("file.openFile", pushAction("file.openFile",
 			Messages.get("menu.file.openFile"), KeyEvent.VK_O, browserPanel));
+		items.put("file.newLibrary", pushAction("file.newLibrary",
+			Messages.get("menu.file.newLibrary"), null, browserPanel));
+		items.put("file.openLibrary", pushAction("file.openLibrary",
+			Messages.get("menu.file.openLibrary"), null, browserPanel));
 
 		// On macOS, Quit/About live in the screen menu bar's application menu (java.awt.Desktop
 		// quit/about handlers, wired in MainWindow) — a second entry here would duplicate them.
@@ -106,7 +110,8 @@ public final class MenuBarFactory
 			return new AppMenus(null, items);
 
 		JMenuBar bar = new JMenuBar();
-		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openFile"));
+		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openFile",
+			null, "file.newLibrary", "file.openLibrary"));
 
 		// help.about is only ever in `items` on win/linux (see above) — on mac Help would always
 		// be empty, so it's never added at all, matching the old buildHelpMenu's item-count guard.
@@ -163,11 +168,17 @@ public final class MenuBarFactory
 		return KeyStroke.getKeyStroke(keyEvent, shortcutMask);
 	}
 
+	/** A {@code null} id inserts a separator instead of a {@link JMenuItem}. */
 	private static JMenu buildMenu(String label, Map<String, Action> items, String... ids)
 	{
 		JMenu menu = new JMenu(label);
 		for (String id : ids)
-			menu.add(new JMenuItem(items.get(id)));
+		{
+			if (id == null)
+				menu.addSeparator();
+			else
+				menu.add(new JMenuItem(items.get(id)));
+		}
 		return menu;
 	}
 

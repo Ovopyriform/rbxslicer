@@ -150,7 +150,7 @@ class AppRoot extends LitElement {
       ${this._platform && this._platform !== 'mac'
         ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
         : ''}
-      <app-shell></app-shell>
+      <app-shell id="shell"></app-shell>
     `;
   }
 
@@ -229,6 +229,12 @@ class AppRoot extends LitElement {
         }).catch(err => {
           if (err.message !== 'cancelled') console.error('openFile error:', err);
         });
+        break;
+      case 'file.newLibrary':
+        this.renderRoot.getElementById('shell')?.openLibrary('create');
+        break;
+      case 'file.openLibrary':
+        this.renderRoot.getElementById('shell')?.openLibrary('open');
         break;
       case 'help.about':
         // Only reachable from menu-bar.js (win/linux) — macOS's About lives in the screen menu

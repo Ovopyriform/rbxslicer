@@ -82,4 +82,34 @@ describe('app-root', () => {
     expect(el).to.exist;
   });
 
+  // The File menu's "New library…"/"Open library…" items (menu-bar.js and the native Java
+  // accelerators both feed the same 'file.newLibrary'/'file.openLibrary' action into
+  // onMenuAction) route through app-shell.js#openLibrary — see app-shell.js and
+  // model-library-mode.js's own triggerCreateLibrary/triggerOpenLibrary tests for what happens
+  // once the mode is actually mounted. Here we only prove app-root's dispatch table routes to
+  // the right shell method with the right create-vs-open argument.
+  it('routes file.newLibrary to app-shell.openLibrary("create")', async () => {
+    const el = await fixture(html`<app-root></app-root>`);
+    await el.updateComplete;
+    const shell = el.shadowRoot.getElementById('shell');
+    const calls = [];
+    shell.openLibrary = (action) => calls.push(action);
+
+    window.__appBridge.onMenuAction('file.newLibrary');
+
+    expect(calls).to.deep.equal(['create']);
+  });
+
+  it('routes file.openLibrary to app-shell.openLibrary("open")', async () => {
+    const el = await fixture(html`<app-root></app-root>`);
+    await el.updateComplete;
+    const shell = el.shadowRoot.getElementById('shell');
+    const calls = [];
+    shell.openLibrary = (action) => calls.push(action);
+
+    window.__appBridge.onMenuAction('file.openLibrary');
+
+    expect(calls).to.deep.equal(['open']);
+  });
+
 });

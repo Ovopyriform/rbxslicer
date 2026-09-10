@@ -183,6 +183,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_CLOSE_LIBRARY -> handleCloseLibrary(msg, callback);
 				case BridgeContract.CMD_REVEAL_LIBRARY -> handleRevealLibrary(msg, callback);
 				case BridgeContract.CMD_OPEN_LIBRARY -> handleOpenLibrary(msg, callback);
+				case BridgeContract.CMD_CREATE_LIBRARY -> handleCreateLibrary(msg, callback);
 				case BridgeContract.CMD_ADD_MODEL -> handleAddModel(msg, callback);
 				case BridgeContract.CMD_GET_LIBRARY_PREFERENCES -> handleGetLibraryPreferences(msg, callback);
 				case BridgeContract.CMD_SET_LIBRARY_PREFERENCE -> handleSetLibraryPreference(msg, callback);
@@ -792,10 +793,13 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	/**
 	 * Opens a native file dialog restricted to {@code .rbxmlib} files and, on a selection, opens it
-	 * as a user model library. See {@link BridgeContract#CMD_OPEN_LIBRARY}. The dialog itself must
-	 * run on the EDT (Rule B-4, same as {@link #handleOpenFile}); the actual
-	 * {@link ModelLibraryManager#openLibrary} call is then dispatched onto the model-io thread,
-	 * same as every other model-library mutator (see class Javadoc).
+	 * as a user model library — the "Open existing library" branch of the "Add library" sidebar
+	 * footer action (see {@link #handleCreateLibrary} for its sibling "Create new library" branch).
+	 * See {@link BridgeContract#CMD_OPEN_LIBRARY}. The dialog itself must run on the EDT (Rule B-4,
+	 * same as {@link #handleOpenFile}); the actual {@link ModelLibraryManager#openLibrary} call is
+	 * then dispatched onto the model-io thread, same as every other model-library mutator (see
+	 * class Javadoc). The response is stamped with the opened library's own id (see
+	 * {@link #modelLibraryStateJson(String)}) so the UI can select it.
 	 */
 	public void handleOpenLibrary(JsonNode msg, CefQueryCallback callback)
 	{
@@ -814,8 +818,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			modelIo.submit(() -> {
 				try
 				{
-					modelLibraryManager.openLibrary(archiveFile);
-					callback.success(modelLibraryStateJson());
+					ModelLibrary library = modelLibraryManager.openLibrary(archiveFile);
+					callback.success(modelLibraryStateJson(library.getId()));
 				}
 				catch (IllegalArgumentException e)
 				{
@@ -824,6 +828,61 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				catch (Exception e)
 				{
 					LOGGER.error("openLibrary failed for '{}'", archiveFile, e);
+					callback.failure(500, String.valueOf(e.getMessage()));
+				}
+			});
+		});
+	}
+
+	/**
+	 * Opens a native SAVE-mode file dialog and, on a typed name, creates a new empty user library
+	 * there — the "Create new library" branch of the "Add library" sidebar footer action (see
+	 * {@link #handleOpenLibrary} for its sibling "Open existing library" branch). See
+	 * {@link BridgeContract#CMD_CREATE_LIBRARY}. This is the module's first SAVE-mode dialog: unlike
+	 * {@code LOAD}, it lets the user type a name that doesn't exist yet, which is the whole point —
+	 * but {@code setFilenameFilter} has no effect in SAVE mode on at least macOS, so the
+	 * {@code .rbxmlib} extension is appended here rather than relied on from the dialog. The typed
+	 * base name (without the extension) is stamped as the library's display name via
+	 * {@link ModelLibraryManager#createLibrary(Path, String, String)} so it stays stable if the
+	 * archive is later moved or renamed, rather than falling back to the path on every load. The
+	 * dialog runs on the EDT (Rule B-4); the actual {@code createLibrary} call is dispatched onto
+	 * the model-io thread, same as every other model-library mutator (see class Javadoc). A path
+	 * that already exists throws {@link IllegalArgumentException} (mapped to 400 below) rather than
+	 * overwriting — an existing archive is never overwritten, {@link #handleOpenLibrary} is the way
+	 * to open it. Note {@link ModelLibraryManager#register} only makes a newly created library
+	 * active when nothing else is active yet — this handler does not force it active. The response
+	 * is stamped with the created library's own id regardless (see
+	 * {@link #modelLibraryStateJson(String)}) so the UI can select it even when it isn't active.
+	 */
+	public void handleCreateLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "New library", FileDialog.SAVE);
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			String baseName = fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".rbxmlib")
+				? fileName.substring(0, fileName.length() - ".rbxmlib".length())
+				: fileName;
+			Path archiveFile = Path.of(dialog.getDirectory(), baseName + ".rbxmlib");
+			modelIo.submit(() -> {
+				try
+				{
+					ModelLibrary library = modelLibraryManager.createLibrary(archiveFile, baseName, null);
+					callback.success(modelLibraryStateJson(library.getId()));
+				}
+				catch (IllegalArgumentException e)
+				{
+					callback.failure(400, e.getMessage());
+				}
+				catch (Exception e)
+				{
+					LOGGER.error("createLibrary failed for '{}'", archiveFile, e);
 					callback.failure(500, String.valueOf(e.getMessage()));
 				}
 			});
@@ -982,6 +1041,19 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private String modelLibraryStateJson()
 	{
 		return ModelJson.modelLibraryStateJson(modelLibraryManager).toString();
+	}
+
+	/**
+	 * Same as {@link #modelLibraryStateJson()}, stamped with an extra {@code libraryId} field
+	 * naming {@code selectedLibraryId} — {@link #handleOpenLibrary}/{@link #handleCreateLibrary}'s
+	 * response shape, so the UI can select the library it just opened/created in the sidebar
+	 * (see {@link BridgeContract#CMD_OPEN_LIBRARY}).
+	 */
+	private String modelLibraryStateJson(String selectedLibraryId)
+	{
+		ObjectNode state = ModelJson.modelLibraryStateJson(modelLibraryManager);
+		state.put("libraryId", selectedLibraryId);
+		return state.toString();
 	}
 
 	/** The Settings &gt; Libraries page's data, marshalled the same way for a plain read and after a write. */

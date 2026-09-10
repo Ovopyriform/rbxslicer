@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 10;
+	public static final int VERSION = 12;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -170,14 +170,31 @@ public final class BridgeContract
 
 	/**
 	 * Opens a native file chooser restricted to {@code .rbxmlib} files and, on a selection, opens
-	 * it as a user model library (see {@code ModelLibraryManager#openLibrary}) — the "Open
-	 * library…" sidebar footer action in {@code model-library-mode.js}. Re-opening an
+	 * it as a user model library (see {@code ModelLibraryManager#openLibrary}) — the "Open existing
+	 * library" branch of the "Add library" sidebar footer action in {@code model-library-mode.js}
+	 * (see {@link #CMD_CREATE_LIBRARY} for its sibling "Create new library" branch). Re-opening an
 	 * already-open path is idempotent, matching {@code openLibrary}'s own contract. Fails with
 	 * status 0 and message {@code "cancelled"} if the dialog is dismissed, matching
-	 * {@link #CMD_OPEN_FILE}. Responds with the full refreshed {@code ModelLibraryState}, same
-	 * convention as the other model-library commands.
+	 * {@link #CMD_OPEN_FILE}. Responds with the full refreshed {@code ModelLibraryState} plus a
+	 * {@code libraryId} field naming the opened library, so the UI can select it in the sidebar —
+	 * both the in-mode "Add library" chooser and the File menu's "Open library…" item (which
+	 * navigates to Library mode only after this call succeeds, not before) rely on that field.
 	 */
 	public static final String CMD_OPEN_LIBRARY = "openLibrary";
+
+	/**
+	 * Opens a native SAVE-mode file chooser and, on a name, creates a new empty user library there
+	 * (see {@code ModelLibraryManager#createLibrary}) — the "Create new library" branch of the "Add
+	 * library" sidebar footer action in {@code model-library-mode.js} (see {@link #CMD_OPEN_LIBRARY}
+	 * for its sibling "Open existing library" branch). The typed name is stamped as the library's
+	 * display name, and {@code .rbxmlib} is appended if the user didn't type it. No payload. Fails
+	 * with status 400 if the resolved path already exists — an existing archive is never
+	 * overwritten, {@link #CMD_OPEN_LIBRARY} is the way to open it — and status 0 with message
+	 * {@code "cancelled"} if the dialog is dismissed. Responds with the full refreshed
+	 * {@code ModelLibraryState} plus a {@code libraryId} field naming the created library, same
+	 * convention (and same reason) as {@link #CMD_OPEN_LIBRARY}'s own {@code libraryId}.
+	 */
+	public static final String CMD_CREATE_LIBRARY = "createLibrary";
 
 	/**
 	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and, on a

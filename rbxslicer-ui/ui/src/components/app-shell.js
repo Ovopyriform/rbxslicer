@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'lit';
+import { bridge } from '../bridge/java-bridge.js';
 import './nav-rail.js';
 import './empty-mode.js';
 import './materials-mode.js';
@@ -86,6 +87,44 @@ class AppShell extends LitElement {
   openSettings(page) {
     this._mode = 'settings';
     this._settingsInitialPage = page ?? null;
+  }
+
+  /**
+   * Pops the native "create" or "open" library dialog directly — the File menu's "New library…"/
+   * "Open library…" items (`app-root.js#_handleMenuAction`) call this. The bridge call happens
+   * *before* switching to Library mode, deliberately: a cancelled dialog must leave the user
+   * wherever they already were, not navigate them away first and then do nothing (Rule B-5 permits
+   * a menu-triggered bridge call outside its mode's own component — `app-root.js`'s own
+   * file.openFile/help.about/file.quit handlers already call `bridge.*` directly the same way).
+   * Only on success (or a real failure, to surface the error) does `_mode` flip to 'library'; the
+   * result is then handed to `model-library-mode`'s `applyOpenedLibrary`/`showAddLibraryError`
+   * once it's actually mounted — `_mode` flipping doesn't render `<model-library-mode>` until the
+   * next update cycle.
+   *
+   * @param {'create'|'open'} action
+   */
+  async openLibrary(action) {
+    let state;
+    try {
+      state = action === 'create' ? await bridge.createLibrary() : await bridge.openLibrary();
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error(`${action}Library failed:`, err);
+      const libraryMode = await this.#showLibraryMode();
+      libraryMode?.showAddLibraryError(err.message);
+      return;
+    }
+    const libraryMode = await this.#showLibraryMode();
+    libraryMode?.applyOpenedLibrary(state, state.libraryId);
+  }
+
+  /** Switches to Library mode and returns the mounted `<model-library-mode>` once it's ready. */
+  async #showLibraryMode() {
+    this._mode = 'library';
+    await this.updateComplete;
+    const libraryMode = this.renderRoot.querySelector('model-library-mode');
+    await libraryMode?.updateComplete;
+    return libraryMode;
   }
 
   updated(changed) {

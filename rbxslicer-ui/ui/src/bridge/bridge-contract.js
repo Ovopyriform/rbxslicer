@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 10;
+export const BRIDGE_VERSION = 12;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -173,13 +173,31 @@ export const CMD_REVEAL_LIBRARY = 'revealLibrary';
 
 /**
  * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
- * user model library. Rejects with message 'cancelled' when the dialog is dismissed, matching
- * {@link CMD_OPEN_FILE}. Responds with the full refreshed {@link ModelLibraryState}, same
- * convention as the other model-library commands.
+ * user model library — the "Open existing library" branch of the "Add library" sidebar footer
+ * action (see {@link CMD_CREATE_LIBRARY} for its sibling "Create new library" branch). Rejects
+ * with message 'cancelled' when the dialog is dismissed, matching {@link CMD_OPEN_FILE}. Responds
+ * with the full refreshed {@link ModelLibraryState} plus a `libraryId` field naming the opened
+ * library, so the UI can select it in the sidebar — both the in-mode "Add library" chooser and
+ * the File menu's "Open library…" item (which navigates to Library mode only after this call
+ * succeeds, not before) rely on that field.
  *
  * @type {string}
  */
 export const CMD_OPEN_LIBRARY = 'openLibrary';
+
+/**
+ * Opens a native SAVE-mode file chooser and, on a name, creates a new empty user library there —
+ * the "Create new library" branch of the "Add library" sidebar footer action (see
+ * {@link CMD_OPEN_LIBRARY} for its sibling "Open existing library" branch). The typed name is
+ * stamped as the library's display name; `.rbxmlib` is appended if not typed. No payload. Rejects
+ * with status 400 if the resolved path already exists (an existing archive is never overwritten —
+ * use {@link CMD_OPEN_LIBRARY} instead) or with message 'cancelled' when the dialog is dismissed.
+ * Responds with the full refreshed {@link ModelLibraryState} plus a `libraryId` field naming the
+ * created library, same convention (and same reason) as {@link CMD_OPEN_LIBRARY}'s own `libraryId`.
+ *
+ * @type {string}
+ */
+export const CMD_CREATE_LIBRARY = 'createLibrary';
 
 /**
  * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it

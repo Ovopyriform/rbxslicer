@@ -40,13 +40,37 @@ let libraries = LIBRARIES.map((l) => ({ ...l }));
  *  simulate a dismissed file dialog) — reset alongside `models`/`libraries` on every fresh load. */
 let addModelFailure = null;
 
+/** Same shape as `addModelFailure`, for `openLibrary`/`createLibrary` respectively. */
+let openLibraryFailure = null;
+let createLibraryFailure = null;
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command, libraryId, modelId, favourite, patch } = JSON.parse(request);
   if (command === 'getModelLibraries') {
     models = MODELS.map((m) => ({ ...m }));
     libraries = LIBRARIES.map((l) => ({ ...l }));
     addModelFailure = null;
+    openLibraryFailure = null;
+    createLibraryFailure = null;
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'openLibrary') {
+    if (openLibraryFailure) { onFailure(openLibraryFailure.code, openLibraryFailure.message); return; }
+    libraries = [...libraries, {
+      id: 'lib-opened', name: 'Opened Library', description: null, colour: null,
+      path: '/home/user/Opened Library.rbxmlib', origin: 'USER', writable: true, modelCount: 0,
+    }];
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models, libraryId: 'lib-opened' }));
+    return;
+  }
+  if (command === 'createLibrary') {
+    if (createLibraryFailure) { onFailure(createLibraryFailure.code, createLibraryFailure.message); return; }
+    libraries = [...libraries, {
+      id: 'lib-created', name: 'New Library', description: null, colour: null,
+      path: '/home/user/New Library.rbxmlib', origin: 'USER', writable: true, modelCount: 0,
+    }];
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models, libraryId: 'lib-created' }));
     return;
   }
   if (command === 'addModel') {
@@ -140,6 +164,13 @@ function sidebarItem(el, label) {
 function footerButton(el, text) {
   return [...el.shadowRoot.querySelectorAll('.sidebar-footer rbx-button')]
     .find((b) => b.textContent.trim() === text);
+}
+
+/** Finds a `.choice` card inside `add-library-modal` by its `.choice-title` text (mirrors
+ *  new-material-modal.test.js's own `choice` helper). */
+function choice(modal, title) {
+  return [...modal.shadowRoot.querySelectorAll('.choice')]
+    .find((c) => c.querySelector('.choice-title').textContent.trim().includes(title));
 }
 
 describe('model-library-mode', () => {
@@ -488,5 +519,99 @@ describe('model-library-mode', () => {
     await settle(el);
 
     expect(el.shadowRoot.querySelector('.footer-error')).to.not.exist;
+  });
+
+  // ── Add library ───────────────────────────────────────────────────────────
+
+  it('clicking Add library opens the create-or-open chooser', async () => {
+    const el = await loadedFixture();
+
+    footerButton(el, 'Add library').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('add-library-modal').open).to.be.true;
+  });
+
+  it('choosing "Open existing library" calls openLibrary, refreshes the sidebar and selects it', async () => {
+    const el = await loadedFixture();
+
+    footerButton(el, 'Add library').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+    const modal = el.shadowRoot.querySelector('add-library-modal');
+    choice(modal, 'Open existing library').click();
+    await modal.updateComplete;
+    [...modal.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Continue').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(modal.open).to.be.false;
+    expect(el._libraries.map((l) => l.id)).to.include('lib-opened');
+    expect(el._filter).to.equal('lib:lib-opened');
+  });
+
+  it('choosing "Create new library" calls createLibrary, refreshes the sidebar and selects it', async () => {
+    const el = await loadedFixture();
+
+    footerButton(el, 'Add library').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+    const modal = el.shadowRoot.querySelector('add-library-modal');
+    await modal.updateComplete;
+    // 'create' is the default selection — Continue alone exercises it.
+    [...modal.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Continue').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(modal.open).to.be.false;
+    expect(el._libraries.map((l) => l.id)).to.include('lib-created');
+    expect(el._filter).to.equal('lib:lib-created');
+  });
+
+  it('a rejected create surfaces its message next to the button', async () => {
+    const el = await loadedFixture();
+    createLibraryFailure = { code: 400, message: 'archiveFile already exists' };
+
+    footerButton(el, 'Add library').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+    const modal = el.shadowRoot.querySelector('add-library-modal');
+    await modal.updateComplete;
+    [...modal.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Continue').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('.footer-error')?.textContent).to.include('already exists');
+  });
+
+  it('a cancelled create/open dialog is a silent no-op', async () => {
+    const el = await loadedFixture();
+    createLibraryFailure = { code: 0, message: 'cancelled' };
+
+    footerButton(el, 'Add library').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+    const modal = el.shadowRoot.querySelector('add-library-modal');
+    await modal.updateComplete;
+    [...modal.shadowRoot.querySelectorAll('rbx-button')]
+      .find((b) => b.textContent.trim() === 'Continue').shadowRoot.querySelector('button').click();
+    await settle(el);
+
+    expect(el.shadowRoot.querySelector('.footer-error')).to.not.exist;
+  });
+
+  it('applyOpenedLibrary (File menu flow, via app-shell.js) applies a handed-off state and selects that library', async () => {
+    const el = await loadedFixture();
+    const state = { libraries: el._libraries, activeLibraryId: el._activeLibraryId, models: el._models };
+
+    el.applyOpenedLibrary(state, 'lib-user-1');
+
+    expect(el._filter).to.equal('lib:lib-user-1');
+    expect(el._addLibraryError).to.equal('');
+  });
+
+  it('showAddLibraryError (File menu flow, via app-shell.js) surfaces the message in the footer slot', async () => {
+    const el = await loadedFixture();
+
+    el.showAddLibraryError('archiveFile already exists');
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('.footer-error')?.textContent).to.include('already exists');
   });
 });

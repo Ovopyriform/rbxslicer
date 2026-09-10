@@ -32,6 +32,7 @@ import {
   CMD_CLOSE_LIBRARY,
   CMD_REVEAL_LIBRARY,
   CMD_OPEN_LIBRARY,
+  CMD_CREATE_LIBRARY,
   CMD_ADD_MODEL,
   CMD_GET_LIBRARY_PREFERENCES,
   CMD_SET_LIBRARY_PREFERENCE,
@@ -243,9 +244,20 @@ export const bridge = {
    * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
    * user model library. Rejects with message 'cancelled' when the user dismisses the dialog.
    *
-   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState & {libraryId: string}>} the
+   *   refreshed state, plus the id of the library just opened (for sidebar selection)
    */
   openLibrary: () => call(CMD_OPEN_LIBRARY),
+
+  /**
+   * Opens a native SAVE-mode file chooser and, on a name, creates a new empty user library there.
+   * Rejects with message 'cancelled' when the user dismisses the dialog, or with an already-exists
+   * message if the resolved path is taken.
+   *
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState & {libraryId: string}>} the
+   *   refreshed state, plus the id of the library just created (for sidebar selection)
+   */
+  createLibrary: () => call(CMD_CREATE_LIBRARY),
 
   /**
    * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it
