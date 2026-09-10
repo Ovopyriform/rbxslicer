@@ -403,6 +403,41 @@ reserved Swing strip (`BorderLayout.NORTH`, sized to `titleBar.getHeight()`) wit
 `CENTER` instead of filling the frame — native drag and double-click work there since that strip is
 real Swing/AWT, at the cost of the web UI no longer reaching the top edge.
 
+### Rule J-11: The Live-Resize Repaint Gap is Accepted, Not Worked Around
+
+Windowed CEF does not repaint at intermediate sizes during a macOS live window-resize drag — the
+native surface keeps showing stale/torn content until the drag ends, then pops to the correct
+layout. This is a confirmed upstream defect, not ours:
+[chromiumembedded/java-cef#447](https://github.com/chromiumembedded/java-cef/issues/447) (duplicate
+of #443), reproducing in CEF's own sample applications, with no known fix and no CEF command-line
+switch that avoids it. `Toolkit.getDefaultToolkit().setDynamicLayout(true)` (`App.main`) is a
+necessary companion fix for the AWT-side half of this — without it, AWT itself only re-lays-out
+(and thus only resizes the heavyweight browser component) once the drag ends, compounding the
+defect with a second, Java-side delay — keep it set regardless of the rest of this rule. It cannot
+make CEF's own compositor paint intermediate frames, though, so the pop remains even with it set.
+
+**A freeze-frame overlay was built and tried, then reverted — it looked worse than the defect it
+was meant to hide.** The design: `BrowserPanel` swapped a `CardLayout` between the live browser and
+a lightweight panel painting the last frame captured via DevTools
+(`browser.getDevToolsClient().executeDevToolsMethod("Page.captureScreenshot", ...)`, since
+`CefBrowserWr#createScreenshot` is a hard `UnsupportedOperationException` in windowed mode —
+confirmed in the shipped `jbr_jcef-25.0.3` bytecode), debounced so only a genuine live-drag burst of
+`componentResized` events armed the freeze (a lone resize — macOS zoom-button animation, fullscreen
+transition, `WindowStateStore` restoring saved bounds at startup — never did). `CardLayout.show()`
+was confirmed safe for this (it hides the non-current card rather than detaching it, so the browser
+component never sees `removeNotify()`/`addNotify()`, and hiding a windowed `CefBrowserWr` is a plain
+`setHidden:` plus a forced redisplay, not a compositor stop). On real hardware, though, the swap
+itself — the hide/show transition and the frame going visibly stale/stuck for the duration of the
+drag — read as more disruptive than the native pop it replaced. Reverted; no freeze-frame code
+exists in this module. If this is revisited, the facts above (the `createScreenshot` dead end, the
+`CardLayout` safety proof, the DevTools result shape) still hold and don't need re-deriving — but
+judge the *result* by eye on real hardware before committing to the approach again, not just by
+whether the plumbing works.
+
+The gap itself is therefore currently **accepted, not hidden**: resizing looks bad mid-drag and
+corrects itself when the drag ends, exactly as CEF's own sample apps do. Revisit only if OSR (which
+Rule J-1 already rejects for this app) becomes acceptable, or if upstream fixes java-cef#447.
+
 ---
 
 ## 6. Java–JavaScript Bridge Rules
@@ -1059,6 +1094,7 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 | Asset loading | Custom `app://` scheme handler | `file://` inside a JAR is unreliable in JCEF. A custom scheme gives a stable, secure origin and a clean allowlist/CSP target |
 | Persistence ownership | Java side only | Single source of durable state; UI stays stateless across restarts and testable without persistence |
 | Runtime | JetBrains Runtime (JBR, `jbr_jcef`), not stock OpenJDK | JCEF ships as a system module bundled with JBR (no jcefmaven download/version-lag); JBR's `com.jetbrains:jbr-api` also gives access to JBR-only features unavailable on stock OpenJDK — `WindowDecorations`' full-bleed custom title bar (Rule J-10) — at the cost of a two-major CEF downgrade at time of writing (jcefmaven was on CEF 146; JBR 25.0.3 bundles CEF 144) and losing jlink-ability (`jbr_jcef` ships no `jmods` — see Rule D-3) |
+| Live-resize repaint gap (macOS) | Accepted, not worked around | Windowed CEF doesn't repaint at intermediate sizes during a macOS live-resize drag — a confirmed upstream defect with no fix (Rule J-11). A freeze-frame overlay was built and tried on real hardware; the swap itself read as worse than the pop it hid, so it was reverted. The real fix is OSR, which Rule J-1 already rejects for this app |
 
 ---
 
@@ -1076,3 +1112,4 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 - **Multi-monitor / mixed-DPI.** Scaling consistency between the Swing chrome and the JCEF pane must be verified on real hardware (Rule A-1); it cannot be assumed correct.
 - **Full-bleed title bar drag/double-click does not reach the browser-covered strip.** See Rule J-10 — the traffic lights themselves stay live, but native window-drag and double-click-to-maximize only work over the parts of the strip that are real Swing/AWT, not over the heavyweight browser surface.
 - **No `jlink` from `jbr_jcef`.** That distribution ships no `jmods`; a future custom runtime image needs `jbrsdk_jcef` instead (see Rule D-3).
+- **Windowed CEF doesn't repaint mid-resize on macOS — unfixed upstream, and accepted as-is.** See Rule J-11 — [java-cef#447](https://github.com/chromiumembedded/java-cef/issues/447), no known fix. A freeze-frame overlay was tried and reverted (looked worse than the defect); resizing just looks bad mid-drag and corrects itself at drag end.

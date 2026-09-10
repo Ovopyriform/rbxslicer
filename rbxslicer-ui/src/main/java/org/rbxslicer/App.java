@@ -1,5 +1,6 @@
 package org.rbxslicer;
 
+import java.awt.Toolkit;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,16 @@ public class App
 		System.setProperty("apple.awt.application.name", "rbxslicer");
 
 		UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+
+		// Without this, AWT only re-lays-out (and thus only re-sizes the heavyweight JCEF
+		// browser surface) once a live window resize drag ends, so the content visibly "pops"
+		// to its new size instead of tracking the drag. Forcing it on makes containers
+		// re-layout on every native resize event during the drag, same as the chrome around it.
+		// This fixes only the AWT-side half of the live-resize gap — CEF's own compositor still
+		// doesn't repaint at intermediate sizes on macOS, and stays that way; see Rule J-11 in
+		// jcef-lit-architecture.md for that upstream defect and why a workaround was tried and
+		// reverted rather than kept.
+		Toolkit.getDefaultToolkit().setDynamicLayout(true);
 
 		// Required: lightweight Swing popups (menus, tooltips) draw *behind* the
 		// heavyweight windowed CEF surface unless popups are forced heavyweight.
