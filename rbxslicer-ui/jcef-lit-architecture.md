@@ -556,6 +556,15 @@ window.__appBridge = {
 };
 ```
 
+First production caller: `PrinterDiscoveryCoordinator` pushes `{printers: [...]}` on every
+registered-printer change (`PrinterManager#addChangeListener`) and `{discovery: {...}}` on every
+network-discovery scan tick, so the Workspace printers panel and the Add Printer modal both stay
+current with zero polling. This is also why `AppStateController` (`app-state.js`) had to become a
+genuinely shared reactive controller — module-scoped state plus a host `Set`, `update()`
+notifying every attached host — rather than the per-instance state it started as: only
+`app-root.js` ever receives the push, so any other mounted component reading it needs the same
+state object, not its own copy.
+
 ### Rule B-7: Define the Bridge Contract Once and Version It
 
 The `onQuery` switch and the JavaScript `bridge` object are two hand-maintained halves of the same contract. They drift: JS calls a command Java no longer handles, or a payload shape changes on one side only. Manage this deliberately.

@@ -280,7 +280,7 @@ class ServerManagerTest
 	void disconnect_firesOnRootDisconnected_withCorrectRoot() throws Exception
 	{
 		List<RegisteredServer> fired = new ArrayList<>();
-		manager.setOnRootDisconnected(fired::add);
+		manager.addRootDisconnectedListener(fired::add);
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
 		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
 
@@ -294,7 +294,7 @@ class ServerManagerTest
 	void heartbeat_failedId_firesOnRootDisconnected() throws Exception
 	{
 		List<RegisteredServer> fired = new ArrayList<>();
-		manager.setOnRootDisconnected(fired::add);
+		manager.addRootDisconnectedListener(fired::add);
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
 		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
 
@@ -311,10 +311,40 @@ class ServerManagerTest
 		manager.disconnect(manager.getRegisteredRoots().get(0));
 
 		List<RegisteredServer> fired = new ArrayList<>();
-		manager.setOnRootDisconnected(fired::add);
+		manager.addRootDisconnectedListener(fired::add);
 
 		// Stale heartbeat — already DISCONNECTED, callback must not fire again
 		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(fired).isEmpty();
+	}
+
+	@Test
+	void addRootDisconnectedListener_bothRegisteredListenersFire() throws Exception
+	{
+		List<RegisteredServer> firedA = new ArrayList<>();
+		List<RegisteredServer> firedB = new ArrayList<>();
+		manager.addRootDisconnectedListener(firedA::add);
+		manager.addRootDisconnectedListener(firedB::add);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		manager.disconnect(tracked);
+
+		assertThat(firedA).containsExactly(tracked);
+		assertThat(firedB).containsExactly(tracked);
+	}
+
+	@Test
+	void removeRootDisconnectedListener_stopsFiring() throws Exception
+	{
+		List<RegisteredServer> fired = new ArrayList<>();
+		java.util.function.Consumer<RegisteredServer> listener = fired::add;
+		manager.addRootDisconnectedListener(listener);
+		manager.removeRootDisconnectedListener(listener);
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+
+		manager.disconnect(manager.getRegisteredRoots().get(0));
 
 		assertThat(fired).isEmpty();
 	}
@@ -327,7 +357,7 @@ class ServerManagerTest
 	void forgetRoot_firesOnRootForgotten_withCorrectRoot() throws Exception
 	{
 		List<RegisteredServer> fired = new ArrayList<>();
-		manager.setOnRootForgotten(fired::add);
+		manager.addRootForgottenListener(fired::add);
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
 		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
 
@@ -341,7 +371,7 @@ class ServerManagerTest
 	void forgetRoot_doesNotFireDisconnectedCallback() throws Exception
 	{
 		List<RegisteredServer> disconnectedFired = new ArrayList<>();
-		manager.setOnRootDisconnected(disconnectedFired::add);
+		manager.addRootDisconnectedListener(disconnectedFired::add);
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
 
 		manager.forgetRoot(manager.getRegisteredRoots().get(0));

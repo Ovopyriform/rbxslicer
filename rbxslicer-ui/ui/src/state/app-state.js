@@ -4,6 +4,12 @@
  * Use Lit Reactive Controllers for state shared across unrelated components.
  * Do not use global variables or window.* for app state (Rule L-6).
  *
+ * State lives at module scope, not per-instance — every `AppStateController` instance reads and
+ * writes the same object, and `update()` re-renders every attached host, not just the caller's
+ * own. This is what makes a Java push (`window.__appBridge.onStateUpdate`, received once by
+ * app-root.js) visible to a component mounted anywhere else, e.g. workspace-mode.js reading
+ * `printers`/`discovery` without ever calling the bridge itself.
+ *
  * Usage:
  * @example
  * import { AppStateController } from '../state/app-state.js';
@@ -25,7 +31,14 @@ const defaultState = {
   version: 0,
   printers: [],
   activePrinterId: null,
+  discovery: { scanning: false, roots: [], discoveredPrinters: [] },
 };
+
+/** @type {AppState} — the one shared state object every controller instance reads/writes. */
+let sharedState = { ...defaultState };
+
+/** @type {Set<import('lit').ReactiveControllerHost>} — every currently-connected host. */
+const hosts = new Set();
 
 /**
  * Reactive controller holding the canonical application state.
@@ -34,39 +47,42 @@ const defaultState = {
  * {@code this.#appState = new AppStateController(this);}
  *
  * Java pushes updates via {@code window.__appBridge.onStateUpdate} (Rule B-6).
- * The host re-renders automatically when {@link update} is called.
+ * Every attached host re-renders automatically when any instance calls {@link update}.
  */
 export class AppStateController {
   #host;
-  #state;
 
   /**
    * @param {import('lit').ReactiveControllerHost} host
    */
   constructor(host) {
     this.#host = host;
-    this.#state = { ...defaultState };
     host.addController(this);
   }
 
-  /** @returns {AppState} current state snapshot */
+  /** @returns {AppState} current state snapshot — shared across every controller instance */
   get state() {
-    return this.#state;
+    return sharedState;
   }
 
   /**
-   * Merges {@code patch} into the current state and schedules a re-render.
+   * Merges {@code patch} into the shared state and schedules a re-render on every attached host,
+   * not just the one that called this.
    *
    * @param {Partial<AppState>} patch
    */
   update(patch) {
-    this.#state = { ...this.#state, ...patch };
-    this.#host.requestUpdate();
+    sharedState = { ...sharedState, ...patch };
+    for (const host of hosts) host.requestUpdate();
   }
 
   /** @ignore */
-  hostConnected() {}
+  hostConnected() {
+    hosts.add(this.#host);
+  }
 
   /** @ignore */
-  hostDisconnected() {}
+  hostDisconnected() {
+    hosts.delete(this.#host);
+  }
 }

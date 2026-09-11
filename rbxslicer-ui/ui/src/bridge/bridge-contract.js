@@ -14,14 +14,20 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 12;
+export const BRIDGE_VERSION = 13;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
 /** @type {string} */
 export const CMD_HANDSHAKE = 'handshake';
 
-/** @type {string} */
+/**
+ * Returns the current application state snapshot, including the registered-printers array (Rule
+ * B-6's hydration path — the handshake calls this once, then Java pushes every subsequent
+ * `printers`/`discovery` change via `window.__appBridge.onStateUpdate`; nothing polls).
+ *
+ * @type {string}
+ */
 export const CMD_GET_APP_STATE = 'getAppState';
 
 /** @type {string} */
@@ -242,6 +248,60 @@ export const CMD_SET_LIBRARY_PREFERENCE = 'setLibraryPreference';
  */
 export const CMD_OPEN_EXTERNAL_URL = 'openExternalUrl';
 
+/**
+ * Starts network discovery — both Root-server discovery and network-printer discovery on any
+ * already-paired Root — for as long as the Add Printer modal is open. No payload. Results arrive
+ * by push (`window.__appBridge.onStateUpdate`'s `discovery` field), not by polling this command
+ * again. Responds with the current {@link DiscoveryState} so the modal has something to render
+ * before the first push lands. {@link CMD_STOP_PRINTER_DISCOVERY} is the required counterpart —
+ * every close route the modal has (Cancel, its own close button, Escape, backdrop click) must
+ * call it, or the periodic multicast/HTTP scan keeps running after the modal is gone.
+ *
+ * @type {string}
+ */
+export const CMD_START_PRINTER_DISCOVERY = 'startPrinterDiscovery';
+
+/**
+ * Stops both discovery services started by {@link CMD_START_PRINTER_DISCOVERY}. No payload, empty
+ * response. Idempotent — safe to call even if discovery isn't running.
+ *
+ * @type {string}
+ */
+export const CMD_STOP_PRINTER_DISCOVERY = 'stopPrinterDiscovery';
+
+/**
+ * Pairs a Root server found by discovery (or {@link CMD_PROBE_ROOT}) with its PIN. Payload:
+ * { serverAddress, pin }. Responds with the refreshed {@link DiscoveryState} — a paired Root's
+ * `paired` flag flips immediately in the response; its printers (if any) start appearing once
+ * network-printer discovery's next tick reaches it.
+ *
+ * @type {string}
+ */
+export const CMD_PAIR_ROOT = 'pairRoot';
+
+/**
+ * Manual "add by IP or hostname" — a one-shot, blocking probe of a single address, independent of
+ * whether the periodic scan is running. Payload: { address }. Fails with 404 if the address
+ * doesn't respond as a Root server. On success the found Root is merged into the discovery
+ * snapshot so it appears in the modal immediately, before the next scan tick. Responds with the
+ * refreshed {@link DiscoveryState}.
+ *
+ * @type {string}
+ */
+export const CMD_PROBE_ROOT = 'probeRoot';
+
+/**
+ * Registers and persists a discovered network printer. Payload: { printerId, serverAddress }.
+ * Fails with 404 if the printer isn't in the current discovered-printers snapshot, or if its Root
+ * isn't currently paired ({@link CMD_PAIR_ROOT} must succeed first). Responds with the refreshed
+ * {@link DiscoveryState}; the newly registered printer itself reaches the printers panel via
+ * `window.__appBridge.onStateUpdate`'s `printers` field, the same path every other printer-set
+ * change (USB plug/unplug, status change) already uses.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**
@@ -269,6 +329,12 @@ export const CMD_OPEN_EXTERNAL_URL = 'openExternalUrl';
  * @typedef {Object} AppState
  * @property {string} status  — e.g. 'idle'
  * @property {number} version — bridge contract version
+ * @property {PrinterSummary[]} printers — every registered printer; hydrated once via
+ *   {@link CMD_GET_APP_STATE}, kept current afterward by push (never re-fetched)
+ * @property {DiscoveryState} discovery — the Add Printer modal's discovery-session state; hydrated
+ *   once via {@link CMD_GET_APP_STATE} (so the modal renders real state even if opened before the
+ *   first scan tick), kept current afterward by push
+ * @property {?string} activePrinterId — reserved; not populated by any Java code yet
  */
 
 /**
@@ -461,4 +527,67 @@ export const CMD_OPEN_EXTERNAL_URL = 'openExternalUrl';
  * @property {string} [name]
  * @property {string} [description]
  * @property {?string} [colour] — "#RRGGBB", or `null` to clear
+ */
+
+/**
+ * One tracked printer, as flattened by AppBridge#printerSummaryJson (PrinterJson.java) for the
+ * printers panel. `status`/`statusLabel` are derived from Java's connection-level
+ * `ConnectionStatus`, not the design source's job/material-aware idle|printing|warn|offline
+ * vocabulary — this bridge carries no live job or reel-level telemetry yet, so CONNECTED and
+ * CONNECTING both read as `idle` (the label tells them apart) and ERROR reads as `offline`, rather
+ * than inventing a "printing"/"warn" state with nothing behind it. There is deliberately no
+ * `progress` field for the same reason — never render one that isn't backed by real data.
+ *
+ * @typedef {Object} PrinterSummary
+ * @property {string} identity — serial number, or a transport-prefixed address fallback
+ * @property {string} name — resolved hardware definition name, or the discovered model/identity
+ *   if the model isn't in the definition library
+ * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
+ * @property {'idle'|'offline'} status — see typedef note above
+ * @property {string} statusLabel — "Idle" | "Connecting…" | "Offline" | "Error"
+ * @property {string} meta — one line, e.g. "USB · /dev/ttyACM0" or "Network · 192.168.1.42"
+ * @property {?string} serverAddress — the owning Root's address; `null` except for NETWORK printers
+ * @property {?string} colourHex — bare "RRGGBB", no leading '#'; may be `null`
+ */
+
+/**
+ * One Root server found by discovery (or {@link CMD_PROBE_ROOT}), as flattened by
+ * AppBridge#discoveryStateJson (PrinterJson.java).
+ *
+ * @typedef {Object} RootSummary
+ * @property {string} serverAddress
+ * @property {string} name — the Root's own friendly name
+ * @property {string} serverVersion
+ * @property {number} printerCount — printers currently attached to this Root, per its own report
+ * @property {string} upgradeStatus — empty string if not upgrading
+ * @property {boolean} paired — whether this Root is already in the tracked (connected) set
+ */
+
+/**
+ * One printer found on an already-paired Root, as flattened by AppBridge#discoveryStateJson
+ * (PrinterJson.java). Deliberately carries no `serialNumber`/`firmwareVersion`/`model` —
+ * a network printer's discovery-time values for those are Root-derived placeholders, not real
+ * hardware identity (see `rbxslicer-printer/CLAUDE.md`'s "Network printers' model/edition/serial
+ * are unknown at discovery time"); `friendlyName` here is the *Root's* name, not the printer's,
+ * for the same reason.
+ *
+ * @typedef {Object} DiscoveredPrinterSummary
+ * @property {string} printerID — opaque per-session handle from the Root's `listPrinters`
+ * @property {string} serverAddress — the owning Root's address
+ * @property {string} friendlyName — the Root's own name (not the printer's — see typedef note)
+ * @property {?string} colourHex — bare "RRGGBB", no leading '#'; may be `null`
+ * @property {boolean} added — whether a tracked printer already shares this Root's address (see
+ *   PrinterJson#isAdded's own note on why this can't be more precise than per-Root)
+ */
+
+/**
+ * Response to every printer-discovery command — one shape shared by
+ * {@link CMD_START_PRINTER_DISCOVERY}/{@link CMD_PAIR_ROOT}/{@link CMD_PROBE_ROOT}/
+ * {@link CMD_ADD_NETWORK_PRINTER}, and the shape of `window.__appBridge.onStateUpdate`'s
+ * `discovery` field.
+ *
+ * @typedef {Object} DiscoveryState
+ * @property {boolean} scanning — whether discovery is currently running
+ * @property {RootSummary[]} roots
+ * @property {DiscoveredPrinterSummary[]} discoveredPrinters
  */

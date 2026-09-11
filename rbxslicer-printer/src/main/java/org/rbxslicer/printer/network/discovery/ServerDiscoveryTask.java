@@ -193,24 +193,10 @@ class ServerDiscoveryTask
 		String ip = serverAddr.getHostAddress();
 		try
 		{
-			WhoAreYouResponse who = new RootHttpClient(ip, mapper)
-					.get("/api/discovery/whoareyou?pc=yes&rid=yes", null, WhoAreYouResponse.class);
-			if (who == null)
-			{
+			DiscoveredServer root = RootProbe.probe(ip, mapper);
+			if (root == null)
 				LOGGER.debug("No whoareyou response from {}", ip);
-				return null;
-			}
-
-			int printerCount = (who.getPrinterColours() != null)
-					? who.getPrinterColours().size() : 0;
-
-			return new DiscoveredServer(
-					ip,
-					who.getName() != null ? who.getName() : "",
-					who.getServerVersion() != null ? who.getServerVersion() : "",
-					who.getRootUUID() != null ? who.getRootUUID() : "",
-					printerCount,
-					who.getUpgradeStatus() != null ? who.getUpgradeStatus() : "");
+			return root;
 		}
 		catch (IOException ex)
 		{

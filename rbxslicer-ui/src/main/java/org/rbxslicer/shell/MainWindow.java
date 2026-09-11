@@ -13,6 +13,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
+import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
@@ -53,13 +54,16 @@ public class MainWindow
 	private final BrowserPanel browserPanel;
 	private final TrayManager trayManager;
 	private final WindowStateStore windowStateStore;
+	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
 		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager,
-		ModelLibraryRegistryStore modelLibraryRegistryStore)
+		ModelLibraryRegistryStore modelLibraryRegistryStore,
+		PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
+		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.frame = new JFrame(Messages.get("app.title"));
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
@@ -81,8 +85,14 @@ public class MainWindow
 		// a lightweight overlay would be painted behind the heavyweight windowed browser.
 		LoadingOverlay loadingOverlay = new LoadingOverlay(frame);
 
+		// App-lifetime: USB monitoring, the Root heartbeat, and persisted-set restore all start
+		// here, before the browser exists — BrowserPanel wires the push sink once it's ready
+		// (Rule B-6); nothing here depends on that sink being live yet.
+		printerDiscoveryCoordinator.start();
+
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
-			this::showAbout, materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore);
+			this::showAbout, materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore,
+			printerDiscoveryCoordinator);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
@@ -146,6 +156,7 @@ public class MainWindow
 		LOGGER.info("Window closing — disposing CEF");
 		windowStateStore.save(frame);
 		trayManager.uninstall();
+		printerDiscoveryCoordinator.stop();
 		browserPanel.dispose();
 		cefApp.dispose();
 		System.exit(0);

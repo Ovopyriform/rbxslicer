@@ -37,6 +37,11 @@ import {
   CMD_GET_LIBRARY_PREFERENCES,
   CMD_SET_LIBRARY_PREFERENCE,
   CMD_OPEN_EXTERNAL_URL,
+  CMD_START_PRINTER_DISCOVERY,
+  CMD_STOP_PRINTER_DISCOVERY,
+  CMD_PAIR_ROOT,
+  CMD_PROBE_ROOT,
+  CMD_ADD_NETWORK_PRINTER,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -293,4 +298,51 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   openExternalUrl: (url) => call(CMD_OPEN_EXTERNAL_URL, { url }),
+
+  /**
+   * Starts network discovery for as long as the Add Printer modal is open. Results arrive by push
+   * (`window.__appBridge.onStateUpdate`'s `discovery` field) — this response is only what the
+   * modal renders before the first one lands.
+   *
+   * @returns {Promise<import('./bridge-contract.js').DiscoveryState>}
+   */
+  startPrinterDiscovery: () => call(CMD_START_PRINTER_DISCOVERY),
+
+  /**
+   * Stops network discovery. Every close route the Add Printer modal has (Cancel, its own close
+   * button, Escape, backdrop click) must call this — otherwise the periodic multicast/HTTP scan
+   * keeps running after the modal is gone.
+   *
+   * @returns {Promise<void>}
+   */
+  stopPrinterDiscovery: () => call(CMD_STOP_PRINTER_DISCOVERY),
+
+  /**
+   * Pairs a discovered Root server with its PIN.
+   *
+   * @param {string} serverAddress
+   * @param {string} pin
+   * @returns {Promise<import('./bridge-contract.js').DiscoveryState>} the refreshed discovery state
+   */
+  pairRoot: (serverAddress, pin) => call(CMD_PAIR_ROOT, { serverAddress, pin }),
+
+  /**
+   * Manual "add by IP or hostname" — a one-shot probe, independent of whether the periodic scan
+   * is running. Rejects if the address doesn't respond as a Root server.
+   *
+   * @param {string} address
+   * @returns {Promise<import('./bridge-contract.js').DiscoveryState>} the refreshed discovery state
+   */
+  probeRoot: (address) => call(CMD_PROBE_ROOT, { address }),
+
+  /**
+   * Registers and persists a discovered network printer. The printer itself reaches the printers
+   * panel via push, not this response's return value.
+   *
+   * @param {string} printerId
+   * @param {string} serverAddress
+   * @returns {Promise<import('./bridge-contract.js').DiscoveryState>} the refreshed discovery state
+   */
+  addNetworkPrinter: (printerId, serverAddress) =>
+    call(CMD_ADD_NETWORK_PRINTER, { printerId, serverAddress }),
 };

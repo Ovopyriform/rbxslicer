@@ -23,6 +23,10 @@ import org.apache.logging.log4j.Logger;
  * <p>Intended to run for the lifetime of the application — started by
  * {@link PrinterManager#start()} and cancelled by {@link PrinterManager#stop()}.
  *
+ * <p>{@link #start()} and {@link #cancel()} form a genuine cycle, mirroring
+ * {@link org.rbxslicer.printer.network.discovery.ServerDiscoveryService} — each start gets a
+ * freshly created scheduler, since a scheduler once shut down by cancel cannot be reused.
+ *
  * <p>Typical usage (handled internally by {@link PrinterManager}):
  * <pre>{@code
  * PrinterHeartbeatService hb = new PrinterHeartbeatService(manager::snapshotPrinters);
@@ -39,13 +43,10 @@ public class PrinterHeartbeatService
 
 	/** Supplies a snapshot of currently-tracked printers on each tick. */
 	private final Supplier<List<RegisteredPrinter>> printerSnapshot;
+	private final int periodSeconds;
 
-	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
-	{
-		Thread t = new Thread(r, "printer-heartbeat");
-		t.setDaemon(true);
-		return t;
-	});
+	/** Non-null only while running — recreated by every {@link #start()}, shut down by {@link #cancel()}. */
+	private ScheduledExecutorService scheduler;
 
 	private final AtomicBoolean running = new AtomicBoolean();
 
@@ -57,7 +58,14 @@ public class PrinterHeartbeatService
 	 */
 	public PrinterHeartbeatService(Supplier<List<RegisteredPrinter>> printerSnapshot)
 	{
+		this(printerSnapshot, PERIOD_SECONDS);
+	}
+
+	/** @param periodSeconds overrides {@link #PERIOD_SECONDS} — test seam for fast restart tests. */
+	PrinterHeartbeatService(Supplier<List<RegisteredPrinter>> printerSnapshot, int periodSeconds)
+	{
 		this.printerSnapshot = printerSnapshot;
+		this.periodSeconds = periodSeconds;
 	}
 
 	/**
@@ -70,19 +78,30 @@ public class PrinterHeartbeatService
 		this.onResult = onResult != null ? onResult : (failed -> {});
 	}
 
-	/** Starts periodic heartbeats. No-op if already started. */
-	public void start()
+	/**
+	 * Starts periodic heartbeats on a freshly created background scheduler. No-op if already
+	 * started. Safe to call again after {@link #cancel()}.
+	 */
+	public synchronized void start()
 	{
 		if (!running.compareAndSet(false, true))
 			return;
-		scheduler.scheduleWithFixedDelay(this::tick, PERIOD_SECONDS, PERIOD_SECONDS, TimeUnit.SECONDS);
+		scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+		{
+			Thread t = new Thread(r, "printer-heartbeat");
+			t.setDaemon(true);
+			return t;
+		});
+		scheduler.scheduleWithFixedDelay(this::tick, periodSeconds, periodSeconds, TimeUnit.SECONDS);
 	}
 
-	/** Stops periodic heartbeats and shuts down the background scheduler. */
-	public void cancel()
+	/** Stops periodic heartbeats and shuts down the background scheduler. No-op if not started. */
+	public synchronized void cancel()
 	{
-		running.set(false);
+		if (!running.compareAndSet(true, false))
+			return;
 		scheduler.shutdownNow();
+		scheduler = null;
 	}
 
 	private void tick()

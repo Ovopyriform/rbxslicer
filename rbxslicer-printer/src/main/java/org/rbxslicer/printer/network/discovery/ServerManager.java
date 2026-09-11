@@ -63,21 +63,21 @@ public class ServerManager
 	 * {@link ConnectionStatus#DISCONNECTED} (manual disconnect or heartbeat failure).
 	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#disconnectPrintersFromServer}.
 	 */
-	private volatile Consumer<RegisteredServer> onRootDisconnected = root -> {};
+	private final List<Consumer<RegisteredServer>> onRootDisconnected = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Called on the FX thread with the {@link RegisteredServer} each time it transitions to
 	 * {@link ConnectionStatus#CONNECTED} (initial connect or heartbeat recovery).
-	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#reconnectPrintersFromRoot}.
+	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#reconnectPrintersFromServer}.
 	 */
-	private volatile Consumer<RegisteredServer> onRootConnected = root -> {};
+	private final List<Consumer<RegisteredServer>> onRootConnected = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Called on the FX thread with the {@link RegisteredServer} when it is removed via
 	 * {@link #forgetRoot(RegisteredServer)}.
 	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#forgetPrintersFromServer}.
 	 */
-	private volatile Consumer<RegisteredServer> onRootForgotten = root -> {};
+	private final List<Consumer<RegisteredServer>> onRootForgotten = new CopyOnWriteArrayList<>();
 
 	private final Map<String, RegisteredServer> byIdentity = new HashMap<>();
 
@@ -349,39 +349,78 @@ public class ServerManager
 	}
 
 	/**
-	 * Set the callback fired (on the FX thread) when a Root transitions to
+	 * Registers a listener fired (on the FX thread) when a Root transitions to
 	 * {@link ConnectionStatus#CONNECTED}. Wire to
-	 * {@link org.rbxslicer.printer.manager.PrinterManager#reconnectPrintersFromRoot}.
+	 * {@link org.rbxslicer.printer.manager.PrinterManager#reconnectPrintersFromServer}.
 	 *
-	 * @param callback receives the {@link RegisteredServer} that connected
+	 * @param listener receives the {@link RegisteredServer} that connected; ignored if {@code null}
 	 */
-	public void setOnRootConnected(Consumer<RegisteredServer> callback)
+	public void addRootConnectedListener(Consumer<RegisteredServer> listener)
 	{
-		this.onRootConnected = callback;
+		if (listener != null)
+			onRootConnected.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addRootConnectedListener}. */
+	public void removeRootConnectedListener(Consumer<RegisteredServer> listener)
+	{
+		onRootConnected.remove(listener);
 	}
 
 	/**
-	 * Set the callback fired (on the FX thread) when a Root transitions to
+	 * Registers a listener fired (on the FX thread) when a Root transitions to
 	 * {@link ConnectionStatus#DISCONNECTED}. Wire to
 	 * {@link org.rbxslicer.printer.manager.PrinterManager#disconnectPrintersFromServer}.
 	 *
-	 * @param callback receives the {@link RegisteredServer} that disconnected
+	 * @param listener receives the {@link RegisteredServer} that disconnected; ignored if {@code null}
 	 */
-	public void setOnRootDisconnected(Consumer<RegisteredServer> callback)
+	public void addRootDisconnectedListener(Consumer<RegisteredServer> listener)
 	{
-		this.onRootDisconnected = callback;
+		if (listener != null)
+			onRootDisconnected.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addRootDisconnectedListener}. */
+	public void removeRootDisconnectedListener(Consumer<RegisteredServer> listener)
+	{
+		onRootDisconnected.remove(listener);
 	}
 
 	/**
-	 * Set the callback fired (on the FX thread) when a Root is removed via
+	 * Registers a listener fired (on the FX thread) when a Root is removed via
 	 * {@link #forgetRoot(RegisteredServer)}. Wire to
 	 * {@link org.rbxslicer.printer.manager.PrinterManager#forgetPrintersFromServer}.
 	 *
-	 * @param callback receives the {@link RegisteredServer} being forgotten
+	 * @param listener receives the {@link RegisteredServer} being forgotten; ignored if {@code null}
 	 */
-	public void setOnRootForgotten(Consumer<RegisteredServer> callback)
+	public void addRootForgottenListener(Consumer<RegisteredServer> listener)
 	{
-		this.onRootForgotten = callback;
+		if (listener != null)
+			onRootForgotten.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addRootForgottenListener}. */
+	public void removeRootForgottenListener(Consumer<RegisteredServer> listener)
+	{
+		onRootForgotten.remove(listener);
+	}
+
+	private void fireRootConnected(RegisteredServer root)
+	{
+		for (Consumer<RegisteredServer> listener : onRootConnected)
+			listener.accept(root);
+	}
+
+	private void fireRootDisconnected(RegisteredServer root)
+	{
+		for (Consumer<RegisteredServer> listener : onRootDisconnected)
+			listener.accept(root);
+	}
+
+	private void fireRootForgotten(RegisteredServer root)
+	{
+		for (Consumer<RegisteredServer> listener : onRootForgotten)
+			listener.accept(root);
 	}
 
 	/**
@@ -487,7 +526,7 @@ public class ServerManager
 		LOGGER.info("Forgetting Root: {}", root.getIdentity());
 		byIdentity.remove(root.getIdentity());
 		removeFromRegistered(root);
-		onRootForgotten.accept(root);
+		fireRootForgotten(root);
 		submitClose(root);
 		persistServers();
 	}
@@ -552,7 +591,7 @@ public class ServerManager
 
 			LOGGER.warn("Root heartbeat: marking {} DISCONNECTED", id);
 			root.setStatus(ConnectionStatus.DISCONNECTED);
-			onRootDisconnected.accept(root);
+			fireRootDisconnected(root);
 			submitClose(root);
 		}
 
@@ -584,7 +623,7 @@ public class ServerManager
 					if (root.getStatus() == ConnectionStatus.CONNECTING)
 					{
 						root.setStatus(ConnectionStatus.CONNECTED);
-						onRootConnected.accept(root);
+						fireRootConnected(root);
 					}
 					else
 						submitClose(root);
@@ -606,7 +645,7 @@ public class ServerManager
 			fxDispatcher.accept(() ->
 			{
 				root.setStatus(ConnectionStatus.DISCONNECTED);
-				onRootDisconnected.accept(root);
+				fireRootDisconnected(root);
 			});
 		});
 	}

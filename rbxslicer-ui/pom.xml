@@ -75,6 +75,14 @@
 			<artifactId>rbxslicer-mesh</artifactId>
 		</dependency>
 
+		<!-- Printer discovery + comms library — PrinterDiscoveryCoordinator wraps PrinterManager/
+		     ServerManager/the discovery services for the printers panel + Add Printer modal
+		     (see AppBridge's printer-discovery commands). -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printer</artifactId>
+		</dependency>
+
 		<!--
 		  JBR API — thin interface jar, compiles against any JDK. JBR.is*Supported()
 		  returns false off JBR, so this degrades safely rather than requiring JBR to

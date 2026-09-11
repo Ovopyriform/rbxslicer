@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { bridge } from '../bridge/java-bridge.js';
 import './nav-rail.js';
 import './empty-mode.js';
+import './workspace-mode.js';
 import './materials-mode.js';
 import './model-library-mode.js';
 import './settings-mode.js';
@@ -12,7 +13,7 @@ const MODES = {
   workspace: {
     icon: 'layers',
     heading: 'Workspace',
-    description: 'Prepare, preview and monitor prints. Not built yet.',
+    description: 'Prepare, preview and monitor prints. Not built yet.', // unused — workspace-mode has its own screen (its main pane still renders this same empty-mode copy directly, for Prepare/Preview/Monitor)
   },
   library: {
     icon: 'grid',
@@ -41,9 +42,11 @@ const MODES = {
  * app-shell needs to know which nav-rail item is active yet, so a shared
  * reactive controller (Rule L-6) would be premature.
  *
- * Every mode renders `empty-mode` for now, except `materials` and `library` — each has its own
- * real screen (`materials-mode`/`model-library-mode`, see {@link #_renderMode}); the rest get
- * theirs in a later increment.
+ * `settings` renders `empty-mode` only via its own `settings-mode` fallback pages; `materials`,
+ * `library`, and `workspace` each have their own real screen (`materials-mode`/
+ * `model-library-mode`/`workspace-mode`, see {@link #_renderMode}) — `workspace-mode` is itself
+ * only partially built: its printers panel is real, but its main Prepare/Preview/Monitor pane
+ * still renders `empty-mode` directly, a later increment's work.
  */
 class AppShell extends LitElement {
   static properties = {
@@ -154,6 +157,7 @@ class AppShell extends LitElement {
   }
 
   _renderMode(active) {
+    if (this._mode === 'workspace') return html`<workspace-mode></workspace-mode>`;
     if (this._mode === 'materials') return html`<materials-mode></materials-mode>`;
     if (this._mode === 'library') return html`<model-library-mode></model-library-mode>`;
     if (this._mode === 'settings') {

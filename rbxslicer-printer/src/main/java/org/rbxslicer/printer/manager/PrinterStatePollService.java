@@ -25,7 +25,10 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
  * {@link ConnectionStatus} — the heartbeat remains the sole owner of disconnect decisions.
  *
  * <p>Intended to run for the lifetime of the application — started by {@link PrinterManager#start()}
- * and cancelled by {@link PrinterManager#stop()}.
+ * and cancelled by {@link PrinterManager#stop()}. {@link #start()}/{@link #cancel()} form a genuine
+ * cycle, mirroring {@link org.rbxslicer.printer.network.discovery.ServerDiscoveryService} — each
+ * start gets a freshly created scheduler, since a scheduler once shut down by cancel cannot be
+ * reused.
  */
 public class PrinterStatePollService
 {
@@ -36,13 +39,10 @@ public class PrinterStatePollService
 	private final Supplier<List<RegisteredPrinter>> printerSnapshot;
 	private final Consumer<Runnable> fxDispatcher;
 	private final PrintHeadLibraryManager printHeads;
+	private final int periodSeconds;
 
-	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
-	{
-		Thread t = new Thread(r, "printer-state-poll");
-		t.setDaemon(true);
-		return t;
-	});
+	/** Non-null only while running — recreated by every {@link #start()}, shut down by {@link #cancel()}. */
+	private ScheduledExecutorService scheduler;
 
 	private final AtomicBoolean running = new AtomicBoolean();
 
@@ -56,24 +56,43 @@ public class PrinterStatePollService
 	public PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot,
 			Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads)
 	{
+		this(printerSnapshot, fxDispatcher, printHeads, PERIOD_SECONDS);
+	}
+
+	/** @param periodSeconds overrides {@link #PERIOD_SECONDS} — test seam for fast restart tests. */
+	PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot,
+			Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads, int periodSeconds)
+	{
 		this.printerSnapshot = printerSnapshot;
 		this.fxDispatcher = fxDispatcher;
 		this.printHeads = printHeads;
+		this.periodSeconds = periodSeconds;
 	}
 
-	/** Starts periodic state polling. No-op if already started. */
-	public void start()
+	/**
+	 * Starts periodic state polling on a freshly created background scheduler. No-op if already
+	 * started. Safe to call again after {@link #cancel()}.
+	 */
+	public synchronized void start()
 	{
 		if (!running.compareAndSet(false, true))
 			return;
-		scheduler.scheduleWithFixedDelay(this::tick, PERIOD_SECONDS, PERIOD_SECONDS, TimeUnit.SECONDS);
+		scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+		{
+			Thread t = new Thread(r, "printer-state-poll");
+			t.setDaemon(true);
+			return t;
+		});
+		scheduler.scheduleWithFixedDelay(this::tick, periodSeconds, periodSeconds, TimeUnit.SECONDS);
 	}
 
-	/** Stops periodic state polling and shuts down the background scheduler. */
-	public void cancel()
+	/** Stops periodic state polling and shuts down the background scheduler. No-op if not started. */
+	public synchronized void cancel()
 	{
-		running.set(false);
+		if (!running.compareAndSet(true, false))
+			return;
 		scheduler.shutdownNow();
+		scheduler = null;
 	}
 
 	private void tick()

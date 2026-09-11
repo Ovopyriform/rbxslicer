@@ -2,6 +2,10 @@ package org.rbxslicer.printer.network.discovery;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
@@ -17,7 +21,8 @@ import org.rbxslicer.printer.ConnectionStatus;
  * <p>For each root in the snapshot:
  * <ul>
  *   <li>{@link ConnectionStatus#CONNECTED} — calls {@link ServerConnection#isAlive()}; non-response
- *       adds the identity to {@link HeartbeatResult#failed()}.</li>
+ *       (including a timeout — see {@link #ISALIVE_TIMEOUT_SECONDS}) adds the identity to
+ *       {@link HeartbeatResult#failed()}.</li>
  *   <li>{@link ConnectionStatus#DISCONNECTED} — calls {@link ServerConnection#isAlive()}; a
  *       positive response adds the identity to {@link HeartbeatResult#recovered()} so the manager
  *       can reconnect automatically.</li>
@@ -27,6 +32,14 @@ import org.rbxslicer.printer.ConnectionStatus;
 class ServerHeartbeatTask
 {
 	private static final Logger LOGGER = LogManager.getLogger();
+
+	/**
+	 * Bound on how long a single Root's liveness probe may take before counting as failed — mirrors
+	 * {@code PrinterHeartbeatTask}'s own {@code ISALIVE_TIMEOUT_SECONDS} treatment, so one
+	 * unreachable Root can't stall the whole tick for {@code RootHttpClient}'s full 5s connect + 5s
+	 * read timeout multiplied across every tracked Root.
+	 */
+	private static final long ISALIVE_TIMEOUT_SECONDS = 5;
 
 	private final List<RegisteredServer> snapshot;
 
@@ -41,37 +54,78 @@ class ServerHeartbeatTask
 		List<String> failed = new ArrayList<>();
 		List<String> recovered = new ArrayList<>();
 
-		for (RegisteredServer root : snapshot)
+		// Dedicated per-tick daemon thread rather than the common ForkJoinPool — isAlive() is a
+		// blocking HTTP call, and a stalled probe would otherwise tie up a shared pool thread for
+		// up to ISALIVE_TIMEOUT_SECONDS. One thread suffices: Roots are already probed sequentially.
+		ExecutorService probeExecutor = Executors.newSingleThreadExecutor(r ->
 		{
-			if (cancelled.getAsBoolean())
-				break;
-
-			ConnectionStatus status = root.getStatus();
-
-			if (status == ConnectionStatus.CONNECTED)
+			Thread t = new Thread(r, "root-heartbeat-probe");
+			t.setDaemon(true);
+			return t;
+		});
+		try
+		{
+			for (RegisteredServer root : snapshot)
 			{
-				if (!root.getConnection().isAlive())
+				if (cancelled.getAsBoolean())
+					break;
+
+				ConnectionStatus status = root.getStatus();
+
+				if (status == ConnectionStatus.CONNECTED)
 				{
-					LOGGER.warn("Root heartbeat: no response from {}", root.getIdentity());
-					failed.add(root.getIdentity());
+					if (!isAliveWithinTimeout(root, probeExecutor))
+					{
+						LOGGER.warn("Root heartbeat: no response from {}", root.getIdentity());
+						failed.add(root.getIdentity());
+					}
+					else
+					{
+						LOGGER.debug("Root heartbeat: {} alive", root.getIdentity());
+					}
 				}
-				else
+				else if (status == ConnectionStatus.DISCONNECTED)
 				{
-					LOGGER.debug("Root heartbeat: {} alive", root.getIdentity());
+					if (isAliveWithinTimeout(root, probeExecutor))
+					{
+						LOGGER.info("Root heartbeat: {} is reachable again — queuing reconnect",
+								root.getIdentity());
+						recovered.add(root.getIdentity());
+					}
 				}
+				// ERROR → skip; wrong PIN requires user action
 			}
-			else if (status == ConnectionStatus.DISCONNECTED)
-			{
-				if (root.getConnection().isAlive())
-				{
-					LOGGER.info("Root heartbeat: {} is reachable again — queuing reconnect",
-							root.getIdentity());
-					recovered.add(root.getIdentity());
-				}
-			}
-			// ERROR → skip; wrong PIN requires user action
+		}
+		finally
+		{
+			probeExecutor.shutdownNow();
 		}
 
 		return new HeartbeatResult(failed, recovered);
+	}
+
+	/**
+	 * Not cancelled/interrupted on timeout — a stalled {@code isAlive()} call keeps running on
+	 * {@code probeExecutor} until it returns (or the executor is shut down at the end of
+	 * {@link #call}). This bounds how long one unreachable Root can delay the tick's verdict for
+	 * it, not the underlying call itself.
+	 */
+	private static boolean isAliveWithinTimeout(RegisteredServer root, ExecutorService probeExecutor)
+	{
+		try
+		{
+			return probeExecutor.submit(() -> root.getConnection().isAlive())
+					.get(ISALIVE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		}
+		catch (TimeoutException ex)
+		{
+			LOGGER.warn("Root heartbeat: isAlive check timed out for {}", root.getIdentity());
+			return false;
+		}
+		catch (Exception ex)
+		{
+			LOGGER.warn("Root heartbeat: isAlive check failed for {}: {}", root.getIdentity(), ex.getMessage());
+			return false;
+		}
 	}
 }

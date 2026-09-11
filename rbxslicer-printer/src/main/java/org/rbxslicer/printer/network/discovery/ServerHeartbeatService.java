@@ -20,6 +20,10 @@ import org.apache.logging.log4j.Logger;
  * identities of those that did not respond. The owning {@link ServerManager} wires
  * {@link #setOnResult} to handle the result.
  *
+ * <p>{@link #start()} and {@link #cancel()} form a genuine cycle, mirroring
+ * {@link ServerDiscoveryService} — each start gets a freshly created scheduler, since a scheduler
+ * once shut down by cancel cannot be reused.
+ *
  * <p>Mirrors {@link org.rbxslicer.printer.manager.PrinterHeartbeatService}.
  */
 class ServerHeartbeatService
@@ -29,13 +33,10 @@ class ServerHeartbeatService
 	static final int PERIOD_SECONDS = 5;
 
 	private final Supplier<List<RegisteredServer>> rootSnapshot;
+	private final int periodSeconds;
 
-	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
-	{
-		Thread t = new Thread(r, "root-heartbeat");
-		t.setDaemon(true);
-		return t;
-	});
+	/** Non-null only while running — recreated by every {@link #start()}, shut down by {@link #cancel()}. */
+	private ScheduledExecutorService scheduler;
 
 	private final AtomicBoolean running = new AtomicBoolean();
 
@@ -43,7 +44,14 @@ class ServerHeartbeatService
 
 	ServerHeartbeatService(Supplier<List<RegisteredServer>> rootSnapshot)
 	{
+		this(rootSnapshot, PERIOD_SECONDS);
+	}
+
+	/** @param periodSeconds overrides {@link #PERIOD_SECONDS} — test seam for fast restart tests. */
+	ServerHeartbeatService(Supplier<List<RegisteredServer>> rootSnapshot, int periodSeconds)
+	{
 		this.rootSnapshot = rootSnapshot;
+		this.periodSeconds = periodSeconds;
 	}
 
 	/**
@@ -56,19 +64,30 @@ class ServerHeartbeatService
 		this.onResult = onResult != null ? onResult : (result -> {});
 	}
 
-	/** Starts periodic heartbeats. No-op if already started. */
-	void start()
+	/**
+	 * Starts periodic heartbeats on a freshly created background scheduler. No-op if already
+	 * started. Safe to call again after {@link #cancel()}.
+	 */
+	synchronized void start()
 	{
 		if (!running.compareAndSet(false, true))
 			return;
-		scheduler.scheduleWithFixedDelay(this::tick, PERIOD_SECONDS, PERIOD_SECONDS, TimeUnit.SECONDS);
+		scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+		{
+			Thread t = new Thread(r, "root-heartbeat");
+			t.setDaemon(true);
+			return t;
+		});
+		scheduler.scheduleWithFixedDelay(this::tick, periodSeconds, periodSeconds, TimeUnit.SECONDS);
 	}
 
-	/** Stops periodic heartbeats and shuts down the background scheduler. */
-	void cancel()
+	/** Stops periodic heartbeats and shuts down the background scheduler. No-op if not started. */
+	synchronized void cancel()
 	{
-		running.set(false);
+		if (!running.compareAndSet(true, false))
+			return;
 		scheduler.shutdownNow();
+		scheduler = null;
 	}
 
 	private void tick()

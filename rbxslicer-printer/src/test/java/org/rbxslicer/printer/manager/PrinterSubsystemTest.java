@@ -1,0 +1,444 @@
+package org.rbxslicer.printer.manager;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.function.Consumer;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.rbxslicer.printer.DiscoveredPrinter;
+import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
+import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
+import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
+import org.rbxslicer.printer.network.discovery.ServerManager;
+
+/**
+ * Unit tests for {@link PrinterSubsystem}. Every collaborator is a Mockito mock — this class
+ * exercises the wiring/orchestration {@link PrinterSubsystem} itself owns, not
+ * {@link PrinterManager}/{@link ServerManager}'s own internals (already covered by
+ * {@code PrinterManagerTest}/{@code ServerManagerTest}).
+ */
+@ExtendWith(MockitoExtension.class)
+class PrinterSubsystemTest
+{
+	@Mock private PrinterManager printerManager;
+	@Mock private ServerManager serverManager;
+	@Mock private ServerDiscoveryService serverDiscoveryService;
+	@Mock private NetworkPrinterDiscoveryService networkPrinterDiscoveryService;
+	@Mock private RegisteredPrinterStore printerStore;
+	@Mock private RegisteredServerStore serverStore;
+
+	private PrinterSubsystem subsystem;
+
+	@BeforeEach
+	void setUp()
+	{
+		lenient().when(serverStore.load()).thenReturn(List.of());
+		lenient().when(printerStore.load()).thenReturn(List.of());
+		subsystem = new PrinterSubsystem(printerManager, serverManager, serverDiscoveryService,
+				networkPrinterDiscoveryService, printerStore, serverStore);
+	}
+
+	// -------------------------------------------------------------------------
+	// App lifetime
+	// -------------------------------------------------------------------------
+
+	@Test
+	void start_restoresServersBeforePrinters_thenStartsBothManagers()
+	{
+		subsystem.start();
+
+		InOrder order = Mockito.inOrder(serverManager, printerManager);
+		order.verify(serverManager).restore(List.of());
+		order.verify(printerManager).restore(List.of());
+		order.verify(serverManager).start();
+		order.verify(printerManager).start();
+	}
+
+	@Test
+	void start_wiresAllThreeCascadeListeners()
+	{
+		subsystem.start();
+
+		verify(serverManager).addRootConnectedListener(any());
+		verify(serverManager).addRootDisconnectedListener(any());
+		verify(serverManager).addRootForgottenListener(any());
+	}
+
+	@Test
+	void start_isIdempotent()
+	{
+		subsystem.start();
+		subsystem.start();
+
+		verify(serverManager, times(1)).restore(any());
+		verify(serverManager, times(1)).start();
+		verify(printerManager, times(1)).start();
+		verify(serverManager, times(1)).addRootConnectedListener(any());
+	}
+
+	@Test
+	void cascade_rootConnected_reconnectsPrinters()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer server = mock(RegisteredServer.class);
+		listener.accept(server);
+
+		verify(printerManager).reconnectPrintersFromServer(server);
+	}
+
+	@Test
+	void cascade_rootDisconnected_disconnectsPrinters()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootDisconnectedListener();
+
+		RegisteredServer server = mock(RegisteredServer.class);
+		listener.accept(server);
+
+		verify(printerManager).disconnectPrintersFromServer(server);
+	}
+
+	@Test
+	void cascade_rootForgotten_forgetsPrinters()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootForgottenListener();
+
+		RegisteredServer server = mock(RegisteredServer.class);
+		listener.accept(server);
+
+		verify(printerManager).forgetPrintersFromServer(server);
+	}
+
+	@Test
+	void stop_beforeStart_isNoOp()
+	{
+		subsystem.stop();
+
+		verify(serverManager, never()).stop();
+		verify(printerManager, never()).stop();
+		verify(serverManager, never()).removeRootConnectedListener(any());
+	}
+
+	@Test
+	void stop_detachesTheExactListenerInstancesStartAdded()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> connected = captureRootConnectedListener();
+		Consumer<RegisteredServer> disconnected = captureRootDisconnectedListener();
+		Consumer<RegisteredServer> forgotten = captureRootForgottenListener();
+
+		subsystem.stop();
+
+		verify(serverManager).removeRootConnectedListener(same(connected));
+		verify(serverManager).removeRootDisconnectedListener(same(disconnected));
+		verify(serverManager).removeRootForgottenListener(same(forgotten));
+		verify(serverManager).stop();
+		verify(printerManager).stop();
+	}
+
+	@Test
+	void stop_isIdempotent()
+	{
+		subsystem.start();
+		subsystem.stop();
+		subsystem.stop();
+
+		verify(serverManager, times(1)).stop();
+		verify(printerManager, times(1)).stop();
+	}
+
+	// -------------------------------------------------------------------------
+	// Registered-set reads / subscriptions
+	// -------------------------------------------------------------------------
+
+	@Test
+	void registeredPrinters_delegatesToPrinterManager()
+	{
+		RegisteredPrinter p = mock(RegisteredPrinter.class);
+		when(printerManager.getRegisteredPrinters()).thenReturn(List.of(p));
+
+		assertThat(subsystem.registeredPrinters()).containsExactly(p);
+	}
+
+	@Test
+	void registeredRoots_delegatesToServerManager()
+	{
+		RegisteredServer s = mock(RegisteredServer.class);
+		when(serverManager.getRegisteredRoots()).thenReturn(List.of(s));
+
+		assertThat(subsystem.registeredRoots()).containsExactly(s);
+	}
+
+	@Test
+	void addPrinterChangeListener_delegatesDirectlyToPrinterManager()
+	{
+		Runnable listener = () -> {};
+		subsystem.addPrinterChangeListener(listener);
+		verify(printerManager).addChangeListener(listener);
+
+		subsystem.removePrinterChangeListener(listener);
+		verify(printerManager).removeChangeListener(listener);
+	}
+
+	// -------------------------------------------------------------------------
+	// Dialog-scoped discovery
+	// -------------------------------------------------------------------------
+
+	@Test
+	void startDiscovery_wiresAndStartsBothServices()
+	{
+		subsystem.startDiscovery();
+
+		verify(serverDiscoveryService).setOnResult(any());
+		verify(networkPrinterDiscoveryService).setOnResult(any());
+		verify(serverDiscoveryService).start();
+		verify(networkPrinterDiscoveryService).start();
+		assertThat(subsystem.isDiscovering()).isTrue();
+	}
+
+	@Test
+	void startDiscovery_isIdempotent()
+	{
+		subsystem.startDiscovery();
+		subsystem.startDiscovery();
+
+		verify(serverDiscoveryService, times(1)).start();
+	}
+
+	@Test
+	void stopDiscovery_beforeStart_isNoOp()
+	{
+		subsystem.stopDiscovery();
+
+		verify(serverDiscoveryService, never()).cancel();
+	}
+
+	@Test
+	void stopDiscovery_cancelsDetachesClearsAndNotifies()
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredServer>> onRoots = captureOnResult(serverDiscoveryService);
+		onRoots.accept(List.of(server("uuid-1", "10.0.0.1")));
+		assertThat(subsystem.discoveredRoots()).isNotEmpty();
+
+		boolean[] notified = { false };
+		subsystem.addDiscoveryListener(() -> notified[0] = true);
+
+		subsystem.stopDiscovery();
+
+		verify(serverDiscoveryService).cancel();
+		verify(networkPrinterDiscoveryService).cancel();
+		verify(serverDiscoveryService).setOnResult(isNull());
+		verify(networkPrinterDiscoveryService).setOnResult(isNull());
+		assertThat(subsystem.discoveredRoots()).isEmpty();
+		assertThat(subsystem.discoveredPrinters()).isEmpty();
+		assertThat(subsystem.isDiscovering()).isFalse();
+		assertThat(notified[0]).as("discovery listener notified of the clear").isTrue();
+	}
+
+	@Test
+	void discoveryTick_updatesSnapshotAndNotifiesListener()
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredServer>> onRoots = captureOnResult(serverDiscoveryService);
+
+		boolean[] notified = { false };
+		subsystem.addDiscoveryListener(() -> notified[0] = true);
+
+		DiscoveredServer found = server("uuid-1", "10.0.0.1");
+		onRoots.accept(List.of(found));
+
+		assertThat(subsystem.discoveredRoots()).containsExactly(found);
+		assertThat(notified[0]).isTrue();
+	}
+
+	@Test
+	void probe_notFound_throwsNoSuchElementException() throws Exception
+	{
+		when(serverDiscoveryService.probe("10.0.0.9")).thenReturn(null);
+
+		assertThatThrownBy(() -> subsystem.probe("10.0.0.9"))
+				.isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void probe_mergesFoundServerIntoSnapshot() throws Exception
+	{
+		DiscoveredServer found = server("uuid-9", "10.0.0.9");
+		when(serverDiscoveryService.probe("10.0.0.9")).thenReturn(found);
+
+		DiscoveredServer result = subsystem.probe("10.0.0.9");
+
+		assertThat(result).isSameAs(found);
+		assertThat(subsystem.discoveredRoots()).containsExactly(found);
+	}
+
+	/**
+	 * Regression test for the read-modify-write race {@link PrinterSubsystem#probe} used to be
+	 * exposed to: a scan tick's result landing between {@link ServerDiscoveryService#probe}
+	 * returning and the merge into {@code discoveredRoots} used to be built from a snapshot taken
+	 * <em>before</em> the blocking probe call, so a concurrent scan result was silently clobbered
+	 * rather than merged with. Firing the "concurrent" scan result from inside the mocked
+	 * {@code probe()} call — the exact instant the original bug's window was open — reproduces the
+	 * interleaving deterministically without a real race.
+	 */
+	@Test
+	void probe_scanResultLandingDuringTheProbeCall_neitherIsLost() throws Exception
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredServer>> onRoots = captureOnResult(serverDiscoveryService);
+
+		DiscoveredServer scanned = server("scan-uuid", "10.0.0.5");
+		DiscoveredServer probed = server("probe-uuid", "10.0.0.9");
+
+		when(serverDiscoveryService.probe("10.0.0.9")).thenAnswer(invocation ->
+		{
+			onRoots.accept(List.of(scanned));
+			return probed;
+		});
+
+		DiscoveredServer result = subsystem.probe("10.0.0.9");
+
+		assertThat(result).isSameAs(probed);
+		assertThat(subsystem.discoveredRoots()).containsExactlyInAnyOrder(scanned, probed);
+	}
+
+	// -------------------------------------------------------------------------
+	// pairRoot / addNetworkPrinter
+	// -------------------------------------------------------------------------
+
+	@Test
+	void pairRoot_resolvesAddressAgainstSnapshot_andConnects()
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredServer>> onRoots = captureOnResult(serverDiscoveryService);
+		DiscoveredServer found = server("uuid-1", "10.0.0.1");
+		onRoots.accept(List.of(found));
+
+		subsystem.pairRoot("10.0.0.1", "1234");
+
+		verify(serverManager).connectRoot(same(found), eq("1234"));
+	}
+
+	@Test
+	void pairRoot_unknownAddress_throwsNoSuchElementException()
+	{
+		assertThatThrownBy(() -> subsystem.pairRoot("10.0.0.1", "1234"))
+				.isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void addNetworkPrinter_resolvesAgainstSnapshot_andConnects()
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredPrinter>> onPrinters = captureOnResult(networkPrinterDiscoveryService);
+		DiscoveredPrinter printer = networkPrinter("printer-1", "10.0.0.1");
+		onPrinters.accept(List.of(printer));
+
+		RegisteredServer via = mock(RegisteredServer.class);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(via);
+
+		subsystem.addNetworkPrinter("printer-1", "10.0.0.1");
+
+		verify(printerManager).connectNetwork(same(printer), same(via));
+	}
+
+	@Test
+	void addNetworkPrinter_unknownPrinter_throwsNoSuchElementException()
+	{
+		assertThatThrownBy(() -> subsystem.addNetworkPrinter("printer-1", "10.0.0.1"))
+				.isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void addNetworkPrinter_rootNotConnected_throwsNoSuchElementException()
+	{
+		subsystem.startDiscovery();
+		Consumer<List<DiscoveredPrinter>> onPrinters = captureOnResult(networkPrinterDiscoveryService);
+		onPrinters.accept(List.of(networkPrinter("printer-1", "10.0.0.1")));
+
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(null);
+
+		assertThatThrownBy(() -> subsystem.addNetworkPrinter("printer-1", "10.0.0.1"))
+				.isInstanceOf(NoSuchElementException.class);
+	}
+
+	// -------------------------------------------------------------------------
+	// Helpers
+	// -------------------------------------------------------------------------
+
+	private static DiscoveredServer server(String uuid, String address)
+	{
+		return new DiscoveredServer(address, "Root", "1.0", uuid, 0, "");
+	}
+
+	private static DiscoveredPrinter networkPrinter(String printerId, String serverAddress)
+	{
+		return new DiscoveredPrinter("NETWORK", "", serverAddress, "", "", printerId, "", "Root", "FF8800", printerId);
+	}
+
+	@SuppressWarnings("unchecked")
+	private Consumer<RegisteredServer> captureRootConnectedListener()
+	{
+		ArgumentCaptor<Consumer<RegisteredServer>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(serverManager).addRootConnectedListener(captor.capture());
+		return captor.getValue();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Consumer<RegisteredServer> captureRootDisconnectedListener()
+	{
+		ArgumentCaptor<Consumer<RegisteredServer>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(serverManager).addRootDisconnectedListener(captor.capture());
+		return captor.getValue();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Consumer<RegisteredServer> captureRootForgottenListener()
+	{
+		ArgumentCaptor<Consumer<RegisteredServer>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(serverManager).addRootForgottenListener(captor.capture());
+		return captor.getValue();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Consumer<List<DiscoveredServer>> captureOnResult(ServerDiscoveryService service)
+	{
+		ArgumentCaptor<Consumer<List<DiscoveredServer>>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(service).setOnResult(captor.capture());
+		return captor.getValue();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Consumer<List<DiscoveredPrinter>> captureOnResult(NetworkPrinterDiscoveryService service)
+	{
+		ArgumentCaptor<Consumer<List<DiscoveredPrinter>>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(service).setOnResult(captor.capture());
+		return captor.getValue();
+	}
+}

@@ -42,12 +42,11 @@ import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.manager.PrinterConnectionFactory;
 import org.rbxslicer.printer.manager.PrinterManager;
+import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
-import org.rbxslicer.printer.manager.RegisteredPrinterStore;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
-import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
@@ -106,6 +105,16 @@ public class PrinterManagerTestApp
 	private ServerManager rootManager;
 	private ServerDiscoveryService rootDiscoveryService;
 
+	/**
+	 * Owns the cascade wiring, persisted-set restore ordering, and app-lifetime start/stop that
+	 * {@code rootManager}/{@code printerManager} used to be wired by hand in this class — see
+	 * {@link PrinterSubsystem}. {@code rootManager}/{@code printerManager} (the same
+	 * container-managed singletons the subsystem wraps) stay accessible here directly for this
+	 * harness's own manual test actions (arbitrary PIN, disconnect/forget, virtual printers) and its
+	 * own always-on (not dialog-scoped) discovery panels — neither is part of the subsystem's surface.
+	 */
+	private PrinterSubsystem subsystem;
+
 	private PrinterConnectionFactory factory;
 	private PrinterManager printerManager;
 	private PrinterDefinitionLibrary printerDefinitions;
@@ -140,8 +149,8 @@ public class PrinterManagerTestApp
 		BeanScope beanScope = BeanScope.builder().build();
 
 		// Root subsystem
-		RegisteredServerStore serverStore = beanScope.get(RegisteredServerStore.class);
 		rootManager = beanScope.get(ServerManager.class);
+		subsystem = beanScope.get(PrinterSubsystem.class);
 
 		rootDiscoveryService = beanScope.get(ServerDiscoveryService.class);
 		rootDiscoveryService.setOnResult(this::refreshDiscoveredRoots);
@@ -159,20 +168,7 @@ public class PrinterManagerTestApp
 		materialLibrary = beanScope.get(MaterialLibraryManager.class);
 		printHeadLibrary = beanScope.get(PrintHeadLibraryManager.class);
 
-		RegisteredPrinterStore printerStore = beanScope.get(RegisteredPrinterStore.class);
 		printerManager = beanScope.get(PrinterManager.class);
-
-		// Cascade Root lifecycle events to network printers
-		rootManager.setOnRootConnected(printerManager::reconnectPrintersFromServer);
-		rootManager.setOnRootDisconnected(printerManager::disconnectPrintersFromServer);
-		rootManager.setOnRootForgotten(printerManager::forgetPrintersFromServer);
-
-		// Restore printers/servers persisted by a previous session, before start() begins
-		// USB monitoring / heartbeats / discovery. Roots first so a network printer's owning Root
-		// (if already reconnected — e.g. same tick, unlikely but not order-dependent either way) is
-		// available; both restore as DISCONNECTED and are picked up by the usual machinery.
-		rootManager.restore(serverStore.load());
-		printerManager.restore(printerStore.load());
 
 		networkPrinterDiscoveryService = beanScope.get(NetworkPrinterDiscoveryService.class);
 		networkPrinterDiscoveryService.setOnResult(this::refreshDiscoveredNetworkPrinters);
@@ -199,18 +195,20 @@ public class PrinterManagerTestApp
 		});
 		frame.setVisible(true);
 
-		rootManager.start();
+		// subsystem.start() wires the cascade, restores both persisted sets (Roots before
+		// printers), and starts rootManager/printerManager — see PrinterSubsystem's class Javadoc.
+		// Discovery stays app-scoped here (always-on panels, not a dialog), so it's driven directly
+		// rather than through subsystem.startDiscovery()/stopDiscovery().
+		subsystem.start();
 		rootDiscoveryService.start();
-		printerManager.start();
 		networkPrinterDiscoveryService.start();
 	}
 
 	private void stop()
 	{
 		rootDiscoveryService.cancel();
-		rootManager.stop();
 		networkPrinterDiscoveryService.cancel();
-		printerManager.stop();
+		subsystem.stop();
 		logAppender.uninstall();
 	}
 

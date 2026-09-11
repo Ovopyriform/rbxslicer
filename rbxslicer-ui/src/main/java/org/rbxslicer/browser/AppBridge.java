@@ -83,6 +83,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
+	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -101,6 +102,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			return t;
 		});
 
+	/** Serialises all printer-discovery command handling onto one thread, same principle as
+	 *  {@link #materialIo}/{@link #modelIo} — {@link PrinterDiscoveryCoordinator}'s own methods are
+	 *  not otherwise synchronized against each other. */
+	private final ExecutorService printerIo =
+		Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "printer-io");
+			t.setDaemon(true);
+			return t;
+		});
+
 	/**
 	 * Set once {@link org.rbxslicer.shell.MainWindow} builds the menu (Rule M-3). One
 	 * {@link Action} per command id, shared between mac's real {@code JMenuItem}s (which stay in
@@ -111,7 +122,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
 		Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
-		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore)
+		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
+		PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
@@ -120,14 +132,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
+		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 	}
 
-	/** Shuts down the material-io and model-io threads. Call on shell close (Rule J-5), alongside
-	 *  the browser panel and CEF app disposal in {@code MainWindow.onClose()}. */
+	/** Shuts down the material-io, model-io and printer-io threads. Call on shell close (Rule J-5),
+	 *  alongside the browser panel and CEF app disposal in {@code MainWindow.onClose()}. */
 	public void dispose()
 	{
 		materialIo.shutdown();
 		modelIo.shutdown();
+		printerIo.shutdown();
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
@@ -188,6 +202,11 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_GET_LIBRARY_PREFERENCES -> handleGetLibraryPreferences(msg, callback);
 				case BridgeContract.CMD_SET_LIBRARY_PREFERENCE -> handleSetLibraryPreference(msg, callback);
 				case BridgeContract.CMD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(msg, callback);
+				case BridgeContract.CMD_START_PRINTER_DISCOVERY -> handleStartPrinterDiscovery(msg, callback);
+				case BridgeContract.CMD_STOP_PRINTER_DISCOVERY -> handleStopPrinterDiscovery(msg, callback);
+				case BridgeContract.CMD_PAIR_ROOT -> handlePairRoot(msg, callback);
+				case BridgeContract.CMD_PROBE_ROOT -> handleProbeRoot(msg, callback);
+				case BridgeContract.CMD_ADD_NETWORK_PRINTER -> handleAddNetworkPrinter(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -245,14 +264,22 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/**
-	 * Returns a minimal application state snapshot.
-	 * Expand as the real domain model grows.
+	 * Returns the application state snapshot — the hydration path for everything
+	 * {@link BridgeContract#PUSH_STATE_UPDATE} pushes afterward (Rule B-6). Both {@code printers}
+	 * and {@code discovery} are read directly, not via {@code printerIo}:
+	 * {@link PrinterDiscoveryCoordinator#printersArrayJson}/{@code #discoveryStateJson} only read
+	 * {@link org.rbxslicer.printer.manager.PrinterSubsystem}'s already-thread-safe live view, so
+	 * there is nothing to serialise against on the handshake path. Including {@code discovery} here
+	 * means the Add Printer modal renders real state if opened before the first scan tick, rather
+	 * than the JS default fallback.
 	 */
 	public void handleGetAppState(JsonNode msg, CefQueryCallback callback)
 	{
 		ObjectNode state = MAPPER.createObjectNode()
 			.put("status", "idle")
 			.put("version", BridgeContract.VERSION);
+		state.set("printers", printerDiscoveryCoordinator.printersArrayJson());
+		state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 		callback.success(state.toString());
 	}
 
@@ -1035,6 +1062,141 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			LOGGER.error("openExternalUrl failed for '{}'", uri, e);
 			callback.failure(500, String.valueOf(e.getMessage()));
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Printer discovery
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Starts network discovery for as long as the Add Printer modal is open. See
+	 * {@link BridgeContract#CMD_START_PRINTER_DISCOVERY}. Results arrive by push afterward — this
+	 * response is only what the modal renders before the first one lands.
+	 */
+	public void handleStartPrinterDiscovery(JsonNode msg, CefQueryCallback callback)
+	{
+		printerIo.submit(() ->
+		{
+			try
+			{
+				callback.success(printerDiscoveryCoordinator.startDiscovery().toString());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("startPrinterDiscovery failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Stops network discovery. See {@link BridgeContract#CMD_STOP_PRINTER_DISCOVERY}. Every close
+	 * route the modal has must call this — see that constant's Javadoc.
+	 */
+	public void handleStopPrinterDiscovery(JsonNode msg, CefQueryCallback callback)
+	{
+		printerIo.submit(() ->
+		{
+			try
+			{
+				printerDiscoveryCoordinator.stopDiscovery();
+				callback.success("{}");
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("stopPrinterDiscovery failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Pairs a discovered Root with its PIN. See {@link BridgeContract#CMD_PAIR_ROOT}. The PIN is
+	 * never logged (Never Leak Secrets) — only the server address appears in the error log below.
+	 */
+	public void handlePairRoot(JsonNode msg, CefQueryCallback callback)
+	{
+		String serverAddress = msg.path("serverAddress").asText(null);
+		String pin = msg.path("pin").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				callback.success(printerDiscoveryCoordinator.pairRoot(serverAddress, pin).toString());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("pairRoot failed for '{}'", serverAddress, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Manual "add by IP or hostname" — a one-shot blocking probe. See
+	 * {@link BridgeContract#CMD_PROBE_ROOT}.
+	 */
+	public void handleProbeRoot(JsonNode msg, CefQueryCallback callback)
+	{
+		String address = msg.path("address").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				if (address == null || address.isBlank())
+					throw new IllegalArgumentException("Missing address");
+				callback.success(printerDiscoveryCoordinator.probeRoot(address).toString());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IOException e)
+			{
+				LOGGER.debug("probeRoot failed for '{}': {}", address, e.getMessage());
+				callback.failure(500, "Could not reach a Root server at " + address);
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("probeRoot failed for '{}'", address, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Registers and persists a discovered network printer. See
+	 * {@link BridgeContract#CMD_ADD_NETWORK_PRINTER}. The newly registered printer itself reaches
+	 * the printers panel via {@link PrinterDiscoveryCoordinator}'s push, not this response.
+	 */
+	public void handleAddNetworkPrinter(JsonNode msg, CefQueryCallback callback)
+	{
+		String printerId = msg.path("printerId").asText(null);
+		String serverAddress = msg.path("serverAddress").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				callback.success(printerDiscoveryCoordinator.addNetworkPrinter(printerId, serverAddress).toString());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("addNetworkPrinter failed for '{}/{}'", printerId, serverAddress, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
 	}
 
 	/** The full model library state, marshalled the same way for a plain read and after a write. */

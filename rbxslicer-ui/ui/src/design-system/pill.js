@@ -4,8 +4,9 @@ import { LitElement, html, css } from 'lit';
  * `<rbx-pill tone="info">Overridden</rbx-pill>` — a small rounded status label.
  * Ported from `components/status/Pill.jsx`.
  *
- * Seeded with only the tones the material library needs (`neutral`, `info`, `warn`);
- * add more `:host([tone="..."])` blocks as later increments need `ok`/`brand`/`danger`/`muted`.
+ * Seeded with the tones the material library needs (`neutral`, `info`, `warn`) plus `muted` (the
+ * printers panel's offline status pill); add more `:host([tone="..."])` blocks as later
+ * increments need `ok`/`brand`/`danger`.
  */
 class Pill extends LitElement {
   static properties = {
@@ -32,6 +33,10 @@ class Pill extends LitElement {
     :host([tone='warn']) {
       background: var(--warning-bg);
       color: var(--warning-text);
+    }
+    :host([tone='muted']) {
+      background: var(--surface-2);
+      color: var(--text-3);
     }
   `;
 

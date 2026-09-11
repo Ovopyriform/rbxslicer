@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 12;
+	public static final int VERSION = 13;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -28,7 +28,12 @@ public final class BridgeContract
 	/** Startup handshake: UI sends its version, Java responds with its own. */
 	public static final String CMD_HANDSHAKE = "handshake";
 
-	/** Returns the current application state snapshot. */
+	/**
+	 * Returns the current application state snapshot, including the registered-printers array and
+	 * the discovery-session state (Rule B-6's hydration path — the handshake calls this once, then
+	 * {@link #PUSH_STATE_UPDATE} carries every subsequent {@code printers}/{@code discovery} change;
+	 * nothing polls).
+	 */
 	public static final String CMD_GET_APP_STATE = "getAppState";
 
 	/** Opens the native file chooser and returns the chosen path. */
@@ -243,13 +248,74 @@ public final class BridgeContract
 	public static final String CMD_OPEN_EXTERNAL_URL = "openExternalUrl";
 
 	// -------------------------------------------------------------------------
+	// Printer discovery (Workspace's printers panel + Add Printer modal)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Starts network discovery — both Root-server discovery (UDP + unauthenticated
+	 * {@code whoareyou}) and network-printer discovery on any already-paired Root — for as long as
+	 * the Add Printer modal is open. No payload. Results arrive by push
+	 * ({@link #PUSH_STATE_UPDATE}'s {@code discovery} field), not by polling this command again.
+	 * Responds with the current {@code DiscoveryState} ({@code {scanning, roots,
+	 * discoveredPrinters}}) so the modal has something to render before the first push lands.
+	 * {@link #CMD_STOP_PRINTER_DISCOVERY} is the required counterpart — every close route the modal
+	 * has (Cancel, its own close button, Escape, backdrop click) must call it, or the periodic
+	 * multicast/HTTP scan keeps running after the modal is gone.
+	 */
+	public static final String CMD_START_PRINTER_DISCOVERY = "startPrinterDiscovery";
+
+	/**
+	 * Stops both discovery services started by {@link #CMD_START_PRINTER_DISCOVERY}. No payload,
+	 * empty response. Idempotent — safe to call even if discovery isn't running.
+	 */
+	public static final String CMD_STOP_PRINTER_DISCOVERY = "stopPrinterDiscovery";
+
+	/**
+	 * Pairs a Root server found by discovery (or {@link #CMD_PROBE_ROOT}) with its PIN — the
+	 * authenticated {@code listPrinters} call is what actually validates it (401 means wrong PIN).
+	 * Payload: {@code { serverAddress, pin } }; {@code serverAddress} is resolved against the
+	 * server's own most recent discovery snapshot, never trusted as a fresh object from the wire.
+	 * Responds with the refreshed {@code DiscoveryState}, same convention as the other discovery
+	 * commands — a paired Root's {@code paired} flag flips immediately in the response, and its
+	 * printers (if any are already known) start appearing once network-printer discovery's next
+	 * tick reaches it.
+	 */
+	public static final String CMD_PAIR_ROOT = "pairRoot";
+
+	/**
+	 * Manual "add by IP or hostname" — a one-shot, blocking probe of a single address via the same
+	 * unauthenticated {@code whoareyou} endpoint the periodic scan uses, independent of whether that
+	 * scan is running. Payload: {@code { address } }. Fails with 404 if the address doesn't respond
+	 * as a Root server. On success the found Root is merged into the discovery snapshot so it
+	 * appears in the modal immediately, before the next scan tick. Responds with the refreshed
+	 * {@code DiscoveryState}.
+	 */
+	public static final String CMD_PROBE_ROOT = "probeRoot";
+
+	/**
+	 * Registers and persists a discovered network printer. Payload: {@code { printerId,
+	 * serverAddress } } — both resolved against the current discovered-printers snapshot, never
+	 * trusted as a fresh object from the wire. Fails with 404 if the printer isn't in that snapshot,
+	 * or if its Root isn't currently paired ({@link #CMD_PAIR_ROOT} must succeed first). Responds
+	 * with the refreshed {@code DiscoveryState}; the newly registered printer itself reaches the
+	 * printers panel via {@link #PUSH_STATE_UPDATE}'s {@code printers} field, the same path every
+	 * other printer-set change (USB plug/unplug, status change) already uses.
+	 */
+	public static final String CMD_ADD_NETWORK_PRINTER = "addNetworkPrinter";
+
+	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------
 
 	/** JS receiver for menu actions (Rule M-1). */
 	public static final String PUSH_MENU_ACTION = "window.__appBridge.onMenuAction";
 
-	/** JS receiver for state updates from background work (Rule B-6). */
+	/**
+	 * JS receiver for state updates from background work (Rule B-6). First production caller:
+	 * {@code PrinterDiscoveryCoordinator} pushes {@code {printers: [...]}} on every registered-
+	 * printer change and {@code {discovery: {...}}} on every discovery-scan tick — see that class's
+	 * Javadoc.
+	 */
 	public static final String PUSH_STATE_UPDATE = "window.__appBridge.onStateUpdate";
 
 	/** JS receiver for title bar metric changes, e.g. on fullscreen/maximize transitions. */

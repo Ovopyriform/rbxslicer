@@ -80,6 +80,7 @@ public class BrowserPanel extends JPanel
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
+	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -98,16 +99,20 @@ public class BrowserPanel extends JPanel
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
 	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
+	 * @param printerDiscoveryCoordinator backs the printer-discovery commands and pushes
+	 *        {@code printers}/{@code discovery} state via {@link #pushStateUpdate} (Rule B-6)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
-		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore)
+		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
+		PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
+		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -121,6 +126,12 @@ public class BrowserPanel extends JPanel
 		// windowed browser — false = not OSR (Rule J-1)
 		browser = client.createBrowser(loadUrl, false, false);
 		LOGGER.info("Browser created: {}", browser);
+
+		// Now that browser exists, pushStateUpdate is safe to call — wire the coordinator's push
+		// sink here rather than in wireMessageRouter (Rule B-6). A push before the page's JS has
+		// registered window.__appBridge is silently lost either way; CMD_GET_APP_STATE's handshake
+		// hydration (see AppBridge#handleGetAppState) is what covers that gap, not wiring timing.
+		printerDiscoveryCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
 	}
@@ -341,7 +352,7 @@ public class BrowserPanel extends JPanel
 		config.jsCancelFunction = "javaCallCancel";
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
-			modelLibraryManager, modelLibraryRegistryStore);
+			modelLibraryManager, modelLibraryRegistryStore, printerDiscoveryCoordinator);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

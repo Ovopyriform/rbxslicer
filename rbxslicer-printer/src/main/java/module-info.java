@@ -23,6 +23,7 @@ module org.rbxslicer.printer
 	exports org.rbxslicer.printer.definition;
 	exports org.rbxslicer.printer.state;
 	exports org.rbxslicer.printer.virtual;
+	exports org.rbxslicer.printer.network;
 	exports org.rbxslicer.printer.network.discovery;
 	exports org.rbxslicer.printer.protocol.exceptions;
 	exports org.rbxslicer.printer.protocol.packet.tx;

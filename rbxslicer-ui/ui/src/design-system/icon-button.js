@@ -9,9 +9,15 @@ import './rbx-icon.js';
  * express `:hover`); Lit has real CSS, so hover/active are plain pseudo-class
  * rules per variant instead — same look, no JS state needed (Rule L-3).
  *
- * Seeded with the `chrome` variant (used by the title bar's bell button) and
- * `ghost` (the material detail dialog's close button); add more
- * `:host([variant="..."])` blocks as later increments need `sidebar`/`viewport`/`camera`.
+ * Seeded with the `chrome` variant (used by the title bar's bell button), `ghost` (the material
+ * detail dialog's close button), and `sidebar` (22x22 — the Workspace printers panel's collapse
+ * toggle and per-printer monitor action); add more `:host([variant="..."])` blocks as later
+ * increments need `viewport`/`camera`.
+ *
+ * `disabled` bakes the design source's own per-instance inline-style override (0.35 opacity,
+ * default cursor — tighter than the app's general 0.5-opacity disabled convention) straight into
+ * CSS rather than accepting an arbitrary style object, per the React→Lit translation rule in
+ * `rbxslicer-ui/CLAUDE.md` ("dynamic per-instance styling... never by writing to `this.style`").
  *
  * The `ghost` variant's box size is a component-scoped custom property
  * (`--icon-button-box`, default 28px, not a design token — Rule L-4 is about theme
@@ -25,6 +31,7 @@ class IconButton extends LitElement {
     variant: { type: String, reflect: true },
     label: { type: String },
     active: { type: Boolean, reflect: true },
+    disabled: { type: Boolean, reflect: true },
     size: { type: Number },
   };
 
@@ -64,17 +71,39 @@ class IconButton extends LitElement {
       background: var(--surface-2);
       color: var(--text);
     }
+
+    :host([variant='sidebar']) button {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--r-sm);
+    }
+    :host([variant='sidebar']) button:hover {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    :host([disabled]) button {
+      opacity: 0.35;
+      cursor: default;
+    }
+    :host([disabled][variant='sidebar']) button:hover,
+    :host([disabled][variant='ghost']) button:hover,
+    :host([disabled][variant='chrome']) button:hover {
+      background: none;
+      color: var(--text-3);
+    }
   `;
 
   constructor() {
     super();
     this.variant = 'chrome';
+    this.disabled = false;
     this.size = 14;
   }
 
   render() {
     return html`
-      <button type="button" title=${this.label} aria-label=${this.label}>
+      <button type="button" title=${this.label} aria-label=${this.label} ?disabled=${this.disabled}>
         <rbx-icon name=${this.icon} size=${this.size}></rbx-icon>
       </button>
     `;

@@ -15,9 +15,11 @@ import org.cef.CefApp;
 import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
+import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
+import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.WindowStateStore;
 
@@ -64,6 +66,17 @@ public class App
 		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
 
 		BeanScope beanScope = BeanScope.builder().build();
+
+		// MainWindow#onClose is the normal quit path (window close, macOS Quit, Lit menu-bar Exit)
+		// and already stops the printer subsystem before System.exit(0) — but a SIGTERM/kill bypasses
+		// that path entirely, and its comms channels/executors would otherwise leak until process
+		// death. PrinterSubsystem#stop() is idempotent (see its class Javadoc), so running it again
+		// here on the normal quit path too is harmless.
+		Runtime.getRuntime().addShutdownHook(new Thread(() ->
+		{
+			LOGGER.info("Shutdown hook — stopping printer subsystem");
+			beanScope.get(PrinterSubsystem.class).stop();
+		}, "shutdown-printer-subsystem"));
 
 		// CefApp.startup()/getInstance() pin CEF's internal UI-thread identity to whichever
 		// thread calls them. Building on the Swing EDT (rather than main) keeps that identity
@@ -143,7 +156,8 @@ public class App
 			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
 				beanScope.get(MaterialLibraryManager.class),
 				beanScope.get(ModelLibraryManager.class),
-				beanScope.get(ModelLibraryRegistryStore.class)).show();
+				beanScope.get(ModelLibraryRegistryStore.class),
+				beanScope.get(PrinterDiscoveryCoordinator.class)).show();
 		});
 	}
 

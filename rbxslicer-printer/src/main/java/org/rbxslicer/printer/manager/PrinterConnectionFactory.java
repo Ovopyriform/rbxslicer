@@ -14,8 +14,6 @@ import org.rbxslicer.printer.virtual.VirtualPrinterConnection;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import jakarta.inject.Singleton;
-
 /**
  * Creates {@link IPrinterConnection} instances for a given {@link DiscoveredPrinter}.
  *
@@ -28,9 +26,11 @@ import jakarta.inject.Singleton;
  * the current IP and PIN on every request (DHCP resilience) and to select the correct
  * {@link CommandCodec} for the server's wire protocol.
  *
- * <p>In production, instantiate with the no-arg constructor and pass to {@link PrinterManager}.
+ * <p>In production, obtain this as a container-managed singleton — see
+ * {@link PrinterInjectFactory#printerConnectionFactory()}, which supplies it the module's one
+ * shared {@link ObjectMapper} rather than letting it allocate its own. In tests, instantiate
+ * directly with the no-arg constructor.
  */
-@Singleton
 public class PrinterConnectionFactory
 {
 	private final ObjectMapper objectMapper;

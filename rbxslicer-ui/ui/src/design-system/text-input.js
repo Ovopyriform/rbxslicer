@@ -54,6 +54,7 @@ class TextInput extends LitElement {
   static properties = {
     value: { type: String },
     label: { type: String },
+    placeholder: { type: String },
     help: { type: String },
     suffix: { type: String },
     width: { type: Number },
@@ -186,6 +187,7 @@ class TextInput extends LitElement {
       <div class="control" style=${styleMap({ width: this.width ? `${this.width}px` : undefined })}>
         <input
           type=${this.type}
+          placeholder=${ifDefined(this.placeholder)}
           min=${ifDefined(this.min)}
           max=${ifDefined(this.max)}
           step=${ifDefined(this.step)}

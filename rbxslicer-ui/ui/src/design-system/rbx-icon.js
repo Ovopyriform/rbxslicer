@@ -33,6 +33,10 @@ const PATHS = {
   folder: '<path d="M2 6c0-1 .9-2 2-2h2.5l1.5 2H12c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   eject: '<path d="M8 3l5 6H3l5-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M3 12h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   infoCircle: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 11v.5M7 6.5a1 1 0 112 0c0 .8-1 1-1 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  activity: '<path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  chevronLeft: '<path d="M10 4L6 8l4 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  chevronRight: '<path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  printer: '<rect x="2" y="4" width="12" height="9" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="5" y="6" width="6" height="4" stroke="currentColor" stroke-width="1.2"/><circle cx="6" cy="11.5" r="0.5" fill="currentColor"/><path d="M6 4V3h4v1" stroke="currentColor" stroke-width="1.3"/>',
 };
 
 /**

@@ -32,6 +32,12 @@ public class PrinterInjectFactory
 	}
 
 	@Bean
+	public PrinterConnectionFactory printerConnectionFactory()
+	{
+		return new PrinterConnectionFactory(mapper);
+	}
+
+	@Bean
 	public RegisteredPrinterStore registeredPrinterStore()
 	{
 		return new PreferencesRegisteredPrinterStore(mapper);

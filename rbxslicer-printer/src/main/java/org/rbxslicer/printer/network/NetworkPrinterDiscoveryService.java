@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * service.setOnResult(this::updatePrinterList);
  * service.start();
  * service.cancel(); // on stop
+ * service.start(); // safe to restart — a fresh scheduler is created each time
  * }</pre>
  */
 public class NetworkPrinterDiscoveryService
@@ -42,12 +43,8 @@ public class NetworkPrinterDiscoveryService
 	private final Supplier<List<ServerTarget>> targetsSupplier;
 	private final ObjectMapper objectMapper;
 
-	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
-	{
-		Thread t = new Thread(r, "network-printer-discovery");
-		t.setDaemon(true);
-		return t;
-	});
+	/** Non-null only while running — recreated by every {@link #start()}, shut down by {@link #cancel()}. */
+	private ScheduledExecutorService scheduler;
 
 	private final AtomicBoolean running = new AtomicBoolean();
 
@@ -83,19 +80,31 @@ public class NetworkPrinterDiscoveryService
 		this.onResult = onResult != null ? onResult : (printers -> {});
 	}
 
-	/** Starts periodic scanning. No-op if already started. */
-	public void start()
+	/**
+	 * Starts periodic scanning on a freshly created background scheduler. No-op if already
+	 * started. Safe to call again after {@link #cancel()} — each start gets its own scheduler,
+	 * since a scheduler once shut down by cancel cannot be reused.
+	 */
+	public synchronized void start()
 	{
 		if (!running.compareAndSet(false, true))
 			return;
+		scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+		{
+			Thread t = new Thread(r, "network-printer-discovery");
+			t.setDaemon(true);
+			return t;
+		});
 		scheduler.scheduleWithFixedDelay(this::tick, 0, PERIOD_SECONDS, TimeUnit.SECONDS);
 	}
 
-	/** Stops periodic scanning and shuts down the background scheduler. */
-	public void cancel()
+	/** Stops periodic scanning and shuts down the background scheduler. No-op if not started. */
+	public synchronized void cancel()
 	{
-		running.set(false);
+		if (!running.compareAndSet(true, false))
+			return;
 		scheduler.shutdownNow();
+		scheduler = null;
 	}
 
 	private void tick()
