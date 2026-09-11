@@ -5,8 +5,8 @@ import { LitElement, html, css } from 'lit';
  * Ported from `components/status/Pill.jsx`.
  *
  * Seeded with the tones the material library needs (`neutral`, `info`, `warn`) plus `muted` (the
- * printers panel's offline status pill); add more `:host([tone="..."])` blocks as later
- * increments need `ok`/`brand`/`danger`.
+ * printers panel's offline status pill) and `ok` (its busy status pill — see `printer-card.js`);
+ * add more `:host([tone="..."])` blocks as later increments need `brand`/`danger`.
  */
 class Pill extends LitElement {
   static properties = {
@@ -37,6 +37,10 @@ class Pill extends LitElement {
     :host([tone='muted']) {
       background: var(--surface-2);
       color: var(--text-3);
+    }
+    :host([tone='ok']) {
+      background: var(--success-bg);
+      color: var(--success-text);
     }
   `;
 

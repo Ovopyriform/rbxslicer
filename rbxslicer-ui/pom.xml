@@ -83,6 +83,16 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
+		<!-- Project-file library — ProjectCoordinator marshals ProjectManager's per-printer
+		     project list to the printers panel's projects section (see AppBridge's
+		     CMD_CLOSE_PROJECT). Read-only here: no IProjectFactory/IProjectReader is wired in, so
+		     only ProjectManager#getProjectsForPrinter/#forgetProject are used — see
+		     ProjectCoordinator's own class Javadoc. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-project</artifactId>
+		</dependency>
+
 		<!--
 		  JBR API — thin interface jar, compiles against any JDK. JBR.is*Supported()
 		  returns false off JBR, so this degrades safely rather than requiring JBR to

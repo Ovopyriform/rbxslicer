@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.DiscoveredPrinter;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
@@ -160,6 +161,46 @@ public class PrinterSubsystem
 	public List<RegisteredServer> registeredRoots()
 	{
 		return serverManager.getRegisteredRoots();
+	}
+
+	/**
+	 * The printer hardware models a virtual printer can be added as — delegates to
+	 * {@link PrinterManager#getPrinterDefinitions()}.
+	 */
+	public List<RbxPrinter> printerModels()
+	{
+		return printerManager.getPrinterDefinitions();
+	}
+
+	/**
+	 * Adds an in-process virtual printer presenting as {@code model} — delegates to
+	 * {@link PrinterManager#connectVirtual(String, String)}.
+	 *
+	 * @throws IllegalArgumentException if {@code model} isn't a known printer model
+	 */
+	public void addVirtualPrinter(String model, String displayName)
+	{
+		printerManager.connectVirtual(model, displayName);
+	}
+
+	/**
+	 * Removes a tracked printer entirely — a network printer via
+	 * {@link PrinterManager#forgetNetwork}, a virtual printer via
+	 * {@link PrinterManager#forgetVirtual}. There is no removal path for a USB printer: it would
+	 * simply reappear on the next USB scan while the cable is plugged in, so this rejects USB
+	 * outright rather than offering a {@code disconnect} that silently reconnects.
+	 *
+	 * @throws IllegalArgumentException if {@code printer} is USB
+	 */
+	public void removePrinter(RegisteredPrinter printer)
+	{
+		switch (printer.getType())
+		{
+			case NETWORK -> printerManager.forgetNetwork(printer);
+			case VIRTUAL -> printerManager.forgetVirtual(printer);
+			case USB -> throw new IllegalArgumentException(
+					"USB printers can't be removed — unplug the printer instead: " + printer.getIdentity());
+		}
 	}
 
 	/**

@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'lit';
+import { classMap } from 'lit/directives/class-map.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import '../design-system/rbx-icon.js';
@@ -6,26 +7,30 @@ import '../design-system/rbx-button.js';
 import '../design-system/icon-button.js';
 import '../design-system/status-dot.js';
 import './printer-card.js';
+import './project-list.js';
 import './add-printer-modal.js';
 import './empty-mode.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
+/** @typedef {import('../bridge/bridge-contract.js').ProjectSummary} ProjectSummary */
 
 /**
  * The Workspace mode: a printers panel sidebar (this increment's real content) plus a main area
  * that still renders `<empty-mode>` for Prepare/Preview/Monitor — those screens aren't built yet.
- * Ported from `ui_kits/rbxslicer/App.jsx`'s Workspace branch + `PrintersSidebar.jsx`, with the
- * nested per-printer `ProjectList` dropped (no project bridge exists yet — see
- * `rbxslicer-ui/CLAUDE.md`'s component map) and the per-printer Monitor header action rendered
- * permanently disabled for the same reason (no Monitor screen to open), matching
- * `model-detail-dialog.js`'s "Add to project" precedent.
+ * Ported from `ui_kits/rbxslicer/App.jsx`'s Workspace branch + `PrintersSidebar.jsx`. The
+ * per-printer Monitor header action still renders permanently disabled — no Monitor screen exists
+ * to open — matching `model-detail-dialog.js`'s "Add to project" precedent; a second header
+ * action, eject, is real (see `#removePrinter`). Selecting a card (`printer-card`'s `card-click`)
+ * calls `selectPrinter`; the active card alone renders its `<project-list>` (Rule L-9's own
+ * "restore the design's `children`" — see `printer-card.js`).
  *
- * `printers` is read from the shared `AppStateController` (Rule B-6), not fetched — it's
- * hydrated once via `CMD_GET_APP_STATE` at handshake (see `app-root.js`) and kept current by
- * Java's `PUSH_STATE_UPDATE` pushes, with no bridge call of this component's own for reads.
- * Writes (pairing a Root, adding a printer) still go straight to the bridge; their responses are
- * authoritative for the Add Printer modal's own immediate state, and the push that follows keeps
- * everything else (the printers panel included) in sync.
+ * `printers`/`activePrinterId`/`projects` are read from the shared `AppStateController` (Rule
+ * B-6), not fetched — hydrated once via `CMD_GET_APP_STATE` at handshake (see `app-root.js`) and
+ * kept current by Java's `PUSH_STATE_UPDATE` pushes, with no bridge call of this component's own
+ * for reads. Writes (pairing a Root, adding/selecting/ejecting a printer, closing a project) still
+ * go straight to the bridge; their responses are authoritative for the Add Printer modal's own
+ * immediate state, and the push that follows keeps everything else (the printers panel included)
+ * in sync.
  */
 class WorkspaceMode extends LitElement {
   appState = new AppStateController(this);
@@ -130,6 +135,10 @@ class WorkspaceMode extends LitElement {
       background: transparent;
       position: relative;
     }
+    .rail-item.active {
+      color: var(--text);
+      background: var(--surface-3);
+    }
     .rail-item .dot {
       position: absolute;
       top: 3px;
@@ -137,6 +146,12 @@ class WorkspaceMode extends LitElement {
     }
     .rail-footer {
       margin-top: auto;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
     }
   `;
 
@@ -220,13 +235,58 @@ class WorkspaceMode extends LitElement {
     }
   }
 
+  async #onAddVirtualPrinter(e) {
+    const { model, displayName } = e.detail;
+    this._addPrinterBusy = true;
+    this._addPrinterError = '';
+    try {
+      await bridge.addVirtualPrinter(model, displayName);
+    } catch (err) {
+      this._addPrinterError = err.message;
+    } finally {
+      this._addPrinterBusy = false;
+    }
+  }
+
+  /** Selects a card. The push that follows is what actually updates `active` everywhere — this
+   *  call's own response is just confirmation (Rule B-6, same convention as every other printer
+   *  write in this component). */
+  #selectPrinter(identity) {
+    bridge.selectPrinter(identity).catch((err) => {
+      console.error('selectPrinter failed:', err);
+    });
+  }
+
+  /** Ejects a card. `e.stopPropagation()` keeps the click from also selecting the card it's
+   *  removing. No confirm — non-destructive, same convention as `model-library-mode.js`'s
+   *  `#ejectLibrary`. */
+  #removePrinter(identity, e) {
+    e.stopPropagation();
+    bridge.removePrinter(identity).catch((err) => {
+      console.error('removePrinter failed:', err);
+    });
+  }
+
+  /** Closes a project on the active printer's list. No confirm — non-destructive, same convention
+   *  as `#removePrinter`/`model-library-mode.js`'s `#ejectLibrary`. */
+  #onProjectClose(e) {
+    bridge.closeProject(e.detail.path).catch((err) => {
+      console.error('closeProject failed:', err);
+    });
+  }
+
   render() {
     /** @type {PrinterSummary[]} */
     const printers = this.appState.state.printers || [];
+    const activePrinterId = this.appState.state.activePrinterId;
+    /** @type {ProjectSummary[]} */
+    const projects = this.appState.state.projects || [];
     const discovery = this.appState.state.discovery || { scanning: false, roots: [], discoveredPrinters: [] };
 
     return html`
-      ${this._collapsed ? this.#renderRail(printers) : this.#renderSidebar(printers)}
+      ${this._collapsed
+        ? this.#renderRail(printers, activePrinterId)
+        : this.#renderSidebar(printers, activePrinterId, projects)}
       <empty-mode
         icon="layers"
         heading="Workspace"
@@ -237,6 +297,7 @@ class WorkspaceMode extends LitElement {
         ?open=${this._addPrinterOpen}
         .roots=${discovery.roots}
         .discoveredPrinters=${discovery.discoveredPrinters}
+        .printerModels=${this.appState.state.printerModels || []}
         ?scanning=${discovery.scanning}
         ?busy=${this._addPrinterBusy}
         .errorMessage=${this._addPrinterError}
@@ -244,11 +305,12 @@ class WorkspaceMode extends LitElement {
         @pair-root=${this.#onPairRoot}
         @probe-root=${this.#onProbeRoot}
         @add-network-printer=${this.#onAddNetworkPrinter}
+        @add-virtual-printer=${this.#onAddVirtualPrinter}
       ></add-printer-modal>
     `;
   }
 
-  #renderSidebar(printers) {
+  #renderSidebar(printers, activePrinterId, projects) {
     return html`
       <div class="sidebar">
         <div class="sidebar-header">
@@ -265,13 +327,28 @@ class WorkspaceMode extends LitElement {
                 .status=${p.status}
                 .statusLabel=${p.statusLabel}
                 .meta=${p.meta}
+                ?active=${p.identity === activePrinterId}
+                @card-click=${() => this.#selectPrinter(p.identity)}
               >
-                <icon-button slot="header-action" variant="sidebar" icon="activity"
-                  label="Monitor — not built yet" disabled></icon-button>
+                <div slot="header-action" class="card-actions">
+                  <icon-button variant="sidebar" icon="activity"
+                    label="Monitor — not built yet" disabled></icon-button>
+                  <icon-button variant="sidebar" icon="eject"
+                    label=${p.removable ? `Remove ${p.name}` : `Unplug ${p.name} to remove it`}
+                    ?disabled=${!p.removable}
+                    @click=${(e) => this.#removePrinter(p.identity, e)}></icon-button>
+                </div>
+                ${p.identity === activePrinterId
+                  ? html`<project-list .projects=${projects} @project-close=${this.#onProjectClose}></project-list>`
+                  : ''}
               </printer-card>
             `)}
         </div>
         <div class="sidebar-footer">
+          <rbx-button variant="outlined" disabled
+            title="Not built yet — there's no Prepare screen to open a project into">
+            <rbx-icon name="plus" size="12"></rbx-icon> Add project
+          </rbx-button>
           <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
             <rbx-icon name="plus" size="12"></rbx-icon> Add printer
           </rbx-button>
@@ -280,19 +357,23 @@ class WorkspaceMode extends LitElement {
     `;
   }
 
-  #renderRail(printers) {
+  #renderRail(printers, activePrinterId) {
     return html`
       <div class="rail">
         <icon-button variant="sidebar" icon="chevronRight" label="Show printers"
           @click=${this.#toggleCollapsed}></icon-button>
         <div class="rail-divider"></div>
         ${printers.map((p) => html`
-          <button type="button" class="rail-item" title=${`${p.name} · ${p.statusLabel}`}>
+          <button type="button" class=${classMap({ 'rail-item': true, active: p.identity === activePrinterId })}
+            title=${`${p.name} · ${p.statusLabel}`} @click=${() => this.#selectPrinter(p.identity)}>
             ${p.name.replace(/^RBX-/, '')}
             <span class="dot"><status-dot .status=${p.status} size="4"></status-dot></span>
           </button>
         `)}
         <div class="rail-footer">
+          <icon-button variant="sidebar" icon="folder"
+            label="Add project — not built yet, there's no Prepare screen to open one into"
+            disabled></icon-button>
           <icon-button variant="sidebar" icon="plus" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
         </div>
       </div>

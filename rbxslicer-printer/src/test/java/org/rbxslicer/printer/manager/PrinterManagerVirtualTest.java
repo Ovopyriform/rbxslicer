@@ -119,6 +119,59 @@ class PrinterManagerVirtualTest
 	}
 
 	@Test
+	void connectVirtualByModel_connectsWithResolvedDefinitionAndDefaultHead()
+	{
+		PrinterManager manager = newManager();
+
+		manager.connectVirtual("RBX01", "My Test Printer");
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1);
+		RegisteredPrinter printer = manager.getRegisteredPrinters().get(0);
+		assertThat(printer.getType()).isEqualTo(ConnectionType.VIRTUAL);
+		assertThat(printer.getDefinition()).isPresent();
+		assertThat(printer.getDefinition().get().getId()).isEqualTo("RBX01");
+		assertThat(printer.getVirtualConfig().getFriendlyName()).isEqualTo("My Test Printer");
+		assertThat(printer.getVirtualConfig().getHead()).isNotNull()
+				.extracting(RbxPrintHead::getId).isEqualTo("RBX01-SM");
+	}
+
+	@Test
+	void connectVirtualByModel_twoOfSameModel_produceDistinctPrinters()
+	{
+		PrinterManager manager = newManager();
+
+		manager.connectVirtual("RBX01", "First");
+		manager.connectVirtual("RBX01", "Second");
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(2);
+		assertThat(manager.getRegisteredPrinters())
+				.extracting(RegisteredPrinter::getIdentity)
+				.doesNotHaveDuplicates();
+	}
+
+	@Test
+	void connectVirtualByModel_unknownModel_throwsAndTracksNothing()
+	{
+		PrinterManager manager = newManager();
+
+		org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+				.isThrownBy(() -> manager.connectVirtual("NOT-A-MODEL", "Whatever"));
+
+		assertThat(manager.getRegisteredPrinters()).isEmpty();
+	}
+
+	@Test
+	void connectVirtualByModel_blankDisplayName_fallsBackToDefinitionName()
+	{
+		PrinterManager manager = newManager();
+
+		manager.connectVirtual("RBX01", "  ");
+
+		assertThat(manager.getRegisteredPrinters().get(0).getVirtualConfig().getFriendlyName())
+				.isEqualTo("Robox");
+	}
+
+	@Test
 	void forgetVirtual_usbPrinter_throws()
 	{
 		PrinterManager manager = newManager();

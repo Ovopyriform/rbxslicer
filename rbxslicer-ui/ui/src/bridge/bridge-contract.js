@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 13;
+export const BRIDGE_VERSION = 15;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -302,6 +302,56 @@ export const CMD_PROBE_ROOT = 'probeRoot';
  */
 export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
 
+/**
+ * Adds and connects an in-process virtual printer — no hardware or network involved. Payload:
+ * { model, displayName }. `model` is one of the ids from {@link AppState}'s `printerModels`
+ * (e.g. "RBX01"); `displayName` may be blank, in which case the model's own name is used. Fails
+ * with 400 if `model` is blank or not a known printer model. Responds with the refreshed
+ * `printers` array; the new card itself also reaches the printers panel via
+ * `window.__appBridge.onStateUpdate`'s `printers` field, the same path every other printer-set
+ * change uses.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_VIRTUAL_PRINTER = 'addVirtualPrinter';
+
+/**
+ * Selects a printer in the Workspace printers panel. Payload: { identity }. Fails with 404 if
+ * `identity` isn't currently tracked. Responds with { activePrinterId }; the selection itself
+ * (and, once selected, its projects — see {@link CMD_CLOSE_PROJECT}) also reaches every mounted
+ * component via `window.__appBridge.onStateUpdate`'s `activePrinterId`/`projects` fields, the
+ * same path every other printer-panel change already uses.
+ *
+ * @type {string}
+ */
+export const CMD_SELECT_PRINTER = 'selectPrinter';
+
+/**
+ * Removes ("ejects") a tracked printer entirely. Payload: { identity }. Fails with 404 if
+ * `identity` isn't currently tracked, 400 if it's a USB printer — there is no removal path for
+ * USB, it would just reappear on the next scan while plugged in. Non-destructive to hardware: a
+ * network or virtual printer removed this way can always be re-added. Responds with the refreshed
+ * `printers` array; the panel itself updates via `window.__appBridge.onStateUpdate`, same
+ * convention as every other printer-set change.
+ *
+ * @type {string}
+ */
+export const CMD_REMOVE_PRINTER = 'removePrinter';
+
+/**
+ * Closes one project on the active printer's project list. Payload: { path } — a
+ * {@link ProjectSummary#path}; omit for the one unsaved entry, if any. Non-destructive — same
+ * "remove from the list, never touch the file" convention as {@link CMD_CLOSE_LIBRARY} on a model
+ * library; nothing can currently *open* a project (no Prepare screen exists yet), so this list is
+ * the registry, not a set of live editor tabs. Fails with 404 if the active printer has no such
+ * project. Responds with {}; the refreshed project list reaches the panel via
+ * `window.__appBridge.onStateUpdate`'s `projects` field, same convention as
+ * {@link CMD_REMOVE_PRINTER}.
+ *
+ * @type {string}
+ */
+export const CMD_CLOSE_PROJECT = 'closeProject';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**
@@ -334,7 +384,16 @@ export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
  * @property {DiscoveryState} discovery — the Add Printer modal's discovery-session state; hydrated
  *   once via {@link CMD_GET_APP_STATE} (so the modal renders real state even if opened before the
  *   first scan tick), kept current afterward by push
- * @property {?string} activePrinterId — reserved; not populated by any Java code yet
+ * @property {PrinterModelSummary[]} printerModels — the virtual-printer model dropdown's choices;
+ *   hydrated once via {@link CMD_GET_APP_STATE} and never pushed afterward — the bundled printer
+ *   hardware definition set never changes at runtime
+ * @property {?string} activePrinterId — the printers panel's current selection; `null` only when
+ *   no printer is tracked at all. Hydrated via {@link CMD_GET_APP_STATE}, changed by
+ *   {@link CMD_SELECT_PRINTER} or an ejected selection's auto-reconciled fallback, kept current
+ *   by push either way — see {@link CMD_SELECT_PRINTER}'s own note
+ * @property {ProjectSummary[]} projects — {@link activePrinterId}'s own project list (`[]` when
+ *   nothing is selected or it has none); rides along in the same push as `activePrinterId`, so the
+ *   UI never fetches it separately (Rule B-6)
  */
 
 /**
@@ -531,23 +590,37 @@ export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
 
 /**
  * One tracked printer, as flattened by AppBridge#printerSummaryJson (PrinterJson.java) for the
- * printers panel. `status`/`statusLabel` are derived from Java's connection-level
- * `ConnectionStatus`, not the design source's job/material-aware idle|printing|warn|offline
- * vocabulary — this bridge carries no live job or reel-level telemetry yet, so CONNECTED and
- * CONNECTING both read as `idle` (the label tells them apart) and ERROR reads as `offline`, rather
- * than inventing a "printing"/"warn" state with nothing behind it. There is deliberately no
- * `progress` field for the same reason — never render one that isn't backed by real data.
+ * printers panel. `status`/`statusLabel` are deliberately kept to three states — idle/busy/offline
+ * — not the design source's five-value idle|printing|warn|offline|virtual vocabulary: Java's live
+ * `PrinterState` has enough signal to say a connected printer is doing *something* (a job, a
+ * filament load, a pause) but not enough to safely characterize *what*, so `statusLabel` never
+ * says more than a flat "Busy". There is deliberately no `progress` field for the same reason —
+ * never render one that isn't backed by real data.
  *
  * @typedef {Object} PrinterSummary
  * @property {string} identity — serial number, or a transport-prefixed address fallback
  * @property {string} name — resolved hardware definition name, or the discovered model/identity
  *   if the model isn't in the definition library
  * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
- * @property {'idle'|'offline'} status — see typedef note above
- * @property {string} statusLabel — "Idle" | "Connecting…" | "Offline" | "Error"
+ * @property {'idle'|'busy'|'offline'} status — see typedef note above
+ * @property {string} statusLabel — "Idle" | "Busy" | "Connecting…" | "Offline" | "Error"
  * @property {string} meta — one line, e.g. "USB · /dev/ttyACM0" or "Network · 192.168.1.42"
  * @property {?string} serverAddress — the owning Root's address; `null` except for NETWORK printers
  * @property {?string} colourHex — bare "RRGGBB", no leading '#'; may be `null`
+ * @property {boolean} removable — false only for USB (see {@link CMD_REMOVE_PRINTER})
+ */
+
+/**
+ * One project on a printer's project list, as flattened by AppBridge#projectSummaryJson
+ * (ProjectJson.java) from `rbxslicer-project`'s `ProjectSummary`.
+ *
+ * @typedef {Object} ProjectSummary
+ * @property {?string} path — absolute `.rbxproj` path; `null` for the one unsaved entry a printer
+ *   may have (a project created but never saved)
+ * @property {string} projectName
+ * @property {?string} lastModified — ISO-8601 instant string, passed through verbatim; `null` for
+ *   an unsaved project
+ * @property {'unsaved'|'saved'} state — `'unsaved'` exactly when `path` is `null`
  */
 
 /**
@@ -590,4 +663,35 @@ export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
  * @property {boolean} scanning — whether discovery is currently running
  * @property {RootSummary[]} roots
  * @property {DiscoveredPrinterSummary[]} discoveredPrinters
+ */
+
+/**
+ * One printer hardware model a virtual printer can present as, as flattened by
+ * AppBridge#printerModelsJson (PrinterJson.java) from the bundled
+ * `org.rbxslicer.printer.definition.PrinterDefinitionLibrary`.
+ *
+ * @typedef {Object} PrinterModelSummary
+ * @property {string} id — e.g. "RBX01" — sent back as {@link CMD_ADD_VIRTUAL_PRINTER}'s `model`
+ * @property {string} name — friendly name, e.g. "Robox"
+ */
+
+/**
+ * Response to {@link CMD_ADD_VIRTUAL_PRINTER}.
+ *
+ * @typedef {Object} AddVirtualPrinterResponse
+ * @property {PrinterSummary[]} printers — the full refreshed registered-printers set
+ */
+
+/**
+ * Response to {@link CMD_SELECT_PRINTER}.
+ *
+ * @typedef {Object} SelectPrinterResponse
+ * @property {?string} activePrinterId — the id just selected, echoed back
+ */
+
+/**
+ * Response to {@link CMD_REMOVE_PRINTER}.
+ *
+ * @typedef {Object} RemovePrinterResponse
+ * @property {PrinterSummary[]} printers — the full refreshed registered-printers set
  */

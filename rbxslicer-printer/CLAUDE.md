@@ -78,7 +78,16 @@ app-lifetime start/stop itself — those are rules of this module, not of whatev
 `PrinterSubsystem` also owns the dialog-scoped network-discovery session (`startDiscovery()`/
 `stopDiscovery()`/`probe(...)`/`pairRoot(...)`/`addNetworkPrinter(...)`), including the
 discovered-Root/discovered-printer snapshot merge — guarded by its own monitor so a manual
-`probe()` and a concurrent scan tick can't race and silently drop one or the other. A host that
+`probe()` and a concurrent scan tick can't race and silently drop one or the other. It similarly
+exposes the virtual-printer add path (`printerModels()`/`addVirtualPrinter(model, displayName)`),
+thin delegates onto `PrinterManager#getPrinterDefinitions`/`#connectVirtual(String, String)` — a
+convenience overload of `connectVirtual(VirtualPrinterConfig)` that mints a fresh serial and
+defaults to the model's first compatible head with both reels empty, for callers (a UI "add
+virtual printer" form) that don't need to choose a head or reel materials themselves. It also
+exposes `removePrinter(RegisteredPrinter)`, a thin delegate routing by `ConnectionType` onto
+`PrinterManager#forgetNetwork`/`#forgetVirtual` — `IllegalArgumentException` for USB, since a
+removed USB printer would just reappear on the next scan while plugged in; there is no
+`removePrinter` counterpart for USB. A host that
 needs raw `PrinterManager`/`ServerManager` access beyond that surface for its own purposes
 (`PrinterManagerTestApp`'s manual test buttons, its own always-on discovery panels) may still obtain
 those beans directly alongside `PrinterSubsystem` — they resolve to the same container-managed

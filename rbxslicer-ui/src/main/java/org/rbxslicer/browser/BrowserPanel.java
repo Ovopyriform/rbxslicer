@@ -81,6 +81,7 @@ public class BrowserPanel extends JPanel
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
+	private final ProjectCoordinator projectCoordinator;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -101,11 +102,13 @@ public class BrowserPanel extends JPanel
 	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
 	 * @param printerDiscoveryCoordinator backs the printer-discovery commands and pushes
 	 *        {@code printers}/{@code discovery} state via {@link #pushStateUpdate} (Rule B-6)
+	 * @param projectCoordinator backs {@code CMD_CLOSE_PROJECT} and pushes {@code projects} state
+	 *        via {@link #pushStateUpdate} (Rule B-6)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
-		PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
+		PrinterDiscoveryCoordinator printerDiscoveryCoordinator, ProjectCoordinator projectCoordinator)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
@@ -113,6 +116,7 @@ public class BrowserPanel extends JPanel
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
+		this.projectCoordinator = projectCoordinator;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -127,11 +131,12 @@ public class BrowserPanel extends JPanel
 		browser = client.createBrowser(loadUrl, false, false);
 		LOGGER.info("Browser created: {}", browser);
 
-		// Now that browser exists, pushStateUpdate is safe to call — wire the coordinator's push
-		// sink here rather than in wireMessageRouter (Rule B-6). A push before the page's JS has
+		// Now that browser exists, pushStateUpdate is safe to call — wire both coordinators' push
+		// sinks here rather than in wireMessageRouter (Rule B-6). A push before the page's JS has
 		// registered window.__appBridge is silently lost either way; CMD_GET_APP_STATE's handshake
 		// hydration (see AppBridge#handleGetAppState) is what covers that gap, not wiring timing.
 		printerDiscoveryCoordinator.setStateSink(this::pushStateUpdate);
+		projectCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
 	}
@@ -352,7 +357,7 @@ public class BrowserPanel extends JPanel
 		config.jsCancelFunction = "javaCallCancel";
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
-			modelLibraryManager, modelLibraryRegistryStore, printerDiscoveryCoordinator);
+			modelLibraryManager, modelLibraryRegistryStore, printerDiscoveryCoordinator, projectCoordinator);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

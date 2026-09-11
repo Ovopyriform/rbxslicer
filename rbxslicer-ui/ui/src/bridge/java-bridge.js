@@ -42,6 +42,10 @@ import {
   CMD_PAIR_ROOT,
   CMD_PROBE_ROOT,
   CMD_ADD_NETWORK_PRINTER,
+  CMD_ADD_VIRTUAL_PRINTER,
+  CMD_SELECT_PRINTER,
+  CMD_REMOVE_PRINTER,
+  CMD_CLOSE_PROJECT,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -345,4 +349,43 @@ export const bridge = {
    */
   addNetworkPrinter: (printerId, serverAddress) =>
     call(CMD_ADD_NETWORK_PRINTER, { printerId, serverAddress }),
+
+  /**
+   * Adds and connects an in-process virtual printer — no hardware or network involved. The
+   * printer itself reaches the printers panel via push, not this response's return value.
+   *
+   * @param {string} model — one of {@link import('./bridge-contract.js').PrinterModelSummary}'s ids
+   * @param {string} displayName — may be blank, in which case the model's own name is used
+   * @returns {Promise<import('./bridge-contract.js').AddVirtualPrinterResponse>}
+   */
+  addVirtualPrinter: (model, displayName) =>
+    call(CMD_ADD_VIRTUAL_PRINTER, { model, displayName }),
+
+  /**
+   * Selects a printer in the Workspace printers panel.
+   *
+   * @param {string} identity
+   * @returns {Promise<import('./bridge-contract.js').SelectPrinterResponse>}
+   */
+  selectPrinter: (identity) => call(CMD_SELECT_PRINTER, { identity }),
+
+  /**
+   * Removes ("ejects") a tracked printer entirely. Rejects for a USB printer — see
+   * {@link import('./bridge-contract.js').CMD_REMOVE_PRINTER}'s own note. The panel itself
+   * updates via push, not this response's return value.
+   *
+   * @param {string} identity
+   * @returns {Promise<import('./bridge-contract.js').RemovePrinterResponse>}
+   */
+  removePrinter: (identity) => call(CMD_REMOVE_PRINTER, { identity }),
+
+  /**
+   * Closes one project on the active printer's project list. Non-destructive — the `.rbxproj`
+   * file on disk is untouched.
+   *
+   * @param {?string} path — a {@link import('./bridge-contract.js').ProjectSummary}'s `path`;
+   *   omit for the one unsaved entry, if any
+   * @returns {Promise<void>}
+   */
+  closeProject: (path) => call(CMD_CLOSE_PROJECT, { path }),
 };

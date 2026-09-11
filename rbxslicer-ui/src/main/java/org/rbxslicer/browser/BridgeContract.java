@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 13;
+	public static final int VERSION = 15;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -302,6 +302,52 @@ public final class BridgeContract
 	 * other printer-set change (USB plug/unplug, status change) already uses.
 	 */
 	public static final String CMD_ADD_NETWORK_PRINTER = "addNetworkPrinter";
+
+	/**
+	 * Adds and connects an in-process virtual printer — no hardware or network involved (see
+	 * {@code org.rbxslicer.printer.virtual}). Payload: {@code { model, displayName } } — {@code
+	 * model} is one of the ids from {@code getAppState}'s {@code printerModels} (e.g. {@code
+	 * "RBX01"}); {@code displayName} may be blank, in which case the model's own name is used.
+	 * Fails with 400 if {@code model} is blank or not a known printer model. Responds with the
+	 * refreshed {@code printers} array; the new card itself also reaches the printers panel via
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} field, the same path every other printer-set
+	 * change uses.
+	 */
+	public static final String CMD_ADD_VIRTUAL_PRINTER = "addVirtualPrinter";
+
+	/**
+	 * Selects a printer in the Workspace printers panel. Payload: {@code { identity } }. Fails
+	 * with 404 if {@code identity} isn't currently tracked. Responds with {@code { activePrinterId
+	 * } }; the selection itself (and, once a printer is selected, its projects — see
+	 * {@link #CMD_CLOSE_PROJECT}) also reaches every mounted component via
+	 * {@link #PUSH_STATE_UPDATE}'s {@code activePrinterId}/{@code projects} fields, the same path
+	 * every other printer-panel change already uses.
+	 */
+	public static final String CMD_SELECT_PRINTER = "selectPrinter";
+
+	/**
+	 * Removes ("ejects") a tracked printer entirely — see
+	 * {@code PrinterSubsystem#removePrinter(RegisteredPrinter)}. Payload: {@code { identity } }.
+	 * Fails with 404 if {@code identity} isn't currently tracked, 400 if it's a USB printer (no
+	 * removal path exists for USB — see that method's Javadoc). Non-destructive to hardware: a
+	 * network or virtual printer removed this way can always be re-added. Responds with the
+	 * refreshed {@code printers} array; the panel itself updates via {@link #PUSH_STATE_UPDATE},
+	 * same convention as every other printer-set change.
+	 */
+	public static final String CMD_REMOVE_PRINTER = "removePrinter";
+
+	/**
+	 * Closes one project on the active printer's project list. Payload: {@code { path } } — the
+	 * project's {@code ProjectSummary#getPath()}, stringified; {@code null}/absent selects the
+	 * project's one unsaved entry (a project with no path yet), of which at most one can exist.
+	 * Non-destructive — same "remove from the list, never touch the file" convention as
+	 * {@link #CMD_CLOSE_LIBRARY} on a model library; nothing can currently *open* a project (no
+	 * Prepare screen exists yet), so this list is the registry, not a set of live editor tabs.
+	 * Fails with 404 if the active printer has no such project. Responds with {@code {} }; the
+	 * refreshed project list reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects}
+	 * field, same convention as {@link #CMD_REMOVE_PRINTER}.
+	 */
+	public static final String CMD_CLOSE_PROJECT = "closeProject";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

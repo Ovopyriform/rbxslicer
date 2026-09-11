@@ -347,6 +347,17 @@ public class PrinterManager
 	}
 
 	/**
+	 * All printer hardware definitions available to present a virtual printer as — the model
+	 * choices for {@link #connectVirtual(String, String)}.
+	 *
+	 * @return the bundled set from {@link PrinterDefinitionLibrary}
+	 */
+	public List<RbxPrinter> getPrinterDefinitions()
+	{
+		return definitions.getAll();
+	}
+
+	/**
 	 * Registers a listener notified whenever the tracked set changes (add/remove) or any tracked
 	 * printer's status changes — mirrors the change signal a JavaFX {@code ObservableList} extractor
 	 * would have fired.
@@ -449,7 +460,8 @@ public class PrinterManager
 
 	/**
 	 * Rebuilds the {@link VirtualPrinterConfig} from {@code pp} and reconnects via
-	 * {@link #connectVirtual}, reusing its add/reconnect logic verbatim rather than duplicating it.
+	 * {@link #connectVirtual(VirtualPrinterConfig)}, reusing its add/reconnect logic verbatim rather
+	 * than duplicating it.
 	 * As a side effect this calls {@link #persistPrinters()} once per restored virtual printer —
 	 * harmless (idempotent) but slightly redundant during a multi-printer load; not worth a
 	 * suppress-during-restore flag for what is normally a handful of entries.
@@ -558,6 +570,50 @@ public class PrinterManager
 			}
 		}
 		persistPrinters();
+	}
+
+	/** Display colour minted virtual printers present as — not brand orange, see class Javadoc's
+	 *  DI note; the design system rations {@code --brand} to four specific uses and this isn't one. */
+	private static final String VIRTUAL_PRINTER_COLOUR_HEX = "6B7280";
+
+	/**
+	 * Add and connect a virtual printer of {@code modelId}, minting a fresh identity and defaulting
+	 * to the model's first compatible print head with both reels empty. A convenience wrapper around
+	 * {@link #connectVirtual(VirtualPrinterConfig)} for callers (e.g. a UI "add virtual printer" form)
+	 * that don't need to choose a head or reel materials themselves.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param modelId     printer model code, e.g. {@code "RBX01"} — matched case-insensitively
+	 *                    against {@link PrinterDefinitionLibrary}
+	 * @param displayName display name shown in the UI, or blank to fall back to the model's own name
+	 * @throws IllegalArgumentException if {@code modelId} isn't in the definition library
+	 */
+	public synchronized void connectVirtual(String modelId, String displayName)
+	{
+		RbxPrinter definition = definitions.findByModel(modelId)
+				.orElseThrow(() -> new IllegalArgumentException("Unknown printer model: " + modelId));
+
+		RbxPrintHead head = definition.getCompatibleHeads().isEmpty() ? null
+				: printHeads.findById(definition.getCompatibleHeads().get(0)).orElse(null);
+
+		String friendlyName = (displayName == null || displayName.isBlank()) ? definition.getName() : displayName;
+
+		VirtualPrinterConfig config = new VirtualPrinterConfig(definition.getId(), mintVirtualSerial(),
+				friendlyName, VIRTUAL_PRINTER_COLOUR_HEX, head, null, null);
+		connectVirtual(config);
+	}
+
+	/** Mints a serial number guaranteed not to collide with any currently tracked printer identity. */
+	private String mintVirtualSerial()
+	{
+		String candidate;
+		do
+		{
+			candidate = "VP" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+		}
+		while (byIdentity.containsKey(candidate));
+		return candidate;
 	}
 
 	/**

@@ -8,6 +8,7 @@ import './discovery-row.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').RootSummary} RootSummary */
 /** @typedef {import('../bridge/bridge-contract.js').DiscoveredPrinterSummary} DiscoveredPrinterSummary */
+/** @typedef {import('../bridge/bridge-contract.js').PrinterModelSummary} PrinterModelSummary */
 
 /**
  * Add Printer modal — the Workspace printers panel's "Add printer" footer button opens this.
@@ -16,17 +17,21 @@ import './discovery-row.js';
  * paired Root's printers become visible (`listPrinters`, PIN-authenticated) — see
  * `rbxslicer-printer/CLAUDE.md`'s "Network printers' model/edition/serial are unknown at
  * discovery time" and this repo's plan doc for the full reasoning. So this modal renders **two**
- * sections (Root servers, then Printers) instead of the mock's one flat list, and an unpaired
- * Root's "Pair" action reveals an inline PIN field rather than pairing instantly.
+ * discovery sections (Root servers, then Printers) instead of the mock's one flat list, and an
+ * unpaired Root's "Pair" action reveals an inline PIN field rather than pairing instantly. A
+ * third section, **Virtual printer**, is net-new with no design-source component of its own
+ * (same footing as `CMD_OPEN_EXTERNAL_URL` — see `rbxslicer-ui/CLAUDE.md`'s component map): a
+ * model dropdown plus a display name, adding an in-process stand-in printer with no hardware or
+ * network involved.
  *
  * The seventh independent reimplementation of `components/feedback/Modal.jsx`'s scrim/header/
  * body/footer shape — `add-library-modal.js` is the template (see `rbxslicer-ui/CLAUDE.md`'s
  * `feedback/Modal.jsx` row). Never calls the bridge itself (Rule B-5/L-7): `roots`/
- * `discoveredPrinters`/`scanning` are properties the parent (`workspace-mode.js`) binds from the
- * shared `AppStateController` state — a Java push re-renders this modal with no fetch of its
- * own — and every action here (`pair-root`/`probe-root`/`add-network-printer`) is a composed
- * event the parent turns into the actual bridge call, showing `errorMessage`/`busy` back down so
- * a failed write leaves the dialog open.
+ * `discoveredPrinters`/`printerModels`/`scanning` are properties the parent (`workspace-mode.js`)
+ * binds from the shared `AppStateController` state — a Java push re-renders this modal with no
+ * fetch of its own — and every action here (`pair-root`/`probe-root`/`add-network-printer`/
+ * `add-virtual-printer`) is a composed event the parent turns into the actual bridge call, showing
+ * `errorMessage`/`busy` back down so a failed write leaves the dialog open.
  *
  * Lifecycle: the parent is responsible for calling `bridge.startPrinterDiscovery()` when it sets
  * `open` true and `bridge.stopPrinterDiscovery()` on this component's `close` event — the single
@@ -40,6 +45,8 @@ class AddPrinterModal extends LitElement {
     roots: { type: Array },
     /** @type {DiscoveredPrinterSummary[]} */
     discoveredPrinters: { type: Array },
+    /** @type {PrinterModelSummary[]} */
+    printerModels: { type: Array },
     scanning: { type: Boolean },
     busy: { type: Boolean },
     errorMessage: { type: String },
@@ -47,6 +54,8 @@ class AddPrinterModal extends LitElement {
     _manualAddress: { state: true },
     _pinPromptFor: { state: true },
     _pinValue: { state: true },
+    _virtualModel: { state: true },
+    _virtualName: { state: true },
   };
 
   static styles = css`
@@ -134,6 +143,48 @@ class AddPrinterModal extends LitElement {
       flex: 1;
     }
 
+    .virtual-note {
+      font-size: var(--fs-12);
+      color: var(--text-3);
+      margin: 0 0 10px;
+    }
+
+    .virtual-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .select-field {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .select-field .field-label {
+      font-size: var(--fs-11);
+      font-weight: var(--fw-semibold);
+      text-transform: uppercase;
+      letter-spacing: var(--ls-caps-tight);
+      color: var(--text-3);
+    }
+    .select-field select {
+      width: 100%;
+      font-size: var(--fs-12);
+      padding: 5px 10px;
+      border: var(--hairline) solid var(--border-2);
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      font-family: inherit;
+      box-sizing: border-box;
+      /* matches text-input's .control min-height (34px) so the row aligns */
+      min-height: 34px;
+    }
+    .virtual-row text-input {
+      flex: 1;
+    }
+
     .manual-toggle {
       display: inline-flex;
       align-items: center;
@@ -212,6 +263,7 @@ class AddPrinterModal extends LitElement {
     this.open = false;
     this.roots = [];
     this.discoveredPrinters = [];
+    this.printerModels = [];
     this.scanning = false;
     this.busy = false;
     this.errorMessage = '';
@@ -219,6 +271,8 @@ class AddPrinterModal extends LitElement {
     this._manualAddress = '';
     this._pinPromptFor = null;
     this._pinValue = '';
+    this._virtualModel = '';
+    this._virtualName = '';
   }
 
   connectedCallback() {
@@ -238,6 +292,8 @@ class AddPrinterModal extends LitElement {
       this._manualAddress = '';
       this._pinPromptFor = null;
       this._pinValue = '';
+      this._virtualModel = this.printerModels[0]?.id ?? '';
+      this._virtualName = '';
     }
   }
 
@@ -276,6 +332,19 @@ class AddPrinterModal extends LitElement {
   #onAddPrinter(printer) {
     this.dispatchEvent(new CustomEvent('add-network-printer', {
       detail: { printerId: printer.printerID, serverAddress: printer.serverAddress },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  #onVirtualModelChange(e) {
+    this._virtualModel = e.target.value;
+  }
+
+  #onAddVirtualPrinter() {
+    if (!this._virtualModel) return;
+    this.dispatchEvent(new CustomEvent('add-virtual-printer', {
+      detail: { model: this._virtualModel, displayName: this._virtualName },
       bubbles: true,
       composed: true,
     }));
@@ -358,6 +427,30 @@ class AddPrinterModal extends LitElement {
                 @action=${() => this.#onAddPrinter(printer)}
               ></discovery-row>
             `)}
+
+            <div class="section-title">Virtual printer</div>
+            <div class="virtual-note">
+              An in-process stand-in printer, no hardware or network required — useful for trying
+              out the app.
+            </div>
+            <div class="virtual-row">
+              <div class="select-field">
+                <span class="field-label">Model</span>
+                <select @change=${this.#onVirtualModelChange}>
+                  ${this.printerModels.map((model) => html`
+                    <option value=${model.id} ?selected=${model.id === this._virtualModel}>${model.name}</option>
+                  `)}
+                </select>
+              </div>
+              <text-input
+                label="Display name"
+                placeholder="Virtual Printer"
+                .value=${this._virtualName}
+                @input-change=${(e) => { this._virtualName = e.detail.value; }}
+              ></text-input>
+              <rbx-button variant="outlined" ?disabled=${this.busy || !this._virtualModel}
+                @click=${() => this.#onAddVirtualPrinter()}>Add</rbx-button>
+            </div>
 
             <button type="button" class="manual-toggle" @click=${() => { this._manualOpen = !this._manualOpen; }}>
               <rbx-icon name="plus" size="11"></rbx-icon> Add manually by IP or serial number

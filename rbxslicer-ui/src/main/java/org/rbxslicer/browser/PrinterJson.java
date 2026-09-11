@@ -10,9 +10,13 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
+import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.protocol.domain.BusyStatus;
+import org.rbxslicer.printer.protocol.domain.PauseStatus;
+import org.rbxslicer.printer.state.PrinterState;
 
 /**
  * JSON view mapping for the printers panel and the Add Printer modal.
@@ -47,13 +51,31 @@ final class PrinterJson
 	}
 
 	/**
+	 * The printer hardware models a virtual printer can be added as — the Add Printer modal's
+	 * "Virtual printer" model dropdown. Static for the lifetime of the app (the bundled definition
+	 * set never changes at runtime), so this is hydrated once via {@code getAppState}'s {@code
+	 * printerModels} field rather than pushed.
+	 *
+	 * @param models the definition set from {@link PrinterSubsystem#printerModels()}
+	 */
+	static ArrayNode printerModelsArray(List<RbxPrinter> models)
+	{
+		ArrayNode array = MAPPER.createArrayNode();
+		for (RbxPrinter model : models)
+			array.add(MAPPER.createObjectNode().put("id", model.getId()).put("name", model.getName()));
+		return array;
+	}
+
+	/**
 	 * Flattens one tracked printer into the shape {@code workspace-mode.js} renders as a
 	 * {@code <printer-card>}. {@code status}/{@code statusLabel} are derived from
-	 * {@link ConnectionStatus} — the design's {@code PrinterCard} status vocabulary
-	 * (idle/printing/warn/offline) presumes live job and material-level telemetry this bridge
-	 * doesn't carry yet, so {@code CONNECTED}/{@code CONNECTING} both map to {@code idle} (the
-	 * label distinguishes them) and {@code ERROR} maps to {@code offline} (same reasoning) rather
-	 * than inventing a "printing"/"warn" state with no data behind it.
+	 * {@link ConnectionStatus} plus the printer's live {@link PrinterState} (see
+	 * {@link #displayStatus}/{@link #displayStatusLabel}) — deliberately kept to three states
+	 * (idle/busy/offline) rather than the design's finer idle/printing/warn/offline/virtual
+	 * vocabulary, since {@code PrinterState} carries enough signal to say a printer is doing
+	 * something but not enough to say safely *what* (no progress, no remaining-filament level —
+	 * see those methods' own Javadoc). {@code removable} is {@code false} only for USB — see
+	 * {@link PrinterSubsystem#removePrinter}.
 	 */
 	static ObjectNode printerSummaryJson(RegisteredPrinter p)
 	{
@@ -65,38 +87,62 @@ final class PrinterJson
 				.put("identity", p.getIdentity())
 				.put("name", name)
 				.put("connectionType", p.getType().name())
-				.put("status", displayStatus(p.getStatus()))
-				.put("statusLabel", displayStatusLabel(p.getStatus()))
+				.put("status", displayStatus(p.getStatus(), p.getState()))
+				.put("statusLabel", displayStatusLabel(p.getStatus(), p.getState()))
 				.put("meta", metaLine(p.getType(), dp))
 				.put("serverAddress", p.getType() == ConnectionType.NETWORK ? dp.getServerAddress() : null)
-				.put("colourHex", dp.getColourHex());
+				.put("colourHex", dp.getColourHex())
+				.put("removable", p.getType() != ConnectionType.USB);
 	}
 
 	/**
 	 * Package-private (not {@code private}) so {@code PrinterJsonTest} can exercise the
-	 * {@link ConnectionStatus} → display-status mapping directly — {@link RegisteredPrinter}'s
-	 * constructors are package-private to {@code org.rbxslicer.printer.manager}, so a test in this
-	 * module can't build one to drive {@link #printerSummaryJson} end-to-end.
+	 * {@link ConnectionStatus}/{@link PrinterState} → display-status mapping directly —
+	 * {@link RegisteredPrinter}'s constructors are package-private to
+	 * {@code org.rbxslicer.printer.manager}, so a test in this module can't build one to drive
+	 * {@link #printerSummaryJson} end-to-end.
+	 *
+	 * <p>{@code CONNECTED} is {@code busy} whenever the printer is doing anything at all — a
+	 * running job, a non-idle {@link BusyStatus} (loading/unloading filament, or the firmware's
+	 * generic "busy"), or a non-{@code NOT_PAUSED} {@link PauseStatus} (pausing, paused, resuming).
+	 * {@code CONNECTING} is {@code idle}, not {@code busy} — connecting isn't the printer doing
+	 * work, it's this app still finding out what state it's in.
 	 */
-	static String displayStatus(ConnectionStatus status)
+	static String displayStatus(ConnectionStatus status, PrinterState state)
 	{
 		return switch (status)
 		{
-			case CONNECTED, CONNECTING -> "idle";
+			case CONNECTED -> isBusy(state) ? "busy" : "idle";
+			case CONNECTING -> "idle";
 			case DISCONNECTED, ERROR -> "offline";
 		};
 	}
 
 	/** Package-private for the same reason as {@link #displayStatus} — see its Javadoc. */
-	static String displayStatusLabel(ConnectionStatus status)
+	static String displayStatusLabel(ConnectionStatus status, PrinterState state)
 	{
 		return switch (status)
 		{
-			case CONNECTED -> "Idle";
+			case CONNECTED -> isBusy(state) ? "Busy" : "Idle";
 			case CONNECTING -> "Connecting…";
 			case DISCONNECTED -> "Offline";
 			case ERROR -> "Error";
 		};
+	}
+
+	/**
+	 * Whether the printer is doing anything at all — deliberately not which thing. Distinguishing
+	 * "printing" from "loading filament" from "pausing" as separate user-facing states would need
+	 * a job-progress fraction (no total line count exists to divide {@code printJobLineNumber} by)
+	 * and a "Reel low" remaining-filament level ({@link org.rbxslicer.printer.state.ReelState}
+	 * carries none) that this bridge doesn't have — see {@code rbxslicer-ui/CLAUDE.md}'s component
+	 * map row for the printers panel.
+	 */
+	private static boolean isBusy(PrinterState state)
+	{
+		return state.getBusyStatus() != BusyStatus.NOT_BUSY
+				|| state.getPauseStatus() != PauseStatus.NOT_PAUSED
+				|| (state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank());
 	}
 
 	/**

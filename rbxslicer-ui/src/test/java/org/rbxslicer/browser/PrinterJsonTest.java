@@ -1,13 +1,24 @@
 package org.rbxslicer.browser;
 
+import java.util.List;
+
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
 
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.printer.protocol.domain.BusyStatus;
+import org.rbxslicer.printer.protocol.domain.PauseStatus;
+import org.rbxslicer.printer.protocol.domain.WhyAreWeWaitingState;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.HeaterState;
+import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,27 +37,66 @@ class PrinterJsonTest
 {
 	// ── displayStatus / displayStatusLabel ────────────────────────────────────
 
-	@Test
-	void connectedAndConnectingBothDisplayAsIdle()
+	/** A fixture builder, per {@code PrinterJson}'s own Javadoc on why these tests can't drive a
+	 *  real {@code RegisteredPrinter} end-to-end — {@link PrinterState}'s constructor is public but
+	 *  long-argument, so this varies only the three fields {@code isBusy} actually reads. */
+	private static PrinterState state(BusyStatus busyStatus, PauseStatus pauseStatus, String runningPrintJobID)
 	{
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED)).isEqualTo("idle");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTING)).isEqualTo("idle");
+		return new PrinterState(HeaterState.OFF, HeaterState.OFF, HeaterState.OFF, 0, 0, false,
+				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1), false, false, 0,
+				busyStatus, pauseStatus, WhyAreWeWaitingState.NOT_WAITING, runningPrintJobID, 0,
+				false, false, false);
+	}
+
+	private static final PrinterState IDLE_STATE = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "");
+
+	@Test
+	void connectedIsIdleWhenTheStateIsQuiet()
+	{
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, IDLE_STATE)).isEqualTo("idle");
+		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTED, IDLE_STATE)).isEqualTo("Idle");
 	}
 
 	@Test
-	void disconnectedAndErrorBothDisplayAsOffline()
+	void connectedIsBusyWhenAJobIsRunning()
 	{
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.DISCONNECTED)).isEqualTo("offline");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.ERROR)).isEqualTo("offline");
+		PrinterState printing = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "job-42");
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, printing)).isEqualTo("busy");
+		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTED, printing)).isEqualTo("Busy");
 	}
 
 	@Test
-	void statusLabelsDistinguishAllFourStatusesEvenWhereDisplayStatusCollapsesThem()
+	void connectedIsBusyWhenBusyStatusIsNotIdle()
 	{
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTED)).isEqualTo("Idle");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTING)).isEqualTo("Connecting…");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.DISCONNECTED)).isEqualTo("Offline");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.ERROR)).isEqualTo("Error");
+		PrinterState loadingFilament = state(BusyStatus.LOADING_FILAMENT_E, PauseStatus.NOT_PAUSED, "");
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, loadingFilament)).isEqualTo("busy");
+	}
+
+	@Test
+	void connectedIsBusyWhenPaused()
+	{
+		PrinterState paused = state(BusyStatus.NOT_BUSY, PauseStatus.PAUSED, "job-42");
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, paused)).isEqualTo("busy");
+	}
+
+	@Test
+	void connectingIsIdleRegardlessOfState()
+	{
+		// Connecting is this app still finding out what state the printer is in, not the printer
+		// doing work — never "busy" even if the last-known snapshot happened to say so.
+		PrinterState stalePrintingState = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "job-42");
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTING, stalePrintingState)).isEqualTo("idle");
+		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTING, stalePrintingState))
+				.isEqualTo("Connecting…");
+	}
+
+	@Test
+	void disconnectedAndErrorBothDisplayAsOfflineRegardlessOfState()
+	{
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isEqualTo("offline");
+		assertThat(PrinterJson.displayStatus(ConnectionStatus.ERROR, IDLE_STATE)).isEqualTo("offline");
+		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isEqualTo("Offline");
+		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.ERROR, IDLE_STATE)).isEqualTo("Error");
 	}
 
 	// ── metaLine ───────────────────────────────────────────────────────────
@@ -137,5 +187,22 @@ class PrinterJsonTest
 				"session-handle", "1.18.0", "Workshop Root", "FF8800");
 
 		assertThat(PrinterJson.discoveredPrinterSummaryJson(dp, true).get("added").asBoolean()).isTrue();
+	}
+
+	// ── printerModelsArray ─────────────────────────────────────────────────
+
+	@Test
+	void printerModelsArrayCarriesIdAndNamePerModel()
+	{
+		RbxPrinter rbx01 = new RbxPrinter("RBX01", "Robox", List.of(), List.of(), 210, 150, 100);
+		RbxPrinter rbx10 = new RbxPrinter("RBX10", "RoboxPRO", List.of(), List.of(), 300, 210, 400);
+
+		ArrayNode json = PrinterJson.printerModelsArray(List.of(rbx01, rbx10));
+
+		assertThat(json).hasSize(2);
+		assertThat(json.get(0).get("id").asText()).isEqualTo("RBX01");
+		assertThat(json.get(0).get("name").asText()).isEqualTo("Robox");
+		assertThat(json.get(1).get("id").asText()).isEqualTo("RBX10");
+		assertThat(json.get(1).get("name").asText()).isEqualTo("RoboxPRO");
 	}
 }

@@ -31,6 +31,7 @@ public class SettingsStore
 	private static final String KEY_SCHEMA = "schema";
 	private static final String KEY_THEME = "theme";
 	private static final String KEY_LOCALE = "locale";
+	private static final String KEY_ACTIVE_PRINTER_ID = "activePrinterId";
 
 	// Default values
 	public static final String THEME_SYSTEM = "system";
@@ -80,6 +81,27 @@ public class SettingsStore
 			prefs.remove(KEY_LOCALE);
 		else
 			prefs.put(KEY_LOCALE, localeTag);
+		flush();
+	}
+
+	/**
+	 * @return the identity of the printer selected in the Workspace printers panel, or
+	 *         {@code null} if none has ever been selected (or the persisted one no longer names a
+	 *         tracked printer — {@code PrinterDiscoveryCoordinator} reconciles that case, not this
+	 *         class)
+	 */
+	public String getActivePrinterId()
+	{
+		return prefs.get(KEY_ACTIVE_PRINTER_ID, null);
+	}
+
+	/** Persists the selected printer's identity. Pass {@code null} to clear the selection. */
+	public void setActivePrinterId(String identity)
+	{
+		if (identity == null)
+			prefs.remove(KEY_ACTIVE_PRINTER_ID);
+		else
+			prefs.put(KEY_ACTIVE_PRINTER_ID, identity);
 		flush();
 	}
 

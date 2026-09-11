@@ -4,6 +4,10 @@ import { styleMap } from 'lit/directives/style-map.js';
 /** @type {Record<string, string>} status -> CSS color token */
 const COLORS = {
   idle: 'var(--success)',
+  // Same color as idle — a printer's status-dot only distinguishes whether it's connected
+  // (idle/busy, both --success) from not (offline, --text-4); busy vs. idle is the pill's job,
+  // not the dot's (see printer-card.js's PILL_TONE).
+  busy: 'var(--success)',
   printing: 'var(--info)',
   info: 'var(--info)',
   warn: 'var(--warning)',

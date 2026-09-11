@@ -2,26 +2,29 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/status-dot.js';
 import '../design-system/pill.js';
 
-/** @type {Record<string, string>} PrinterCard status -> Pill tone. Ported from PrinterCard.jsx's
- *  own PILL_TONE map; 'printing'/'warn' are unreachable today — see class Javadoc. */
-const PILL_TONE = { printing: 'info', warn: 'warn', offline: 'muted', idle: 'neutral' };
+/** @type {Record<string, string>} PrinterCard status -> Pill tone. Diverges from
+ *  PrinterCard.jsx's own PILL_TONE map (which keys `printing`→`info`) — see class Javadoc on why
+ *  status is collapsed to idle/busy/offline and `busy` reads `ok`, not `info`. */
+const PILL_TONE = { busy: 'ok', offline: 'muted', idle: 'neutral' };
 
 /**
  * `<printer-card name=… status=… status-label=… meta=… active>` — one printer in the Workspace
  * printers panel. Ported from `components/data/PrinterCard.jsx`.
  *
- * `status` only ever arrives as `'idle'`/`'offline'` from `PrinterJson#printerSummaryJson`
- * (Java) — the design's `'printing'`/`'warn'` states presume live job/material telemetry this
- * bridge doesn't carry yet; `PILL_TONE` is kept complete anyway so a future increment that adds
- * those states needs no change here.
+ * `status` arrives as `'idle'`/`'busy'`/`'offline'` from `PrinterJson#printerSummaryJson` (Java)
+ * — deliberately kept to three states rather than the design's finer idle/printing/warn/offline/
+ * virtual vocabulary; `PrinterState` has enough signal to say a printer is doing *something*, not
+ * enough to safely say *what* (no progress, no remaining-filament level) — see that method's own
+ * Javadoc.
  *
- * `progress` (the design's printing-only bar) and `children` (the design's nested per-printer
- * `ProjectList`) are both dropped — no job-progress or project bridge exists yet; see
- * `rbxslicer-ui/CLAUDE.md`'s component map.
+ * `progress` (the design's printing-only bar) is dropped — no job-progress telemetry exists yet.
+ * `children` (the design's nested per-printer `ProjectList`) is ported via the default slot —
+ * `workspace-mode.js` renders a `<project-list>` into it, but only for the active card
+ * (`PrinterCard.prompt.md`: "Only the active card renders children").
  *
  * Click and the header-action slot follow `model-card.js`'s precedent: a composed `card-click`
  * event on the whole card, and a named slot for content the caller composes itself (here, the
- * per-printer monitor `<icon-button>`) rather than a Lit property for arbitrary markup.
+ * per-printer monitor/eject `<icon-button>`s) rather than a Lit property for arbitrary markup.
  */
 class PrinterCard extends LitElement {
   static properties = {
@@ -102,6 +105,7 @@ class PrinterCard extends LitElement {
           <slot name="header-action"></slot>
         </div>
         ${this.meta ? html`<div class="meta">${this.meta}</div>` : ''}
+        <slot></slot>
       </div>
     `;
   }

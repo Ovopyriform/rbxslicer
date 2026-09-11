@@ -84,6 +84,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
+	private final ProjectCoordinator projectCoordinator;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -123,7 +124,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
 		Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
-		PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
+		PrinterDiscoveryCoordinator printerDiscoveryCoordinator, ProjectCoordinator projectCoordinator)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
@@ -133,6 +134,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
+		this.projectCoordinator = projectCoordinator;
 	}
 
 	/** Shuts down the material-io, model-io and printer-io threads. Call on shell close (Rule J-5),
@@ -207,6 +209,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_PAIR_ROOT -> handlePairRoot(msg, callback);
 				case BridgeContract.CMD_PROBE_ROOT -> handleProbeRoot(msg, callback);
 				case BridgeContract.CMD_ADD_NETWORK_PRINTER -> handleAddNetworkPrinter(msg, callback);
+				case BridgeContract.CMD_ADD_VIRTUAL_PRINTER -> handleAddVirtualPrinter(msg, callback);
+				case BridgeContract.CMD_SELECT_PRINTER -> handleSelectPrinter(msg, callback);
+				case BridgeContract.CMD_REMOVE_PRINTER -> handleRemovePrinter(msg, callback);
+				case BridgeContract.CMD_CLOSE_PROJECT -> handleCloseProject(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -265,22 +271,46 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	/**
 	 * Returns the application state snapshot — the hydration path for everything
-	 * {@link BridgeContract#PUSH_STATE_UPDATE} pushes afterward (Rule B-6). Both {@code printers}
-	 * and {@code discovery} are read directly, not via {@code printerIo}:
-	 * {@link PrinterDiscoveryCoordinator#printersArrayJson}/{@code #discoveryStateJson} only read
-	 * {@link org.rbxslicer.printer.manager.PrinterSubsystem}'s already-thread-safe live view, so
-	 * there is nothing to serialise against on the handshake path. Including {@code discovery} here
-	 * means the Add Printer modal renders real state if opened before the first scan tick, rather
-	 * than the JS default fallback.
+	 * {@link BridgeContract#PUSH_STATE_UPDATE} pushes afterward (Rule B-6). {@code printers},
+	 * {@code discovery}, and {@code printerModels} are all read directly, not via {@code printerIo}:
+	 * {@link PrinterDiscoveryCoordinator#printersArrayJson}/{@code #discoveryStateJson}/
+	 * {@code #printerModelsJson} only read
+	 * {@link org.rbxslicer.printer.manager.PrinterSubsystem}'s already-thread-safe live view (and for
+	 * {@code printerModels}, an immutable set loaded once at startup), so there is nothing to
+	 * serialise against on the handshake path. Including {@code discovery} here means the Add
+	 * Printer modal renders real state if opened before the first scan tick, rather than the JS
+	 * default fallback; {@code printerModels} is never pushed afterward since it never changes.
+	 * {@code activePrinterId} is the one field of those that can write, not just read —
+	 * {@link PrinterDiscoveryCoordinator#activePrinterId()} reconciles a stale/never-set selection
+	 * before returning it — but it's {@code synchronized} against every other coordinator method
+	 * that touches it, so calling it straight from this thread would still be safe. {@code
+	 * projects}, though, is genuinely dispatched onto {@code printerIo} rather than read directly:
+	 * {@link ProjectCoordinator} wraps {@code ProjectManager}, which documents itself as not
+	 * thread-safe at all (not just "not safe for concurrent writers") — the same reasoning
+	 * {@link #handleGetModelLibraries} already applies to {@code model-io}.
 	 */
 	public void handleGetAppState(JsonNode msg, CefQueryCallback callback)
 	{
-		ObjectNode state = MAPPER.createObjectNode()
-			.put("status", "idle")
-			.put("version", BridgeContract.VERSION);
-		state.set("printers", printerDiscoveryCoordinator.printersArrayJson());
-		state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
-		callback.success(state.toString());
+		printerIo.submit(() ->
+		{
+			try
+			{
+				ObjectNode state = MAPPER.createObjectNode()
+					.put("status", "idle")
+					.put("version", BridgeContract.VERSION);
+				state.set("printers", printerDiscoveryCoordinator.printersArrayJson());
+				state.put("activePrinterId", printerDiscoveryCoordinator.activePrinterId());
+				state.set("projects", projectCoordinator.projectsArrayJson());
+				state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
+				state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
+				callback.success(state.toString());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("getAppState failed", e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
 	}
 
 	/**
@@ -1194,6 +1224,122 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			catch (Exception e)
 			{
 				LOGGER.error("addNetworkPrinter failed for '{}/{}'", printerId, serverAddress, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Adds and connects an in-process virtual printer. See
+	 * {@link BridgeContract#CMD_ADD_VIRTUAL_PRINTER}. The newly registered printer itself reaches
+	 * the printers panel via {@link PrinterDiscoveryCoordinator}'s push, not this response.
+	 */
+	public void handleAddVirtualPrinter(JsonNode msg, CefQueryCallback callback)
+	{
+		String model = msg.path("model").asText(null);
+		String displayName = msg.path("displayName").asText(null);
+		if (model == null || model.isBlank())
+		{
+			callback.failure(400, "model is required");
+			return;
+		}
+		printerIo.submit(() ->
+		{
+			try
+			{
+				callback.success(printerDiscoveryCoordinator.addVirtualPrinter(model, displayName).toString());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("addVirtualPrinter failed for model '{}'", model, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Selects a printer in the panel. See {@link BridgeContract#CMD_SELECT_PRINTER}.
+	 */
+	public void handleSelectPrinter(JsonNode msg, CefQueryCallback callback)
+	{
+		String identity = msg.path("identity").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				printerDiscoveryCoordinator.selectPrinter(identity);
+				ObjectNode response = MAPPER.createObjectNode();
+				response.put("activePrinterId", printerDiscoveryCoordinator.activePrinterId());
+				callback.success(response.toString());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("selectPrinter failed for '{}'", identity, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Removes ("ejects") a tracked printer. See {@link BridgeContract#CMD_REMOVE_PRINTER}. The
+	 * refreshed printers panel itself reaches the UI via {@link PrinterDiscoveryCoordinator}'s
+	 * push, not this response.
+	 */
+	public void handleRemovePrinter(JsonNode msg, CefQueryCallback callback)
+	{
+		String identity = msg.path("identity").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				callback.success(printerDiscoveryCoordinator.removePrinter(identity).toString());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("removePrinter failed for '{}'", identity, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Closes one project on the active printer's project list. See
+	 * {@link BridgeContract#CMD_CLOSE_PROJECT}. The refreshed project list itself reaches the UI
+	 * via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleCloseProject(JsonNode msg, CefQueryCallback callback)
+	{
+		String path = msg.path("path").isNull() ? null : msg.path("path").asText(null);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				projectCoordinator.closeProject(path);
+				callback.success("{}");
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("closeProject failed for '{}'", path, e);
 				callback.failure(500, String.valueOf(e.getMessage()));
 			}
 		});
