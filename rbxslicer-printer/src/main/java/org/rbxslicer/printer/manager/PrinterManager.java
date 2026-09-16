@@ -360,7 +360,8 @@ public class PrinterManager
 	/**
 	 * Registers a listener notified whenever the tracked set changes (add/remove) or any tracked
 	 * printer's status changes — mirrors the change signal a JavaFX {@code ObservableList} extractor
-	 * would have fired.
+	 * would have fired. A listener that throws is logged and skipped (see {@link #fireChange()}) —
+	 * it never aborts the mutation in progress.
 	 *
 	 * @param listener called synchronously on whatever thread the change happened on
 	 */
@@ -375,10 +376,25 @@ public class PrinterManager
 		changeListeners.remove(listener);
 	}
 
+	/**
+	 * {@link #fireChange()} runs from inside {@link #addToRegistered}/{@link #removeFromRegistered},
+	 * which themselves run mid-mutation (e.g. {@link #forgetNetwork}/{@link #forgetVirtual} still
+	 * have {@code submitClose}/{@code persistPrinters} to do afterwards) — a throwing listener is
+	 * caught and logged here so a host bug can't silently skip that remaining work.
+	 */
 	private void fireChange()
 	{
 		for (Runnable listener : changeListeners)
-			listener.run();
+		{
+			try
+			{
+				listener.run();
+			}
+			catch (RuntimeException e)
+			{
+				LOGGER.error("Printer change listener threw — continuing", e);
+			}
+		}
 	}
 
 	/** Adds {@code p} to the tracked collection and wires status-change → {@link #fireChange()}. */

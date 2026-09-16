@@ -1,17 +1,22 @@
 import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
-/** @type {Record<string, string>} status -> CSS color token */
+/** @type {Record<string, string>} status -> CSS color token. The printer-card tokens
+ *  (idle/busy/heating/printing/paused/connecting/error/offline — see `PrinterSummary`'s own
+ *  JSDoc in bridge-contract.js) each get their own colour now that the wire carries all eight;
+ *  `printer-card.js`'s `PILL_TONE` still layers its own, coarser tone grouping on top for the
+ *  pill (e.g. both `heating` and `printing` read as the `info` pill tone). */
 const COLORS = {
   idle: 'var(--success)',
-  // Same color as idle — a printer's status-dot only distinguishes whether it's connected
-  // (idle/busy, both --success) from not (offline, --text-4); busy vs. idle is the pill's job,
-  // not the dot's (see printer-card.js's PILL_TONE).
   busy: 'var(--success)',
   printing: 'var(--info)',
+  heating: 'var(--info)',
+  paused: 'var(--warning)',
+  connecting: 'var(--warning)',
+  error: 'var(--danger)',
+  offline: 'var(--text-4)',
   info: 'var(--info)',
   warn: 'var(--warning)',
-  offline: 'var(--text-4)',
   neutral: 'var(--text-4)',
   unsaved: 'var(--warning)',
   sliced: 'var(--success)',

@@ -1,5 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { bridge } from '../bridge/java-bridge.js';
+import { AppStateController } from '../state/app-state.js';
+import { STATUS_LABEL } from './printer-card.js';
 import './nav-rail.js';
 import './empty-mode.js';
 import './workspace-mode.js';
@@ -49,6 +51,8 @@ const MODES = {
  * still renders `empty-mode` directly, a later increment's work.
  */
 class AppShell extends LitElement {
+  appState = new AppStateController(this);
+
   static properties = {
     _mode: { state: true },
     /** Page to seed `settings-mode` with on its next mount — see {@link #openSettings}. */
@@ -142,15 +146,19 @@ class AppShell extends LitElement {
 
   render() {
     const active = MODES[this._mode] || MODES.workspace;
+    const printers = this.appState.state.printers || [];
+    const activePrinterId = this.appState.state.activePrinterId;
+    const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+
     return html`
       <div class="body">
         <nav-rail .value=${this._mode} @mode-change=${this.#onModeChange}></nav-rail>
         ${this._renderMode(active)}
       </div>
       <status-bar
-        status="idle"
-        printer="No printer"
-        state="Not connected"
+        status=${activePrinter ? activePrinter.status : 'offline'}
+        printer=${activePrinter ? activePrinter.name : 'No printer'}
+        state=${activePrinter ? (STATUS_LABEL[activePrinter.status] || activePrinter.status) : 'Not connected'}
         .items=${[]}
       ></status-bar>
     `;

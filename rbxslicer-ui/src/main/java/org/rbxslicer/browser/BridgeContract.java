@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 15;
+	public static final int VERSION = 17;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -316,14 +316,17 @@ public final class BridgeContract
 	public static final String CMD_ADD_VIRTUAL_PRINTER = "addVirtualPrinter";
 
 	/**
-	 * Selects a printer in the Workspace printers panel. Payload: {@code { identity } }. Fails
-	 * with 404 if {@code identity} isn't currently tracked. Responds with {@code { activePrinterId
-	 * } }; the selection itself (and, once a printer is selected, its projects — see
-	 * {@link #CMD_CLOSE_PROJECT}) also reaches every mounted component via
+	 * Sets the active printer in the Workspace printers panel. Payload: {@code { identity } }.
+	 * Fails with 404 if {@code identity} isn't currently tracked. Responds with {@code {
+	 * activePrinterId } }; the selection itself (and, once a printer is active, its projects —
+	 * see {@link #CMD_CLOSE_PROJECT}) also reaches every mounted component via
 	 * {@link #PUSH_STATE_UPDATE}'s {@code activePrinterId}/{@code projects} fields, the same path
-	 * every other printer-panel change already uses.
+	 * every other printer-panel change already uses. Named for what it sets, {@code
+	 * activePrinterId}, rather than "select" — see {@code PrinterPanelCoordinator}'s own Javadoc
+	 * on why there is exactly one selection concept, not a separate "select" vocabulary layered on
+	 * top of "active".
 	 */
-	public static final String CMD_SELECT_PRINTER = "selectPrinter";
+	public static final String CMD_SET_ACTIVE_PRINTER = "setActivePrinter";
 
 	/**
 	 * Removes ("ejects") a tracked printer entirely — see
@@ -349,6 +352,34 @@ public final class BridgeContract
 	 */
 	public static final String CMD_CLOSE_PROJECT = "closeProject";
 
+	/**
+	 * Starts pushing the <b>active</b> printer's live {@code PrinterState} detail —
+	 * nozzle/bed/chamber temperatures, attached head, loaded reels, door — for as long as the
+	 * Monitor idle status page is open. No payload — there is no separate "watched printer"
+	 * identity, it always follows the panel's own {@link #CMD_SET_ACTIVE_PRINTER} selection (see
+	 * {@code MonitorCoordinator}'s own Javadoc on why a second identity would just be a redundant
+	 * source of truth). Fails with 404 if no printer is currently active. Responds with the
+	 * current {@code PrinterStateDetail} so the page has something to render before the first push
+	 * lands; every subsequent change — including an active-printer change, pushed immediately
+	 * rather than waiting for that printer's next poll tick — reaches {@link #PUSH_STATE_UPDATE}'s
+	 * {@code printerState} field, not by polling this command again. Dialog-scoped like
+	 * {@link #CMD_START_PRINTER_DISCOVERY}. {@link #CMD_STOP_PRINTER_DETAIL} is the required
+	 * counterpart. Deliberately separate from {@code getAppState}'s {@code printers} array/{@link
+	 * #PUSH_STATE_UPDATE}'s {@code printers} field — see {@code PrinterJson#printerSummaryJson}'s
+	 * Javadoc on why that summary stays coarse rather than carrying every connected printer's
+	 * temperature drift on every poll tick.
+	 */
+	public static final String CMD_START_PRINTER_DETAIL = "startPrinterDetail";
+
+	/**
+	 * Stops whatever detail push {@link #CMD_START_PRINTER_DETAIL} started. No payload, empty
+	 * response. Idempotent — safe to call even if no detail push is running. Every
+	 * close/navigate-away route the Monitor idle status page has must call this, or the printer
+	 * keeps being polled for detail after the page is gone (same convention as
+	 * {@link #CMD_STOP_PRINTER_DISCOVERY}).
+	 */
+	public static final String CMD_STOP_PRINTER_DETAIL = "stopPrinterDetail";
+
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------
@@ -357,10 +388,12 @@ public final class BridgeContract
 	public static final String PUSH_MENU_ACTION = "window.__appBridge.onMenuAction";
 
 	/**
-	 * JS receiver for state updates from background work (Rule B-6). First production caller:
-	 * {@code PrinterDiscoveryCoordinator} pushes {@code {printers: [...]}} on every registered-
-	 * printer change and {@code {discovery: {...}}} on every discovery-scan tick — see that class's
-	 * Javadoc.
+	 * JS receiver for state updates from background work (Rule B-6). First production callers:
+	 * {@code PrinterPanelCoordinator} pushes {@code {printers: [...], activePrinterId: ...}} on
+	 * every registered-printer or active-selection change, {@code PrinterDiscoveryCoordinator}
+	 * pushes {@code {discovery: {...}}} on every discovery-scan tick, and {@code MonitorCoordinator}
+	 * pushes {@code {printerState: {...}}} on every state change of whichever printer is active
+	 * while {@link #CMD_START_PRINTER_DETAIL} is running — see each class's own Javadoc.
 	 */
 	public static final String PUSH_STATE_UPDATE = "window.__appBridge.onStateUpdate";
 

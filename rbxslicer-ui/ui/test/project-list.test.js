@@ -40,26 +40,25 @@ describe('project-list', () => {
 
     let detail = null;
     el.addEventListener('project-close', (e) => { detail = e.detail; });
-    el.shadowRoot.querySelector('.close').click();
+    el.shadowRoot.querySelector('icon-button.close-btn').click();
 
     expect(detail).to.deep.equal({ path: '/tmp/a.rbxproj' });
   });
 
-  it('the close icon is reachable and operable by keyboard (Rule A-4)', async () => {
+  it('the close action is a real <button> — keyboard-reachable and operable natively (Rule A-4)', async () => {
     const projects = [
       { path: null, projectName: 'cable_clip', lastModified: null, state: 'unsaved' },
     ];
     const el = await fixture(html`<project-list .projects=${projects}></project-list>`);
-    const close = el.shadowRoot.querySelector('.close');
+    const closeButton = el.shadowRoot.querySelector('icon-button.close-btn');
+    await closeButton.updateComplete;
 
-    expect(close.getAttribute('tabindex')).to.equal('0');
-    expect(close.getAttribute('role')).to.equal('button');
-
-    let fired = false;
-    el.addEventListener('project-close', () => { fired = true; });
-    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
-
-    expect(fired).to.equal(true);
+    // icon-button.js wraps a real <button> (see its own render()) — Enter/Space activation and
+    // focus-visibility come from the browser's native button semantics, not app JS, so there's
+    // nothing here to simulate a keypress against; asserting the real element is enough.
+    const innerButton = closeButton.shadowRoot.querySelector('button');
+    expect(innerButton.tagName).to.equal('BUTTON');
+    expect(innerButton.hasAttribute('disabled')).to.equal(false);
   });
 
 });

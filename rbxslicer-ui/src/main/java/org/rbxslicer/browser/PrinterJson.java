@@ -1,6 +1,7 @@
 package org.rbxslicer.browser;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -15,8 +16,14 @@ import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.domain.PauseStatus;
+import org.rbxslicer.printer.protocol.domain.WhyAreWeWaitingState;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.HeaterState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.printhead.RbxPrintHead;
 
 /**
  * JSON view mapping for the printers panel and the Add Printer modal.
@@ -68,86 +75,141 @@ final class PrinterJson
 
 	/**
 	 * Flattens one tracked printer into the shape {@code workspace-mode.js} renders as a
-	 * {@code <printer-card>}. {@code status}/{@code statusLabel} are derived from
-	 * {@link ConnectionStatus} plus the printer's live {@link PrinterState} (see
-	 * {@link #displayStatus}/{@link #displayStatusLabel}) — deliberately kept to three states
-	 * (idle/busy/offline) rather than the design's finer idle/printing/warn/offline/virtual
-	 * vocabulary, since {@code PrinterState} carries enough signal to say a printer is doing
-	 * something but not enough to say safely *what* (no progress, no remaining-filament level —
-	 * see those methods' own Javadoc). {@code removable} is {@code false} only for USB — see
-	 * {@link PrinterSubsystem#removePrinter}.
+	 * {@code <printer-card>}. {@code name} is resolved via {@link #resolveName} — the printer's own
+	 * identity, not its hardware model (two printers of the same model must render distinct
+	 * cards); {@code model} carries the hardware model name separately, for the card's secondary
+	 * text. {@code status} is one of eight tokens (see {@link #statusToken}) — no English string is
+	 * minted here (Rule I-2: web-layer strings belong in the web layer's own message catalogue,
+	 * not Java) — with {@code detailToken} carrying the sub-state within {@code paused}/{@code
+	 * heating}/{@code busy} (see {@link #detailToken}) and {@code jobLine} the current
+	 * {@code printJobLineNumber} whenever {@code status} is {@code printing} (there is still no
+	 * total line count anywhere in the tree to turn this into a percentage — see
+	 * {@code rbxslicer-ui/CLAUDE.md}'s component map row for the printers panel). {@code reels}/
+	 * {@code head} carry the same live material/head detail the Monitor page's watch shows (see
+	 * {@link #reelStateJson}/{@link #headStateJson}) — unlike the Monitor page's dialog-scoped
+	 * watch, this rides along on every push every registered printer already gets, so the panel no
+	 * longer has to stay coarser than what {@code PrinterStatePollService} already polls.
+	 * {@code removable} is {@code false} only for USB — see {@link PrinterSubsystem#removePrinter}.
 	 */
 	static ObjectNode printerSummaryJson(RegisteredPrinter p)
 	{
 		DiscoveredPrinter dp = p.getDiscoveredPrinter();
-		String name = p.getDefinition().map(RbxPrinter::getName)
-				.orElseGet(() -> dp.getModel() != null && !dp.getModel().isBlank() ? dp.getModel() : p.getIdentity());
+		PrinterState state = p.getState();
 
-		return MAPPER.createObjectNode()
+		ObjectNode json = MAPPER.createObjectNode()
 				.put("identity", p.getIdentity())
-				.put("name", name)
+				.put("name", resolveName(dp, p.getDefinition(), p.getIdentity()))
+				.put("model", p.getDefinition().map(RbxPrinter::getName).orElse(dp.getModel()))
 				.put("connectionType", p.getType().name())
-				.put("status", displayStatus(p.getStatus(), p.getState()))
-				.put("statusLabel", displayStatusLabel(p.getStatus(), p.getState()))
+				.put("status", statusToken(p.getStatus(), state))
+				.put("detailToken", detailToken(p.getStatus(), state))
+				.put("jobLine", state.getPrintJobLineNumber())
 				.put("meta", metaLine(p.getType(), dp))
 				.put("serverAddress", p.getType() == ConnectionType.NETWORK ? dp.getServerAddress() : null)
 				.put("colourHex", dp.getColourHex())
 				.put("removable", p.getType() != ConnectionType.USB);
+
+		ArrayNode reels = MAPPER.createArrayNode();
+		reels.add(reelStateJson(state.getReel0()).put("reel", 0));
+		reels.add(reelStateJson(state.getReel1()).put("reel", 1));
+		json.set("reels", reels);
+		json.set("head", headStateJson(state.getHead()));
+		return json;
+	}
+
+	/**
+	 * The name ladder that gives a printer card its own identity rather than its hardware model's:
+	 * the printer's own EEPROM/config friendly name first (populated for all three transports —
+	 * see {@link DiscoveredPrinter#getFriendlyName()}), then the resolved hardware definition's
+	 * name, then the raw discovered model string, then the identity itself as a last resort.
+	 * Package-private for the same testability reason as {@link #statusToken} — see its Javadoc.
+	 */
+	static String resolveName(DiscoveredPrinter dp, Optional<RbxPrinter> definition, String identity)
+	{
+		if (dp.getFriendlyName() != null && !dp.getFriendlyName().isBlank())
+			return dp.getFriendlyName();
+		if (definition.isPresent())
+			return definition.get().getName();
+		if (dp.getModel() != null && !dp.getModel().isBlank())
+			return dp.getModel();
+		return identity;
 	}
 
 	/**
 	 * Package-private (not {@code private}) so {@code PrinterJsonTest} can exercise the
-	 * {@link ConnectionStatus}/{@link PrinterState} → display-status mapping directly —
+	 * {@link ConnectionStatus}/{@link PrinterState} → status-token mapping directly —
 	 * {@link RegisteredPrinter}'s constructors are package-private to
 	 * {@code org.rbxslicer.printer.manager}, so a test in this module can't build one to drive
 	 * {@link #printerSummaryJson} end-to-end.
 	 *
-	 * <p>{@code CONNECTED} is {@code busy} whenever the printer is doing anything at all — a
-	 * running job, a non-idle {@link BusyStatus} (loading/unloading filament, or the firmware's
-	 * generic "busy"), or a non-{@code NOT_PAUSED} {@link PauseStatus} (pausing, paused, resuming).
-	 * {@code CONNECTING} is {@code idle}, not {@code busy} — connecting isn't the printer doing
-	 * work, it's this app still finding out what state it's in.
+	 * <p>Precedence within {@code CONNECTED} (see {@link #connectedStatusToken}) is deliberate: a
+	 * paused job outranks a running one (a printer that is both printing and paused is {@code
+	 * paused}, the more actionable fact), a running job outranks a heater wait, and a heater wait
+	 * outranks a plain firmware-busy flag — each is the more specific fact where two could apply
+	 * at once. {@code CONNECTING} is its own token, not folded into {@code idle}/{@code busy} —
+	 * connecting isn't the printer doing work, it's this app still finding out what state it's in.
 	 */
-	static String displayStatus(ConnectionStatus status, PrinterState state)
+	static String statusToken(ConnectionStatus status, PrinterState state)
 	{
 		return switch (status)
 		{
-			case CONNECTED -> isBusy(state) ? "busy" : "idle";
-			case CONNECTING -> "idle";
-			case DISCONNECTED, ERROR -> "offline";
+			case DISCONNECTED -> "offline";
+			case ERROR -> "error";
+			case CONNECTING -> "connecting";
+			case CONNECTED -> connectedStatusToken(state);
 		};
 	}
 
-	/** Package-private for the same reason as {@link #displayStatus} — see its Javadoc. */
-	static String displayStatusLabel(ConnectionStatus status, PrinterState state)
+	private static String connectedStatusToken(PrinterState state)
 	{
-		return switch (status)
-		{
-			case CONNECTED -> isBusy(state) ? "Busy" : "Idle";
-			case CONNECTING -> "Connecting…";
-			case DISCONNECTED -> "Offline";
-			case ERROR -> "Error";
-		};
+		if (state.getPauseStatus() != PauseStatus.NOT_PAUSED)
+			return "paused";
+		if (state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank())
+			return "printing";
+		if (state.getWhyAreWeWaitingState() != WhyAreWeWaitingState.NOT_WAITING)
+			return "heating";
+		if (state.getBusyStatus() != BusyStatus.NOT_BUSY)
+			return "busy";
+		return "idle";
 	}
 
 	/**
-	 * Whether the printer is doing anything at all — deliberately not which thing. Distinguishing
-	 * "printing" from "loading filament" from "pausing" as separate user-facing states would need
-	 * a job-progress fraction (no total line count exists to divide {@code printJobLineNumber} by)
-	 * and a "Reel low" remaining-filament level ({@link org.rbxslicer.printer.state.ReelState}
-	 * carries none) that this bridge doesn't have — see {@code rbxslicer-ui/CLAUDE.md}'s component
-	 * map row for the printers panel.
+	 * The sub-state within whichever of {@code paused}/{@code heating}/{@code busy}
+	 * {@link #statusToken} resolved to — {@code null} for every other token, including {@code
+	 * printing} (its own token already says what matters; {@code jobLine} carries the rest).
+	 * Reuses the legacy {@code printerStatus.*} i18n keys {@link PauseStatus}/{@link BusyStatus}
+	 * already carry (e.g. {@code "printerStatus.paused"}, {@code "printerStatus.loadingFilamentE"})
+	 * rather than minting new ones, and the analogous keys this port adds for
+	 * {@link WhyAreWeWaitingState} (see {@link #waitingToken}) — resolving the key to display text
+	 * is the web layer's job (Rule I-2), not this one's.
 	 */
-	private static boolean isBusy(PrinterState state)
+	static String detailToken(ConnectionStatus status, PrinterState state)
 	{
-		return state.getBusyStatus() != BusyStatus.NOT_BUSY
-				|| state.getPauseStatus() != PauseStatus.NOT_PAUSED
-				|| (state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank());
+		if (status != ConnectionStatus.CONNECTED)
+			return null;
+		return switch (connectedStatusToken(state))
+		{
+			case "paused" -> state.getPauseStatus().getI18nString();
+			case "heating" -> waitingToken(state.getWhyAreWeWaitingState());
+			case "busy" -> state.getBusyStatus().getI18nString();
+			default -> null;
+		};
+	}
+
+	private static String waitingToken(WhyAreWeWaitingState waiting)
+	{
+		return switch (waiting)
+		{
+			case COOLING -> "printerStatus.cooling";
+			case BED_HEATING -> "printerStatus.bedHeating";
+			case NOZZLE_HEATING -> "printerStatus.nozzleHeating";
+			case NOT_WAITING -> null;
+		};
 	}
 
 	/**
 	 * Package-private, and takes {@link ConnectionType}/{@link DiscoveredPrinter} rather than a
-	 * {@link RegisteredPrinter} for the same reason as {@link #displayStatus} — see its Javadoc.
+	 * {@link RegisteredPrinter} for the same reason as {@link #statusToken} — see its Javadoc.
 	 */
 	static String metaLine(ConnectionType type, DiscoveredPrinter dp)
 	{
@@ -162,6 +224,84 @@ final class PrinterJson
 	private static String orDash(String value)
 	{
 		return value == null || value.isBlank() ? "—" : value;
+	}
+
+	// -------------------------------------------------------------------------
+	// Printer state (Monitor idle status page — CMD_START_PRINTER_DETAIL)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Flattens one printer's live {@link PrinterState} into the shape {@code monitor-idle-mode.js}
+	 * renders as the right-hand status panel — nozzle/bed/chamber temperatures, attached head,
+	 * loaded reels, door. Takes {@code identity}/{@code state} rather than a
+	 * {@link RegisteredPrinter} for the same testability reason as {@link #statusToken} (see its
+	 * Javadoc): package-private so {@code PrinterJsonTest} can exercise it directly.
+	 *
+	 * <p>Distinct from {@link #printerSummaryJson}'s own {@code reels}/{@code head} fields — those
+	 * ride along on every registered-printer push and cover only material/head identity, while
+	 * this one is requested per-printer, dialog-scoped to whichever single printer a Monitor page
+	 * has open, and additionally carries temperatures and the chamber door — see its own Javadoc.
+	 */
+	static ObjectNode printerStateJson(String identity, PrinterState state)
+	{
+		ObjectNode json = MAPPER.createObjectNode();
+		json.put("identity", identity);
+		json.set("nozzle0", heaterStateJson(state.getNozzle0()));
+		json.set("nozzle1", heaterStateJson(state.getNozzle1()));
+		json.set("bed", heaterStateJson(state.getBed()));
+		json.set("ambient", MAPPER.createObjectNode()
+				.put("current", state.getAmbientTemperature())
+				.put("target", state.getAmbientTargetTemperature())
+				.put("fanOn", state.isAmbientFanOn()));
+		json.set("head", headStateJson(state.getHead()));
+		json.set("reel0", reelStateJson(state.getReel0()));
+		json.set("reel1", reelStateJson(state.getReel1()));
+		json.put("doorOpen", state.isDoorOpen());
+		return json;
+	}
+
+	/** Package-private for the same reason as {@link #printerStateJson}. */
+	static ObjectNode heaterStateJson(HeaterState heater)
+	{
+		return MAPPER.createObjectNode()
+				.put("current", heater.getCurrentTemperature())
+				.put("target", heater.getTargetTemperature())
+				.put("mode", heater.getMode().name());
+	}
+
+	/**
+	 * {@code present} is {@code true} whenever a head's EEPROM is physically there, programmed or
+	 * not — {@code typeCode}/{@code name} are only meaningful once it's actually
+	 * {@link EEPROMState#PROGRAMMED}. {@code name} is the resolved {@code RbxPrintHead}'s
+	 * human-friendly name (e.g. {@code "Single Material 0.3mm 0.8mm"}), {@code null} if the type
+	 * code doesn't resolve against the print head library. Package-private for the same reason as
+	 * {@link #printerStateJson}.
+	 */
+	static ObjectNode headStateJson(HeadState head)
+	{
+		return MAPPER.createObjectNode()
+				.put("present", head.getEepromState() != EEPROMState.NOT_PRESENT)
+				.put("typeCode", head.getTypeCode())
+				.put("name", head.getHead().map(RbxPrintHead::getName).orElse(null))
+				.put("compatible", head.isCompatible());
+	}
+
+	/**
+	 * {@code present} is {@code true} whenever a reel's EEPROM is physically there — see
+	 * {@link #headStateJson}'s same note. {@code materialName} is {@link MaterialType}'s own
+	 * human-friendly name (e.g. {@code "PLA"}); {@code name} is the reel's own product/colour name
+	 * from its EEPROM (e.g. {@code "Atomic Grey"}) — no remaining-filament figure exists to report
+	 * anywhere in the bridge (see {@code rbxslicer-ui/CLAUDE.md}'s printer-card component-map row).
+	 * Called from both {@link #printerSummaryJson} (which additionally stamps a {@code reel} index
+	 * onto the returned node) and {@link #printerStateJson}.
+	 */
+	static ObjectNode reelStateJson(ReelState reel)
+	{
+		return MAPPER.createObjectNode()
+				.put("present", reel.getEepromState() != EEPROMState.NOT_PRESENT)
+				.put("name", reel.getFriendlyName())
+				.put("materialName", reel.getMaterialType() != null ? reel.getMaterialType().getFriendlyName() : null)
+				.put("colourHex", reel.getColourHex());
 	}
 
 	// -------------------------------------------------------------------------
@@ -228,7 +368,7 @@ final class PrinterJson
 	}
 
 	/** Package-private so {@code PrinterJsonTest} can exercise it without a {@link RegisteredServer}
-	 *  (package-private constructors — see {@link #displayStatus}'s Javadoc for the same reasoning). */
+	 *  (package-private constructors — see {@link #statusToken}'s Javadoc for the same reasoning). */
 	static ObjectNode rootSummaryJson(DiscoveredServer root, boolean paired)
 	{
 		return MAPPER.createObjectNode()
@@ -246,7 +386,7 @@ final class PrinterJson
 	 * printer's, which is why the UI's row meta reads "on &lt;Root name&gt;" rather than a fake
 	 * machine-identity line.
 	 */
-	/** Package-private so {@code PrinterJsonTest} can exercise it directly — see {@link #displayStatus}'s Javadoc. */
+	/** Package-private so {@code PrinterJsonTest} can exercise it directly — see {@link #statusToken}'s Javadoc. */
 	static ObjectNode discoveredPrinterSummaryJson(DiscoveredPrinter dp, boolean added)
 	{
 		return MAPPER.createObjectNode()

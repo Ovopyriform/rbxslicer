@@ -1,6 +1,7 @@
 package org.rbxslicer.browser;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -12,13 +13,19 @@ import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.protocol.domain.HeaterMode;
 import org.rbxslicer.printer.protocol.domain.PauseStatus;
 import org.rbxslicer.printer.protocol.domain.WhyAreWeWaitingState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.HeaterState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.printhead.HeadType;
+import org.rbxslicer.printhead.RbxPrintHead;
+import org.rbxslicer.printhead.ValveType;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,17 +42,23 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PrinterJsonTest
 {
-	// ── displayStatus / displayStatusLabel ────────────────────────────────────
+	// ── statusToken / detailToken ──────────────────────────────────────────────
 
 	/** A fixture builder, per {@code PrinterJson}'s own Javadoc on why these tests can't drive a
 	 *  real {@code RegisteredPrinter} end-to-end — {@link PrinterState}'s constructor is public but
-	 *  long-argument, so this varies only the three fields {@code isBusy} actually reads. */
-	private static PrinterState state(BusyStatus busyStatus, PauseStatus pauseStatus, String runningPrintJobID)
+	 *  long-argument, so this varies only the fields {@code connectedStatusToken} actually reads. */
+	private static PrinterState state(BusyStatus busyStatus, PauseStatus pauseStatus,
+			WhyAreWeWaitingState whyAreWeWaitingState, String runningPrintJobID)
 	{
 		return new PrinterState(HeaterState.OFF, HeaterState.OFF, HeaterState.OFF, 0, 0, false,
 				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1), false, false, 0,
-				busyStatus, pauseStatus, WhyAreWeWaitingState.NOT_WAITING, runningPrintJobID, 0,
+				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, 0,
 				false, false, false);
+	}
+
+	private static PrinterState state(BusyStatus busyStatus, PauseStatus pauseStatus, String runningPrintJobID)
+	{
+		return state(busyStatus, pauseStatus, WhyAreWeWaitingState.NOT_WAITING, runningPrintJobID);
 	}
 
 	private static final PrinterState IDLE_STATE = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "");
@@ -53,50 +66,115 @@ class PrinterJsonTest
 	@Test
 	void connectedIsIdleWhenTheStateIsQuiet()
 	{
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, IDLE_STATE)).isEqualTo("idle");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTED, IDLE_STATE)).isEqualTo("Idle");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, IDLE_STATE)).isEqualTo("idle");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, IDLE_STATE)).isNull();
 	}
 
 	@Test
-	void connectedIsBusyWhenAJobIsRunning()
+	void connectedIsPrintingWhenAJobIsRunning()
 	{
 		PrinterState printing = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "job-42");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, printing)).isEqualTo("busy");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTED, printing)).isEqualTo("Busy");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, printing)).isEqualTo("printing");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, printing)).isNull();
 	}
 
 	@Test
-	void connectedIsBusyWhenBusyStatusIsNotIdle()
+	void connectedIsBusyWhenBusyStatusIsNotIdleAndNothingElseApplies()
 	{
 		PrinterState loadingFilament = state(BusyStatus.LOADING_FILAMENT_E, PauseStatus.NOT_PAUSED, "");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, loadingFilament)).isEqualTo("busy");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, loadingFilament)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, loadingFilament))
+				.isEqualTo("printerStatus.loadingFilamentE");
 	}
 
 	@Test
-	void connectedIsBusyWhenPaused()
+	void connectedIsHeatingWhenWaitingOnATemperature()
 	{
-		PrinterState paused = state(BusyStatus.NOT_BUSY, PauseStatus.PAUSED, "job-42");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTED, paused)).isEqualTo("busy");
+		PrinterState heating = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED,
+				WhyAreWeWaitingState.NOZZLE_HEATING, "");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, heating)).isEqualTo("heating");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, heating))
+				.isEqualTo("printerStatus.nozzleHeating");
 	}
 
 	@Test
-	void connectingIsIdleRegardlessOfState()
+	void connectedIsPausedWhenPausedEvenWithAJobRunning()
+	{
+		// Paused outranks printing — the more actionable fact when both are true at once.
+		PrinterState paused = state(BusyStatus.NOT_BUSY, PauseStatus.PAUSED, "job-42");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, paused)).isEqualTo("paused");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, paused)).isEqualTo("printerStatus.paused");
+	}
+
+	@Test
+	void printingOutranksHeatingAndBusy()
+	{
+		PrinterState printingWhileWaiting = state(BusyStatus.BUSY, PauseStatus.NOT_PAUSED,
+				WhyAreWeWaitingState.BED_HEATING, "job-42");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, printingWhileWaiting)).isEqualTo("printing");
+	}
+
+	@Test
+	void heatingOutranksBusy()
+	{
+		PrinterState waitingWhileBusy = state(BusyStatus.BUSY, PauseStatus.NOT_PAUSED,
+				WhyAreWeWaitingState.COOLING, "");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, waitingWhileBusy)).isEqualTo("heating");
+	}
+
+	@Test
+	void connectingIsItsOwnTokenRegardlessOfState()
 	{
 		// Connecting is this app still finding out what state the printer is in, not the printer
-		// doing work — never "busy" even if the last-known snapshot happened to say so.
+		// doing work — never "printing"/"busy" even if the last-known snapshot happened to say so.
 		PrinterState stalePrintingState = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "job-42");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.CONNECTING, stalePrintingState)).isEqualTo("idle");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.CONNECTING, stalePrintingState))
-				.isEqualTo("Connecting…");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTING, stalePrintingState)).isEqualTo("connecting");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTING, stalePrintingState)).isNull();
 	}
 
 	@Test
-	void disconnectedAndErrorBothDisplayAsOfflineRegardlessOfState()
+	void disconnectedAndErrorAreDistinctTokensRegardlessOfState()
 	{
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isEqualTo("offline");
-		assertThat(PrinterJson.displayStatus(ConnectionStatus.ERROR, IDLE_STATE)).isEqualTo("offline");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isEqualTo("Offline");
-		assertThat(PrinterJson.displayStatusLabel(ConnectionStatus.ERROR, IDLE_STATE)).isEqualTo("Error");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isEqualTo("offline");
+		assertThat(PrinterJson.statusToken(ConnectionStatus.ERROR, IDLE_STATE)).isEqualTo("error");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.DISCONNECTED, IDLE_STATE)).isNull();
+		assertThat(PrinterJson.detailToken(ConnectionStatus.ERROR, IDLE_STATE)).isNull();
+	}
+
+	// ── resolveName ────────────────────────────────────────────────────────
+
+	private static final RbxPrinter RBX01 = new RbxPrinter("RBX01", "Robox", List.of(), List.of(), 210, 150, 100);
+
+	@Test
+	void resolveNamePrefersTheDiscoveredFriendlyName()
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm",
+				"0001", "D768", "Workshop RBX-01", "FF8800");
+		assertThat(PrinterJson.resolveName(dp, Optional.of(RBX01), "0001")).isEqualTo("Workshop RBX-01");
+	}
+
+	@Test
+	void resolveNameFallsBackToTheHardwareDefinitionNameWhenNoFriendlyNameIsSet()
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm",
+				"0001", "D768", "", "FF8800");
+		assertThat(PrinterJson.resolveName(dp, Optional.of(RBX01), "0001")).isEqualTo("Robox");
+	}
+
+	@Test
+	void resolveNameFallsBackToTheDiscoveredModelWhenNoDefinitionResolves()
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX99", "sm",
+				"0001", "D768", "", "FF8800");
+		assertThat(PrinterJson.resolveName(dp, Optional.empty(), "0001")).isEqualTo("RBX99");
+	}
+
+	@Test
+	void resolveNameFallsBackToTheIdentityAsALastResort()
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "", "sm",
+				"0001", "D768", "", "FF8800");
+		assertThat(PrinterJson.resolveName(dp, Optional.empty(), "0001")).isEqualTo("0001");
 	}
 
 	// ── metaLine ───────────────────────────────────────────────────────────
@@ -204,5 +282,102 @@ class PrinterJsonTest
 		assertThat(json.get(0).get("name").asText()).isEqualTo("Robox");
 		assertThat(json.get(1).get("id").asText()).isEqualTo("RBX10");
 		assertThat(json.get(1).get("name").asText()).isEqualTo("RoboxPRO");
+	}
+
+	// ── printerStateJson / heaterStateJson / headStateJson / reelStateJson ────
+
+	@Test
+	void heaterStateJsonCarriesCurrentTargetAndMode()
+	{
+		HeaterState heater = new HeaterState(HeaterMode.NORMAL, 180, 215, 210);
+
+		ObjectNode json = PrinterJson.heaterStateJson(heater);
+
+		assertThat(json.get("current").asInt()).isEqualTo(180);
+		assertThat(json.get("target").asInt()).isEqualTo(215);
+		assertThat(json.get("mode").asText()).isEqualTo("NORMAL");
+	}
+
+	@Test
+	void headStateJsonReportsAbsentWhenNoEepromIsPresent()
+	{
+		ObjectNode json = PrinterJson.headStateJson(HeadState.ABSENT);
+
+		assertThat(json.get("present").asBoolean()).isFalse();
+		assertThat(json.get("typeCode").asText()).isEmpty();
+		assertThat(json.get("name").isNull()).isTrue();
+	}
+
+	@Test
+	void headStateJsonReportsPresentAndResolvedNameWhenProgrammed()
+	{
+		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm",
+				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, 0f, List.of(), List.of());
+		HeadState head = new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "unique-id-1", true, dualMaterial);
+
+		ObjectNode json = PrinterJson.headStateJson(head);
+
+		assertThat(json.get("present").asBoolean()).isTrue();
+		assertThat(json.get("typeCode").asText()).isEqualTo("RBX01-DM");
+		assertThat(json.get("name").asText()).isEqualTo("Dual Material 0.3mm 0.8mm");
+		assertThat(json.get("compatible").asBoolean()).isTrue();
+	}
+
+	@Test
+	void headStateJsonNameIsNullWhenTheTypeCodeDoesNotResolve()
+	{
+		HeadState head = new HeadState(EEPROMState.PROGRAMMED, "UNKNOWN-HEAD", "unique-id-2", false, null);
+
+		ObjectNode json = PrinterJson.headStateJson(head);
+
+		assertThat(json.get("present").asBoolean()).isTrue();
+		assertThat(json.get("name").isNull()).isTrue();
+		assertThat(json.get("compatible").asBoolean()).isFalse();
+	}
+
+	@Test
+	void reelStateJsonReportsAbsentForAnEmptyReel()
+	{
+		ObjectNode json = PrinterJson.reelStateJson(ReelState.absent(0));
+
+		assertThat(json.get("present").asBoolean()).isFalse();
+		assertThat(json.get("materialName").isNull()).isTrue();
+	}
+
+	@Test
+	void reelStateJsonCarriesNameMaterialAndColour()
+	{
+		ReelState reel = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001",
+				MaterialType.PLA, "Atomic Grey", "888780");
+
+		ObjectNode json = PrinterJson.reelStateJson(reel);
+
+		assertThat(json.get("present").asBoolean()).isTrue();
+		assertThat(json.get("name").asText()).isEqualTo("Atomic Grey");
+		assertThat(json.get("materialName").asText()).isEqualTo("PLA");
+		assertThat(json.get("colourHex").asText()).isEqualTo("888780");
+	}
+
+	@Test
+	void printerStateJsonAssemblesEveryFieldUnderTheGivenIdentity()
+	{
+		PrinterState state = new PrinterState(
+				new HeaterState(HeaterMode.NORMAL, 180, 215, 210), HeaterState.OFF, HeaterState.OFF,
+				24, 0, true,
+				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1),
+				true, false, 0,
+				BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, WhyAreWeWaitingState.NOT_WAITING,
+				"", 0, true, false, true);
+
+		ObjectNode json = PrinterJson.printerStateJson("0001", state);
+
+		assertThat(json.get("identity").asText()).isEqualTo("0001");
+		assertThat(json.get("nozzle0").get("current").asInt()).isEqualTo(180);
+		assertThat(json.get("ambient").get("current").asInt()).isEqualTo(24);
+		assertThat(json.get("ambient").get("fanOn").asBoolean()).isTrue();
+		assertThat(json.get("doorOpen").asBoolean()).isTrue();
+		assertThat(json.has("head")).isTrue();
+		assertThat(json.has("reel0")).isTrue();
+		assertThat(json.has("reel1")).isTrue();
 	}
 }

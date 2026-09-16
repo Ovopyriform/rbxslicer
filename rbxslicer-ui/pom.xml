@@ -83,6 +83,15 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
+		<!-- Print head library — already reachable transitively through rbxslicer-printer (which
+		     requires it to resolve HeadState's attached-head identity), but declared directly since
+		     PrinterJson#headStateJson now imports RbxPrintHead itself (Monitor idle status page's
+		     print-head card — see CMD_START_PRINTER_STATE_WATCH). -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printhead</artifactId>
+		</dependency>
+
 		<!-- Project-file library — ProjectCoordinator marshals ProjectManager's per-printer
 		     project list to the printers panel's projects section (see AppBridge's
 		     CMD_CLOSE_PROJECT). Read-only here: no IProjectFactory/IProjectReader is wired in, so
@@ -138,6 +147,10 @@
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>
 			<artifactId>junit-jupiter</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-junit-jupiter</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.assertj</groupId>

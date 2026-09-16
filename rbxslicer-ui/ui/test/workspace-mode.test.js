@@ -37,13 +37,29 @@ function installMock(failure) {
       case 'addVirtualPrinter':
         onSuccess(JSON.stringify({ printers: [] }));
         return;
-      case 'selectPrinter':
+      case 'setActivePrinter':
         onSuccess(JSON.stringify({ activePrinterId: payload.identity }));
         return;
       case 'removePrinter':
         onSuccess(JSON.stringify({ printers: [] }));
         return;
       case 'closeProject':
+        onSuccess('{}');
+        return;
+      case 'startPrinterDetail':
+        onSuccess(JSON.stringify({
+          identity: '0001',
+          nozzle0: { current: 0, target: 0, mode: 'OFF' },
+          nozzle1: { current: 0, target: 0, mode: 'OFF' },
+          bed: { current: 0, target: 0, mode: 'OFF' },
+          ambient: { current: 0, target: 0, fanOn: false },
+          head: { present: false, typeCode: '', name: null, compatible: false },
+          reel0: { present: false, name: '', materialName: null, colourHex: '' },
+          reel1: { present: false, name: '', materialName: null, colourHex: '' },
+          doorOpen: false,
+        }));
+        return;
+      case 'stopPrinterDetail':
         onSuccess('{}');
         return;
       default:
@@ -92,7 +108,7 @@ describe('workspace-mode', () => {
     el.appState.update({
       printers: [
         { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
-          statusLabel: 'Idle', meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800' },
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800' },
       ],
     });
     await el.updateComplete;
@@ -103,6 +119,30 @@ describe('workspace-mode', () => {
 
     // No bridge call was made for this — it arrived entirely via the shared state push.
     expect(calls.map((c) => c.command)).to.not.include('getPrinters');
+  });
+
+  it('passes status/detail/job-line/reels through to the printer-card unchanged', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'printing',
+          detailToken: null, jobLine: 2471, meta: 'USB · /dev/ttyACM0', serverAddress: null,
+          colourHex: 'FF8800', removable: false,
+          reels: [
+            { reel: 0, present: true, name: 'Atomic Grey', materialName: 'PLA', colourHex: '888780' },
+            { reel: 1, present: false, name: '', materialName: null, colourHex: '' },
+          ] },
+      ],
+    });
+    await el.updateComplete;
+
+    const card = el.shadowRoot.querySelector('printer-card');
+    expect(card.status).to.equal('printing');
+    expect(card.jobLine).to.equal(2471);
+    expect(card.reels.filter((r) => r.present).length).to.equal(1);
+    expect(card.shadowRoot.textContent).to.include('Atomic Grey');
+    expect(card.shadowRoot.textContent).to.include('line 2471');
   });
 
   it('opening Add Printer starts discovery', async () => {
@@ -183,13 +223,13 @@ describe('workspace-mode', () => {
     ]);
   });
 
-  it('clicking a card selects it and calls bridge.selectPrinter', async () => {
+  it('clicking a card activates it and calls bridge.setActivePrinter', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle', statusLabel: 'Idle',
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
           meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
     });
@@ -197,21 +237,40 @@ describe('workspace-mode', () => {
 
     const cards = el.shadowRoot.querySelectorAll('printer-card');
     cards[1].dispatchEvent(new CustomEvent('card-click', { bubbles: true, composed: true }));
-    await new Promise((r) => setTimeout(r, 0)); // #selectPrinter's bridge call is async
+    await new Promise((r) => setTimeout(r, 0)); // #setActivePrinter's bridge call is async
 
-    expect(calls).to.deep.equal([{ command: 'selectPrinter', payload: { identity: '0002' } }]);
+    expect(calls).to.deep.equal([{ command: 'setActivePrinter', payload: { identity: '0002' } }]);
 
     // The push that would really flip `active` isn't simulated by this mock — assert the call
     // shape, not a state change this test doesn't drive.
+  });
+
+  it('renders no active card, no project-list, and no Monitor when activePrinterId is null — a ' +
+     'real, reachable state, not a startup transient', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+      ],
+      activePrinterId: null,
+    });
+    await el.updateComplete;
+
+    const cards = el.shadowRoot.querySelectorAll('printer-card');
+    expect(cards[0].active).to.equal(false);
+    expect(cards[0].querySelector('project-list')).to.equal(null);
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    expect(el.shadowRoot.querySelector('empty-mode[heading="Workspace"]')).to.not.equal(null);
   });
 
   it('printer-card renders active for the id named by activePrinterId', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle', statusLabel: 'Idle',
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
           meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
       activePrinterId: '0002',
@@ -227,9 +286,9 @@ describe('workspace-mode', () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle', statusLabel: 'Idle',
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
           meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
     });
@@ -244,7 +303,7 @@ describe('workspace-mode', () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
     });
@@ -256,13 +315,54 @@ describe('workspace-mode', () => {
     expect(calls).to.deep.equal([{ command: 'removePrinter', payload: { identity: '0002' } }]);
   });
 
+  it('a failed eject is surfaced in the panel rather than only logged', async () => {
+    installMock({ code: 500, message: 'Entry was removed' });
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+    });
+    await el.updateComplete;
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="eject"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot.textContent).to.include('Entry was removed');
+  });
+
+  it('ejecting the last printer removes its card once the push lands', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+      activePrinterId: '0002',
+    });
+    await el.updateComplete;
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="eject"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Real Java pushes one unified patch after an eject reconciles the active selection — see
+    // PrinterDiscoveryCoordinator#pushPrinters's reconcileActivePrinter(false) call.
+    el.appState.update({ printers: [], activePrinterId: null });
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('printer-card')).to.equal(null);
+    expect(el.shadowRoot.querySelector('.empty-printers').textContent).to.include('No printers yet.');
+  });
+
   it('only the active card renders a project-list, populated from the shared state', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle', statusLabel: 'Idle',
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
           meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
       activePrinterId: '0002',
@@ -282,7 +382,7 @@ describe('workspace-mode', () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
-        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle', statusLabel: 'Idle',
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
           meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
       ],
       activePrinterId: '0002',
@@ -297,6 +397,57 @@ describe('workspace-mode', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(calls).to.deep.equal([{ command: 'closeProject', payload: { path: '/tmp/a.rbxproj' } }]);
+  });
+
+  it('clicking Monitor activates the printer and opens monitor-idle-mode', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+      ],
+    });
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await new Promise((r) => setTimeout(r, 0)); // #setActivePrinter's bridge call is async
+    expect(calls.map((c) => c.command)).to.include('setActivePrinter');
+
+    // The mock doesn't simulate the push that would really flip activePrinterId — same convention
+    // as the 'clicking a card activates it' test above; simulate it explicitly.
+    el.appState.update({ activePrinterId: '0001' });
+    await el.updateComplete;
+
+    const monitor = el.shadowRoot.querySelector('monitor-idle-mode');
+    expect(monitor).to.not.equal(null);
+    expect(monitor.printer.identity).to.equal('0001');
+    expect(el.shadowRoot.querySelector('empty-mode[heading="Workspace"]')).to.equal(null);
+  });
+
+  it('Monitor stays open and follows a newly-selected printer', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+    });
+    await el.updateComplete;
+
+    el.shadowRoot.querySelectorAll('printer-card icon-button[icon="activity"]')[0].click();
+    await new Promise((r) => setTimeout(r, 0));
+    el.appState.update({ activePrinterId: '0001' }); // simulate the push a real setActivePrinter causes
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0001');
+
+    el.appState.update({ activePrinterId: '0002' }); // simulate selecting a different card's push
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0002');
   });
 
   it('a failed write surfaces its error in the modal without closing it', async () => {

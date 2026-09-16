@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
+import { nativeSelectBase, fieldLabelStyles } from '../design-system/native-select-styles.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 
@@ -79,23 +80,13 @@ class AddModelLibraryModal extends LitElement {
     }
 
     .field-label {
-      font-size: var(--fs-11);
-      font-weight: var(--fw-semibold);
-      text-transform: uppercase;
-      letter-spacing: var(--ls-caps-tight);
-      color: var(--text-3);
+      ${fieldLabelStyles}
     }
 
     select {
+      ${nativeSelectBase}
       width: 100%;
-      font-size: var(--fs-12);
       padding: 5px 10px;
-      border: var(--hairline) solid var(--border-2);
-      border-radius: var(--r-sm);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      font-family: inherit;
     }
 
     .footer {

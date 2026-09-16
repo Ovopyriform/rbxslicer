@@ -159,6 +159,32 @@ class PrinterManagerPersistenceTest
 		assertThat(store.saves.get(1)).isEmpty();
 	}
 
+	/**
+	 * {@link PrinterManager#fireChange} runs from inside {@link PrinterManager#removeFromRegistered},
+	 * which {@link PrinterManager#forgetNetwork}/{@link PrinterManager#forgetVirtual} call *before*
+	 * {@code persistPrinters()} — a throwing host change-listener must not stop that persist from
+	 * running (the bug behind the eject failing to stick — see root CLAUDE.md's printers-panel
+	 * fix), nor stop any well-behaved listener registered alongside it.
+	 */
+	@Test
+	void forgetNetwork_persists_evenWhenAChangeListenerThrows()
+	{
+		DiscoveredPrinter dp = netPrinter("0002");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		manager.connectNetwork(dp, null);
+		assertThat(store.saves).hasSize(1);
+
+		manager.addChangeListener(() -> { throw new RuntimeException("boom"); });
+		java.util.concurrent.atomic.AtomicInteger wellBehavedCalls = new java.util.concurrent.atomic.AtomicInteger();
+		manager.addChangeListener(wellBehavedCalls::incrementAndGet);
+
+		manager.forgetNetwork(manager.getRegisteredPrinters().get(0));
+
+		assertThat(store.saves).hasSize(2);
+		assertThat(store.saves.get(1)).isEmpty();
+		assertThat(wellBehavedCalls.get()).isEqualTo(1);
+	}
+
 	@Test
 	void reidentify_persistsOnce_withRealSerialNotPlaceholder() throws Exception
 	{

@@ -15,7 +15,9 @@ import org.cef.CefApp;
 import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
+import org.rbxslicer.browser.MonitorCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
+import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
@@ -158,8 +160,10 @@ public class App
 				beanScope.get(MaterialLibraryManager.class),
 				beanScope.get(ModelLibraryManager.class),
 				beanScope.get(ModelLibraryRegistryStore.class),
+				beanScope.get(PrinterPanelCoordinator.class),
 				beanScope.get(PrinterDiscoveryCoordinator.class),
-				beanScope.get(ProjectCoordinator.class)).show();
+				beanScope.get(ProjectCoordinator.class),
+				beanScope.get(MonitorCoordinator.class)).show();
 		});
 	}
 

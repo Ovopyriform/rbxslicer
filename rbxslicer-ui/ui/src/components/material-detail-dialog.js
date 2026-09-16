@@ -8,6 +8,7 @@ import '../design-system/rbx-toggle.js';
 import '../design-system/rbx-slider.js';
 import '../design-system/text-input.js';
 import '../design-system/colour-field.js';
+import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
@@ -308,14 +309,8 @@ class MaterialDetailDialog extends LitElement {
     }
 
     select.type-select {
-      font-size: var(--fs-12);
+      ${nativeSelectBase}
       padding: 8px 10px;
-      border: var(--hairline) solid var(--border-2);
-      border-radius: var(--r-sm);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      font-family: inherit;
     }
 
     .colour-dot {

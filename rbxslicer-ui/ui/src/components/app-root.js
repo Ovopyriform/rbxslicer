@@ -143,9 +143,13 @@ class AppRoot extends LitElement {
       `;
     }
 
+    const printers = this._appState.state.printers || [];
+    const activePrinterId = this._appState.state.activePrinterId;
+    const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+
     return html`
       <div class="titlebar">
-        <window-chrome printerLabel="No printer" fileLabel="—"></window-chrome>
+        <window-chrome printerLabel=${activePrinter ? activePrinter.name : 'No printer'} fileLabel="—"></window-chrome>
       </div>
       ${this._platform && this._platform !== 'mac'
         ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`

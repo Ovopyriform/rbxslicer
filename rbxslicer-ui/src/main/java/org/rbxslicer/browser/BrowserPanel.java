@@ -80,8 +80,10 @@ public class BrowserPanel extends JPanel
 	private final MaterialLibraryManager materialLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
+	private final PrinterPanelCoordinator printerPanelCoordinator;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
+	private final MonitorCoordinator monitorCoordinator;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -100,23 +102,30 @@ public class BrowserPanel extends JPanel
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
 	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
+	 * @param printerPanelCoordinator backs the printers-panel commands and pushes
+	 *        {@code printers}/{@code activePrinterId} state via {@link #pushStateUpdate} (Rule B-6)
 	 * @param printerDiscoveryCoordinator backs the printer-discovery commands and pushes
-	 *        {@code printers}/{@code discovery} state via {@link #pushStateUpdate} (Rule B-6)
+	 *        {@code discovery} state via {@link #pushStateUpdate} (Rule B-6)
 	 * @param projectCoordinator backs {@code CMD_CLOSE_PROJECT} and pushes {@code projects} state
 	 *        via {@link #pushStateUpdate} (Rule B-6)
+	 * @param monitorCoordinator backs the Monitor idle status page's printer-detail commands
+	 *        and pushes {@code printerState} state via {@link #pushStateUpdate} (Rule B-6)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
-		PrinterDiscoveryCoordinator printerDiscoveryCoordinator, ProjectCoordinator projectCoordinator)
+		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
+		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
 		this.materialLibraryManager = materialLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
+		this.printerPanelCoordinator = printerPanelCoordinator;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.projectCoordinator = projectCoordinator;
+		this.monitorCoordinator = monitorCoordinator;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -135,8 +144,10 @@ public class BrowserPanel extends JPanel
 		// sinks here rather than in wireMessageRouter (Rule B-6). A push before the page's JS has
 		// registered window.__appBridge is silently lost either way; CMD_GET_APP_STATE's handshake
 		// hydration (see AppBridge#handleGetAppState) is what covers that gap, not wiring timing.
+		printerPanelCoordinator.setStateSink(this::pushStateUpdate);
 		printerDiscoveryCoordinator.setStateSink(this::pushStateUpdate);
 		projectCoordinator.setStateSink(this::pushStateUpdate);
+		monitorCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
 	}
@@ -357,7 +368,8 @@ public class BrowserPanel extends JPanel
 		config.jsCancelFunction = "javaCallCancel";
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
-			modelLibraryManager, modelLibraryRegistryStore, printerDiscoveryCoordinator, projectCoordinator);
+			modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
+			projectCoordinator, monitorCoordinator);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

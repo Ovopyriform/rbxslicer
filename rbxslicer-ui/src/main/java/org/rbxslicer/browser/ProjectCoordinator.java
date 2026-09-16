@@ -2,7 +2,10 @@ package org.rbxslicer.browser;
 
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.function.Consumer;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -20,10 +23,10 @@ import jakarta.inject.Singleton;
 
 /**
  * Bridges {@link ProjectManager} to the JS layer for the printers panel's projects section — the
- * {@code ProjectManager} counterpart of {@link PrinterDiscoveryCoordinator}, and the only class in
+ * {@code ProjectManager} counterpart of {@link PrinterPanelCoordinator}, and the only class in
  * this module that touches it. Its project list always follows
- * {@link PrinterDiscoveryCoordinator}'s active selection ({@link #start()} subscribes to
- * {@link PrinterDiscoveryCoordinator#addActivePrinterListener}), so nothing else needs to know
+ * {@link PrinterPanelCoordinator}'s active selection ({@link #start()} subscribes to
+ * {@link PrinterPanelCoordinator#addActivePrinterListener}), so nothing else needs to know
  * which printer is selected to keep this section in sync.
  *
  * <p><b>Read-only, deliberately.</b> No {@code IProjectFactory}/{@code IProjectReader} is
@@ -37,59 +40,63 @@ import jakarta.inject.Singleton;
  * libraries, not the design source's "close an open editor tab" (nothing here can be open yet).
  *
  * <p><b>Threading.</b> {@link ProjectManager} documents itself as not thread-safe ("call from a
- * single thread"). Every call into it below must run on {@code AppBridge}'s {@code printer-io}
- * thread — the same thread every other printer-panel write already runs on, never the JCEF
- * callback thread directly.
+ * single thread"). This class serialises every call into it onto its own dedicated
+ * {@code project-io} thread (see {@link #projectIo}) — the same pattern {@code AppBridge} uses
+ * for {@code MaterialLibraryManager}/{@code ModelLibraryManager} — rather than relying on every
+ * caller to already be on some particular thread: {@link #pushProjects} is called both from
+ * {@code AppBridge}'s {@code printer-io} thread (via {@link #closeProject}) and, via
+ * {@link #onActivePrinterChanged}, synchronously on whatever thread
+ * {@link PrinterPanelCoordinator}'s active-printer selection changed on — which is not always
+ * {@code printer-io} (e.g. a background {@code PrinterState} poll reconciling an ejected
+ * selection).
  */
 @Singleton
-public class ProjectCoordinator
+public class ProjectCoordinator extends APushCoordinator
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private final ProjectManager projectManager;
-	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
-
-	/** Pushes a JSON state patch to the JS layer. No-op until {@link #setStateSink} is called. */
-	private volatile Consumer<String> stateSink = json -> {};
+	private final PrinterPanelCoordinator panelCoordinator;
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 
+	/** Serialises all {@link ProjectManager} reads and writes onto one thread (see class Javadoc's
+	 *  "Threading" section). Daemon, so a missed {@link #stop()} can never wedge JVM exit. */
+	private final ExecutorService projectIo =
+		Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "project-io");
+			t.setDaemon(true);
+			return t;
+		});
+
 	@Inject
-	public ProjectCoordinator(ProjectManager projectManager, PrinterDiscoveryCoordinator printerDiscoveryCoordinator)
+	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator)
 	{
 		this.projectManager = projectManager;
-		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
+		this.panelCoordinator = panelCoordinator;
 	}
 
 	/** Subscribes to the active-printer selection. Call once, at app startup. */
 	public void start()
 	{
-		printerDiscoveryCoordinator.addActivePrinterListener(onActivePrinterChanged);
+		panelCoordinator.addActivePrinterListener(onActivePrinterChanged);
 		LOGGER.info("ProjectCoordinator started");
 	}
 
-	/** Unsubscribes. Call on window close. */
+	/** Unsubscribes and shuts down the {@code project-io} thread. Call on window close. */
 	public void stop()
 	{
-		printerDiscoveryCoordinator.removeActivePrinterListener(onActivePrinterChanged);
+		panelCoordinator.removeActivePrinterListener(onActivePrinterChanged);
+		projectIo.shutdown();
 		LOGGER.info("ProjectCoordinator stopped");
-	}
-
-	/**
-	 * Wires the sink pushes go through — {@code BrowserPanel::pushStateUpdate}, set once the
-	 * browser exists. Safe to call from any thread; {@code null} restores the no-op default.
-	 */
-	public void setStateSink(Consumer<String> stateSink)
-	{
-		this.stateSink = stateSink != null ? stateSink : (json -> {});
 	}
 
 	/** The active printer's project list — {@code []} if none is selected or it has none. */
 	public ArrayNode projectsArrayJson()
 	{
 		return ProjectJson.projectsArray(
-				printerDiscoveryCoordinator.activePrinter().map(this::projectsForPrinter).orElseGet(List::of));
+				panelCoordinator.activePrinter().map(this::projectsForPrinter).orElseGet(List::of));
 	}
 
 	/**
@@ -101,19 +108,50 @@ public class ProjectCoordinator
 	 */
 	public void closeProject(String path)
 	{
-		RegisteredPrinter printer = printerDiscoveryCoordinator.activePrinter()
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
 		ProjectSummary summary = projectsForPrinter(printer).stream()
 				.filter(s -> pathMatches(s, path))
 				.findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
-		projectManager.forgetProject(summary);
+		runOnProjectIo(() -> projectManager.forgetProject(summary));
 		pushProjects();
 	}
 
 	private List<ProjectSummary> projectsForPrinter(RegisteredPrinter printer)
 	{
-		return projectManager.getProjectsForPrinter(printer);
+		return callOnProjectIo(() -> projectManager.getProjectsForPrinter(printer));
+	}
+
+	/** Runs {@code task} on {@link #projectIo} and blocks for its result, unwrapping a thrown
+	 *  {@link RuntimeException} (e.g. {@link NoSuchElementException}) so callers' existing
+	 *  {@code catch} blocks still see it directly. */
+	private <T> T callOnProjectIo(Callable<T> task)
+	{
+		try
+		{
+			return projectIo.submit(task).get();
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		}
+		catch (ExecutionException e)
+		{
+			Throwable cause = e.getCause();
+			if (cause instanceof RuntimeException re)
+				throw re;
+			throw new IllegalStateException(cause);
+		}
+	}
+
+	private void runOnProjectIo(Runnable task)
+	{
+		callOnProjectIo(() -> {
+			task.run();
+			return null;
+		});
 	}
 
 	private static boolean pathMatches(ProjectSummary summary, String path)
@@ -131,6 +169,6 @@ public class ProjectCoordinator
 	{
 		ObjectNode patch = MAPPER.createObjectNode();
 		patch.set("projects", projectsArrayJson());
-		stateSink.accept(patch.toString());
+		push(patch.toString());
 	}
 }

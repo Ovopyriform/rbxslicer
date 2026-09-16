@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 15;
+export const BRIDGE_VERSION = 17;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -316,15 +316,16 @@ export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
 export const CMD_ADD_VIRTUAL_PRINTER = 'addVirtualPrinter';
 
 /**
- * Selects a printer in the Workspace printers panel. Payload: { identity }. Fails with 404 if
- * `identity` isn't currently tracked. Responds with { activePrinterId }; the selection itself
- * (and, once selected, its projects — see {@link CMD_CLOSE_PROJECT}) also reaches every mounted
+ * Sets the active printer in the Workspace printers panel. Payload: { identity }. Fails with 404
+ * if `identity` isn't currently tracked. Responds with { activePrinterId }; the selection itself
+ * (and, once active, its projects — see {@link CMD_CLOSE_PROJECT}) also reaches every mounted
  * component via `window.__appBridge.onStateUpdate`'s `activePrinterId`/`projects` fields, the
- * same path every other printer-panel change already uses.
+ * same path every other printer-panel change already uses. Named for what it sets rather than
+ * "select" — see {@link AppState}'s `activePrinterId` note.
  *
  * @type {string}
  */
-export const CMD_SELECT_PRINTER = 'selectPrinter';
+export const CMD_SET_ACTIVE_PRINTER = 'setActivePrinter';
 
 /**
  * Removes ("ejects") a tracked printer entirely. Payload: { identity }. Fails with 404 if
@@ -351,6 +352,34 @@ export const CMD_REMOVE_PRINTER = 'removePrinter';
  * @type {string}
  */
 export const CMD_CLOSE_PROJECT = 'closeProject';
+
+/**
+ * Starts pushing the *active* printer's live `PrinterStateDetail` — nozzle/bed/chamber
+ * temperatures, attached head, loaded reels, door — for as long as the Monitor idle status page
+ * is open. No payload — there is no separate "watched printer" identity, it always follows
+ * whichever printer {@link CMD_SET_ACTIVE_PRINTER} last selected. Fails with 404 if no printer is
+ * currently active. Responds with the current `PrinterStateDetail` so the page has something to
+ * render before the first push lands; every subsequent change — including an active-printer
+ * change, pushed immediately rather than waiting for that printer's next poll tick — reaches
+ * `window.__appBridge.onStateUpdate`'s `printerState` field, not by polling this command again.
+ * Dialog-scoped like {@link CMD_START_PRINTER_DISCOVERY}. {@link CMD_STOP_PRINTER_DETAIL} is the
+ * required counterpart. Deliberately separate from {@link AppState}'s `printers` array's own
+ * `reels`/`head` fields — those cover material/head identity only; this carries temperatures and
+ * the chamber door too, for whichever single printer this page has open.
+ *
+ * @type {string}
+ */
+export const CMD_START_PRINTER_DETAIL = 'startPrinterDetail';
+
+/**
+ * Stops whatever detail push {@link CMD_START_PRINTER_DETAIL} started. No payload, empty response.
+ * Idempotent. Every close/navigate-away route the Monitor idle status page has must call this, or
+ * the printer keeps being polled for detail after the page is gone (same convention as
+ * {@link CMD_STOP_PRINTER_DISCOVERY}).
+ *
+ * @type {string}
+ */
+export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -387,13 +416,21 @@ export const CMD_CLOSE_PROJECT = 'closeProject';
  * @property {PrinterModelSummary[]} printerModels — the virtual-printer model dropdown's choices;
  *   hydrated once via {@link CMD_GET_APP_STATE} and never pushed afterward — the bundled printer
  *   hardware definition set never changes at runtime
- * @property {?string} activePrinterId — the printers panel's current selection; `null` only when
- *   no printer is tracked at all. Hydrated via {@link CMD_GET_APP_STATE}, changed by
- *   {@link CMD_SELECT_PRINTER} or an ejected selection's auto-reconciled fallback, kept current
- *   by push either way — see {@link CMD_SELECT_PRINTER}'s own note
+ * @property {?string} activePrinterId — the printers panel's current selection; `null` whenever
+ *   nothing is selected — no printer tracked at all, or an active printer was ejected and nothing
+ *   has selected a replacement (there is no implicit fallback to "the first printer"; the one
+ *   exception is a sole remaining printer being auto-selected — see `PrinterPanelCoordinator`'s
+ *   own Javadoc). Hydrated via {@link CMD_GET_APP_STATE}, changed by
+ *   {@link CMD_SET_ACTIVE_PRINTER} or that auto-select fallback, kept current by push either way
  * @property {ProjectSummary[]} projects — {@link activePrinterId}'s own project list (`[]` when
  *   nothing is selected or it has none); rides along in the same push as `activePrinterId`, so the
  *   UI never fetches it separately (Rule B-6)
+ * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor
+ *   idle status page's right-hand panel, while {@link CMD_START_PRINTER_DETAIL} is running. Absent
+ *   until a detail push is started (no handshake-time hydration, unlike every other field here —
+ *   see that command's own note); check `printerState.identity` against the printer being
+ *   displayed before rendering it, since an active-printer change doesn't clear the previous value
+ *   first (a fresh push follows immediately, but there's a gap between the two)
  */
 
 /**
@@ -590,24 +627,95 @@ export const CMD_CLOSE_PROJECT = 'closeProject';
 
 /**
  * One tracked printer, as flattened by AppBridge#printerSummaryJson (PrinterJson.java) for the
- * printers panel. `status`/`statusLabel` are deliberately kept to three states — idle/busy/offline
- * — not the design source's five-value idle|printing|warn|offline|virtual vocabulary: Java's live
- * `PrinterState` has enough signal to say a connected printer is doing *something* (a job, a
- * filament load, a pause) but not enough to safely characterize *what*, so `statusLabel` never
- * says more than a flat "Busy". There is deliberately no `progress` field for the same reason —
- * never render one that isn't backed by real data.
+ * printers panel. `status` is one of eight tokens rather than an English label — resolving it to
+ * display text is this layer's job (Rule I-2: web-layer strings belong in the web layer's own
+ * message catalogue, not Java), matching `detailToken`'s legacy `printerStatus.*` i18n keys. There
+ * is deliberately no `progress` field — `jobLine` is the raw `printJobLineNumber` instead, since
+ * no total line count exists anywhere in the tree to turn it into a percentage.
  *
  * @typedef {Object} PrinterSummary
  * @property {string} identity — serial number, or a transport-prefixed address fallback
- * @property {string} name — resolved hardware definition name, or the discovered model/identity
- *   if the model isn't in the definition library
+ * @property {string} name — the printer's own resolved name (EEPROM/config friendly name, else
+ *   the hardware definition's name, else the discovered model, else `identity`) — never just the
+ *   hardware model, so two printers of the same model render as distinct cards
+ * @property {?string} model — the hardware model's own name (e.g. "Robox"), separate from `name`;
+ *   `null` if the model isn't in the definition library and nothing was discovered either
  * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
- * @property {'idle'|'busy'|'offline'} status — see typedef note above
- * @property {string} statusLabel — "Idle" | "Busy" | "Connecting…" | "Offline" | "Error"
+ * @property {'offline'|'error'|'connecting'|'idle'|'busy'|'heating'|'printing'|'paused'} status —
+ *   precedence within a connected printer is paused > printing > heating > busy > idle (the most
+ *   specific applicable fact wins when more than one could apply, e.g. a paused print is `paused`,
+ *   not `printing`) — see `PrinterJson#connectedStatusToken`'s own Javadoc
+ * @property {?string} detailToken — the sub-state within `paused`/`heating`/`busy` (e.g.
+ *   `"printerStatus.bedHeating"`), a legacy `printerStatus.*` i18n key to resolve to display text;
+ *   `null` for every other `status`, including `printing` (its own token already says what
+ *   matters — see `jobLine`)
+ * @property {number} jobLine — the current `printJobLineNumber`; meaningful only while `status` is
+ *   `printing`, `0` otherwise
  * @property {string} meta — one line, e.g. "USB · /dev/ttyACM0" or "Network · 192.168.1.42"
  * @property {?string} serverAddress — the owning Root's address; `null` except for NETWORK printers
  * @property {?string} colourHex — bare "RRGGBB", no leading '#'; may be `null`
  * @property {boolean} removable — false only for USB (see {@link CMD_REMOVE_PRINTER})
+ * @property {ReelStateSummary[]} reels — both reel slots, each stamped with its own `reel` index
+ *   (0 or 1); material/head identity only, no temperatures — see {@link PrinterStateDetail} for
+ *   the Monitor page's fuller, dialog-scoped detail
+ * @property {HeadStateSummary} head — the attached print head, same shape as
+ *   {@link PrinterStateDetail}'s own `head` field
+ */
+
+/**
+ * One heater's live reading, as flattened by PrinterJson#heaterStateJson from `rbxslicer-printer`'s
+ * `HeaterState`.
+ *
+ * @typedef {Object} HeaterStateSummary
+ * @property {number} current — degrees C
+ * @property {number} target — degrees C
+ * @property {'OFF'|'NORMAL'|'FIRST_LAYER'|'FILAMENT_EJECT'} mode
+ */
+
+/**
+ * The attached print head, as flattened by PrinterJson#headStateJson from `rbxslicer-printer`'s
+ * `HeadState`.
+ *
+ * @typedef {Object} HeadStateSummary
+ * @property {boolean} present — the head's EEPROM is physically there (programmed or not);
+ *   `typeCode`/`name` are only meaningful once it is
+ * @property {string} typeCode — e.g. "RBX01-DM"; empty if absent
+ * @property {?string} name — resolved print-head-library display name, e.g. "Dual Material
+ *   0.4mm"; `null` if the type code doesn't resolve
+ * @property {boolean} compatible — whether `typeCode` is compatible with this printer model
+ */
+
+/**
+ * A loaded material reel, as flattened by PrinterJson#reelStateJson from `rbxslicer-printer`'s
+ * `ReelState`. No remaining-filament figure exists anywhere in the bridge.
+ *
+ * @typedef {Object} ReelStateSummary
+ * @property {number} [reel] — which slot (0 or 1) this is; only present in {@link
+ *   PrinterSummary}'s `reels` array, where the two entries aren't otherwise distinguishable —
+ *   {@link PrinterStateDetail} keys its own `reel0`/`reel1` fields by name instead
+ * @property {boolean} present — the reel's EEPROM is physically there
+ * @property {string} name — the reel's own product/colour name from its EEPROM, e.g. "Atomic Grey"
+ * @property {?string} materialName — the material type's friendly name, e.g. "PLA"; `null` if unresolved
+ * @property {string} colourHex — bare "RRGGBB", no leading '#'; empty if absent
+ */
+
+/**
+ * Response to {@link CMD_START_PRINTER_DETAIL}, and the shape of every subsequent
+ * `printerState` push — one printer's live telemetry for the Monitor idle status page's
+ * right-hand panel. All read-only; no write path exists for any of it yet (no jog, no heater
+ * target, no eject — see monitor-idle-mode.js's own note).
+ *
+ * @typedef {Object} PrinterStateDetail
+ * @property {string} identity
+ * @property {HeaterStateSummary} nozzle0
+ * @property {HeaterStateSummary} nozzle1
+ * @property {HeaterStateSummary} bed
+ * @property {{current: number, target: number, fanOn: boolean}} ambient — build chamber; no
+ *   `mode`, unlike the nozzle/bed heaters (see `HeaterState`'s own Javadoc on why)
+ * @property {HeadStateSummary} head
+ * @property {ReelStateSummary} reel0
+ * @property {ReelStateSummary} reel1
+ * @property {boolean} doorOpen
  */
 
 /**
@@ -683,9 +791,9 @@ export const CMD_CLOSE_PROJECT = 'closeProject';
  */
 
 /**
- * Response to {@link CMD_SELECT_PRINTER}.
+ * Response to {@link CMD_SET_ACTIVE_PRINTER}.
  *
- * @typedef {Object} SelectPrinterResponse
+ * @typedef {Object} SetActivePrinterResponse
  * @property {?string} activePrinterId — the id just selected, echoed back
  */
 

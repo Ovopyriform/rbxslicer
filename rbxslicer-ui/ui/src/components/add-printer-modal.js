@@ -3,6 +3,7 @@ import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
 import '../design-system/text-input.js';
+import { nativeSelectBase, fieldLabelStyles } from '../design-system/native-select-styles.js';
 import './scanning-banner.js';
 import './discovery-row.js';
 
@@ -161,22 +162,12 @@ class AddPrinterModal extends LitElement {
       gap: 5px;
     }
     .select-field .field-label {
-      font-size: var(--fs-11);
-      font-weight: var(--fw-semibold);
-      text-transform: uppercase;
-      letter-spacing: var(--ls-caps-tight);
-      color: var(--text-3);
+      ${fieldLabelStyles}
     }
     .select-field select {
+      ${nativeSelectBase}
       width: 100%;
-      font-size: var(--fs-12);
       padding: 5px 10px;
-      border: var(--hairline) solid var(--border-2);
-      border-radius: var(--r-sm);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      font-family: inherit;
       box-sizing: border-box;
       /* matches text-input's .control min-height (34px) so the row aligns */
       min-height: 34px;

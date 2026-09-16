@@ -5,6 +5,7 @@ import '../design-system/rbx-icon.js';
 import '../design-system/rbx-button.js';
 import '../design-system/segmented-control.js';
 import '../design-system/tag-pill.js';
+import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import './model-card.js';
 import './model-detail-dialog.js';
 import './library-info-dialog.js';
@@ -317,14 +318,8 @@ class ModelLibraryMode extends LitElement {
     }
 
     .toolbar select {
-      font-size: var(--fs-12);
+      ${nativeSelectBase}
       padding: 5px 10px;
-      border: var(--hairline) solid var(--border-2);
-      border-radius: var(--r-sm);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      font-family: inherit;
     }
 
     .content {

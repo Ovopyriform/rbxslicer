@@ -13,7 +13,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
+import org.rbxslicer.browser.MonitorCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
+import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.material.MaterialLibraryManager;
@@ -55,18 +57,23 @@ public class MainWindow
 	private final BrowserPanel browserPanel;
 	private final TrayManager trayManager;
 	private final WindowStateStore windowStateStore;
+	private final PrinterPanelCoordinator printerPanelCoordinator;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
+	private final MonitorCoordinator monitorCoordinator;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
 		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager,
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
-		PrinterDiscoveryCoordinator printerDiscoveryCoordinator, ProjectCoordinator projectCoordinator)
+		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
+		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
+		this.printerPanelCoordinator = printerPanelCoordinator;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.projectCoordinator = projectCoordinator;
+		this.monitorCoordinator = monitorCoordinator;
 		this.frame = new JFrame(Messages.get("app.title"));
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
@@ -90,19 +97,22 @@ public class MainWindow
 
 		// App-lifetime: USB monitoring, the Root heartbeat, and persisted-set restore all start
 		// here, before the browser exists — BrowserPanel wires the push sink once it's ready
-		// (Rule B-6); nothing here depends on that sink being live yet, including the order of
-		// these two calls — printerDiscoveryCoordinator.start()'s own persisted-set restore may
-		// already pick and fire an initial active-printer selection before projectCoordinator.start()
-		// has subscribed to hear it, but that's harmless: no sink is wired yet for either
-		// coordinator to push through, and CMD_GET_APP_STATE's later hydration (see
-		// AppBridge#handleGetAppState) reads both coordinators fresh rather than relying on
-		// listener history.
+		// (Rule B-6); nothing here depends on that sink being live yet. printerPanelCoordinator
+		// registers its printer-set listener before printerDiscoveryCoordinator.start() actually
+		// starts the subsystem (restore, USB monitor, heartbeats), so its own persisted-set restore
+		// is observed from the very first change rather than racing it. That restore may already
+		// pick and fire an initial active-printer selection before projectCoordinator.start() has
+		// subscribed to hear it, but that's harmless: no sink is wired yet for any coordinator to
+		// push through, and CMD_GET_APP_STATE's later hydration (see AppBridge#handleGetAppState)
+		// reads every coordinator fresh rather than relying on listener history.
+		printerPanelCoordinator.start();
 		printerDiscoveryCoordinator.start();
 		projectCoordinator.start();
+		monitorCoordinator.start();
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
 			this::showAbout, materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore,
-			printerDiscoveryCoordinator, projectCoordinator);
+			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
@@ -166,8 +176,10 @@ public class MainWindow
 		LOGGER.info("Window closing — disposing CEF");
 		windowStateStore.save(frame);
 		trayManager.uninstall();
+		monitorCoordinator.stop();
 		projectCoordinator.stop();
 		printerDiscoveryCoordinator.stop();
+		printerPanelCoordinator.stop();
 		browserPanel.dispose();
 		cefApp.dispose();
 		System.exit(0);

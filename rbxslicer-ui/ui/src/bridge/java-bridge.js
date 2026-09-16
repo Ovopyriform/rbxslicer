@@ -43,9 +43,11 @@ import {
   CMD_PROBE_ROOT,
   CMD_ADD_NETWORK_PRINTER,
   CMD_ADD_VIRTUAL_PRINTER,
-  CMD_SELECT_PRINTER,
+  CMD_SET_ACTIVE_PRINTER,
   CMD_REMOVE_PRINTER,
   CMD_CLOSE_PROJECT,
+  CMD_START_PRINTER_DETAIL,
+  CMD_STOP_PRINTER_DETAIL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -362,12 +364,12 @@ export const bridge = {
     call(CMD_ADD_VIRTUAL_PRINTER, { model, displayName }),
 
   /**
-   * Selects a printer in the Workspace printers panel.
+   * Sets the active printer in the Workspace printers panel.
    *
    * @param {string} identity
-   * @returns {Promise<import('./bridge-contract.js').SelectPrinterResponse>}
+   * @returns {Promise<import('./bridge-contract.js').SetActivePrinterResponse>}
    */
-  selectPrinter: (identity) => call(CMD_SELECT_PRINTER, { identity }),
+  setActivePrinter: (identity) => call(CMD_SET_ACTIVE_PRINTER, { identity }),
 
   /**
    * Removes ("ejects") a tracked printer entirely. Rejects for a USB printer — see
@@ -388,4 +390,21 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   closeProject: (path) => call(CMD_CLOSE_PROJECT, { path }),
+
+  /**
+   * Starts pushing the active printer's live temperature/head/reel/door detail — see
+   * `window.__appBridge.onStateUpdate`'s `printerState` field. Every close/navigate-away route
+   * the Monitor idle status page has must be paired with {@link stopPrinterDetail}. Rejects if no
+   * printer is currently active.
+   *
+   * @returns {Promise<import('./bridge-contract.js').PrinterStateDetail>}
+   */
+  startPrinterDetail: () => call(CMD_START_PRINTER_DETAIL),
+
+  /**
+   * Stops whatever detail push {@link startPrinterDetail} started. Idempotent.
+   *
+   * @returns {Promise<void>}
+   */
+  stopPrinterDetail: () => call(CMD_STOP_PRINTER_DETAIL),
 };

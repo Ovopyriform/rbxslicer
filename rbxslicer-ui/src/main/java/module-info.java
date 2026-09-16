@@ -25,6 +25,7 @@ module org.rbxslicer.ui
 	requires org.rbxslicer.model;
 	requires org.rbxslicer.mesh;
 	requires org.rbxslicer.printer;
+	requires org.rbxslicer.printhead;
 	requires org.rbxslicer.project;
 
 	// DI — WindowStateStore/SettingsStore are provided as container-managed singletons,

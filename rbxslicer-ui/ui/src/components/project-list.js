@@ -1,6 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/status-dot.js';
-import '../design-system/rbx-icon.js';
+import '../design-system/icon-button.js';
 
 /** @type {Record<string, string>} ProjectSummary.state -> status-dot's own status vocabulary.
  *  Reused rather than adding new colors: status-dot.js already carries `unsaved` (warning) and
@@ -20,9 +20,11 @@ const DOT_STATUS = { unsaved: 'unsaved', saved: 'sliced' };
  * - `ProjectSummary` carries two states, not three (`unsaved`/`saved`), not the design's
  *   `printing`/`unsaved`/`sliced` — see {@link DOT_STATUS}.
  *
- * The close icon follows `materials-mode.js`'s favourite-star precedent for a keyboard-reachable
- * row icon action (`role="button" tabindex="0"`, Enter/Space via `@keydown`, a `:focus-visible`
- * ring) rather than the design source's plain unreachable `<span onClick>` (Rule A-4).
+ * The close action is a real `<icon-button>` (`ghost` variant, sized down via
+ * `--icon-button-box`) rather than a hand-rolled `<span role="button">` — it gets Enter/Space
+ * activation and a `:focus-visible` ring for free from icon-button's own native `<button>`,
+ * satisfying the same keyboard-reachability requirement (Rule A-4) `materials-mode.js`'s
+ * favourite star meets by hand.
  */
 class ProjectList extends LitElement {
   static properties = {
@@ -71,25 +73,13 @@ class ProjectList extends LitElement {
       text-overflow: ellipsis;
     }
 
-    .close {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 16px;
-      height: 16px;
+    .close-btn {
       flex-shrink: 0;
-      border-radius: 3px;
-      color: var(--text-3);
       opacity: 0.4;
-      cursor: pointer;
     }
-    .row:hover .close,
-    .close:focus-visible {
+    .row:hover .close-btn,
+    .close-btn:focus-within {
       opacity: 1;
-    }
-    .close:focus-visible {
-      outline: none;
-      box-shadow: var(--focus-ring);
     }
   `;
 
@@ -97,12 +87,6 @@ class ProjectList extends LitElement {
     super();
     /** @type {import('../bridge/bridge-contract.js').ProjectSummary[]} */
     this.projects = [];
-  }
-
-  #onCloseKeydown(e, p) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault(); // Space must not also scroll the panel
-    this.#close(e, p);
   }
 
   #close(e, p) {
@@ -123,10 +107,9 @@ class ProjectList extends LitElement {
           <div class="row">
             <status-dot .status=${DOT_STATUS[p.state] || 'unsaved'} size="6"></status-dot>
             <span class="name">${p.projectName}</span>
-            <span class="close" role="button" tabindex="0" title="Close project"
-              @click=${(e) => this.#close(e, p)}
-              @keydown=${(e) => this.#onCloseKeydown(e, p)}
-            ><rbx-icon name="close" size="10"></rbx-icon></span>
+            <icon-button class="close-btn" variant="ghost" style="--icon-button-box: 16px"
+              icon="close" size="10" label="Close project"
+              @click=${(e) => this.#close(e, p)}></icon-button>
           </div>
         `)}
     `;

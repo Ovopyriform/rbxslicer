@@ -5,9 +5,11 @@ import '../design-system/status-dot.js';
  * Bottom status strip: printer status dot, key/value readouts, trailing note.
  * Ported from `components/shell/StatusBar.jsx`.
  *
- * `items`/`trailing` are placeholder-fed from app-shell for now — no printer
- * bridge data model exists yet (see plan increment 1 scope). Replace the
- * placeholder wiring in app-shell, not this component, once that lands.
+ * `printer`/`status`/`state` are fed from `app-shell.js`'s own `AppStateController` read of the
+ * active printer (`"No printer"`/`"offline"`/`"Not connected"` when nothing is active — see
+ * `PrinterPanelCoordinator`'s own Javadoc on why that's a real, reachable state). `items`/
+ * `trailing` are still placeholder-fed — no per-item telemetry (job queue, connection detail)
+ * exists to back them yet.
  *
  * Rule L-2: all of this is bridge-settable data, declared as properties.
  */
