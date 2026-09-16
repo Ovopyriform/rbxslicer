@@ -221,6 +221,28 @@ public class PrinterSubsystem
 		printerManager.removeChangeListener(listener);
 	}
 
+	/**
+	 * The identity of the printers panel's active printer, or {@code null} if none — delegates to
+	 * {@link PrinterManager#activePrinterId()}.
+	 */
+	public String activePrinterId()
+	{
+		return printerManager.activePrinterId();
+	}
+
+	/**
+	 * Sets the printers panel's active printer — delegates to
+	 * {@link PrinterManager#setActivePrinter(String)}, which biases printer polling toward it
+	 * (see that method's own Javadoc). Every host (not just the Lit UI) reaches this through
+	 * {@code PrinterSubsystem} rather than its own copy of "which printer is active."
+	 *
+	 * @param identity the identity to prefer, or {@code null} for none
+	 */
+	public void setActivePrinter(String identity)
+	{
+		printerManager.setActivePrinter(identity);
+	}
+
 	// -------------------------------------------------------------------------
 	// Dialog-scoped discovery
 	// -------------------------------------------------------------------------

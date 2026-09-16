@@ -205,6 +205,22 @@ class PrinterSubsystemTest
 		verify(printerManager).removeChangeListener(listener);
 	}
 
+	@Test
+	void activePrinterId_delegatesToPrinterManager()
+	{
+		when(printerManager.activePrinterId()).thenReturn("0001");
+
+		assertThat(subsystem.activePrinterId()).isEqualTo("0001");
+	}
+
+	@Test
+	void setActivePrinter_delegatesToPrinterManager()
+	{
+		subsystem.setActivePrinter("0001");
+
+		verify(printerManager).setActivePrinter("0001");
+	}
+
 	// -------------------------------------------------------------------------
 	// Dialog-scoped discovery
 	// -------------------------------------------------------------------------

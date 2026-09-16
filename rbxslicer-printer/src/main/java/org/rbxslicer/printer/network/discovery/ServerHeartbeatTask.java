@@ -34,8 +34,7 @@ class ServerHeartbeatTask
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	/**
-	 * Bound on how long a single Root's liveness probe may take before counting as failed — mirrors
-	 * {@code PrinterHeartbeatTask}'s own {@code ISALIVE_TIMEOUT_SECONDS} treatment, so one
+	 * Bound on how long a single Root's liveness probe may take before counting as failed, so one
 	 * unreachable Root can't stall the whole tick for {@code RootHttpClient}'s full 5s connect + 5s
 	 * read timeout multiplied across every tracked Root.
 	 */

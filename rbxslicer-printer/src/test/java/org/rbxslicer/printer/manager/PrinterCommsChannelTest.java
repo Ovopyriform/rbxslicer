@@ -25,9 +25,8 @@ import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 
 /**
- * Unit tests for {@link PrinterCommsChannel} — the class {@link PrinterHeartbeatTask},
- * {@link PrinterStatePoll}, and {@link PrinterManager} rely on to serialize all I/O to a printer
- * onto one dedicated thread.
+ * Unit tests for {@link PrinterCommsChannel} — the class {@link PrinterStatePoll} and
+ * {@link PrinterManager} rely on to serialize all I/O to a printer onto one dedicated thread.
  */
 class PrinterCommsChannelTest
 {

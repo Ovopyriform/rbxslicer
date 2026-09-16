@@ -61,15 +61,16 @@ import jakarta.inject.Singleton;
  * the dead serial port, and on replug the monitor re-probes and the manager reconnects.
  *
  * <h3>Threading</h3>
- * Collection and status mutations happen on the injected event-dispatch thread. Heartbeat and
- * state-poll results arrive via {@link PrinterHeartbeatService} / {@link PrinterStatePollService}'s
- * callbacks, dispatched onto that thread. All blocking I/O to a printer
+ * Collection and status mutations happen on the injected event-dispatch thread. State-poll results,
+ * including liveness failures (see {@link PrinterStatePollService}'s own class Javadoc — there is no
+ * separate heartbeat service), arrive via {@link PrinterStatePollService}'s callbacks, dispatched
+ * onto that thread. All blocking I/O to a printer
  * ({@link IPrinterConnection#open()}, {@code close()}, {@code isAlive()}, {@code send()}) runs on
  * that printer's own {@link PrinterCommsChannel} — a single dedicated thread per tracked printer,
  * so no two exchanges to the same printer can ever interleave on the wire. Results are marshalled
  * back via an injectable dispatcher (defaults to a single-thread daemon executor).
  * The tracked-printer map itself is guarded by the instance monitor (all mutators are
- * {@code synchronized}) so background threads can safely snapshot it for heartbeat/poll ticks and
+ * {@code synchronized}) so background threads can safely snapshot it for poll ticks and
  * {@link #stop()} without waiting for the FX thread.
  *
  * <h3>DI</h3>
@@ -106,17 +107,23 @@ public class PrinterManager
 	private final Executor fxExecutor;
 
 	/**
-	 * {@code null} only in the package-visible test constructor, which drives the heartbeat
-	 * by calling {@link #onHeartbeatResult(List)} directly.
+	 * {@code null} only in the package-visible test constructor, which drives liveness failures
+	 * by calling {@link #onLivenessFailure(List)} directly.
 	 */
-	private final PrinterHeartbeatService heartbeatService;
-
-	/** {@code null} only in the package-visible test constructor — see {@link #heartbeatService}. */
 	private final PrinterStatePollService statePollService;
 
 	/**
+	 * Identity of the printers panel's active printer, or {@code null} if none — read by
+	 * {@link #statePollService} each tick to bias polling toward it (see {@link PrinterPollPolicy}).
+	 * Deliberately tolerant of an identity that isn't (yet) tracked, so a value restored before
+	 * {@link #restore} has run is harmless. Fires no listeners — the UI layer (e.g.
+	 * {@code PrinterPanelCoordinator}) owns its own selection notifications.
+	 */
+	private volatile String activePrinterId;
+
+	/**
 	 * Printers keyed by identity for O(1) dedup. Mutated only from public/package methods, which
-	 * are all {@code synchronized} on {@code this}; background-thread reads (heartbeat/poll
+	 * are all {@code synchronized} on {@code this}; background-thread reads (poll-tick
 	 * snapshot, {@link #stop()} snapshot) take the same lock. Guarded by the instance monitor, not by
 	 * FX thread confinement — do not add an unsynchronized read or write.
 	 * Not exposed — callers use {@link #registeredPrinters}.
@@ -159,9 +166,9 @@ public class PrinterManager
 	}
 
 	/**
-	 * Production constructor. Creates a {@link PrinterHeartbeatService} and
-	 * {@link PrinterStatePollService} backed by the tracked printer collection, and a channel
-	 * factory that gives each printer its own dedicated daemon comms thread.
+	 * Production constructor. Creates a {@link PrinterStatePollService} backed by the tracked
+	 * printer collection, and a channel factory that gives each printer its own dedicated daemon
+	 * comms thread.
 	 *
 	 * @param usbMonitor  lifecycle-of-app USB monitor; {@link #start()} starts it
 	 * @param factory     creates {@link IPrinterConnection} instances from discovered printers
@@ -184,13 +191,13 @@ public class PrinterManager
 					return t;
 				})),
 				defaultEventDispatcher(),
-				null /* heartbeatService/statePollService set below after field init */);
+				null /* statePollService set below after field init */);
 	}
 
 	/**
 	 * Test constructor with persistence disabled — see the 8-arg package constructor below.
-	 * Inline channel factory + dispatcher → synchronous, no JavaFX runtime required. Heartbeat is
-	 * driven externally via {@link #onHeartbeatResult(List)}.
+	 * Inline channel factory + dispatcher → synchronous, no JavaFX runtime required. Liveness
+	 * failures are driven externally via {@link #onLivenessFailure(List)}.
 	 */
 	PrinterManager(
 			UsbPrinterMonitor usbMonitor,
@@ -205,7 +212,7 @@ public class PrinterManager
 
 	/**
 	 * Test constructor. Inline channel factory + dispatcher → synchronous, no JavaFX runtime
-	 * required. Heartbeat is driven externally via {@link #onHeartbeatResult(List)}.
+	 * required. Liveness failures are driven externally via {@link #onLivenessFailure(List)}.
 	 */
 	PrinterManager(
 			UsbPrinterMonitor usbMonitor,
@@ -225,7 +232,6 @@ public class PrinterManager
 		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
-		this.heartbeatService = null;
 		this.statePollService = null;
 	}
 
@@ -248,9 +254,10 @@ public class PrinterManager
 		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
-		// Supply a thread-safe snapshot of all tracked printers for each heartbeat/poll tick.
-		this.heartbeatService = new PrinterHeartbeatService(this::snapshotPrinters);
-		this.statePollService = new PrinterStatePollService(this::snapshotPrinters, fxDispatcher, printHeads);
+		// Supply a thread-safe snapshot of all tracked printers, and the active-printer id, for
+		// each poll tick.
+		this.statePollService =
+				new PrinterStatePollService(this::snapshotPrinters, fxDispatcher, printHeads, this::activePrinterId);
 	}
 
 	private synchronized List<RegisteredPrinter> snapshotPrinters()
@@ -280,34 +287,29 @@ public class PrinterManager
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Start USB monitoring, the heartbeat service, and the state-poll service.
+	 * Start USB monitoring and the state-poll service (which also owns liveness — see
+	 * {@link PrinterStatePollService}'s class Javadoc).
 	 */
 	public void start()
 	{
 		usbMonitor.setOnResult(this::onUsbDiscovery);
 		usbMonitor.start();
 
-		if (heartbeatService != null)
-		{
-			heartbeatService.setOnResult(this::onHeartbeatResult);
-			heartbeatService.start();
-		}
-
 		if (statePollService != null)
+		{
+			statePollService.setOnResult(this::onLivenessFailure);
 			statePollService.start();
+		}
 
 		LOGGER.info("PrinterManager started");
 	}
 
 	/**
-	 * Stop USB monitoring, cancel the heartbeat and state poll, and close all live connections.
+	 * Stop USB monitoring, cancel the state poll, and close all live connections.
 	 */
 	public void stop()
 	{
 		usbMonitor.cancel();
-
-		if (heartbeatService != null)
-			heartbeatService.cancel();
 
 		if (statePollService != null)
 			statePollService.cancel();
@@ -508,7 +510,7 @@ public class PrinterManager
 	/**
 	 * Snapshots the tracked printer set and hands it to {@link #printerStore}; a no-op if none was
 	 * injected. Called at the end of every mutator that adds, removes, or (for NETWORK) finalizes
-	 * the identity of a tracked printer — not on status-only transitions (heartbeat, disconnect).
+	 * the identity of a tracked printer — not on status-only transitions (liveness, disconnect).
 	 */
 	private void persistPrinters()
 	{
@@ -940,33 +942,61 @@ public class PrinterManager
 	}
 
 	// -------------------------------------------------------------------------
-	// Heartbeat callback (FX thread — called from PrinterHeartbeatService.setOnSucceeded)
+	// Liveness callback (FX thread — called from PrinterStatePollService's onResult)
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Handles the result of a {@link PrinterHeartbeatService} tick.
+	 * Handles the result of a {@link PrinterStatePollService} tick's liveness check — see that
+	 * class's own Javadoc for what declares a printer dead. There is no separate heartbeat
+	 * service; a successful state poll is what proves a printer alive.
 	 *
-	 * <p>Called on the JavaFX Application Thread via {@code setOnSucceeded}. For each identity
-	 * in {@code failedIds}, marks the printer {@link ConnectionStatus#DISCONNECTED} and closes
-	 * its comms channel.
+	 * <p>Called on the JavaFX Application Thread. For each identity in {@code deadIds}, marks the
+	 * printer {@link ConnectionStatus#DISCONNECTED} and closes its comms channel.
 	 *
 	 * <p>Package-visible for direct invocation in unit tests (avoids needing a real
-	 * {@link PrinterHeartbeatService}).
+	 * {@link PrinterStatePollService}).
 	 *
-	 * @param failedIds identities returned by {@link PrinterHeartbeatTask} that did not respond
+	 * @param deadIds identities {@link PrinterStatePollService} declared dead this tick
 	 */
-	synchronized void onHeartbeatResult(List<String> failedIds)
+	synchronized void onLivenessFailure(List<String> deadIds)
 	{
-		for (String id : failedIds)
+		for (String id : deadIds)
 		{
 			RegisteredPrinter p = byIdentity.get(id);
 			if (p == null || p.getStatus() != ConnectionStatus.CONNECTED)
 				continue;
 
-			LOGGER.warn("Heartbeat: marking {} DISCONNECTED", id);
+			LOGGER.warn("No response from {} — marking DISCONNECTED", id);
 			p.setStatus(ConnectionStatus.DISCONNECTED);
 			submitClose(p);
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Active printer
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @return the identity of the printers panel's active printer, or {@code null} if none is
+	 *         selected — see {@link #activePrinterId}
+	 */
+	public String activePrinterId()
+	{
+		return activePrinterId;
+	}
+
+	/**
+	 * Sets the printers panel's active printer, biasing {@link PrinterStatePollService}'s polling
+	 * toward it on the next tick (see {@link PrinterPollPolicy}). Deliberately not validated
+	 * against the tracked set — {@code identity} may be {@code null} (nothing selected) or not
+	 * (yet) tracked (e.g. a value restored before {@link #restore} has run); either way this is
+	 * simply "whichever identity to prefer, if it turns out to be tracked."
+	 *
+	 * @param identity the identity to prefer, or {@code null} for none
+	 */
+	public void setActivePrinter(String identity)
+	{
+		this.activePrinterId = identity;
 	}
 
 	// -------------------------------------------------------------------------

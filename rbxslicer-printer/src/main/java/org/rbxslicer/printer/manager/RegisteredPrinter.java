@@ -1,9 +1,11 @@
 package org.rbxslicer.printer.manager;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -109,6 +111,30 @@ public class RegisteredPrinter
 	 * than queuing more sends behind the ones already outstanding.
 	 */
 	private final AtomicBoolean pollInFlight = new AtomicBoolean(false);
+
+	// -------------------------------------------------------------------------
+	// PrinterStatePollService bookkeeping — package-private, driven by PrinterStatePoll /
+	// PrinterStatePollService only. Reset to a clean slate whenever this printer moves to
+	// CONNECTED (see setStatus).
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Millis timestamp (see the clock {@code PrinterStatePollService} is constructed with) this
+	 * printer's state first became idle, or {@code null} if not currently idle. Deliberately not
+	 * started by the pre-first-poll {@link PrinterState#UNKNOWN} placeholder — see
+	 * {@link #updateState(PrinterState, long)} — so a freshly connected printer polls fast until
+	 * it has actually been observed idle.
+	 */
+	private volatile Long idleSince;
+
+	/** Millis timestamp of this printer's last successful poll, or {@code null} before the first one. */
+	private volatile Long lastSuccessfulPollAt;
+
+	/** Reset to {@code 0} on every successful poll; incremented on every failed one. */
+	private final AtomicInteger consecutivePollFailures = new AtomicInteger(0);
+
+	/** Millis timestamp this printer is next due to be polled, evaluated against the current tick's clock. */
+	private volatile long nextPollDueAt;
 
 	RegisteredPrinter(String identity, DiscoveredPrinter info, PrinterCommsChannel channel,
 			RbxPrinter definition)
@@ -267,11 +293,25 @@ public class RegisteredPrinter
 		statusListeners.remove(listener);
 	}
 
-	/** Package-private — only {@link PrinterManager} drives status transitions. */
+	/**
+	 * Package-private — only {@link PrinterManager} drives status transitions. Moving to
+	 * {@link ConnectionStatus#CONNECTED} resets every {@code PrinterStatePollService} bookkeeping
+	 * field to a clean slate ({@link #idleSince}/{@link #lastSuccessfulPollAt}/
+	 * {@link #consecutivePollFailures} cleared, {@link #nextPollDueAt} set to poll immediately on
+	 * the next tick) — a reconnect must not carry forward a previous connection's idle clock or
+	 * failure count.
+	 */
 	void setStatus(ConnectionStatus newStatus)
 	{
 		LOGGER.debug("{}: {} → {}", identity, statusValue, newStatus);
 		this.statusValue = newStatus;
+		if (newStatus == ConnectionStatus.CONNECTED)
+		{
+			idleSince = null;
+			lastSuccessfulPollAt = null;
+			consecutivePollFailures.set(0);
+			nextPollDueAt = 0L;
+		}
 		for (Consumer<ConnectionStatus> listener : statusListeners)
 			listener.accept(newStatus);
 	}
@@ -323,12 +363,85 @@ public class RegisteredPrinter
 		stateListeners.remove(listener);
 	}
 
-	/** Package-private — only {@code PrinterStatePoll} refreshes polled runtime state. */
-	void updateState(PrinterState newState)
+	/**
+	 * Package-private — only {@code PrinterStatePoll} refreshes polled runtime state.
+	 *
+	 * <p>Tracks {@link #idleSince} directly off {@code newState} rather than off any transition
+	 * from the previous {@link #stateValue}: a non-idle state always clears it, an idle state sets
+	 * it only if it wasn't already running (so a continuous idle stretch keeps its original start
+	 * time). This is what makes the pre-first-poll {@link PrinterState#UNKNOWN} placeholder inert
+	 * for this purpose — {@code UNKNOWN} is never passed here as {@code newState}, so the clock
+	 * never starts before a real poll result has been seen.
+	 *
+	 * @param nowMillis the clock {@code PrinterStatePollService} was constructed with, sampled by
+	 *                  {@code PrinterStatePoll} at the moment this update is applied
+	 */
+	void updateState(PrinterState newState, long nowMillis)
 	{
+		if (newState.isIdle())
+		{
+			if (idleSince == null)
+				idleSince = nowMillis;
+		}
+		else
+		{
+			idleSince = null;
+		}
+
 		this.stateValue = newState;
 		for (Consumer<PrinterState> listener : stateListeners)
 			listener.accept(newState);
+	}
+
+	/**
+	 * @param nowMillis current time, from the same clock {@link #idleSince} was stamped with
+	 * @return how long this printer's state has been continuously idle, or {@link Duration#ZERO}
+	 *         if it is not currently idle
+	 */
+	Duration idleFor(long nowMillis)
+	{
+		Long since = idleSince;
+		return since == null ? Duration.ZERO : Duration.ofMillis(Math.max(0, nowMillis - since));
+	}
+
+	/**
+	 * @return millis timestamp of this printer's last successful poll since it last became
+	 *         {@link ConnectionStatus#CONNECTED}, or {@code null} if it hasn't had one yet
+	 */
+	Long getLastSuccessfulPollAt()
+	{
+		return lastSuccessfulPollAt;
+	}
+
+	/** @return how many consecutive polls have failed since this printer last became {@link ConnectionStatus#CONNECTED} */
+	int getConsecutivePollFailures()
+	{
+		return consecutivePollFailures.get();
+	}
+
+	/** @return millis timestamp this printer is next due to be polled */
+	long getNextPollDueAt()
+	{
+		return nextPollDueAt;
+	}
+
+	/** Package-private — only {@link PrinterStatePollService} schedules this printer's next tick. */
+	void setNextPollDueAt(long dueAtMillis)
+	{
+		this.nextPollDueAt = dueAtMillis;
+	}
+
+	/** Records a successful poll — clears the failure count and stamps the liveness deadline's origin. */
+	void recordPollSuccess(long nowMillis)
+	{
+		lastSuccessfulPollAt = nowMillis;
+		consecutivePollFailures.set(0);
+	}
+
+	/** Records a failed poll (exception, or an unexpected response type). */
+	void recordPollFailure()
+	{
+		consecutivePollFailures.incrementAndGet();
 	}
 
 	/**

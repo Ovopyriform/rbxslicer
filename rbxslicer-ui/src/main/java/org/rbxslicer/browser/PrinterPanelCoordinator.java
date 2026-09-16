@@ -51,12 +51,17 @@ import jakarta.inject.Singleton;
  * own Javadoc for why it's a separate coordinator rather than more of this one).
  *
  * <h3>Active printer</h3>
- * {@link #activePrinterId()}/{@link #selectPrinter} own the printers panel's selection —
- * persisted via {@link SettingsStore} (Rule P-1). Unlike the coordinator this was split from,
- * there is no implicit re-pointing to {@code printers.get(0)} on every read: an ejected selection
- * becomes {@code null} and stays {@code null} until something explicitly selects a printer again
- * — see {@link #onPrinterSetChanged()}'s own Javadoc for the one exception (auto-selecting a
- * sole remaining printer). {@code ProjectCoordinator} is the one real
+ * {@link #activePrinterId()}/{@link #selectPrinter} own the printers panel's selection from the
+ * JS layer's point of view — persisted via {@link SettingsStore} (Rule P-1), and pushed through to
+ * {@link PrinterSubsystem#setActivePrinter} so {@code rbxslicer-printer}'s own polling cadence
+ * (see {@code PrinterStatePollService}) can bias itself toward whichever printer is actually being
+ * looked at. {@code PrinterSubsystem} is the one source of truth for the value itself — this class
+ * holds no field of its own, only the JS-facing selection semantics (push/persist) and the 404
+ * validation {@code PrinterSubsystem#setActivePrinter} deliberately skips. Unlike the coordinator
+ * this was split from, there is no implicit re-pointing to {@code printers.get(0)} on every read:
+ * an ejected selection becomes {@code null} and stays {@code null} until something explicitly
+ * selects a printer again — see {@link #onPrinterSetChanged()}'s own Javadoc for the one exception
+ * (auto-selecting a sole remaining printer). {@code ProjectCoordinator} is the one real
  * {@link #addActivePrinterListener} subscriber, keeping the active printer's project list in sync
  * without this class knowing anything about projects.
  *
@@ -64,7 +69,7 @@ import jakarta.inject.Singleton;
  * Callback registration (this class's own methods) always runs on {@code AppBridge}'s
  * {@code printer-io} thread, so no synchronization is needed here beyond what
  * {@link PrinterSubsystem} already does internally. The few methods below that read-then-write
- * {@link #activePrinterId} are {@code synchronized} against each other for the same reason
+ * {@link #activePrinterId()} are {@code synchronized} against each other for the same reason
  * {@link PrinterSubsystem#probe} is — a concurrent printer-set change reconciling the active id
  * must not race an explicit {@link #selectPrinter} call.
  */
@@ -85,10 +90,6 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	 *  {@link #addPrinterStateListener}. */
 	private final List<BiConsumer<RegisteredPrinter, PrinterState>> printerStateListeners =
 		new CopyOnWriteArrayList<>();
-
-	/** The panel's current selection — {@code null} means nothing is selected. Guarded by this
-	 *  instance's monitor; see class Javadoc. */
-	private String activePrinterId;
 
 	/** One {@link PrinterState} listener per tracked printer, so {@link #pushPrinters} picks up
 	 *  live status without polling — see {@link #reconcileStateListeners}. Keyed by identity
@@ -118,7 +119,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	{
 		this.subsystem = subsystem;
 		this.settingsStore = settingsStore;
-		this.activePrinterId = settingsStore.getActivePrinterId();
+		subsystem.setActivePrinter(settingsStore.getActivePrinterId());
 	}
 
 	// -------------------------------------------------------------------------
@@ -189,16 +190,20 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	// Active printer
 	// -------------------------------------------------------------------------
 
-	/** @return the printers panel's current selection, or {@code null} if nothing is selected */
+	/**
+	 * @return the printers panel's current selection, or {@code null} if nothing is selected —
+	 *         delegates to {@link PrinterSubsystem#activePrinterId()}, the source of truth (see
+	 *         class Javadoc's "Active printer" section)
+	 */
 	public synchronized String activePrinterId()
 	{
-		return activePrinterId;
+		return subsystem.activePrinterId();
 	}
 
 	/** @return the selected printer, or empty if nothing is selected or the selection is stale */
 	public synchronized Optional<RegisteredPrinter> activePrinter()
 	{
-		return findByIdentity(activePrinterId);
+		return findByIdentity(subsystem.activePrinterId());
 	}
 
 	/**
@@ -216,7 +221,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * Registers a listener notified whenever {@link #activePrinterId} actually changes — by
+	 * Registers a listener notified whenever {@link #activePrinterId()} actually changes — by
 	 * {@link #selectPrinter} or by {@link #onPrinterSetChanged()}'s own fallback. Called
 	 * synchronously on whatever thread the change happened on, same convention as
 	 * {@link PrinterSubsystem#addPrinterChangeListener}.
@@ -244,6 +249,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	private void onPrinterSetChanged()
 	{
 		List<RegisteredPrinter> printers = subsystem.registeredPrinters();
+		String activePrinterId = subsystem.activePrinterId();
 
 		if (activePrinterId != null && findByIdentity(activePrinterId).isPresent())
 			return;
@@ -270,10 +276,10 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	 */
 	private void setActivePrinterIdInternal(String identity, boolean push)
 	{
-		if (Objects.equals(activePrinterId, identity))
+		if (Objects.equals(subsystem.activePrinterId(), identity))
 			return;
 
-		activePrinterId = identity;
+		subsystem.setActivePrinter(identity);
 		settingsStore.setActivePrinterId(identity);
 
 		if (push)
@@ -328,8 +334,9 @@ public class PrinterPanelCoordinator extends APushCoordinator
 		onPrinterSetChanged();
 		reconcileStateListeners();
 
+		String activePrinterId = subsystem.activePrinterId();
 		ArrayNode printers = printersArrayJson();
-		String pushedKey = activePrinterId + " " + printers;
+		String pushedKey = activePrinterId + " " + printers;
 		if (pushedKey.equals(lastPushedKey))
 			return;
 		lastPushedKey = pushedKey;

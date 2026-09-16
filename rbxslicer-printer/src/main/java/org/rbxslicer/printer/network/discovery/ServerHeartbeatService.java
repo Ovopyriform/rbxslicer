@@ -24,7 +24,9 @@ import org.apache.logging.log4j.Logger;
  * {@link ServerDiscoveryService} — each start gets a freshly created scheduler, since a scheduler
  * once shut down by cancel cannot be reused.
  *
- * <p>Mirrors {@link org.rbxslicer.printer.manager.PrinterHeartbeatService}.
+ * <p>A different concern from {@link org.rbxslicer.printer.manager.PrinterStatePollService}'s own
+ * liveness check — that one derives a printer's liveness from its state-poll outcome instead of a
+ * dedicated probe, since Root servers (unlike printers) have no equivalent periodic poll to piggyback on.
  */
 class ServerHeartbeatService
 {

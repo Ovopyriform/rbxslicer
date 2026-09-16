@@ -195,7 +195,7 @@ class PrinterManagerVirtualTest
 		manager.connectVirtual(config);
 		RegisteredPrinter printer = manager.getRegisteredPrinters().get(0);
 
-		PrinterStatePoll.poll(printer, INLINE_DISPATCHER, PRINT_HEADS);
+		PrinterStatePoll.poll(printer, INLINE_DISPATCHER, PRINT_HEADS, System::currentTimeMillis);
 		awaitState(printer);
 
 		assertThat(printer.getState().getReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");

@@ -162,15 +162,19 @@ final class PrinterJson
 
 	private static String connectedStatusToken(PrinterState state)
 	{
+		// state.isIdle() is the single source of truth for "idle" — see its own Javadoc; the
+		// PrinterStatePollService polling cadence reads the same fact via the same method, so this
+		// ladder and that one can never drift apart. The paused/printing/heating/busy precedence
+		// below is otherwise unchanged.
+		if (state.isIdle())
+			return "idle";
 		if (state.getPauseStatus() != PauseStatus.NOT_PAUSED)
 			return "paused";
 		if (state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank())
 			return "printing";
 		if (state.getWhyAreWeWaitingState() != WhyAreWeWaitingState.NOT_WAITING)
 			return "heating";
-		if (state.getBusyStatus() != BusyStatus.NOT_BUSY)
-			return "busy";
-		return "idle";
+		return "busy";
 	}
 
 	/**

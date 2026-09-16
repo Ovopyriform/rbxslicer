@@ -322,33 +322,70 @@ class PrinterManagerTest
 	}
 
 	// -------------------------------------------------------------------------
-	// Heartbeat
+	// Active printer
 	// -------------------------------------------------------------------------
 
 	@Test
-	void heartbeat_failedIdentity_marksDisconnectedAndCloses() throws Exception
+	void activePrinterId_defaultsToNull()
+	{
+		assertThat(manager.activePrinterId()).isNull();
+	}
+
+	@Test
+	void setActivePrinter_isReturnedByActivePrinterId()
+	{
+		manager.setActivePrinter("0001");
+
+		assertThat(manager.activePrinterId()).isEqualTo("0001");
+	}
+
+	@Test
+	void setActivePrinter_toleratesAnUntrackedIdentity()
+	{
+		// A value restored before restore() has run, or an identity that never shows up — either
+		// way this must not throw; it's simply "whichever identity to prefer, if it's tracked."
+		org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> manager.setActivePrinter("does-not-exist"));
+		assertThat(manager.activePrinterId()).isEqualTo("does-not-exist");
+	}
+
+	@Test
+	void setActivePrinter_null_clearsSelection()
+	{
+		manager.setActivePrinter("0001");
+		manager.setActivePrinter(null);
+
+		assertThat(manager.activePrinterId()).isNull();
+	}
+
+	// -------------------------------------------------------------------------
+	// Liveness (PrinterStatePollService.onResult — see PrinterStatePollServiceTest for how a
+	// dead identity is actually derived; this covers only PrinterManager's own reaction to it)
+	// -------------------------------------------------------------------------
+
+	@Test
+	void liveness_deadIdentity_marksDisconnectedAndCloses() throws Exception
 	{
 		DiscoveredPrinter dp = usbPrinter("0001");
 		when(factory.create(dp)).thenReturn(usbConn);
 		manager.onUsbDiscovery(List.of(dp));
 		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
 
-		// Simulate PrinterHeartbeatService returning "0001" as failed
-		manager.onHeartbeatResult(List.of("0001"));
+		// Simulate PrinterStatePollService declaring "0001" dead
+		manager.onLivenessFailure(List.of("0001"));
 
 		verify(usbConn).close();
 		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
 	}
 
 	@Test
-	void heartbeat_emptyResult_staysConnected() throws Exception
+	void liveness_emptyResult_staysConnected() throws Exception
 	{
 		DiscoveredPrinter dp = usbPrinter("0001");
 		when(factory.create(dp)).thenReturn(usbConn);
 		manager.onUsbDiscovery(List.of(dp));
 
-		// All printers responded — empty failed list
-		manager.onHeartbeatResult(List.of());
+		// No printer declared dead — empty list
+		manager.onLivenessFailure(List.of());
 
 		verify(usbConn, never()).close();
 		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
@@ -385,17 +422,17 @@ class PrinterManagerTest
 	}
 
 	@Test
-	void heartbeat_ignoresAlreadyDisconnectedEntry() throws Exception
+	void liveness_ignoresAlreadyDisconnectedEntry() throws Exception
 	{
 		DiscoveredPrinter dp = usbPrinter("0001");
 		when(factory.create(dp)).thenReturn(usbConn);
 		manager.onUsbDiscovery(List.of(dp));
 		manager.disconnect(manager.getRegisteredPrinters().get(0)); // already DISCONNECTED
 
-		// Stale heartbeat result for same identity (race between task snapshot and disconnect)
-		manager.onHeartbeatResult(List.of("0001"));
+		// Stale liveness result for same identity (race between poll-tick snapshot and disconnect)
+		manager.onLivenessFailure(List.of("0001"));
 
-		// close() called once by disconnect(); onHeartbeatResult skips non-CONNECTED entry
+		// close() called once by disconnect(); onLivenessFailure skips non-CONNECTED entry
 		verify(usbConn, times(1)).close();
 	}
 

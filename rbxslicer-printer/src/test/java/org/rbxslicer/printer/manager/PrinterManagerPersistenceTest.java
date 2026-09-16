@@ -86,14 +86,14 @@ class PrinterManagerPersistenceTest
 	}
 
 	@Test
-	void heartbeatAndDisconnect_doNotPersist() throws Exception
+	void livenessAndDisconnect_doNotPersist() throws Exception
 	{
 		DiscoveredPrinter dp = usbPrinter("0001");
 		when(factory.create(dp)).thenReturn(usbConn);
 		manager.onUsbDiscovery(List.of(dp)); // 1 save (add)
 		assertThat(store.saves).hasSize(1);
 
-		manager.onHeartbeatResult(List.of("0001")); // status-only — must not persist
+		manager.onLivenessFailure(List.of("0001")); // status-only — must not persist
 		assertThat(store.saves).hasSize(1);
 
 		manager.disconnect(manager.getRegisteredPrinters().get(0)); // status-only — must not persist

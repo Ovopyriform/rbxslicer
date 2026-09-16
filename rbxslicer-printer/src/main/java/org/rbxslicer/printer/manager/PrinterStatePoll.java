@@ -2,6 +2,7 @@ package org.rbxslicer.printer.manager;
 
 import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -22,12 +23,16 @@ import org.rbxslicer.printhead.RbxPrintHead;
  * Per-printer runtime-state poll sequence, run each tick by {@link PrinterStatePollService}.
  *
  * <p>Sends {@code STATUS_REQUEST} on the printer's {@link PrinterCommsChannel} — which serializes
- * this with the heartbeat's {@code isAlive()} probe and any user command, so it can never race the
- * port. Head/reel EEPROM reads (which carry identity, not just presence) are issued only on a
- * presence transition; otherwise the previous snapshot's head/reel identity is carried forward.
+ * this with any user command, so it can never race the port. Head/reel EEPROM reads (which carry
+ * identity, not just presence) are issued only on a presence transition; otherwise the previous
+ * snapshot's head/reel identity is carried forward.
  *
- * <p>A failed poll is logged and otherwise ignored — {@link PrinterManager}'s heartbeat is the sole
- * owner of disconnect decisions, so this never changes {@link ConnectionStatus}.
+ * <p>A successful poll also doubles as this printer's liveness signal — recorded via
+ * {@link RegisteredPrinter#recordPollSuccess}/{@link RegisteredPrinter#recordPollFailure} — since a
+ * completed {@code STATUS_REQUEST} round trip already proves the printer responded; there is no
+ * separate heartbeat probe. This method itself never changes {@link ConnectionStatus} —
+ * {@link PrinterStatePollService} is what turns a run of recorded failures into a disconnect
+ * decision, the same way the heartbeat it replaced was the sole owner of that call.
  */
 final class PrinterStatePoll
 {
@@ -47,8 +52,11 @@ final class PrinterStatePoll
 	 * @param fxDispatcher marshals the resulting {@link RegisteredPrinter#updateState} call onto
 	 *                     the JavaFX Application Thread
 	 * @param printHeads  resolves a head's type code to its {@code RbxPrintHead} definition
+	 * @param now         the clock {@link PrinterStatePollService} was constructed with; sampled
+	 *                    once when the result is applied, not at send time
 	 */
-	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads)
+	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads,
+			LongSupplier now)
 	{
 		if (!printer.beginPoll())
 		{
@@ -68,12 +76,19 @@ final class PrinterStatePoll
 						{
 							LOGGER.debug("State poll failed for {}: {}", printer.getIdentity(),
 									PrinterCommsChannel.unwrap(ex).getMessage());
+							printer.recordPollFailure();
 							return;
 						}
 						if (newState == null)
+						{
+							LOGGER.debug("State poll for {} returned no status", printer.getIdentity());
+							printer.recordPollFailure();
 							return;
+						}
 
-						fxDispatcher.accept(() -> printer.updateState(newState));
+						long nowMillis = now.getAsLong();
+						printer.recordPollSuccess(nowMillis);
+						fxDispatcher.accept(() -> printer.updateState(newState, nowMillis));
 					}
 					finally
 					{

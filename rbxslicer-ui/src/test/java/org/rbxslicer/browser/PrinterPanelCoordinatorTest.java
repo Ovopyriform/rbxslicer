@@ -24,6 +24,7 @@ import org.rbxslicer.settings.SettingsStore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -37,7 +38,12 @@ import static org.mockito.Mockito.when;
  * <p>Drives {@link PrinterPanelCoordinator} the same way {@link PrinterSubsystem} really does:
  * captures the {@code Runnable} passed to {@link PrinterSubsystem#addPrinterChangeListener}
  * during {@link PrinterPanelCoordinator#start()}, then re-stubs {@code registeredPrinters()} and
- * invokes it to simulate a printer-set change.
+ * invokes it to simulate a printer-set change. {@link PrinterSubsystem} now also owns the active
+ * printer id itself (see {@link PrinterPanelCoordinator}'s own class Javadoc) — since
+ * {@code subsystem} here is a bare mock rather than a real instance, {@code setUp} stubs
+ * {@code activePrinterId()}/{@code setActivePrinter(String)} against one shared mutable slot so the
+ * mock actually behaves like the real thing for the duration of a test, instead of every call to
+ * {@code activePrinterId()} returning {@code null} regardless of what was set.
  */
 @ExtendWith(MockitoExtension.class)
 class PrinterPanelCoordinatorTest
@@ -63,6 +69,16 @@ class PrinterPanelCoordinatorTest
 	void setUp()
 	{
 		lenient().when(subsystem.registeredPrinters()).thenReturn(List.of());
+
+		// See class Javadoc — backs subsystem.activePrinterId()/setActivePrinter(String) with a
+		// single mutable slot so the mock carries state the way the real PrinterSubsystem does.
+		String[] activeSlot = { null };
+		lenient().when(subsystem.activePrinterId()).thenAnswer(inv -> activeSlot[0]);
+		lenient().doAnswer(inv ->
+		{
+			activeSlot[0] = inv.getArgument(0, String.class);
+			return null;
+		}).when(subsystem).setActivePrinter(nullable(String.class));
 
 		coordinator = new PrinterPanelCoordinator(subsystem, settingsStore);
 		coordinator.setStateSink(pushes::add);

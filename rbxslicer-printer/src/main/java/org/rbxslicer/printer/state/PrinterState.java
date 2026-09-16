@@ -125,6 +125,20 @@ public final class PrinterState
 				status.isDoorOpen(), status.issdCardPresent(), status.isHeadPowerOn());
 	}
 
+	/**
+	 * Whether the printer is doing nothing a human would call "busy" — not paused, no running
+	 * print job, not waiting on a heater, and no firmware-busy flag set. Single source of truth
+	 * for "idle" across this module and {@code rbxslicer-ui}'s own status ladder (see
+	 * {@code PrinterJson#connectedStatusToken}) — both must read this rather than re-deriving it.
+	 */
+	public boolean isIdle()
+	{
+		return pauseStatus == PauseStatus.NOT_PAUSED
+				&& (runningPrintJobID == null || runningPrintJobID.isBlank())
+				&& whyAreWeWaitingState == WhyAreWeWaitingState.NOT_WAITING
+				&& busyStatus == BusyStatus.NOT_BUSY;
+	}
+
 	public HeaterState getNozzle0() { return nozzle0; }
 	public HeaterState getNozzle1() { return nozzle1; }
 	public HeaterState getBed() { return bed; }
