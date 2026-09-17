@@ -4,9 +4,16 @@ import { LitElement, html, css } from 'lit';
  * `<rbx-button variant="primary">Save changes</rbx-button>` — the labelled action button.
  * Ported from `components/actions/Button.jsx`.
  *
- * Seeded with only the three variants the material detail dialog's edit mode needs
- * (`outlined`, the default; `primary`; `destructiveOutline`), of the design's nine; add
- * `toolbar`/`info`/`danger`/`control`/`controlDanger` blocks as later increments need them.
+ * Seeded with four of the design's nine variants — `outlined` (the default), `primary`,
+ * `destructiveOutline` (the material detail dialog's edit mode), and `toolbar` (the Workspace
+ * tab bar's per-view action strip, see `workspace-mode.js`) — add `info`/`danger`/`control`/
+ * `controlDanger` blocks as later increments need them.
+ *
+ * `info` (Preview's "Send to <printer>") is deliberately not ported yet even though a call site
+ * exists: the design's hover colour for it (`#144e89`) is a raw literal with no token behind it,
+ * and that action renders permanently disabled here anyway (no bridge command sends a project to
+ * a printer) — it uses `outlined` instead rather than inventing a colour (Rule L-9).
+ *
  * No icon slot yet — every current consumer is a text-only label.
  *
  * `destructiveOutline`'s border in the design is the literal `rgba(163,45,45,0.3)`, which is
@@ -81,6 +88,15 @@ class RbxButton extends LitElement {
     }
     :host([variant='destructiveOutline']) button:hover {
       background: var(--danger-bg);
+    }
+
+    :host([variant='toolbar']) button {
+      padding: 6px 12px;
+      color: var(--text-2);
+    }
+    :host([variant='toolbar']) button:hover {
+      background: var(--surface-2);
+      color: var(--text);
     }
   `;
 

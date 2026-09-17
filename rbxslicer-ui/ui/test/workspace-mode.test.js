@@ -294,7 +294,7 @@ describe('workspace-mode', () => {
     expect(cards[0].active).to.equal(false);
     expect(cards[0].querySelector('project-list')).to.equal(null);
     expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
-    expect(el.shadowRoot.querySelector('empty-mode[heading="Workspace"]')).to.not.equal(null);
+    expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
   });
 
   it('printer-card renders active for the id named by activePrinterId', async () => {
@@ -456,7 +456,7 @@ describe('workspace-mode', () => {
     const monitor = el.shadowRoot.querySelector('monitor-idle-mode');
     expect(monitor).to.not.equal(null);
     expect(monitor.printer.identity).to.equal('0001');
-    expect(el.shadowRoot.querySelector('empty-mode[heading="Workspace"]')).to.equal(null);
+    expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
   });
 
   it('Monitor stays open and follows a newly-selected printer', async () => {
@@ -481,6 +481,81 @@ describe('workspace-mode', () => {
     await el.updateComplete;
 
     expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0002');
+  });
+
+  it('renders Prepare/Preview tabs, defaulting to Prepare, and switches on tab-change', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    await el.updateComplete;
+
+    const tabs = el.shadowRoot.querySelector('.tabs-bar rbx-tabs');
+    expect(tabs.items.map((t) => t.id)).to.deep.equal(['prepare', 'preview']);
+    expect(tabs.value).to.equal('prepare');
+    expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
+
+    tabs.dispatchEvent(new CustomEvent('tab-change', {
+      detail: { id: 'preview' }, bubbles: true, composed: true,
+    }));
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
+    expect(el.shadowRoot.querySelector('empty-mode[heading="Preview"]')).to.not.equal(null);
+  });
+
+  it('collapses the tab bar to a single Status tab while Monitor is open, and names the active ' +
+     'printer in the info bar', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+      ],
+    });
+    await el.updateComplete;
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    el.appState.update({ activePrinterId: '0001' });
+    await el.updateComplete;
+
+    const tabs = el.shadowRoot.querySelector('.tabs-bar rbx-tabs');
+    expect(tabs.items).to.deep.equal([{ id: 'monitor', label: 'Status' }]);
+    expect(el.shadowRoot.querySelector('.info').textContent).to.include('RBX01');
+  });
+
+  it('the info bar names the first open project, or "—" when none are open', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.info').textContent.trim()).to.equal('—');
+
+    el.appState.update({
+      projects: [{ path: '/tmp/a.rbxproj', projectName: 'spaceship_base.rbxproj', lastModified: null, state: 'saved' }],
+    });
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('.info').textContent).to.include('spaceship_base.rbxproj');
+  });
+
+  it('clicking Monitor again for the already-open, already-active printer returns to Prepare', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+      ],
+    });
+    await el.updateComplete;
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    el.appState.update({ activePrinterId: '0001' });
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.equal(null);
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
   });
 
   it('a failed write surfaces its error in the modal without closing it', async () => {

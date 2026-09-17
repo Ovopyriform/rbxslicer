@@ -150,7 +150,7 @@
   --h-tabs-bar:          48px;
   --w-nav-rail:          56px;
   --w-sidebar:           220px; /* Library / Materials / History / Settings */
-  --w-sidebar-printers:  232px; /* Workspace */
+  --w-sidebar-printers:  296px; /* Workspace — matches --w-side-panel */
   --w-side-panel:        296px; /* Prepare / Preview */
   --w-side-panel-wide:   320px; /* Monitor */
   --hairline:            0.5px;

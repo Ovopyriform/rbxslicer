@@ -12,23 +12,32 @@ import './project-list.js';
 import './add-printer-modal.js';
 import './empty-mode.js';
 import './monitor-idle-mode.js';
+import './prepare-view.js';
+import '../design-system/tabs.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ProjectSummary} ProjectSummary */
 
 /**
  * The Workspace mode: a printers panel sidebar (this increment's real content) plus a main area
- * that renders `<monitor-idle-mode>` once a printer's Monitor action has been clicked, and
- * `<empty-mode>` otherwise — Prepare/Preview still aren't built. Ported from
+ * with a tab bar (Prepare/Preview, or a single Status tab while Monitor is open), an info bar
+ * naming the current project or printer, a per-view action strip, and the content itself —
+ * `<prepare-view>`'s shell, a Preview placeholder, or `<monitor-idle-mode>`. Ported from
  * `ui_kits/rbxslicer/App.jsx`'s Workspace branch + `PrintersSidebar.jsx`. Clicking a card's Monitor
  * header action (`#openMonitor`) selects that printer and opens the Monitor idle status page for
- * it; a second header action, eject, is real too (see `#removePrinter`). Selecting a card
- * (`printer-card`'s `card-click`) calls `setActivePrinter`; the active card alone renders its
- * `<project-list>` (Rule L-9's own "restore the design's `children`" — see `printer-card.js`).
- * Once opened, Monitor stays open and simply follows whichever printer is active — there is no
- * close action, since nothing else exists in this main area to switch back to yet (matches
- * `ui_kits/rbxslicer/App.jsx`'s own `workMode` staying put across a printer switch, minus the
- * Prepare/Preview modes this port doesn't have).
+ * it; clicking it again for the already-active, already-open printer closes Monitor and returns to
+ * `_view` (Prepare or Preview) — same as `App.jsx`'s own `openMonitor`. A second header action,
+ * eject, is real too (see `#removePrinter`). Selecting a card (`printer-card`'s `card-click`) calls
+ * `setActivePrinter`; the active card alone renders its `<project-list>` (Rule L-9's own "restore
+ * the design's `children`" — see `printer-card.js`).
+ *
+ * The tab bar's actions are all permanently disabled with a `title` explaining why (Rule L-9's
+ * source guidance, "never hide an unavailable action") — there is no bridge command to add a
+ * model, arrange, slice, save g-code, or send a project to a printer yet; only the layout and
+ * copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
+ * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
+ * screen. With no project selection (`project-list.js` still doesn't support it — see its own
+ * class Javadoc), the info bar simply names the first open project, or `—` when there is none.
  *
  * `printers`/`activePrinterId`/`projects` are read from the shared `AppStateController` (Rule
  * B-6), not fetched — hydrated once via `CMD_GET_APP_STATE` at handshake (see `app-root.js`) and
@@ -53,6 +62,7 @@ class WorkspaceMode extends LitElement {
     _addPrinterError: { state: true },
     _monitorOpen: { state: true },
     _panelError: { state: true },
+    _view: { state: true },
   };
 
   static styles = css`
@@ -173,6 +183,52 @@ class WorkspaceMode extends LitElement {
       align-items: center;
       gap: 2px;
     }
+
+    .main {
+      display: grid;
+      grid-template-rows: var(--h-tabs-bar) 1fr;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      padding: 8px 16px;
+      gap: 12px;
+      background: var(--surface);
+    }
+
+    .info {
+      font-size: var(--fs-12);
+      color: var(--text-3);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .info strong {
+      color: var(--text);
+      font-weight: var(--fw-medium);
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    .actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .content {
+      overflow: hidden;
+      min-height: 0;
+    }
   `;
 
   constructor() {
@@ -183,6 +239,7 @@ class WorkspaceMode extends LitElement {
     this._addPrinterError = '';
     this._monitorOpen = false;
     this._panelError = '';
+    this._view = 'prepare';
   }
 
   willUpdate(changed) {
@@ -280,11 +337,17 @@ class WorkspaceMode extends LitElement {
   }
 
   /** Opens the Monitor idle status page for this card — activates the printer (same call
-   *  `#setActivePrinter` makes) and switches the main area to `<monitor-idle-mode>`.
+   *  `#setActivePrinter` makes) and switches the main area to `<monitor-idle-mode>`. Clicking it
+   *  again for the printer that's already active and already showing Monitor toggles back to
+   *  `_view` instead (Prepare or Preview) — matches `ui_kits/rbxslicer/App.jsx`'s own `openMonitor`.
    *  `e.stopPropagation()` keeps the click from also firing the card's own `card-click`, same
    *  convention as `#removePrinter`. */
   #openMonitor(identity, e) {
     e.stopPropagation();
+    if (this._monitorOpen && identity === this.appState.state.activePrinterId) {
+      this._monitorOpen = false;
+      return;
+    }
     this.#setActivePrinter(identity);
     this._monitorOpen = true;
   }
@@ -318,18 +381,23 @@ class WorkspaceMode extends LitElement {
     const projects = this.appState.state.projects || [];
     const discovery = this.appState.state.discovery || { scanning: false, roots: [], discoveredPrinters: [] };
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+    const monitorActive = this._monitorOpen && !!activePrinter;
 
     return html`
       ${this._collapsed
         ? this.#renderRail(printers, activePrinterId)
         : this.#renderSidebar(printers, activePrinterId, projects)}
-      ${this._monitorOpen && activePrinter
-        ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
-        : html`<empty-mode
-            icon="layers"
-            heading="Workspace"
-            description="Prepare and preview prints. Not built yet."
-          ></empty-mode>`}
+      <div class="main">
+        ${this.#renderTabsBar(monitorActive, activePrinter, projects)}
+        <div class="content">
+          ${monitorActive
+            ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
+            : this._view === 'prepare'
+              ? html`<prepare-view></prepare-view>`
+              : html`<empty-mode icon="layers" heading="Preview"
+                  description="The sliced-layer preview isn't built yet."></empty-mode>`}
+        </div>
+      </div>
 
       <add-printer-modal
         ?open=${this._addPrinterOpen}
@@ -345,6 +413,62 @@ class WorkspaceMode extends LitElement {
         @add-network-printer=${this.#onAddNetworkPrinter}
         @add-virtual-printer=${this.#onAddVirtualPrinter}
       ></add-printer-modal>
+    `;
+  }
+
+  /** The main area's tab bar: Prepare/Preview while Monitor is closed, a single non-interactive
+   *  Status tab while it's open (`rbx-tabs`'s own `#select` already no-ops when clicking the
+   *  already-active tab, so no extra guard is needed here); an info bar naming the current printer
+   *  (Monitor) or project (Prepare/Preview); and the view's action strip. */
+  #renderTabsBar(monitorActive, activePrinter, projects) {
+    const items = monitorActive
+      ? [{ id: 'monitor', label: 'Status' }]
+      : [{ id: 'prepare', label: 'Prepare' }, { id: 'preview', label: 'Preview' }];
+    const value = monitorActive ? 'monitor' : this._view;
+
+    return html`
+      <div class="tabs-bar">
+        <rbx-tabs .items=${items} value=${value}
+          @tab-change=${(e) => { this._view = e.detail.id; }}></rbx-tabs>
+        <div class="info">
+          ${monitorActive
+            ? html`<strong>${activePrinter.name}</strong><span>·</span>
+                <span>${STATUS_LABEL[activePrinter.status] || activePrinter.status}</span>`
+            : html`<strong>${projects[0]?.projectName ?? '—'}</strong>`}
+        </div>
+        <div class="spacer"></div>
+        <div class="actions">${this.#renderActions(monitorActive, activePrinter)}</div>
+      </div>
+    `;
+  }
+
+  /** The tab bar's per-view action strip — always disabled, always with a `title` explaining why
+   *  (Rule L-9's source guidance, "never hide an unavailable action"): no bridge command adds a
+   *  model, arranges, slices, saves g-code, or sends a project to a printer yet. `App.jsx` renders
+   *  no actions on the Monitor idle branch, so neither does this. */
+  #renderActions(monitorActive, activePrinter) {
+    if (monitorActive) return '';
+    if (this._view === 'prepare') {
+      return html`
+        <rbx-button variant="toolbar" disabled title="Not built yet — no bridge command imports a model">
+          <rbx-icon name="plus" size="12"></rbx-icon> Add model
+        </rbx-button>
+        <rbx-button variant="toolbar" disabled title="Not built yet — no models to arrange">
+          <rbx-icon name="arrange" size="12"></rbx-icon> Arrange
+        </rbx-button>
+        <rbx-button variant="primary" disabled title="Not built yet — no slicer pipeline is wired in">
+          <rbx-icon name="play" size="11"></rbx-icon> Slice
+        </rbx-button>
+      `;
+    }
+    return html`
+      <rbx-button variant="outlined" disabled title="Not built yet — nothing has been sliced">
+        Save G-code
+      </rbx-button>
+      <rbx-button variant="outlined" disabled
+        title="Not built yet — no bridge command sends a project to a printer">
+        <rbx-icon name="download" size="12"></rbx-icon> Send to ${activePrinter?.name ?? 'printer'}
+      </rbx-button>
     `;
   }
 
@@ -389,7 +513,7 @@ class WorkspaceMode extends LitElement {
         </div>
         <div class="sidebar-footer">
           <rbx-button variant="outlined" disabled
-            title="Not built yet — there's no Prepare screen to open a project into">
+            title="Not built yet — no bridge command creates or opens a project">
             <rbx-icon name="plus" size="12"></rbx-icon> Add project
           </rbx-button>
           <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
@@ -416,7 +540,7 @@ class WorkspaceMode extends LitElement {
         `)}
         <div class="rail-footer">
           <icon-button variant="sidebar" icon="folder"
-            label="Add project — not built yet, there's no Prepare screen to open one into"
+            label="Add project — not built yet, no bridge command creates or opens a project"
             disabled></icon-button>
           <icon-button variant="sidebar" icon="plus" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
         </div>
