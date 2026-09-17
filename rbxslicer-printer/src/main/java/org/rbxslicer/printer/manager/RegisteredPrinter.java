@@ -97,6 +97,16 @@ public class RegisteredPrinter
 	private final List<Consumer<ConnectionStatus>> statusListeners = new CopyOnWriteArrayList<>();
 
 	/**
+	 * Listeners notified whenever {@link #updateInfo}, {@link #updateDefinition} or
+	 * {@link #updateIdentity} changes this printer's discovery info, resolved definition, or
+	 * identity — the non-status half of what a host needs to know a tracked printer actually
+	 * changed (e.g. a network printer's connection handle being rebound, or its identity being
+	 * re-keyed onto its real device serial). A separate list from {@link #statusListeners} since
+	 * there is no changed-value payload to pass.
+	 */
+	private final List<Runnable> infoListeners = new CopyOnWriteArrayList<>();
+
+	/**
 	 * Current runtime state; safe to read from any thread without synchronization. Refreshed by
 	 * {@code PrinterStatePoll} via {@link #updateState}.
 	 */
@@ -294,6 +304,29 @@ public class RegisteredPrinter
 	}
 
 	/**
+	 * Registers a listener notified on every {@link #updateInfo}/{@link #updateDefinition}/
+	 * {@link #updateIdentity} change — see {@link #infoListeners}.
+	 *
+	 * @param listener called synchronously on whatever thread the change runs on
+	 */
+	public void addInfoListener(Runnable listener)
+	{
+		infoListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addInfoListener}. */
+	public void removeInfoListener(Runnable listener)
+	{
+		infoListeners.remove(listener);
+	}
+
+	private void fireInfoChanged()
+	{
+		for (Runnable listener : infoListeners)
+			listener.run();
+	}
+
+	/**
 	 * Package-private — only {@link PrinterManager} drives status transitions. Moving to
 	 * {@link ConnectionStatus#CONNECTED} resets every {@code PrinterStatePollService} bookkeeping
 	 * field to a clean slate ({@link #idleSince}/{@link #lastSuccessfulPollAt}/
@@ -320,6 +353,7 @@ public class RegisteredPrinter
 	void updateInfo(DiscoveredPrinter newInfo)
 	{
 		this.info = newInfo;
+		fireInfoChanged();
 	}
 
 	/**
@@ -329,12 +363,14 @@ public class RegisteredPrinter
 	void updateDefinition(RbxPrinter newDefinition)
 	{
 		this.definition = newDefinition;
+		fireInfoChanged();
 	}
 
 	/** Package-private — only {@link PrinterManager#reidentify} re-keys this printer's identity. */
 	void updateIdentity(String newIdentity)
 	{
 		this.identity = newIdentity;
+		fireInfoChanged();
 	}
 
 	/**

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -144,6 +145,15 @@ public class PrinterManager
 	 * {@code ObservableList} extractor's "re-fire on member property change" semantics.
 	 */
 	private final Consumer<ConnectionStatus> onPrinterStatusChanged = status -> fireChange();
+
+	/**
+	 * Same sharing rationale as {@link #onPrinterStatusChanged}, for {@link RegisteredPrinter}'s
+	 * non-status change signal (info/definition/identity — see {@link RegisteredPrinter#addInfoListener}).
+	 * Without this, a handle rebind or an identity re-key that doesn't also flip
+	 * {@link ConnectionStatus} would never reach {@link #changeListeners}, so a host's push (e.g.
+	 * {@code PrinterPanelCoordinator}) would silently miss it.
+	 */
+	private final Runnable onPrinterInfoChanged = this::fireChange;
 
 	// -------------------------------------------------------------------------
 	// Construction
@@ -399,19 +409,21 @@ public class PrinterManager
 		}
 	}
 
-	/** Adds {@code p} to the tracked collection and wires status-change → {@link #fireChange()}. */
+	/** Adds {@code p} to the tracked collection and wires status/info-change → {@link #fireChange()}. */
 	private void addToRegistered(RegisteredPrinter p)
 	{
 		registeredPrinters.add(p);
 		p.addStatusListener(onPrinterStatusChanged);
+		p.addInfoListener(onPrinterInfoChanged);
 		fireChange();
 	}
 
-	/** Removes {@code p} from the tracked collection and unwires its status-change listener. */
+	/** Removes {@code p} from the tracked collection and unwires its status/info-change listeners. */
 	private void removeFromRegistered(RegisteredPrinter p)
 	{
 		registeredPrinters.remove(p);
 		p.removeStatusListener(onPrinterStatusChanged);
+		p.removeInfoListener(onPrinterInfoChanged);
 		fireChange();
 	}
 
@@ -511,6 +523,12 @@ public class PrinterManager
 	 * Snapshots the tracked printer set and hands it to {@link #printerStore}; a no-op if none was
 	 * injected. Called at the end of every mutator that adds, removes, or (for NETWORK) finalizes
 	 * the identity of a tracked printer — not on status-only transitions (liveness, disconnect).
+	 *
+	 * <p>A NETWORK entry whose identity still equals its {@code DiscoveredPrinter}'s {@code printerID}
+	 * was never {@link #reidentify re-identified} — its serial is still the discovery-time Root
+	 * connection handle, which is only valid for the Root session that minted it. Persisting it would
+	 * restore a dead handle next session (see {@link #restoreNetwork}); skipping it is strictly
+	 * better, since the next scan rediscovers the same physical printer under its (then-)live handle.
 	 */
 	private void persistPrinters()
 	{
@@ -525,6 +543,12 @@ public class PrinterManager
 				case USB -> snapshot.add(PersistedPrinter.forUsb(p.getDiscoveredPrinter()));
 				case NETWORK ->
 				{
+					if (isProvisionalNetwork(p))
+					{
+						LOGGER.debug("Not persisting network printer {} — never re-identified "
+								+ "(still keyed by its discovery-time session handle)", p.getIdentity());
+						break;
+					}
 					RegisteredServer via = p.getConnectedVia();
 					String owningId = via != null ? via.getIdentity() : p.getPendingServerIdentity();
 					snapshot.add(PersistedPrinter.forNetwork(p.getDiscoveredPrinter(), owningId));
@@ -560,6 +584,8 @@ public class PrinterManager
 	{
 		String id = identityFor(dp);
 		RegisteredPrinter tracked = byIdentity.get(id);
+		if (tracked == null)
+			tracked = findNetworkPrinter(dp.getPrinterID(), dp.getServerAddress());
 
 		if (tracked == null)
 		{
@@ -576,11 +602,11 @@ public class PrinterManager
 			ConnectionStatus s = tracked.getStatus();
 			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
 			{
-				tracked.updateInfo(dp);
-				tracked.setConnectedVia(connectedVia);
-				tracked.setStatus(ConnectionStatus.CONNECTING);
+				// bindAndConnect (not a plain updateInfo/submitConnect) because dp's handle may have
+				// moved since this entry was tracked — same reasoning as reconnectPrintersFromServer;
+				// it rebuilds the channel only if the handle actually differs (or none exists yet).
 				LOGGER.info("Network printer reconnect requested: {}", id);
-				submitConnect(tracked);
+				bindAndConnect(tracked, dp, connectedVia);
 			}
 			else
 			{
@@ -769,48 +795,207 @@ public class PrinterManager
 	}
 
 	/**
-	 * Reconnect all DISCONNECTED or ERROR network printers that were connected via {@code server}.
-	 * USB printers are unaffected.
+	 * Reconciles every tracked NETWORK printer owned by {@code server} against
+	 * {@code livePrinters} — the Root's own fresh {@code listPrinters} result, which is the
+	 * <b>only</b> authority for a printer's current Root connection handle (see
+	 * {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}: the handle is minted per Root
+	 * session and carries no hardware information). A handle from a previous session — whether
+	 * persisted or still held by a tracked entry across a Root restart — is never dialled; that was
+	 * the source of a real bug where a stale handle produced a connect failure on one entry while a
+	 * fresh discovery scan registered a second, permanently-duplicated one for the same printer.
 	 *
-	 * <p>Called automatically when {@code server} reconnects (via callback wired by the application).
-	 * Must be called on the JavaFX Application Thread.
+	 * <p>Matching, per owned entry:
+	 * <ul>
+	 *   <li>its current handle is in {@code livePrinters} — left alone, reconnected only if
+	 *       {@link ConnectionStatus#DISCONNECTED}/{@link ConnectionStatus#ERROR} (or still detached,
+	 *       in which case a channel is built for the first time);</li>
+	 *   <li>otherwise, if exactly one owned entry and exactly one live printer are left unmatched —
+	 *       unambiguous, so that entry is <b>rebound</b> to the live handle (see
+	 *       {@link #bindAndConnect}) rather than a second entry being registered for the same
+	 *       printer;</li>
+	 *   <li>otherwise (several printers behind one Root, more than one handle moved) — ambiguous:
+	 *       nothing is connected, every unmatched owned entry stays {@code DISCONNECTED}, and the
+	 *       still-unclaimed live printers are returned so a user-initiated {@link #connectNetwork}
+	 *       can resolve them through the existing post-connect {@link #reidentify} merge.</li>
+	 * </ul>
 	 *
-	 * @param server the Root server that reconnected
+	 * <p>An owned entry {@code livePrinters} doesn't mention at all is left tracked and
+	 * {@code DISCONNECTED} — never removed; the Root may simply not have it powered on right now.
+	 *
+	 * <p>Must be called on the JavaFX Application Thread.
+	 *
+	 * @param server       the Root server that reconnected
+	 * @param livePrinters that Root's current {@code listPrinters} result
+	 * @return the live printers no owned entry claims, in listing order
 	 */
-	public synchronized void reconnectPrintersFromServer(RegisteredServer server)
+	public synchronized List<DiscoveredPrinter> reconnectPrintersFromServer(
+			RegisteredServer server, List<DiscoveredPrinter> livePrinters)
 	{
-		for (RegisteredPrinter p : byIdentity.values())
+		List<DiscoveredPrinter> unclaimedLive = new ArrayList<>(livePrinters);
+		List<RegisteredPrinter> unmatchedOwned = new ArrayList<>();
+		boolean bound = false;
+
+		for (RegisteredPrinter p : ownedNetworkPrinters(server))
 		{
-			if (p.getConnectedVia() != server)
+			DiscoveredPrinter match = takeMatchingHandle(unclaimedLive, p.getDiscoveredPrinter().getPrinterID());
+			if (match == null)
+			{
+				unmatchedOwned.add(p);
 				continue;
+			}
 
 			ConnectionStatus s = p.getStatus();
-			if (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
+			if (p.getChannel() == null || s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
 			{
 				LOGGER.info("Root {} reconnected — reconnecting printer {}",
 						server.getIdentity(), p.getIdentity());
-				p.setStatus(ConnectionStatus.CONNECTING);
-				submitConnect(p);
+				bindAndConnect(p, match, server);
+				bound = true;
 			}
 		}
 
-		// Adopt any restored network printers detached (null channel — see RegisteredPrinter#channel)
-		// pending this Root, now that it is reachable again.
+		if (unmatchedOwned.size() == 1 && unclaimedLive.size() == 1)
+		{
+			RegisteredPrinter p = unmatchedOwned.get(0);
+			DiscoveredPrinter live = unclaimedLive.remove(0);
+			LOGGER.info("Root {} — printer {} reappeared under a new connection handle — rebinding",
+					server.getIdentity(), p.getIdentity());
+			bindAndConnect(p, live, server);
+			bound = true;
+		}
+		else if (!unmatchedOwned.isEmpty())
+		{
+			LOGGER.info("Root {} — {} tracked printer(s) could not be matched to a live connection "
+					+ "handle unambiguously ({} live printer(s) unclaimed) — leaving them "
+					+ "disconnected until the user resolves it from the discovery UI",
+					server.getIdentity(), unmatchedOwned.size(), unclaimedLive.size());
+		}
+
+		// Persist here (rather than inside bindAndConnect) so connectNetwork's own unconditional
+		// tail persist isn't duplicated when it delegates to bindAndConnect too.
+		if (bound)
+			persistPrinters();
+
+		return unclaimedLive;
+	}
+
+	/** Removes and returns the first element of {@code live} whose {@code printerID} equals
+	 *  {@code handle}, or {@code null} if none matches. */
+	private static DiscoveredPrinter takeMatchingHandle(List<DiscoveredPrinter> live, String handle)
+	{
+		for (Iterator<DiscoveredPrinter> it = live.iterator(); it.hasNext(); )
+		{
+			DiscoveredPrinter dp = it.next();
+			if (dp.getPrinterID().equals(handle))
+			{
+				it.remove();
+				return dp;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Tracked NETWORK entries {@code server} owns — either already adopted
+	 * ({@link RegisteredPrinter#getConnectedVia()}) or still detached and pending it
+	 * ({@link RegisteredPrinter#getPendingServerIdentity()}, see {@link #restoreNetwork}). Matched
+	 * on Root <b>identity</b>, not object reference, so a restored entry pairs correctly with a
+	 * freshly re-created {@link RegisteredServer} instance for the same Root.
+	 */
+	private List<RegisteredPrinter> ownedNetworkPrinters(RegisteredServer server)
+	{
+		List<RegisteredPrinter> owned = new ArrayList<>();
 		for (RegisteredPrinter p : byIdentity.values())
 		{
-			if (p.getType() != ConnectionType.NETWORK || p.getChannel() != null)
-				continue;
-			if (!server.getIdentity().equals(p.getPendingServerIdentity()))
+			if (p.getType() != ConnectionType.NETWORK)
 				continue;
 
-			LOGGER.info("Root {} reconnected — adopting restored network printer {}",
-					server.getIdentity(), p.getIdentity());
-			p.attachChannel(channelFactory.apply(p.getIdentity(), factory.create(p.getDiscoveredPrinter(), server)));
-			p.setConnectedVia(server);
-			p.setPendingServerIdentity(null);
-			p.setStatus(ConnectionStatus.CONNECTING);
-			submitConnect(p);
+			RegisteredServer via = p.getConnectedVia();
+			boolean adoptedByThis = via != null && via.getIdentity().equals(server.getIdentity());
+			boolean pendingThis = p.getChannel() == null
+					&& server.getIdentity().equals(p.getPendingServerIdentity());
+			if (adoptedByThis || pendingThis)
+				owned.add(p);
 		}
+		return owned;
+	}
+
+	/**
+	 * Points {@code p} at {@code live}'s connection handle and (re)connects it via {@code server} —
+	 * the one place a tracked network printer's channel is (re)built after initial registration.
+	 * Rebuilds the channel only when necessary — no channel yet (a detached restored entry) or the
+	 * handle actually moved (a rebind); an exact-handle reconnect after a transient
+	 * {@code ERROR}/{@code DISCONNECTED} reuses the existing channel unchanged. The stale channel,
+	 * if any, is closed <b>and</b> shut down (see {@link #closeAndShutdown}) before the new one
+	 * replaces it — never left to leak its dedicated comms thread.
+	 */
+	private void bindAndConnect(RegisteredPrinter p, DiscoveredPrinter live, RegisteredServer server)
+	{
+		boolean needsNewChannel = p.getChannel() == null
+				|| !live.getPrinterID().equals(p.getDiscoveredPrinter().getPrinterID());
+
+		p.updateInfo(withLiveHandle(p.getDiscoveredPrinter(), live));
+
+		if (needsNewChannel)
+		{
+			PrinterCommsChannel stale = p.getChannel();
+			if (stale != null)
+				closeAndShutdown(stale, p.getIdentity());
+			p.attachChannel(channelFactory.apply(p.getIdentity(), factory.create(p.getDiscoveredPrinter(), server)));
+		}
+
+		p.setConnectedVia(server);
+		p.setPendingServerIdentity(null);
+		p.setStatus(ConnectionStatus.CONNECTING);
+		submitConnect(p);
+	}
+
+	/**
+	 * Merges {@code live}'s transport-level facts onto {@code tracked} — Root address and
+	 * connection handle ({@code printerID}) — while keeping {@code tracked}'s own learned hardware
+	 * identity (model/edition/serial/firmware/friendly name/{@code uniqueId}) untouched. Used to
+	 * rebind a tracked printer onto a fresh Root session handle without ever letting a bare
+	 * discovery-time listing (whose {@code serialNumber}/{@code uniqueId} are placeholders — see
+	 * {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}) clobber a real device identity.
+	 */
+	private static DiscoveredPrinter withLiveHandle(DiscoveredPrinter tracked, DiscoveredPrinter live)
+	{
+		return new DiscoveredPrinter(
+				tracked.getConnectionType(), tracked.getPortPath(), live.getServerAddress(),
+				tracked.getModel(), tracked.getEdition(), tracked.getSerialNumber(),
+				tracked.getFirmwareVersion(), tracked.getFriendlyName(), tracked.getColourHex(),
+				live.getPrinterID(), tracked.getUniqueId());
+	}
+
+	/**
+	 * Closes {@code channel} and shuts down its dedicated comms thread — the half
+	 * {@link #submitClose} deliberately omits (that method is used for a plain disconnect, where the
+	 * channel is kept for a future reconnect). Only call this for a channel being discarded outright
+	 * — a rebind ({@link #bindAndConnect}) or {@link #reidentify}'s merge.
+	 */
+	private void closeAndShutdown(PrinterCommsChannel channel, String identity)
+	{
+		channel.closeAsync()
+				.exceptionally(ex ->
+				{
+					LOGGER.debug("close (discarding channel) for {}: {}",
+							identity, PrinterCommsChannel.unwrap(ex).getMessage());
+					return null;
+				})
+				.whenComplete((v, ex) -> channel.shutdown());
+	}
+
+	/**
+	 * @return {@code true} if {@code p} is a NETWORK entry still keyed by its own discovery-time
+	 *         {@code printerID} — i.e. {@link #reidentify} has never run because
+	 *         {@code READ_PRINTER_ID} hasn't yet returned a real device identity. The single
+	 *         definition of "never re-identified", shared by {@link #persistPrinters()} and
+	 *         {@link #absorbProvisional}.
+	 */
+	private static boolean isProvisionalNetwork(RegisteredPrinter p)
+	{
+		return p.getType() == ConnectionType.NETWORK
+				&& p.getIdentity().equals(p.getDiscoveredPrinter().getPrinterID());
 	}
 
 	/**
@@ -1024,18 +1209,22 @@ public class PrinterManager
 					// Guard against a concurrent disconnect request that changed status
 					if (p.getStatus() == ConnectionStatus.CONNECTING)
 					{
+						RegisteredPrinter survivor = p;
 						if (refreshedInfo != null)
 						{
 							// Info/definition updated *before* reidentify so that if it persists
 							// (see reidentify's javadoc), the snapshot it saves already reflects the
-							// real device serial rather than the discovery-time placeholder.
+							// real device identity rather than the discovery-time placeholder.
 							p.updateInfo(refreshedInfo);
 							p.updateDefinition(resolveDefinition(refreshedInfo));
-							// Real device serial is now known — re-key so this entry unifies with
-							// the same physical printer if also seen over the other transport.
-							reidentify(p, identityFor(refreshedInfo));
+							// Real device identity is now known — re-key (or, for a NETWORK/NETWORK
+							// collision, merge into the pre-existing entry — see reidentify's javadoc)
+							// so this entry unifies with the same physical printer.
+							survivor = reidentify(p, identityFor(refreshedInfo));
 						}
-						p.setStatus(ConnectionStatus.CONNECTED);
+						if (survivor == p && isProvisionalNetwork(p))
+							survivor = absorbProvisional(p);
+						survivor.setStatus(ConnectionStatus.CONNECTED);
 					}
 					else
 					{
@@ -1068,13 +1257,21 @@ public class PrinterManager
 						return null;
 
 					DiscoveredPrinter dp = p.getDiscoveredPrinter();
+					// Only trust getUniqueId() when the response actually carries a real serial —
+					// otherwise a blank/malformed response still concatenates into a non-blank (if
+					// meaningless) dash-separated string, which identityFor would then happily treat
+					// as a real identity instead of falling through to the provisional-entry path.
+					boolean hasRealSerial = idResponse.getSerialNumber() != null
+							&& !idResponse.getSerialNumber().isBlank();
+					String uniqueId = hasRealSerial ? idResponse.getUniqueId() : "";
 					return new DiscoveredPrinter(
 							dp.getConnectionType(), dp.getPortPath(), dp.getServerAddress(),
 							idResponse.getModel(), idResponse.getEdition(),
 							orElse(idResponse.getSerialNumber(), dp.getSerialNumber()),
 							orElse(idResponse.getElectronicsVersion(), dp.getFirmwareVersion()),
 							orElse(idResponse.getPrinterFriendlyName(), dp.getFriendlyName()),
-							dp.getColourHex(), dp.getPrinterID());
+							dp.getColourHex(), dp.getPrinterID(),
+							orElse(uniqueId, dp.getUniqueId()));
 				});
 	}
 
@@ -1086,32 +1283,48 @@ public class PrinterManager
 
 	/**
 	 * Re-keys {@code p}'s tracked-map entry from its current identity to {@code newIdentity} — no-op
-	 * if unchanged. Called once a network printer's real device serial is learned post-connect
-	 * (discovery-time identity for network printers is the opaque Root connection handle, not the
-	 * hardware serial — see {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}).
+	 * (returns {@code p}) if unchanged. Called once a network printer's real device serial is learned
+	 * post-connect (discovery-time identity for network printers is the opaque Root connection
+	 * handle, not the hardware serial — see {@link org.rbxslicer.printer.network.NetworkPrinterScanTask}).
 	 *
-	 * <p>If another (different) printer is already tracked under {@code newIdentity} — e.g. the
-	 * same physical printer already connected via USB — the collision is logged and left alone
-	 * rather than merging or evicting either entry; true USB/network coalescing needs its own
-	 * merge design (which connection wins, combined status, etc).
+	 * <p>If another (different) printer is already tracked under {@code newIdentity}:
+	 * <ul>
+	 *   <li>Both NETWORK — the same physical printer, re-discovered under a new Root connection
+	 *       handle (a handle is only stable for one Root session). {@code p}'s live channel/owning
+	 *       Root are merged onto the existing entry, {@code p} is dropped, and the survivor is
+	 *       returned — the caller must continue against the returned entry, not {@code p}.</li>
+	 *   <li>Otherwise (e.g. the same physical printer already connected via USB) — true USB/network
+	 *       coalescing needs its own merge design (which connection wins, combined status, etc); the
+	 *       collision is logged and left alone, both entries kept, {@code p} returned unchanged.</li>
+	 * </ul>
 	 *
-	 * <p>Persists the tracked set on an actual re-key (see {@link #persistPrinters()}) — the one
-	 * point where a network printer's identity is finalized from a discovery-time placeholder to
-	 * its real device serial. {@code p}'s info/definition must already be updated by the caller
-	 * before this runs, so the persisted snapshot reflects the real serial, not the placeholder.
+	 * <p>Persists the tracked set on an actual re-key or merge (see {@link #persistPrinters()}) — the
+	 * point where a network printer's identity is finalized from a discovery-time placeholder to its
+	 * real device serial. {@code p}'s info/definition must already be updated by the caller before
+	 * this runs, so the persisted snapshot reflects the real serial, not the placeholder.
+	 *
+	 * @return the surviving {@link RegisteredPrinter} for this identity — {@code p} unless a
+	 *         NETWORK/NETWORK merge occurred, in which case the pre-existing entry
 	 */
-	private synchronized void reidentify(RegisteredPrinter p, String newIdentity)
+	private synchronized RegisteredPrinter reidentify(RegisteredPrinter p, String newIdentity)
 	{
 		String oldIdentity = p.getIdentity();
 		if (newIdentity.equals(oldIdentity))
-			return;
+			return p;
 
 		RegisteredPrinter existing = byIdentity.get(newIdentity);
 		if (existing != null && existing != p)
 		{
-			LOGGER.warn("Printer {} resolved real identity {} but it is already tracked separately "
-					+ "(likely also connected via USB) — keeping both entries", oldIdentity, newIdentity);
-			return;
+			if (existing.getType() != ConnectionType.NETWORK || p.getType() != ConnectionType.NETWORK)
+			{
+				LOGGER.warn("Printer {} resolved real identity {} but it is already tracked separately "
+						+ "(likely also connected via USB) — keeping both entries", oldIdentity, newIdentity);
+				return p;
+			}
+
+			LOGGER.info("Network printer {} re-discovered as {} under a new Root session handle — "
+					+ "merging into the existing entry", oldIdentity, newIdentity);
+			return mergeInto(existing, p, p.getDiscoveredPrinter());
 		}
 
 		byIdentity.remove(oldIdentity);
@@ -1119,6 +1332,82 @@ public class PrinterManager
 		byIdentity.put(newIdentity, p);
 		LOGGER.info("Network printer {} re-identified as {}", oldIdentity, newIdentity);
 		persistPrinters();
+		return p;
+	}
+
+	/**
+	 * Moves {@code dropped}'s live session onto {@code survivor} and removes {@code dropped} from
+	 * the tracked set — the shared tail of {@link #reidentify}'s NETWORK/NETWORK branch and
+	 * {@link #absorbProvisional}. {@code survivor} keeps its own identity; it inherits
+	 * {@code dropped}'s channel and owning Root, and {@code mergedInfo} (whose definition is
+	 * re-resolved here, so definition always follows info). {@code dropped} is de-registered
+	 * <b>first</b>, so no change listener ever observes both entries with the merge half-applied.
+	 *
+	 * @param mergedInfo what {@code survivor}'s info becomes — callers pass different values
+	 *                   deliberately: {@link #reidentify} passes {@code dropped}'s freshly-read
+	 *                   device info (the more trustworthy of the two), while
+	 *                   {@link #absorbProvisional} passes a {@link #withLiveHandle} blend, since
+	 *                   {@code dropped}'s "identity" there is only a session handle and copying it
+	 *                   verbatim would silently make {@code survivor} provisional too
+	 * @return {@code survivor}
+	 */
+	private RegisteredPrinter mergeInto(RegisteredPrinter survivor, RegisteredPrinter dropped,
+			DiscoveredPrinter mergedInfo)
+	{
+		byIdentity.remove(dropped.getIdentity());
+		removeFromRegistered(dropped);
+
+		PrinterCommsChannel stale = survivor.getChannel();
+		if (stale != null)
+			closeAndShutdown(stale, survivor.getIdentity());
+		survivor.attachChannel(dropped.getChannel());
+		survivor.setConnectedVia(dropped.getConnectedVia());
+		survivor.setPendingServerIdentity(null);
+		survivor.updateInfo(mergedInfo);
+		survivor.updateDefinition(resolveDefinition(mergedInfo));
+		persistPrinters();
+		return survivor;
+	}
+
+	/**
+	 * Last-resort dedup for a provisional NETWORK entry — one still keyed by its own Root session
+	 * handle because {@code READ_PRINTER_ID} returned nothing or a blank identity, so
+	 * {@link #reidentify} had no real identity to re-key onto. If exactly one <b>other</b> tracked
+	 * NETWORK entry is owned by the same Root, is not itself provisional, and is not
+	 * {@code CONNECTED}/{@code CONNECTING}, it is almost certainly the same physical printer under
+	 * its persisted real identity: {@code p}'s live channel and handle are merged onto it and
+	 * {@code p} is dropped — what {@link #reidentify} would have done had the identity been
+	 * readable.
+	 *
+	 * <p>With no candidate, or more than one, {@code p} is kept as-is: a card keyed by a session
+	 * handle is poor (it can't be persisted — see {@link #persistPrinters()}) but it is honest, and
+	 * dropping it would leave the caller's connect with nothing to show for it.
+	 *
+	 * @return the surviving {@link RegisteredPrinter} — {@code p} unless a merge occurred
+	 */
+	private synchronized RegisteredPrinter absorbProvisional(RegisteredPrinter p)
+	{
+		RegisteredServer via = p.getConnectedVia();
+		RegisteredPrinter candidate = null;
+		for (RegisteredPrinter other : ownedNetworkPrinters(via))
+		{
+			if (other == p || isProvisionalNetwork(other))
+				continue;
+			ConnectionStatus s = other.getStatus();
+			if (s == ConnectionStatus.CONNECTED || s == ConnectionStatus.CONNECTING)
+				continue;
+			if (candidate != null)
+				return p; // more than one candidate — ambiguous, keep p as-is
+			candidate = other;
+		}
+
+		if (candidate == null)
+			return p;
+
+		LOGGER.info("Network printer {} could not be identified (blank READ_PRINTER_ID) but is the "
+				+ "only unbound printer left on Root {} — merging into it",
+				p.getIdentity(), via.getIdentity());
+		return mergeInto(candidate, p, withLiveHandle(candidate.getDiscoveredPrinter(), p.getDiscoveredPrinter()));
 	}
 
 	private void submitDisconnect(RegisteredPrinter p)
@@ -1158,12 +1447,20 @@ public class PrinterManager
 	/**
 	 * Derives a stable string identity from a discovered printer.
 	 *
-	 * <p>Serial number is preferred (matches across USB and network paths for the same physical
-	 * printer). Falls back to a transport-prefixed address for printers whose ID handshake
-	 * returned an empty serial number.
+	 * <p>{@link DiscoveredPrinter#getUniqueId()} is preferred when known — the composite
+	 * model/edition/manufacture-date/PO/serial/check-byte identity {@code PrinterIDResponse}
+	 * reports, which (unlike the bare serial number alone) doesn't collide between two printers
+	 * from different manufacturing runs sharing a serial counter. Falls back to the bare serial
+	 * number (matches across USB and network paths for the same physical printer before a full ID
+	 * handshake has happened), then to a transport-prefixed address for printers whose ID handshake
+	 * returned nothing at all.
 	 */
 	static String identityFor(DiscoveredPrinter dp)
 	{
+		String uniqueId = dp.getUniqueId();
+		if (uniqueId != null && !uniqueId.isBlank())
+			return uniqueId;
+
 		String serial = dp.getSerialNumber();
 		if (serial != null && !serial.isBlank())
 			return serial;
@@ -1173,6 +1470,44 @@ public class PrinterManager
 			return "usb:" + portPath;
 
 		return "net:" + dp.getServerAddress();
+	}
+
+	/**
+	 * Finds the tracked NETWORK printer reachable as {@code printerID} on {@code serverAddress}, or
+	 * {@code null}. Matches on the Root connection handle rather than {@link #identityFor} because a
+	 * network printer's map key is re-written to its real device serial post-connect (see
+	 * {@link #reidentify}) while its {@code printerID} is preserved across {@code updateInfo} — so a
+	 * live discovery entry no longer matches the registered entry by serial once it has been
+	 * re-identified.
+	 */
+	private synchronized RegisteredPrinter findNetworkPrinter(String printerID, String serverAddress)
+	{
+		if (printerID == null || printerID.isBlank())
+			return null;
+
+		for (RegisteredPrinter p : byIdentity.values())
+		{
+			if (p.getType() != ConnectionType.NETWORK)
+				continue;
+			DiscoveredPrinter dp = p.getDiscoveredPrinter();
+			if (printerID.equals(dp.getPrinterID()) && java.util.Objects.equals(serverAddress, dp.getServerAddress()))
+				return p;
+		}
+		return null;
+	}
+
+	/**
+	 * @return {@code true} if {@code dp} is already tracked — by {@link #identityFor} for USB/VIRTUAL,
+	 *         or by its Root connection handle (see {@link #findNetworkPrinter}) for NETWORK, since a
+	 *         network printer's registered entry may already have been re-keyed to its real device
+	 *         serial and so no longer match {@code dp} by {@link #identityFor} alone. Intended for a
+	 *         discovery UI to filter an already-registered printer out of a "discovered" list.
+	 */
+	public synchronized boolean isRegistered(DiscoveredPrinter dp)
+	{
+		if (byIdentity.containsKey(identityFor(dp)))
+			return true;
+		return findNetworkPrinter(dp.getPrinterID(), dp.getServerAddress()) != null;
 	}
 
 	/**

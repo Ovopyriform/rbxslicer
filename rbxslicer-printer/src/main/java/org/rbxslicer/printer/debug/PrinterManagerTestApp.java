@@ -791,14 +791,6 @@ public class PrinterManagerTestApp
 
 	private void refreshDiscoveredPrintersFromModel()
 	{
-		Set<String> registeredSerials = new HashSet<>();
-		for (RegisteredPrinter p : printerManager.getRegisteredPrinters())
-		{
-			String serial = p.getDiscoveredPrinter().getSerialNumber();
-			if (serial != null && !serial.isBlank())
-				registeredSerials.add(serial);
-		}
-
 		discoveredNetworkPrintersModel.clear();
 		for (DiscoveredPrinter dp : lastDiscoveredNetworkPrinters)
 		{
@@ -806,8 +798,7 @@ public class PrinterManagerTestApp
 					.anyMatch(r -> r.getDiscoveredRoot().getServerAddress().equals(dp.getServerAddress()));
 			if (!rootRegistered)
 				continue;
-			String serial = dp.getSerialNumber();
-			if (serial == null || serial.isBlank() || !registeredSerials.contains(serial))
+			if (!printerManager.isRegistered(dp))
 				discoveredNetworkPrintersModel.addElement(dp);
 		}
 	}

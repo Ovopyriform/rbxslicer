@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import '../design-system/rbx-icon.js';
@@ -359,7 +360,7 @@ class WorkspaceMode extends LitElement {
         <div class="sidebar-scroll">
           ${printers.length === 0
             ? html`<div class="empty-printers">No printers yet.</div>`
-            : printers.map((p) => html`
+            : repeat(printers, (p) => p.identity, (p) => html`
               <printer-card
                 .name=${p.name}
                 .model=${p.model}
@@ -405,7 +406,7 @@ class WorkspaceMode extends LitElement {
         <icon-button variant="sidebar" icon="chevronRight" label="Show printers"
           @click=${this.#toggleCollapsed}></icon-button>
         <div class="rail-divider"></div>
-        ${printers.map((p) => html`
+        ${repeat(printers, (p) => p.identity, (p) => html`
           <button type="button" class=${classMap({ 'rail-item': true, active: p.identity === activePrinterId })}
             title=${`${p.name} · ${STATUS_LABEL[p.status] || p.status}`}
             @click=${() => this.#setActivePrinter(p.identity)}>

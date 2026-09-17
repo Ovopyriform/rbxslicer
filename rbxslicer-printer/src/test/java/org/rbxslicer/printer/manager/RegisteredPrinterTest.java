@@ -100,6 +100,63 @@ class RegisteredPrinterTest
 		assertThat(p.getDiscoveredPrinter().getFriendlyName()).isEqualTo("New Name");
 	}
 
+	/**
+	 * Pins the fix behind {@code PrinterManager#onPrinterInfoChanged}: before it, only
+	 * {@link #setStatus} reached a host's change signal, so a handle rebind, a re-key, or a plain
+	 * info refresh with no status transition (e.g. {@code PrinterManager#onUsbDiscovery}'s "tracked
+	 * CONNECTED → refresh discovery info only" branch) never reached the printers panel's push.
+	 */
+	@Test
+	void updateInfoFiresInfoListener()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		p.addInfoListener(calls::incrementAndGet);
+
+		p.updateInfo(usbPrinter("0001"));
+
+		assertThat(calls.get()).isEqualTo(1);
+	}
+
+	@Test
+	void updateDefinitionFiresInfoListener()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		p.addInfoListener(calls::incrementAndGet);
+
+		p.updateDefinition(null);
+
+		assertThat(calls.get()).isEqualTo(1);
+	}
+
+	@Test
+	void updateIdentityFiresInfoListener()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		p.addInfoListener(calls::incrementAndGet);
+
+		p.updateIdentity("0002");
+
+		assertThat(calls.get()).isEqualTo(1);
+		assertThat(p.getIdentity()).isEqualTo("0002");
+	}
+
+	@Test
+	void removedInfoListenerStopsReceivingUpdates()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		Runnable listener = calls::incrementAndGet;
+		p.addInfoListener(listener);
+		p.removeInfoListener(listener);
+
+		p.updateInfo(usbPrinter("0001"));
+
+		assertThat(calls.get()).isEqualTo(0);
+	}
+
 	@Test
 	void getDefinitionReturnsResolvedDefinitionWhenPresent()
 	{
@@ -136,6 +193,29 @@ class RegisteredPrinterTest
 		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX01", "sm", "", "D768", "Root", "");
 		String id = PrinterManager.identityFor(dp);
 		assertThat(id).isEqualTo("net:192.168.1.5");
+	}
+
+	/**
+	 * The composite unique id — not the bare serial number alone — is the preferred rung: two
+	 * printers from different manufacturing runs/POs can share the same short serial counter, but
+	 * not the same composite (see {@code PrinterIDResponse#getUniqueId}'s own Javadoc).
+	 */
+	@Test
+	void identityPrefersUniqueIdOverBareSerial()
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm", "0001",
+				"D768", "Robox", "", "", "RBX01-sm-1426-RBX-0001-C");
+		String id = PrinterManager.identityFor(dp);
+		assertThat(id).isEqualTo("RBX01-sm-1426-RBX-0001-C");
+	}
+
+	@Test
+	void identityFallsBackToSerialWhenUniqueIdUnknown()
+	{
+		// Discovery-time shape: the composite hasn't been learned yet (no READ_PRINTER_ID round trip).
+		DiscoveredPrinter dp = usbPrinter("0001");
+		String id = PrinterManager.identityFor(dp);
+		assertThat(id).isEqualTo("0001");
 	}
 
 	/** Runs submitted tasks synchronously on the calling thread. */

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,7 @@ import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
+import org.rbxslicer.printer.network.discovery.ServerTarget;
 
 /**
  * Unit tests for {@link PrinterSubsystem}. Every collaborator is a Mockito mock — this class
@@ -48,6 +51,10 @@ class PrinterSubsystemTest
 	@Mock private NetworkPrinterDiscoveryService networkPrinterDiscoveryService;
 	@Mock private RegisteredPrinterStore printerStore;
 	@Mock private RegisteredServerStore serverStore;
+	@Mock private ConnectivityPreferences connectivityPreferences;
+
+	/** Runs {@link ExecutorService#execute(Runnable)} synchronously on the calling thread. */
+	@Mock private ExecutorService rootReconcileExecutor;
 
 	private PrinterSubsystem subsystem;
 
@@ -56,8 +63,20 @@ class PrinterSubsystemTest
 	{
 		lenient().when(serverStore.load()).thenReturn(List.of());
 		lenient().when(printerStore.load()).thenReturn(List.of());
+		lenient().when(connectivityPreferences.isAutoConnectSolePrinter()).thenReturn(true);
+		lenient().when(networkPrinterDiscoveryService.scanOnce(any())).thenReturn(List.of());
+		lenient().when(printerManager.reconnectPrintersFromServer(any(), any())).thenReturn(List.of());
+		lenient().doAnswer(invocation ->
+		{
+			((Runnable) invocation.getArgument(0)).run();
+			return null;
+		}).when(rootReconcileExecutor).execute(any());
+
 		subsystem = new PrinterSubsystem(printerManager, serverManager, serverDiscoveryService,
-				networkPrinterDiscoveryService, printerStore, serverStore);
+				networkPrinterDiscoveryService, printerStore, serverStore, connectivityPreferences,
+				rootReconcileExecutor);
+		// Deterministic single scan attempt — see the field's own Javadoc.
+		subsystem.reconcileScanRetryMillis = 0;
 	}
 
 	// -------------------------------------------------------------------------
@@ -81,7 +100,10 @@ class PrinterSubsystemTest
 	{
 		subsystem.start();
 
-		verify(serverManager).addRootConnectedListener(any());
+		// One root-connected listener now — scan-then-reconcile-then-auto-connect, unified so the
+		// old two-listener race (reconnect from a stale handle vs. scan-then-auto-connect) can't
+		// happen — see PrinterSubsystem#onRootConnected's own Javadoc.
+		verify(serverManager, times(1)).addRootConnectedListener(any());
 		verify(serverManager).addRootDisconnectedListener(any());
 		verify(serverManager).addRootForgottenListener(any());
 	}
@@ -104,10 +126,12 @@ class PrinterSubsystemTest
 		subsystem.start();
 		Consumer<RegisteredServer> listener = captureRootConnectedListener();
 
-		RegisteredServer server = mock(RegisteredServer.class);
+		RegisteredServer server = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(server);
+
 		listener.accept(server);
 
-		verify(printerManager).reconnectPrintersFromServer(server);
+		verify(printerManager).reconnectPrintersFromServer(same(server), eq(List.of()));
 	}
 
 	@Test
@@ -405,6 +429,155 @@ class PrinterSubsystemTest
 	}
 
 	// -------------------------------------------------------------------------
+	// Root-connected: scan, reconcile, auto-connect
+	// -------------------------------------------------------------------------
+
+	@Test
+	void rootConnected_scansBeforeReconciling()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		List<DiscoveredPrinter> live = List.of(networkPrinter("printer-1", "10.0.0.1"));
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234"))).thenReturn(live);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+
+		InOrder order = Mockito.inOrder(networkPrinterDiscoveryService, printerManager);
+		listener.accept(root);
+
+		order.verify(networkPrinterDiscoveryService).scanOnce(new ServerTarget("10.0.0.1", "1234"));
+		order.verify(printerManager).reconnectPrintersFromServer(same(root), eq(live));
+	}
+
+	@Test
+	void rootConnected_neverConnectsWithoutALiveListing()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+
+		listener.accept(root);
+
+		verify(printerManager).reconnectPrintersFromServer(same(root), eq(List.of()));
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void rootConnected_soleUnclaimedPrinter_autoConnects()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		DiscoveredPrinter printer = networkPrinter("printer-1", "10.0.0.1");
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234")))
+				.thenReturn(List.of(printer));
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+		// The reconcile claimed nothing — this printer is genuinely new/unbound.
+		when(printerManager.reconnectPrintersFromServer(same(root), any())).thenReturn(List.of(printer));
+
+		listener.accept(root);
+
+		verify(printerManager).connectNetwork(same(printer), same(root));
+	}
+
+	@Test
+	void rootConnected_solePrinterAlreadyClaimedByTheRebind_doesNotAlsoConnectIt()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		DiscoveredPrinter printer = networkPrinter("printer-1", "10.0.0.1");
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234")))
+				.thenReturn(List.of(printer));
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+		// The reconcile already rebound/reconnected the sole printer — nothing left unclaimed.
+		when(printerManager.reconnectPrintersFromServer(same(root), any())).thenReturn(List.of());
+
+		listener.accept(root);
+
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void rootConnected_twoPrintersListed_doesNotAutoConnect()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		List<DiscoveredPrinter> live = List.of(
+				networkPrinter("printer-1", "10.0.0.1"),
+				networkPrinter("printer-2", "10.0.0.1"));
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234"))).thenReturn(live);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+		when(printerManager.reconnectPrintersFromServer(same(root), any())).thenReturn(live);
+
+		listener.accept(root);
+
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void rootConnected_preferenceDisabled_stillReconciles_butDoesNotAutoConnect()
+	{
+		when(connectivityPreferences.isAutoConnectSolePrinter()).thenReturn(false);
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		DiscoveredPrinter printer = networkPrinter("printer-1", "10.0.0.1");
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234")))
+				.thenReturn(List.of(printer));
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+		when(printerManager.reconnectPrintersFromServer(same(root), any())).thenReturn(List.of(printer));
+
+		listener.accept(root);
+
+		// The scan/reconcile is correctness, not a convenience — it still runs with the preference
+		// off. Only the sole-printer auto-connect itself is gated.
+		verify(printerManager).reconnectPrintersFromServer(same(root), any());
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void rootConnected_rootDroppedBeforeScanReturns_doesNotReconcile()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> listener = captureRootConnectedListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234")))
+				.thenReturn(List.of(networkPrinter("printer-1", "10.0.0.1")));
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(null);
+
+		listener.accept(root);
+
+		verify(printerManager, never()).reconnectPrintersFromServer(any(), any());
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void isAutoConnectSolePrinter_delegatesToPreferences()
+	{
+		when(connectivityPreferences.isAutoConnectSolePrinter()).thenReturn(false);
+
+		assertThat(subsystem.isAutoConnectSolePrinter()).isFalse();
+	}
+
+	@Test
+	void setAutoConnectSolePrinter_delegatesToPreferences()
+	{
+		subsystem.setAutoConnectSolePrinter(false);
+
+		verify(connectivityPreferences).setAutoConnectSolePrinter(false);
+	}
+
+	// -------------------------------------------------------------------------
 	// Helpers
 	// -------------------------------------------------------------------------
 
@@ -418,6 +591,17 @@ class PrinterSubsystemTest
 		return new DiscoveredPrinter("NETWORK", "", serverAddress, "", "", printerId, "", "Root", "FF8800", printerId);
 	}
 
+	/** A mocked, CONNECTED {@link RegisteredServer} at {@code address} with the given identity/pin. */
+	private static RegisteredServer registeredServer(String identity, String address, String pin)
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn(identity);
+		lenient().when(root.getPin()).thenReturn(pin);
+		lenient().when(root.getDiscoveredRoot()).thenReturn(server(identity, address));
+		return root;
+	}
+
+	/** Returns the single root-connected listener {@link PrinterSubsystem#start()} registers. */
 	@SuppressWarnings("unchecked")
 	private Consumer<RegisteredServer> captureRootConnectedListener()
 	{

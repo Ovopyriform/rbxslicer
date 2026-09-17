@@ -55,8 +55,21 @@ public final class DiscoveredPrinter
 	private final String printerID;
 
 	/**
-	 * Convenience constructor for USB printers, which have no {@code printerID} — delegates
-	 * with {@code printerID} defaulted to {@code ""}.
+	 * The printer's globally-unique identity — {@link org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse#getUniqueId()}'s
+	 * composite of model/edition/manufacture week+year/PO number/serial number/check byte, e.g.
+	 * {@code "RBX01-sm-1426-RBX-0001-C"}. Unlike {@link #getSerialNumber()} alone, this doesn't
+	 * collide between two printers from different manufacturing runs sharing a serial counter.
+	 * Empty string until a {@code READ_PRINTER_ID} round trip has actually happened — known
+	 * immediately for USB (the handshake runs before discovery reports the printer at all), only
+	 * after connect for NETWORK (see {@code PrinterManager#readNetworkPrinterIdAsync}). Not to be
+	 * confused with {@link #printerID}, which is a Root connection handle, not a hardware fact.
+	 */
+	private final String uniqueId;
+
+	/**
+	 * Convenience constructor for USB printers discovered without a full ID handshake yet, or for
+	 * VIRTUAL printers — delegates with {@code printerID}/{@code uniqueId} both defaulted to
+	 * {@code ""}.
 	 */
 	public DiscoveredPrinter(
 			String connectionType,
@@ -70,7 +83,27 @@ public final class DiscoveredPrinter
 			String colourHex)
 	{
 		this(connectionType, portPath, serverAddress, model, edition, serialNumber,
-				firmwareVersion, friendlyName, colourHex, "");
+				firmwareVersion, friendlyName, colourHex, "", "");
+	}
+
+	/**
+	 * Convenience constructor for a printer whose Root connection handle is known but whose
+	 * hardware identity isn't yet — delegates with {@code uniqueId} defaulted to {@code ""}.
+	 */
+	public DiscoveredPrinter(
+			String connectionType,
+			String portPath,
+			String serverAddress,
+			String model,
+			String edition,
+			String serialNumber,
+			String firmwareVersion,
+			String friendlyName,
+			String colourHex,
+			String printerID)
+	{
+		this(connectionType, portPath, serverAddress, model, edition, serialNumber,
+				firmwareVersion, friendlyName, colourHex, printerID, "");
 	}
 
 	@JsonCreator
@@ -84,7 +117,8 @@ public final class DiscoveredPrinter
 			@JsonProperty("firmwareVersion") String firmwareVersion,
 			@JsonProperty("friendlyName") String friendlyName,
 			@JsonProperty("colourHex") String colourHex,
-			@JsonProperty("printerID") String printerID)
+			@JsonProperty("printerID") String printerID,
+			@JsonProperty("uniqueId") String uniqueId)
 	{
 		this.connectionType = connectionType;
 		this.portPath = portPath;
@@ -96,6 +130,7 @@ public final class DiscoveredPrinter
 		this.friendlyName = friendlyName;
 		this.colourHex = colourHex;
 		this.printerID = printerID != null ? printerID : "";
+		this.uniqueId = uniqueId != null ? uniqueId : "";
 	}
 
 	public String getConnectionType() { return connectionType; }
@@ -114,6 +149,12 @@ public final class DiscoveredPrinter
 	 */
 	public String getPrinterID() { return printerID; }
 
+	/**
+	 * The printer's globally-unique identity, or {@code ""} if not yet known — see the field's own
+	 * Javadoc. Not to be confused with {@link #getPrinterID()}, a Root connection handle.
+	 */
+	public String getUniqueId() { return uniqueId; }
+
 	@Override
 	public String toString()
 	{
@@ -128,6 +169,7 @@ public final class DiscoveredPrinter
 				+ ", friendlyName='" + friendlyName + '\''
 				+ ", colourHex='" + colourHex + '\''
 				+ ", printerID='" + printerID + '\''
+				+ ", uniqueId='" + uniqueId + '\''
 				+ '}';
 	}
 }

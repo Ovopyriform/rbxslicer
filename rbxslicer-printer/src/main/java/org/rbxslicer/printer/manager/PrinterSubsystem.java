@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -18,6 +20,7 @@ import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
+import org.rbxslicer.printer.network.discovery.ServerTarget;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -59,11 +62,39 @@ public class PrinterSubsystem
 	private final NetworkPrinterDiscoveryService networkPrinterDiscoveryService;
 	private final RegisteredPrinterStore printerStore;
 	private final RegisteredServerStore serverStore;
+	private final ConnectivityPreferences connectivityPreferences;
 
 	private final List<Runnable> discoveryListeners = new CopyOnWriteArrayList<>();
 
 	private boolean started = false;
 	private boolean discovering = false;
+
+	/** Attempts {@link #scanWithRetry} makes before giving up on a Root that keeps answering an
+	 *  empty {@code listPrinters} — see that method's own Javadoc. */
+	private static final int RECONCILE_SCAN_ATTEMPTS = 3;
+
+	/**
+	 * Delay between {@link #scanWithRetry}'s attempts. Package-visible test seam: set to {@code 0}
+	 * so a test's mocked scan runs exactly once, deterministically — mirrors the discovery
+	 * services' own period-override test constructors.
+	 */
+	long reconcileScanRetryMillis = 2_000L;
+
+	/**
+	 * Runs {@link #onRootConnected}'s scan-then-reconcile off the event dispatcher — that work
+	 * blocks on HTTP I/O. Non-null only while {@link #started}; created in {@link #start()}, shut
+	 * down and nulled in {@link #stop()} — same create-on-start/shutdown-on-stop pattern as the
+	 * periodic discovery services, so a stop/start cycle never throws
+	 * {@code RejectedExecutionException}.
+	 */
+	private volatile ExecutorService rootReconcileExecutor;
+
+	/**
+	 * Supplies {@link #rootReconcileExecutor} on each {@link #start()} — a daemon single-thread
+	 * executor in production; overridden by the package-visible test constructor to hand back a
+	 * fixed, directly-executing {@link ExecutorService} so tests stay synchronous.
+	 */
+	private final java.util.function.Supplier<ExecutorService> rootReconcileExecutorFactory;
 
 	/** Guarded by {@code this} — see class Javadoc's "Discovery locking" section. */
 	private List<DiscoveredServer> discoveredRoots = List.of();
@@ -85,7 +116,8 @@ public class PrinterSubsystem
 	public PrinterSubsystem(PrinterManager printerManager, ServerManager serverManager,
 			ServerDiscoveryService serverDiscoveryService,
 			NetworkPrinterDiscoveryService networkPrinterDiscoveryService,
-			RegisteredPrinterStore printerStore, RegisteredServerStore serverStore)
+			RegisteredPrinterStore printerStore, RegisteredServerStore serverStore,
+			ConnectivityPreferences connectivityPreferences)
 	{
 		this.printerManager = printerManager;
 		this.serverManager = serverManager;
@@ -93,9 +125,40 @@ public class PrinterSubsystem
 		this.networkPrinterDiscoveryService = networkPrinterDiscoveryService;
 		this.printerStore = printerStore;
 		this.serverStore = serverStore;
-		this.onRootConnected = printerManager::reconnectPrintersFromServer;
+		this.connectivityPreferences = connectivityPreferences;
+		this.onRootConnected = this::onRootConnected;
 		this.onRootDisconnected = printerManager::disconnectPrintersFromServer;
 		this.onRootForgotten = printerManager::forgetPrintersFromServer;
+		this.rootReconcileExecutorFactory = () -> Executors.newSingleThreadExecutor(r ->
+		{
+			Thread t = new Thread(r, "root-reconcile");
+			t.setDaemon(true);
+			return t;
+		});
+	}
+
+	/**
+	 * Test constructor: replaces the production daemon {@link #rootReconcileExecutor} with a
+	 * directly-executing one, so {@link #onRootConnected}'s scan-then-reconcile runs synchronously
+	 * on the calling thread instead of a real background thread.
+	 */
+	PrinterSubsystem(PrinterManager printerManager, ServerManager serverManager,
+			ServerDiscoveryService serverDiscoveryService,
+			NetworkPrinterDiscoveryService networkPrinterDiscoveryService,
+			RegisteredPrinterStore printerStore, RegisteredServerStore serverStore,
+			ConnectivityPreferences connectivityPreferences, ExecutorService rootReconcileExecutorForTest)
+	{
+		this.printerManager = printerManager;
+		this.serverManager = serverManager;
+		this.serverDiscoveryService = serverDiscoveryService;
+		this.networkPrinterDiscoveryService = networkPrinterDiscoveryService;
+		this.printerStore = printerStore;
+		this.serverStore = serverStore;
+		this.connectivityPreferences = connectivityPreferences;
+		this.onRootConnected = this::onRootConnected;
+		this.onRootDisconnected = printerManager::disconnectPrintersFromServer;
+		this.onRootForgotten = printerManager::forgetPrintersFromServer;
+		this.rootReconcileExecutorFactory = () -> rootReconcileExecutorForTest;
 	}
 
 	// -------------------------------------------------------------------------
@@ -116,6 +179,8 @@ public class PrinterSubsystem
 		serverManager.addRootConnectedListener(onRootConnected);
 		serverManager.addRootDisconnectedListener(onRootDisconnected);
 		serverManager.addRootForgottenListener(onRootForgotten);
+
+		rootReconcileExecutor = rootReconcileExecutorFactory.get();
 
 		serverManager.restore(serverStore.load());
 		printerManager.restore(printerStore.load());
@@ -142,6 +207,12 @@ public class PrinterSubsystem
 		serverManager.removeRootDisconnectedListener(onRootDisconnected);
 		serverManager.removeRootForgottenListener(onRootForgotten);
 
+		if (rootReconcileExecutor != null)
+		{
+			rootReconcileExecutor.shutdownNow();
+			rootReconcileExecutor = null;
+		}
+
 		serverManager.stop();
 		printerManager.stop();
 		LOGGER.info("PrinterSubsystem stopped");
@@ -155,6 +226,16 @@ public class PrinterSubsystem
 	public List<RegisteredPrinter> registeredPrinters()
 	{
 		return printerManager.getRegisteredPrinters();
+	}
+
+	/**
+	 * @return {@code true} if {@code dp} is already tracked — delegates to
+	 *         {@link PrinterManager#isRegistered(DiscoveredPrinter)}. Intended for a discovery UI to
+	 *         filter an already-registered printer out of a "discovered" list.
+	 */
+	public boolean isRegistered(DiscoveredPrinter dp)
+	{
+		return printerManager.isRegistered(dp);
 	}
 
 	/** All tracked Roots (connected and disconnected). */
@@ -241,6 +322,22 @@ public class PrinterSubsystem
 	public void setActivePrinter(String identity)
 	{
 		printerManager.setActivePrinter(identity);
+	}
+
+	/**
+	 * Whether a Root's sole printer is auto-connected when the Root reaches
+	 * {@code CONNECTED} — see {@link #autoConnectSolePrinter}. Delegates to
+	 * {@link ConnectivityPreferences#isAutoConnectSolePrinter()}.
+	 */
+	public boolean isAutoConnectSolePrinter()
+	{
+		return connectivityPreferences.isAutoConnectSolePrinter();
+	}
+
+	/** Sets whether a Root's sole printer is auto-connected — see {@link #isAutoConnectSolePrinter()}. */
+	public void setAutoConnectSolePrinter(boolean autoConnect)
+	{
+		connectivityPreferences.setAutoConnectSolePrinter(autoConnect);
 	}
 
 	// -------------------------------------------------------------------------
@@ -421,5 +518,101 @@ public class PrinterSubsystem
 			discoveredPrinters = printers;
 		}
 		fireDiscoveryChanged();
+	}
+
+	// -------------------------------------------------------------------------
+	// Root-connected: scan, reconcile, auto-connect
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Fired by {@link ServerManager} when {@code root} reaches {@code CONNECTED} (first pairing,
+	 * restore at startup, or heartbeat recovery). Hands off to {@link #rootReconcileExecutor}
+	 * because everything below blocks: a Root's live {@code listPrinters} result is the only
+	 * authority for its printers' current connection handles (see
+	 * {@link PrinterManager#reconnectPrintersFromServer}'s own Javadoc), so nothing is connected
+	 * until it has actually been fetched. This one listener replaces what used to be two
+	 * independent root-connected listeners — reconnect from the persisted handle, and
+	 * scan-then-auto-connect — which raced each other into two tracked entries for one physical
+	 * printer.
+	 *
+	 * <p>Called on {@link ServerManager}'s event dispatcher — must not block, hence the handoff.
+	 */
+	private void onRootConnected(RegisteredServer root)
+	{
+		ExecutorService executor = rootReconcileExecutor;
+		if (executor == null)
+			return;
+
+		executor.execute(() ->
+		{
+			String address = root.getDiscoveredRoot().getServerAddress();
+			List<DiscoveredPrinter> live = scanWithRetry(new ServerTarget(address, root.getPin()));
+
+			RegisteredServer via = serverManager.connectedRootForAddress(address);
+			if (via == null)
+			{
+				LOGGER.debug("Root {} no longer connected — not reconciling", root.getIdentity());
+				return;
+			}
+
+			List<DiscoveredPrinter> unclaimed = printerManager.reconnectPrintersFromServer(via, live);
+			autoConnectSolePrinter(via, live, unclaimed);
+		});
+	}
+
+	/**
+	 * Retries {@link NetworkPrinterDiscoveryService#scanOnce} up to {@link #RECONCILE_SCAN_ATTEMPTS}
+	 * times, {@link #reconcileScanRetryMillis} apart, stopping at the first non-empty result. A Root
+	 * that has only just accepted our connection can briefly answer an empty {@code listPrinters}
+	 * before its own printer table settles — without this, that empty answer would leave a printer
+	 * disconnected until the Root's *next* connected transition, which for a Root that just stays up
+	 * never comes. {@link #reconcileScanRetryMillis} set to {@code 0} (the test seam) disables the
+	 * retry outright — one deterministic attempt, no sleep.
+	 */
+	private List<DiscoveredPrinter> scanWithRetry(ServerTarget target)
+	{
+		int attempts = reconcileScanRetryMillis > 0 ? RECONCILE_SCAN_ATTEMPTS : 1;
+		List<DiscoveredPrinter> result = List.of();
+		for (int attempt = 1; attempt <= attempts; attempt++)
+		{
+			result = networkPrinterDiscoveryService.scanOnce(target);
+			if (!result.isEmpty() || attempt == attempts)
+				break;
+			try
+			{
+				Thread.sleep(reconcileScanRetryMillis);
+			}
+			catch (InterruptedException ie)
+			{
+				Thread.currentThread().interrupt();
+				break;
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * The sole-printer auto-connect policy — connect a Root's only printer automatically when
+	 * nothing else already claimed it via {@link PrinterManager#reconnectPrintersFromServer}. Gated
+	 * by {@link ConnectivityPreferences#isAutoConnectSolePrinter()} — that preference gates only
+	 * this connect, never the scan in {@link #onRootConnected}, which is how a printer's live
+	 * connection handle is learned at all (correctness, not convenience).
+	 *
+	 * @param via       the Root, confirmed still connected once the scan returned
+	 * @param live      that Root's full {@code listPrinters} result
+	 * @param unclaimed the subset of {@code live} {@link PrinterManager#reconnectPrintersFromServer}
+	 *                  didn't already connect or rebind
+	 */
+	private void autoConnectSolePrinter(RegisteredServer via, List<DiscoveredPrinter> live,
+			List<DiscoveredPrinter> unclaimed)
+	{
+		if (!connectivityPreferences.isAutoConnectSolePrinter())
+			return;
+		if (live.size() != 1 || unclaimed.isEmpty())
+			return;
+
+		DiscoveredPrinter sole = unclaimed.get(0);
+		LOGGER.info("Root {} has a single printer — auto-connecting {}", via.getIdentity(), sole.getPrinterID());
+		printerManager.connectNetwork(sole, via);
 	}
 }

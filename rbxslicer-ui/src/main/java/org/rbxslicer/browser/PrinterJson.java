@@ -354,18 +354,29 @@ final class PrinterJson
 	}
 
 	/**
-	 * A discovered printer is "added" once a tracked printer shares its Root address — network
-	 * printer identity at discovery time is an opaque per-session handle (see class Javadoc), so
-	 * this can only match on {@code serverAddress}, not on any printer-level id. Good enough for
-	 * this panel: a Root has few enough printers that "one has already been added from this Root"
-	 * is what {@code added} needs to convey, not per-printer precision.
+	 * A discovered printer is "added" once a tracked printer matches it by {@code printerID} —
+	 * the Root {@code listPrinters} connection handle, which network discovery also uses as its
+	 * discovery-time placeholder identity (see class Javadoc). Matching on the pair
+	 * {@code (printerID, serverAddress)} rather than {@link RegisteredPrinter#getIdentity()} directly
+	 * is deliberate: {@code PrinterManager} re-keys a network printer's identity to its real device
+	 * serial once connected ({@code reidentify}), but preserves its discovery-time {@code printerID}
+	 * across that re-key — so this is the one field a live discovery snapshot and an already-
+	 * registered entry are still guaranteed to agree on, mirroring
+	 * {@code PrinterManager#isRegistered}/{@code #findNetworkPrinter} in {@code rbxslicer-printer}.
 	 */
 	private static boolean isAdded(DiscoveredPrinter dp, List<RegisteredPrinter> registeredPrinters)
 	{
+		String printerID = dp.getPrinterID();
+		if (printerID == null || printerID.isBlank())
+			return false;
+
 		for (RegisteredPrinter p : registeredPrinters)
 		{
-			if (p.getType() == ConnectionType.NETWORK
-					&& dp.getServerAddress().equals(p.getDiscoveredPrinter().getServerAddress()))
+			if (p.getType() != ConnectionType.NETWORK)
+				continue;
+			DiscoveredPrinter registeredDp = p.getDiscoveredPrinter();
+			if (printerID.equals(registeredDp.getPrinterID())
+					&& java.util.Objects.equals(dp.getServerAddress(), registeredDp.getServerAddress()))
 				return true;
 		}
 		return false;

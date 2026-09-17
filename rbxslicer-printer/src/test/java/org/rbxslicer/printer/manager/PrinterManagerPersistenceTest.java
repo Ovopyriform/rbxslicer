@@ -2,8 +2,11 @@ package org.rbxslicer.printer.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -211,6 +214,24 @@ class PrinterManagerPersistenceTest
 		assertThat(finalSave.getDiscovered().getSerialNumber()).isEqualTo("0001"); // not the placeholder
 	}
 
+	@Test
+	void persist_networkPrinterNeverReidentified_isNotPersisted() throws Exception
+	{
+		// READ_PRINTER_ID fails — the entry stays keyed by its discovery-time Root session handle
+		// forever (see PrinterManagerTest.connectNetwork_readPrinterIdFails_...). Persisting it would
+		// restore a dead handle next session; skip it instead.
+		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"cf70bb0799c849fe", "2.01.00", "Workshop Root", "FF8800", "cf70bb0799c849fe");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenThrow(new PrinterConnectionException("timeout"));
+
+		manager.connectNetwork(dp, null);
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // still tracked, just not persisted
+		assertThat(store.saves).hasSize(1);
+		assertThat(store.saves.get(0)).isEmpty();
+	}
+
 	// -------------------------------------------------------------------------
 	// restore()
 	// -------------------------------------------------------------------------
@@ -247,6 +268,9 @@ class PrinterManagerPersistenceTest
 	@Test
 	void restore_network_thenServerReconnects_adoptsDetachedPrinter() throws Exception
 	{
+		// dp's own printerID ("") is what the live listing must match for this to be the "exact
+		// handle" path rather than the ambiguous-rebind one — see reconnectFromServer_rebind_* below
+		// for the case where the handle actually moved.
 		DiscoveredPrinter dp = netPrinter("0002");
 		manager.restore(List.of(PersistedPrinter.forNetwork(dp, "root-uuid-1")));
 		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
@@ -254,14 +278,15 @@ class PrinterManagerPersistenceTest
 
 		RegisteredServer root = mock(RegisteredServer.class);
 		lenient().when(root.getIdentity()).thenReturn("root-uuid-1");
-		when(factory.create(dp, root)).thenReturn(netConn);
+		when(factory.create(any(DiscoveredPrinter.class), eq(root))).thenReturn(netConn);
 
-		manager.reconnectPrintersFromServer(root);
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(root, List.of(dp));
 
 		verify(netConn).open();
 		assertThat(p.getChannel()).isNotNull();
 		assertThat(p.getConnectedVia()).isSameAs(root);
 		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(unclaimed).isEmpty();
 	}
 
 	@Test
@@ -274,10 +299,80 @@ class PrinterManagerPersistenceTest
 		RegisteredServer otherRoot = mock(RegisteredServer.class);
 		lenient().when(otherRoot.getIdentity()).thenReturn("root-uuid-DIFFERENT");
 
-		manager.reconnectPrintersFromServer(otherRoot);
+		manager.reconnectPrintersFromServer(otherRoot, List.of(dp));
 
 		assertThat(p.getChannel()).isNull(); // still detached — wrong Root reconnected
 		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+	}
+
+	/**
+	 * The headline regression: a persisted network printer's Root connection handle
+	 * ({@code printerID}) is only valid for the Root session that minted it (see
+	 * {@code NetworkPrinterScanTask}) — a live listing bearing a different handle for the Root this
+	 * entry is pending must rebind the existing entry rather than ever being dialled through the
+	 * stale one, and rather than a second entry being registered for it.
+	 */
+	@Test
+	void reconnectFromServer_liveHandleDiffersFromPersistedHandle_rebindsExistingEntry_noSecondEntry() throws Exception
+	{
+		DiscoveredPrinter persisted = new DiscoveredPrinter("NETWORK", "", "192.168.1.65", "RBX10", "sk",
+				"0003", "2", "RoboxPro", "0000FF", "stale-handle");
+		manager.restore(List.of(PersistedPrinter.forNetwork(persisted, "root-uuid-1")));
+		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
+		assertThat(p.getIdentity()).isEqualTo("0003");
+
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-uuid-1");
+		when(factory.create(any(DiscoveredPrinter.class), eq(root))).thenReturn(netConn);
+
+		DiscoveredPrinter live = new DiscoveredPrinter("NETWORK", "", "192.168.1.65", "", "",
+				"live-handle", "4.02.00", "RoboxPro", "0000FF", "live-handle");
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(root, List.of(live));
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // no second entry
+		assertThat(p.getIdentity()).isEqualTo("0003"); // real identity untouched by the rebind
+		assertThat(p.getDiscoveredPrinter().getPrinterID()).isEqualTo("live-handle");
+		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(unclaimed).isEmpty();
+		verify(factory, never()).create(argThat(dp -> "stale-handle".equals(dp.getPrinterID())), any());
+	}
+
+	@Test
+	void reconnectFromServer_rebind_persistsTheLiveHandle_keepingTheRealSerial() throws Exception
+	{
+		DiscoveredPrinter persisted = new DiscoveredPrinter("NETWORK", "", "192.168.1.65", "RBX10", "sk",
+				"0003", "2", "RoboxPro", "0000FF", "stale-handle");
+		manager.restore(List.of(PersistedPrinter.forNetwork(persisted, "root-uuid-1")));
+
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-uuid-1");
+		when(factory.create(any(DiscoveredPrinter.class), eq(root))).thenReturn(netConn);
+
+		DiscoveredPrinter live = new DiscoveredPrinter("NETWORK", "", "192.168.1.65", "", "",
+				"live-handle", "4.02.00", "RoboxPro", "0000FF", "live-handle");
+		manager.reconnectPrintersFromServer(root, List.of(live));
+
+		PersistedPrinter finalSave = store.saves.get(store.saves.size() - 1).get(0);
+		assertThat(finalSave.getDiscovered().getSerialNumber()).isEqualTo("0003");
+		assertThat(finalSave.getDiscovered().getPrinterID()).isEqualTo("live-handle");
+	}
+
+	@Test
+	void reconnectFromServer_emptyListing_leavesEntryDisconnected_neverConnects_doesNotPersist() throws Exception
+	{
+		DiscoveredPrinter dp = netPrinter("0002");
+		manager.restore(List.of(PersistedPrinter.forNetwork(dp, "root-uuid-1")));
+		assertThat(store.saves).isEmpty(); // restore() itself never persists
+
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-uuid-1");
+
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(root, List.of());
+
+		verify(netConn, never()).open();
+		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+		assertThat(unclaimed).isEmpty();
+		assertThat(store.saves).isEmpty();
 	}
 
 	@Test

@@ -107,6 +107,22 @@ public class NetworkPrinterDiscoveryService
 		scheduler = null;
 	}
 
+	/**
+	 * One-shot authenticated printer enumeration for a single Root, independent of the periodic
+	 * scan — blocking, and usable whether or not this service is currently started. Mirrors
+	 * {@link org.rbxslicer.printer.network.discovery.ServerDiscoveryService#probe(String)}.
+	 *
+	 * <p>Threading: performs blocking HTTP I/O — call on a worker thread, never the JavaFX
+	 * Application Thread / event dispatcher.
+	 *
+	 * @param target the Root to query (address + PIN)
+	 * @return the Root's currently reported printers; empty on any failure (already logged)
+	 */
+	public List<DiscoveredPrinter> scanOnce(ServerTarget target)
+	{
+		return new NetworkPrinterScanTask(objectMapper, List.of(target)).call(() -> false);
+	}
+
 	private void tick()
 	{
 		try

@@ -117,7 +117,7 @@ class UsbPrinterScanTask
 			if (!idResponse.isValid())
 			{
 				LOGGER.warn("Port {} responded but printer ID failed validation: {}",
-						portPath, idResponse.getAsFormattedString());
+						portPath, idResponse.getUniqueId());
 				return;
 			}
 
@@ -130,7 +130,9 @@ class UsbPrinterScanTask
 					idResponse.getSerialNumber(),
 					fwResponse.getFirmwareRevisionString(),
 					idResponse.getPrinterFriendlyName(),
-					idResponse.getColourHex());
+					idResponse.getColourHex(),
+					"",
+					idResponse.getUniqueId());
 
 			LOGGER.info("USB printer confirmed on {}: {}", portPath, printer);
 			cache.put(portPath, printer);

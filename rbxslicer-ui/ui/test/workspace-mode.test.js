@@ -121,6 +121,39 @@ describe('workspace-mode', () => {
     expect(calls.map((c) => c.command)).to.not.include('getPrinters');
   });
 
+  it('keeps a surviving printer-card\'s own DOM node when an earlier entry is removed', async () => {
+    // Positional (unkeyed) rendering would reuse DOM nodes by array index, so removing the first
+    // entry would hand the second printer's data to the first card's old node instead of keeping
+    // its own — see workspace-mode.js's use of lit's keyed repeat().
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'Printer One', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800' },
+        { identity: '0002', name: 'Printer Two', connectionType: 'NETWORK', status: 'idle',
+          meta: 'Network · 192.168.1.5', serverAddress: '192.168.1.5', colourHex: '0000FF' },
+      ],
+    });
+    await el.updateComplete;
+
+    const survivor = el.shadowRoot.querySelectorAll('printer-card')[1];
+    expect(survivor.name).to.equal('Printer Two');
+
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'Printer Two', connectionType: 'NETWORK', status: 'idle',
+          meta: 'Network · 192.168.1.5', serverAddress: '192.168.1.5', colourHex: '0000FF' },
+      ],
+    });
+    await el.updateComplete;
+
+    const cards = el.shadowRoot.querySelectorAll('printer-card');
+    expect(cards.length).to.equal(1);
+    expect(cards[0]).to.equal(survivor); // same DOM node, not the removed card's node relabeled
+    expect(cards[0].name).to.equal('Printer Two');
+  });
+
   it('passes status/detail/job-line/reels through to the printer-card unchanged', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
 

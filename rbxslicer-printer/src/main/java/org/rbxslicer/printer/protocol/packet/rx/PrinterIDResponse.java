@@ -110,8 +110,15 @@ public class PrinterIDResponse extends RoboxRxPacket
 	/** Returns the printer display colour as an RRGGBB hex string, e.g. {@code "FF8800"}. */
 	public String getColourHex() { return colourHex; }
 
-	/** Human-readable ID string, e.g. {@code "RBX01-sm-1426-RBX-0001-C"}. */
-	public String getAsFormattedString()
+	/**
+	 * The printer's globally-unique identity, e.g. {@code "RBX01-sm-1426-RBX-0001-C"} — the
+	 * composite of model, edition, manufacture week/year, PO number, serial number and check byte.
+	 * Unlike {@link #getSerialNumber()} alone (a short per-batch counter that two printers from
+	 * different manufacturing runs/POs can share), this is what identifies one physical printer
+	 * without collision — the value {@code PrinterManager#identityFor} and {@code #reidentify} key
+	 * a registered printer by, once known.
+	 */
+	public String getUniqueId()
 	{
 		return model + "-" + edition + "-" + weekOfManufacture + yearOfManufacture
 				+ "-" + poNumber + "-" + serialNumber + "-" + checkByte;
@@ -152,7 +159,7 @@ public class PrinterIDResponse extends RoboxRxPacket
 				+ "PO number: " + poNumber + "\n"
 				+ "Serial number: " + serialNumber + "\n"
 				+ "Check byte: " + checkByte + "\n"
-				+ "ID: " + getAsFormattedString() + "\n"
+				+ "ID: " + getUniqueId() + "\n"
 				+ "Friendly name: " + printerFriendlyName + "\n"
 				+ "Electronics version: " + electronicsVersion + "\n"
 				+ "Colour: " + getColourHex() + "\n"

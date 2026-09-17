@@ -250,8 +250,10 @@ class PrinterManagerTest
 		assertThat(p.getDefinition()).isPresent();
 		assertThat(p.getDefinition().get().getId()).isEqualTo("RBX10");
 
-		// Real device identity/name/firmware replace the discovery-time Root-server placeholders
-		assertThat(p.getIdentity()).isEqualTo("0001");
+		// Real device identity/name/firmware replace the discovery-time Root-server placeholders.
+		// Identity is the composite uniqueId (model-edition-manufactureDate-po-serial-checkByte),
+		// not the bare serial alone — see PrinterManager#identityFor's own Javadoc for why.
+		assertThat(p.getIdentity()).isEqualTo("RBX10-sk-1426-RBX-0001-C");
 		assertThat(p.getDiscoveredPrinter().getSerialNumber()).isEqualTo("0001");
 		assertThat(p.getDiscoveredPrinter().getFriendlyName()).isEqualTo("My RoboxPRO");
 		assertThat(p.getDiscoveredPrinter().getFirmwareVersion()).isEqualTo("1");
@@ -276,8 +278,11 @@ class PrinterManagerTest
 	@Test
 	void connectNetwork_readPrinterId_collidesWithExistingUsbPrinter_keepsBothEntries() throws Exception
 	{
-		// Same physical printer already tracked via USB under its real serial "0001"
-		DiscoveredPrinter usbDp = usbPrinter("0001");
+		// Same physical printer already tracked via USB, already carrying the composite unique id
+		// its own ID handshake would have reported (mirrors UsbPrinterScanTask — see identityFor's
+		// own Javadoc for why the composite, not the bare serial, is what collides here).
+		DiscoveredPrinter usbDp = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm",
+				"0001", "D768", "My Robox", "FF8800", "", "RBX01-sm-1426-RBX-0001-C");
 		when(factory.create(usbDp)).thenReturn(usbConn);
 		manager.onUsbDiscovery(List.of(usbDp));
 		RegisteredPrinter usbEntry = manager.getRegisteredPrinters().get(0);
@@ -296,10 +301,278 @@ class PrinterManagerTest
 		manager.connectNetwork(netDp, null);
 
 		assertThat(manager.getRegisteredPrinters()).hasSize(2); // no entry lost or merged
-		assertThat(usbEntry.getIdentity()).isEqualTo("0001"); // USB entry untouched
+		assertThat(usbEntry.getIdentity()).isEqualTo("RBX01-sm-1426-RBX-0001-C"); // USB entry untouched
 		RegisteredPrinter netEntry = manager.getRegisteredPrinters().stream()
 				.filter(p -> p != usbEntry).findFirst().orElseThrow();
 		assertThat(netEntry.getIdentity()).isEqualTo("cf70bb0799c849fe"); // kept apart, not overwritten
+	}
+
+	// -------------------------------------------------------------------------
+	// Network — re-discovery under the same session handle / a new Root session handle
+	//
+	// A network printer's discovery-time identity is the Root listPrinters ID — an opaque
+	// per-session connection handle (see NetworkPrinterScanTask), stable only within one Root
+	// session. PrinterManager.reidentify re-keys the tracked entry to the real device serial
+	// post-connect but preserves the discovered printerID, so a later discovery snapshot bearing
+	// that same printerID must still resolve to the already-registered entry.
+	// -------------------------------------------------------------------------
+
+	@Test
+	void connectNetwork_afterReidentify_sameDiscoveryEntry_doesNotDuplicate() throws Exception
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"cf70bb0799c849fe", "2.01.00", "Workshop Root", "FF8800", "cf70bb0799c849fe");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenReturn(realPrinterIdResponse("0001"));
+
+		manager.connectNetwork(dp, null); // discovers under the placeholder handle, reidentifies
+		assertThat(manager.getRegisteredPrinters().get(0).getIdentity()).isEqualTo("RBX10-sk-1426-RBX-0001-C");
+
+		manager.connectNetwork(dp, null); // same live discovery snapshot, offered again
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // no duplicate
+		verify(netConn, times(1)).open(); // second call was a no-op — already CONNECTED
+	}
+
+	@Test
+	void isRegistered_networkPrinter_trueAfterReidentify() throws Exception
+	{
+		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"cf70bb0799c849fe", "2.01.00", "Workshop Root", "FF8800", "cf70bb0799c849fe");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenReturn(realPrinterIdResponse("0001"));
+
+		assertThat(manager.isRegistered(dp)).isFalse();
+		manager.connectNetwork(dp, null);
+
+		assertThat(manager.isRegistered(dp)).isTrue();
+	}
+
+	@Test
+	void connectNetwork_newPrinterIdSameSerial_mergesIntoExistingEntry() throws Exception
+	{
+		DiscoveredPrinter dpA = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"handle-A", "2.01.00", "Workshop Root", "FF8800", "handle-A");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenReturn(realPrinterIdResponse("0001"));
+
+		manager.connectNetwork(dpA, null);
+		RegisteredPrinter original = manager.getRegisteredPrinters().get(0);
+		assertThat(original.getIdentity()).isEqualTo("RBX10-sk-1426-RBX-0001-C");
+		manager.disconnect(original);
+		assertThat(original.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+
+		// Root restarted since — same physical printer rediscovered under a new session handle
+		DiscoveredPrinter dpB = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"handle-B", "2.01.00", "Workshop Root", "FF8800", "handle-B");
+		manager.connectNetwork(dpB, null);
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // merged, not a second entry
+		RegisteredPrinter survivor = manager.getRegisteredPrinters().get(0);
+		assertThat(survivor.getIdentity()).isEqualTo("RBX10-sk-1426-RBX-0001-C"); // still keyed by the real identity
+		assertThat(survivor.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(survivor.getDiscoveredPrinter().getPrinterID()).isEqualTo("handle-B"); // latest session's handle
+	}
+
+	/** Builds a {@code READ_PRINTER_ID} response reporting {@code serial} as the real device serial. */
+	private static PrinterIDResponse realPrinterIdResponse(String serial) throws Exception
+	{
+		String json = "{\"@class\":\"celtech.roboxbase.comms.rx.PrinterIDResponse\","
+				+ "\"model\":\"RBX10\",\"edition\":\"sk\","
+				+ "\"weekOfManufacture\":\"14\",\"yearOfManufacture\":\"26\","
+				+ "\"poNumber\":\"RBX\",\"serialNumber\":\"" + serial + "\",\"checkByte\":\"C\","
+				+ "\"electronicsVersion\":\"1\",\"printerFriendlyName\":\"My RoboxPRO\","
+				+ "\"printerColour\":\"0xff8800ff\"}";
+		return (PrinterIDResponse) new CeltechCommandCodec().decode(json);
+	}
+
+	/** A {@code READ_PRINTER_ID} response with every field blank — a malformed/empty reply. */
+	private static PrinterIDResponse blankPrinterIdResponse() throws Exception
+	{
+		String json = "{\"@class\":\"celtech.roboxbase.comms.rx.PrinterIDResponse\","
+				+ "\"model\":\"\",\"edition\":\"\","
+				+ "\"weekOfManufacture\":\"\",\"yearOfManufacture\":\"\","
+				+ "\"poNumber\":\"\",\"serialNumber\":\"\",\"checkByte\":\"\","
+				+ "\"electronicsVersion\":\"\",\"printerFriendlyName\":\"\","
+				+ "\"printerColour\":\"\"}";
+		return (PrinterIDResponse) new CeltechCommandCodec().decode(json);
+	}
+
+	// -------------------------------------------------------------------------
+	// Network — Root reconcile (reconnectPrintersFromServer)
+	//
+	// A network printer's Root connection handle (printerID) is only valid for the Root session
+	// that minted it — reconnectPrintersFromServer reconciles the tracked set against a fresh
+	// listPrinters result *before* connecting anything, so a stale handle is never dialled and a
+	// handle that moved never produces a second tracked entry for the same printer.
+	// -------------------------------------------------------------------------
+
+	@Test
+	void reconnectFromServer_liveHandleMatches_reusesChannelWithoutRebuilding() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+		DiscoveredPrinter dp = netPrinter("0002"); // blank printerID via the 9-arg convenience ctor
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+
+		manager.connectNetwork(dp, root);
+		manager.disconnect(manager.getRegisteredPrinters().get(0));
+		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(root, List.of(dp));
+
+		verify(factory, times(1)).create(any(DiscoveredPrinter.class), any()); // channel never rebuilt
+		verify(netConn, times(2)).open(); // initial connect + reconnect, same channel
+		assertThat(manager.getRegisteredPrinters()).hasSize(1);
+		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(unclaimed).isEmpty();
+	}
+
+	@Test
+	void reconnectFromServer_twoUnclaimedHandlesTwoStaleEntries_connectsNeither_returnsBoth() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+
+		DiscoveredPrinter dpA = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX01", "sm",
+				"0001", "D768", "Root", "FF8800", "handle-A-old");
+		DiscoveredPrinter dpB = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX10", "sk",
+				"0002", "D768", "Root", "FF8800", "handle-B-old");
+		manager.connectNetwork(dpA, root);
+		manager.connectNetwork(dpB, root);
+		manager.disconnect(manager.getRegisteredPrinters().get(0));
+		manager.disconnect(manager.getRegisteredPrinters().get(1));
+
+		DiscoveredPrinter liveA = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"handle-A-new", "", "Root", "FF8800", "handle-A-new");
+		DiscoveredPrinter liveB = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"handle-B-new", "", "Root", "FF8800", "handle-B-new");
+
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(root, List.of(liveA, liveB));
+
+		assertThat(unclaimed).containsExactlyInAnyOrder(liveA, liveB);
+		assertThat(manager.getRegisteredPrinters()).hasSize(2);
+		for (RegisteredPrinter p : manager.getRegisteredPrinters())
+			assertThat(p.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+		verify(netConn, times(2)).open(); // only the two initial connects — neither reconnect attempted
+	}
+
+	@Test
+	void reconnectFromServer_rebind_preservesModelEditionFirmwareAndFriendlyName() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+
+		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX10", "sk",
+				"0003", "4.02.00", "RoboxPro", "0000FF", "stale-handle");
+		manager.restore(List.of(PersistedPrinter.forNetwork(dp, "root-1")));
+
+		DiscoveredPrinter live = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"fresh-handle", "", "RoboxPro", "0000FF", "fresh-handle");
+		manager.reconnectPrintersFromServer(root, List.of(live));
+
+		DiscoveredPrinter merged = manager.getRegisteredPrinters().get(0).getDiscoveredPrinter();
+		assertThat(merged.getModel()).isEqualTo("RBX10");
+		assertThat(merged.getEdition()).isEqualTo("sk");
+		assertThat(merged.getFirmwareVersion()).isEqualTo("4.02.00");
+		assertThat(merged.getFriendlyName()).isEqualTo("RoboxPro");
+		assertThat(merged.getPrinterID()).isEqualTo("fresh-handle");
+	}
+
+	@Test
+	void reconnectFromServer_rebind_closesAndShutsDownTheStaleChannel() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+		IPrinterConnection staleConn = mock(IPrinterConnection.class);
+		lenient().when(staleConn.getType()).thenReturn(ConnectionType.NETWORK);
+		IPrinterConnection freshConn = mock(IPrinterConnection.class);
+		lenient().when(freshConn.getType()).thenReturn(ConnectionType.NETWORK);
+
+		DiscoveredPrinter dp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX10", "sk",
+				"0003", "4.02.00", "RoboxPro", "0000FF", "old-handle");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(staleConn);
+		manager.connectNetwork(dp, root); // CONNECTED, still on "old-handle"
+
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(freshConn);
+		DiscoveredPrinter live = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"new-handle", "", "RoboxPro", "0000FF", "new-handle");
+		manager.reconnectPrintersFromServer(root, List.of(live)); // Root now reports a different handle
+
+		verify(staleConn).close();
+		verify(freshConn).open();
+		assertThat(manager.getRegisteredPrinters()).hasSize(1);
+	}
+
+	@Test
+	void reconnectFromServer_ownershipMatchesOnRootIdentityNotObjectReference() throws Exception
+	{
+		DiscoveredPrinter dp = netPrinter("0002");
+		manager.restore(List.of(PersistedPrinter.forNetwork(dp, "root-1")));
+
+		// A freshly re-created RegisteredServer instance for the same Root — never the object that
+		// pendingServerIdentity was recorded from.
+		RegisteredServer recreatedRoot = mock(RegisteredServer.class);
+		lenient().when(recreatedRoot.getIdentity()).thenReturn("root-1");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+
+		List<DiscoveredPrinter> unclaimed = manager.reconnectPrintersFromServer(recreatedRoot, List.of(dp));
+
+		assertThat(manager.getRegisteredPrinters().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(manager.getRegisteredPrinters().get(0).getConnectedVia()).isSameAs(recreatedRoot);
+		assertThat(unclaimed).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// Network — absorbing a provisional (never-identified) entry
+	// -------------------------------------------------------------------------
+
+	@Test
+	void connectNetwork_blankSerial_absorbsIntoTheSameRootsUnboundEntry() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+
+		// Already-identified sibling, unbound (detached, DISCONNECTED) — the merge candidate.
+		DiscoveredPrinter sibling = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "RBX10", "sk",
+				"0003", "4.02.00", "RoboxPro", "0000FF", "old-handle-sibling");
+		manager.restore(List.of(PersistedPrinter.forNetwork(sibling, "root-1")));
+
+		// A brand-new discovery, connected, but its READ_PRINTER_ID reply is blank.
+		DiscoveredPrinter newDp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"new-handle", "", "RoboxPro", "0000FF", "new-handle");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenReturn(blankPrinterIdResponse());
+
+		manager.connectNetwork(newDp, root);
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // merged, not a second entry
+		RegisteredPrinter survivor = manager.getRegisteredPrinters().get(0);
+		assertThat(survivor.getIdentity()).isEqualTo("0003"); // kept the real identity, not the handle
+		assertThat(survivor.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(survivor.getDiscoveredPrinter().getPrinterID()).isEqualTo("new-handle");
+		verify(netConn).open();
+	}
+
+	@Test
+	void connectNetwork_blankSerial_noCandidate_keepsTheProvisionalEntry() throws Exception
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		lenient().when(root.getIdentity()).thenReturn("root-1");
+
+		DiscoveredPrinter newDp = new DiscoveredPrinter("NETWORK", "", "192.168.1.5", "", "",
+				"new-handle", "", "RoboxPro", "0000FF", "new-handle");
+		when(factory.create(any(DiscoveredPrinter.class), any())).thenReturn(netConn);
+		when(netConn.send(any())).thenReturn(blankPrinterIdResponse());
+
+		manager.connectNetwork(newDp, root);
+
+		assertThat(manager.getRegisteredPrinters()).hasSize(1); // nothing to merge into — kept as-is
+		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
+		assertThat(p.getIdentity()).isEqualTo("new-handle"); // still provisional
+		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
 	}
 
 	// -------------------------------------------------------------------------
