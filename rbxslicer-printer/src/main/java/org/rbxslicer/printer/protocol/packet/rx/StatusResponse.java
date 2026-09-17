@@ -105,6 +105,22 @@ public class StatusResponse extends RoboxRxPacket
 		super(RxPacketTypeEnum.STATUS_RESPONSE, false, false);
 	}
 
+	/**
+	 * Normalises the 16-byte wire field into either a real job ID or {@code ""}. Firmware pads the
+	 * field when no job is running; legacy read that as "not printing" via
+	 * {@code PrinterUtils.printJobIDIndicatesPrinting} (NUL-leading, empty or null). Doing it here
+	 * instead means every consumer can just use {@link String#isBlank()} — which does not treat
+	 * {@code '\0'} as whitespace.
+	 */
+	private static String normalisePrintJobID(String raw)
+	{
+		if (raw == null)
+			return "";
+		int nulIndex = raw.indexOf('\0');
+		String truncated = nulIndex >= 0 ? raw.substring(0, nulIndex) : raw;
+		return truncated.strip();
+	}
+
 	@Override
 	public boolean populatePacket(byte[] byteData, float requiredFirmwareVersion)
 	{
@@ -117,7 +133,7 @@ public class StatusResponse extends RoboxRxPacket
 		{
 			int byteOffset = 1;
 
-			this.runningPrintJobID = new String(byteData, byteOffset, runningPrintJobIDBytes, charsetToUse);
+			this.runningPrintJobID = normalisePrintJobID(new String(byteData, byteOffset, runningPrintJobIDBytes, charsetToUse));
 			byteOffset += runningPrintJobIDBytes;
 
 			this.printJobLineNumberString = new String(byteData, byteOffset, printJobLineNumberBytes, charsetToUse);
@@ -367,7 +383,7 @@ public class StatusResponse extends RoboxRxPacket
 		StringBuilder sb = new StringBuilder();
 		sb.append(">>>>>>>>>>\n");
 		sb.append("Packet type: ").append(getPacketType().name()).append("\n");
-		sb.append("Print job ID: ").append(runningPrintJobID).append("\n");
+		sb.append("Print job ID: '").append(runningPrintJobID).append("'\n");
 		sb.append("Print line number: ").append(printJobLineNumber).append("\n");
 		sb.append("Pause status: ").append(pauseStatus).append("\n");
 		sb.append("Busy status: ").append(busyStatus).append("\n");
@@ -479,7 +495,7 @@ public class StatusResponse extends RoboxRxPacket
 
 	// ── setters ──────────────────────────────────────────────────────────────
 
-	public void setRunningPrintJobID(String v) { this.runningPrintJobID = v; }
+	public void setRunningPrintJobID(String v) { this.runningPrintJobID = normalisePrintJobID(v); }
 	public void setPrintJobLineNumberString(String v) { this.printJobLineNumberString = v; }
 	public void setPrintJobLineNumber(int v) { this.printJobLineNumber = v; }
 	public void setxSwitchStatus(boolean v) { this.xSwitchStatus = v; }

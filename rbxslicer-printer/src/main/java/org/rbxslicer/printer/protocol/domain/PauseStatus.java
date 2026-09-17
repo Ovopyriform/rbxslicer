@@ -41,10 +41,4 @@ public enum PauseStatus
 	{
 		return i18nString;
 	}
-
-	@Override
-	public String toString()
-	{
-		return getI18nString();
-	}
 }
