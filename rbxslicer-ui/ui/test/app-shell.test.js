@@ -1,12 +1,13 @@
 /**
- * app-shell unit tests (Rule TE-1) — focused on `openLibrary()`, the entry point the File
- * menu's "New library…"/"Open library…" items reach through (app-root.js#_handleMenuAction).
+ * app-shell unit tests (Rule TE-1) — focused on `openLibrary()`/`openProject()`, the entry
+ * points the File menu's "New library…"/"Open library…"/"New project"/"Open project…" items
+ * reach through (app-root.js#_handleMenuAction).
  *
  * The bridge is mocked via window.javaCall (Rule TE-2). model-library-mode.js's own
  * `applyOpenedLibrary`/`showAddLibraryError` behaviour (what a fresh state does once handed off)
- * is covered in model-library-mode.test.js — these tests prove openLibrary() pops the dialog
- * *before* navigating (a cancelled dialog leaves `_mode` untouched), and that it navigates and
- * hands off correctly on both success and a real failure.
+ * is covered in model-library-mode.test.js — these tests prove openLibrary()/openProject() pop
+ * the dialog *before* navigating (a cancelled dialog leaves `_mode` untouched), and that they
+ * navigate and hand off correctly on both success and a real failure.
  *
  * Run: cd ui && npm test
  */
@@ -15,6 +16,8 @@ import { html, fixture, expect } from '@open-wc/testing';
 
 /** Set by a test to force the next createLibrary/openLibrary call to fail. */
 let libraryFailure = null;
+/** Set by a test to force the next createProject/openProject call to fail. */
+let projectFailure = null;
 
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command } = JSON.parse(request);
@@ -33,6 +36,11 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     }));
     return;
   }
+  if (command === 'createProject' || command === 'openProject') {
+    if (projectFailure) { onFailure(projectFailure.code, projectFailure.message); return; }
+    onSuccess('{}');
+    return;
+  }
   onFailure(500, `unmocked command: ${command}`);
 };
 
@@ -42,6 +50,7 @@ describe('app-shell', () => {
 
   beforeEach(() => {
     libraryFailure = null;
+    projectFailure = null;
   });
 
   it('does not navigate away while the dialog is in flight, and stays put on cancel', async () => {
@@ -86,6 +95,52 @@ describe('app-shell', () => {
     const libraryMode = el.shadowRoot.querySelector('model-library-mode');
     await libraryMode.updateComplete;
     expect(libraryMode._addLibraryError).to.include('already exists');
+  });
+
+  it('openProject does not navigate away while the dialog is in flight, and stays put on cancel', async () => {
+    projectFailure = { code: 0, message: 'cancelled' };
+    const el = await fixture(html`<app-shell></app-shell>`);
+    el._mode = 'library'; // deliberately not the target mode, so a stray navigation is visible
+    await el.updateComplete;
+
+    await el.openProject('create');
+
+    expect(el._mode).to.equal('library');
+  });
+
+  it('openProject("create") switches to Workspace mode once the dialog succeeds', async () => {
+    const el = await fixture(html`<app-shell></app-shell>`);
+    el._mode = 'library';
+    await el.updateComplete;
+
+    await el.openProject('create');
+
+    expect(el._mode).to.equal('workspace');
+    expect(el.shadowRoot.querySelector('workspace-mode')).to.exist;
+  });
+
+  it('openProject("open") switches to Workspace mode once the dialog succeeds', async () => {
+    const el = await fixture(html`<app-shell></app-shell>`);
+    el._mode = 'library';
+    await el.updateComplete;
+
+    await el.openProject('open');
+
+    expect(el._mode).to.equal('workspace');
+  });
+
+  it('a rejected create/open still navigates to Workspace mode and surfaces the error there', async () => {
+    projectFailure = { code: 404, message: 'No printer selected' };
+    const el = await fixture(html`<app-shell></app-shell>`);
+    el._mode = 'library';
+    await el.updateComplete;
+
+    await el.openProject('create');
+
+    expect(el._mode).to.equal('workspace');
+    const workspaceMode = el.shadowRoot.querySelector('workspace-mode');
+    await workspaceMode.updateComplete;
+    expect(workspaceMode._panelError).to.include('No printer selected');
   });
 
 });

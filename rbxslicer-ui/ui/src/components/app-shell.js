@@ -134,6 +134,41 @@ class AppShell extends LitElement {
     return libraryMode;
   }
 
+  /**
+   * Pops the native "create" or "open" project dialog directly — the File menu's "New project"/
+   * "Open project…" items (`app-root.js#_handleMenuAction`) call this. Same shape as
+   * {@link openLibrary}: the bridge call happens *before* switching to Workspace mode, so a
+   * cancelled dialog leaves the user wherever they already were. Unlike `openLibrary`, a success
+   * carries no state to hand off — `createProject`/`openProject` respond with `{}`, and the
+   * refreshed project list reaches `<workspace-mode>` via `PUSH_STATE_UPDATE` (Rule B-6) — so
+   * switching `_mode` is the whole job. A failure still switches to Workspace mode, to surface the
+   * error in the same panel-error slot the in-mode "Add project" flow uses
+   * ({@link showAddProjectError}).
+   *
+   * @param {'create'|'open'} action
+   */
+  async openProject(action) {
+    try {
+      action === 'create' ? await bridge.createProject() : await bridge.openProject();
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error(`${action}Project failed:`, err);
+      const workspaceMode = await this.#showWorkspaceMode();
+      workspaceMode?.showAddProjectError(err.message);
+      return;
+    }
+    await this.#showWorkspaceMode();
+  }
+
+  /** Switches to Workspace mode and returns the mounted `<workspace-mode>` once it's ready. */
+  async #showWorkspaceMode() {
+    this._mode = 'workspace';
+    await this.updateComplete;
+    const workspaceMode = this.renderRoot.querySelector('workspace-mode');
+    await workspaceMode?.updateComplete;
+    return workspaceMode;
+  }
+
   updated(changed) {
     if (changed.has('_settingsInitialPage') && this._settingsInitialPage) {
       this._settingsInitialPage = null;

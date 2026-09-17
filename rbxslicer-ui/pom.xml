@@ -94,9 +94,10 @@
 
 		<!-- Project-file library — ProjectCoordinator marshals ProjectManager's per-printer
 		     project list to the printers panel's projects section (see AppBridge's
-		     CMD_CLOSE_PROJECT). Read-only here: no IProjectFactory/IProjectReader is wired in, so
-		     only ProjectManager#getProjectsForPrinter/#forgetProject are used — see
-		     ProjectCoordinator's own class Javadoc. -->
+		     CMD_CLOSE_PROJECT/CMD_CREATE_PROJECT/CMD_OPEN_PROJECT). Metadata-only here:
+		     IProjectReader#read (a full archive load) is never exercised — only
+		     ProjectManager#getProjectsForPrinter/#forgetProject/#createProject/#saveProjectAs/
+		     #registerExistingProject — see ProjectCoordinator's own class Javadoc. -->
 		<dependency>
 			<groupId>org.rbxslicer</groupId>
 			<artifactId>rbxslicer-project</artifactId>

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 17;
+	public static final int VERSION = 18;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -351,6 +351,38 @@ public final class BridgeContract
 	 * field, same convention as {@link #CMD_REMOVE_PRINTER}.
 	 */
 	public static final String CMD_CLOSE_PROJECT = "closeProject";
+
+	/**
+	 * Opens a native SAVE-mode file chooser and, on a name, creates a new empty project there
+	 * against the <b>active</b> printer (see {@code ProjectManager#createProject}/{@code
+	 * #saveProjectAs}) — the "Create new project" branch of the "Add project" sidebar footer
+	 * action in {@code workspace-mode.js} (see {@link #CMD_OPEN_PROJECT} for its sibling "Open
+	 * existing project" branch), also reachable from the File menu's "New project" item. The
+	 * typed name is stamped as the project's display name, and {@code .rbxproj} is appended if the
+	 * user didn't type it — same convention as {@link #CMD_CREATE_LIBRARY}. No payload. Fails with
+	 * status 404 if no printer is active — projects can't float free — status 400 if the resolved
+	 * path already exists (an existing archive is never overwritten, {@link #CMD_OPEN_PROJECT} is
+	 * the way to open it), and status 0 with message {@code "cancelled"} if the dialog is
+	 * dismissed. Responds with {@code {} }; unlike {@link #CMD_CREATE_LIBRARY} (which has no push
+	 * of its own), the refreshed project list reaches the panel via {@link #PUSH_STATE_UPDATE}'s
+	 * {@code projects} field, same convention as {@link #CMD_CLOSE_PROJECT}.
+	 */
+	public static final String CMD_CREATE_PROJECT = "createProject";
+
+	/**
+	 * Opens a native file chooser restricted to {@code .rbxproj} files and, on a selection,
+	 * registers it on the <b>active</b> printer's project list (see {@code
+	 * ProjectManager#registerExistingProject} — metadata-only, the archive itself is not loaded;
+	 * there is no Prepare screen yet to open it into) — the "Open existing project" branch of the
+	 * "Add project" sidebar footer action in {@code workspace-mode.js} (see
+	 * {@link #CMD_CREATE_PROJECT} for its sibling "Create new project" branch), also reachable
+	 * from the File menu's "Open project" item. No payload. Fails with status 404 if no printer is
+	 * active, status 400 if the selection isn't a readable {@code .rbxproj}, and status 0 with
+	 * message {@code "cancelled"} if the dialog is dismissed. Responds with {@code {} }; the
+	 * refreshed project list reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects}
+	 * field, same convention as {@link #CMD_CREATE_PROJECT}/{@link #CMD_CLOSE_PROJECT}.
+	 */
+	public static final String CMD_OPEN_PROJECT = "openProject";
 
 	/**
 	 * Starts pushing the <b>active</b> printer's live {@code PrinterState} detail —

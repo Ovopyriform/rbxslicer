@@ -40,6 +40,7 @@ import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
+import org.rbxslicer.project.RbxprojFile;
 
 /**
  * Handles all JavaScript-to-Java bridge calls dispatched by the
@@ -218,6 +219,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_ACTIVE_PRINTER -> handleSetActivePrinter(msg, callback);
 				case BridgeContract.CMD_REMOVE_PRINTER -> handleRemovePrinter(msg, callback);
 				case BridgeContract.CMD_CLOSE_PROJECT -> handleCloseProject(msg, callback);
+				case BridgeContract.CMD_CREATE_PROJECT -> handleCreateProject(msg, callback);
+				case BridgeContract.CMD_OPEN_PROJECT -> handleOpenProject(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
 				default ->
@@ -1288,6 +1291,71 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		{
 			projectCoordinator.closeProject(path);
 			return "{}";
+		});
+	}
+
+	/**
+	 * Opens a native SAVE-mode file dialog and, on a typed name, creates a new project there
+	 * against the active printer — the "Create new project" branch of the "Add project" sidebar
+	 * footer action (see {@link #handleOpenProject} for its sibling "Open existing project"
+	 * branch). See {@link BridgeContract#CMD_CREATE_PROJECT}. Same two-phase shape as
+	 * {@link #handleCreateLibrary}: {@code setFilenameFilter} has no effect in SAVE mode on at
+	 * least macOS, so {@code .rbxproj} is appended here rather than relied on from the dialog. The
+	 * dialog runs on the EDT (Rule B-4); the actual {@link ProjectCoordinator#createProject} call
+	 * is dispatched onto {@code printerIo} via {@link #submitPrinterIo}, which already maps
+	 * {@link NoSuchElementException} (no active printer) to 404 and {@link IllegalArgumentException}
+	 * (path already exists) to 400.
+	 */
+	public void handleCreateProject(JsonNode msg, CefQueryCallback callback)
+	{
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "New project", FileDialog.SAVE);
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			String baseName = fileName.toLowerCase(java.util.Locale.ROOT).endsWith(RbxprojFile.EXTENSION)
+				? fileName.substring(0, fileName.length() - RbxprojFile.EXTENSION.length())
+				: fileName;
+			Path targetPath = Path.of(dialog.getDirectory(), baseName + RbxprojFile.EXTENSION);
+			submitPrinterIo(callback, "createProject for '" + targetPath + "'", () ->
+			{
+				projectCoordinator.createProject(targetPath, baseName);
+				return "{}";
+			});
+		});
+	}
+
+	/**
+	 * Opens a native file dialog restricted to {@code .rbxproj} files and, on a selection,
+	 * registers it on the active printer's project list — the "Open existing project" branch of
+	 * the "Add project" sidebar footer action (see {@link #handleCreateProject} for its sibling
+	 * "Create new project" branch). See {@link BridgeContract#CMD_OPEN_PROJECT}. Same two-phase
+	 * shape as {@link #handleOpenLibrary}.
+	 */
+	public void handleOpenProject(JsonNode msg, CefQueryCallback callback)
+	{
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "Open project", FileDialog.LOAD);
+			dialog.setFilenameFilter((dir, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(RbxprojFile.EXTENSION));
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			Path rbxprojPath = Path.of(dialog.getDirectory(), fileName);
+			submitPrinterIo(callback, "openProject for '" + rbxprojPath + "'", () ->
+			{
+				projectCoordinator.openProject(rbxprojPath);
+				return "{}";
+			});
 		});
 	}
 

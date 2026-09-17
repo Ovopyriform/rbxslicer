@@ -224,7 +224,10 @@ class AppRoot extends LitElement {
     console.debug('[menu]', action);
     switch (action) {
       case 'file.newProject':
-        // TODO: dispatch to workspace component
+        this.renderRoot.getElementById('shell')?.openProject('create');
+        break;
+      case 'file.openProject':
+        this.renderRoot.getElementById('shell')?.openProject('open');
         break;
       case 'file.openFile':
         bridge.openFile().then(({ path }) => {

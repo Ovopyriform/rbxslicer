@@ -1,5 +1,9 @@
 package org.rbxslicer.browser;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Callable;
@@ -14,7 +18,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSummary;
 
@@ -29,11 +35,12 @@ import jakarta.inject.Singleton;
  * {@link PrinterPanelCoordinator#addActivePrinterListener}), so nothing else needs to know
  * which printer is selected to keep this section in sync.
  *
- * <p><b>Read-only, deliberately.</b> No {@code IProjectFactory}/{@code IProjectReader} is
- * exercised by anything here — only {@link ProjectManager#getProjectsForPrinter} (a
- * metadata-only read) and {@link ProjectManager#forgetProject}. {@code createProject}/
- * {@code openProject}/{@code saveProject} are untouched; there is no Prepare screen yet to open a
- * project into.
+ * <p><b>Metadata-only, deliberately.</b> {@link #createProject} reaches
+ * {@link ProjectManager#createProject}/{@link ProjectManager#saveProjectAs} to write a new archive
+ * immediately (via {@code IProjectFactory}/{@code IProjectWriter}), and {@link #openProject}
+ * reaches {@link ProjectManager#registerExistingProject} to register one already on disk — but
+ * {@code IProjectReader#read} (a full archive load) is still never exercised here, since there is
+ * no Prepare screen yet to open a project into.
  *
  * <p><b>"Close" means "forget."</b> {@link #closeProject} removes a list entry and never touches
  * the {@code .rbxproj} file on disk — matching {@code CMD_CLOSE_LIBRARY}'s convention for model
@@ -115,6 +122,56 @@ public class ProjectCoordinator extends APushCoordinator
 				.findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
 		runOnProjectIo(() -> projectManager.forgetProject(summary));
+		pushProjects();
+	}
+
+	/**
+	 * Creates a new project against the active printer and saves it immediately to
+	 * {@code targetPath} — the "Create new project" branch of the "Add project" sidebar footer
+	 * action. See {@link BridgeContract#CMD_CREATE_PROJECT}.
+	 *
+	 * @throws NoSuchElementException  if no printer is active
+	 * @throws IllegalArgumentException if {@code targetPath} already exists — an existing archive
+	 *         is never overwritten, {@link #openProject} is the way to open it
+	 */
+	public void createProject(Path targetPath, String projectName)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		if (Files.exists(targetPath))
+			throw new IllegalArgumentException("A project already exists at " + targetPath);
+
+		runOnProjectIo(() -> {
+			IProject project = projectManager.createProject(printer, projectName);
+			project.setPrinterModelId(printer.getDefinition().map(RbxPrinter::getId).orElse(null));
+			try
+			{
+				projectManager.saveProjectAs(project, targetPath, printer);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			projectManager.closeProject(project);
+		});
+		pushProjects();
+	}
+
+	/**
+	 * Registers an existing {@code .rbxproj} archive on the active printer's project list, without
+	 * loading it — the "Open existing project" branch of the "Add project" sidebar footer action.
+	 * See {@link BridgeContract#CMD_OPEN_PROJECT}.
+	 *
+	 * @throws NoSuchElementException  if no printer is active
+	 * @throws IllegalArgumentException if {@code rbxprojPath} isn't a readable {@code .rbxproj}
+	 */
+	public void openProject(Path rbxprojPath)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		boolean registered = callOnProjectIo(() -> projectManager.registerExistingProject(rbxprojPath, printer));
+		if (!registered)
+			throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
 		pushProjects();
 	}
 

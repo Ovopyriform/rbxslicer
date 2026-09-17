@@ -44,6 +44,8 @@ function installMock(failure) {
         onSuccess(JSON.stringify({ printers: [] }));
         return;
       case 'closeProject':
+      case 'createProject':
+      case 'openProject':
         onSuccess('{}');
         return;
       case 'startPrinterDetail':
@@ -81,11 +83,17 @@ function resetAppState() {
   });
 }
 
-/** The footer's "Add printer" button — distinguished from the permanently-disabled "Add project"
- *  button next to it (see workspace-mode.js) by its enabled state, not just position. */
+/** The footer's "Add printer" button — matched by its label text, not position, since "Add
+ *  project" next to it (see workspace-mode.js) is only conditionally disabled now. */
 function addPrinterButton(el) {
   return [...el.shadowRoot.querySelectorAll('.sidebar-footer rbx-button')]
-    .find((b) => !b.disabled);
+    .find((b) => b.textContent.trim() === 'Add printer');
+}
+
+/** The footer's "Add project" button — see {@link addPrinterButton}. */
+function addProjectButton(el) {
+  return [...el.shadowRoot.querySelectorAll('.sidebar-footer rbx-button')]
+    .find((b) => b.textContent.trim() === 'Add project');
 }
 
 describe('workspace-mode', () => {
@@ -430,6 +438,93 @@ describe('workspace-mode', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(calls).to.deep.equal([{ command: 'closeProject', payload: { path: '/tmp/a.rbxproj' } }]);
+  });
+
+  it('"Add project" is disabled with no active printer and enabled once one is active', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    expect(addProjectButton(el).disabled).to.be.true;
+
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+      activePrinterId: '0002',
+    });
+    await el.updateComplete;
+
+    expect(addProjectButton(el).disabled).to.be.false;
+  });
+
+  it('choosing "Create new project" from the Add project modal calls bridge.createProject', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+      activePrinterId: '0002',
+    });
+    await el.updateComplete;
+
+    addProjectButton(el).click();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('add-project-modal').open).to.equal(true);
+
+    el.shadowRoot.querySelector('add-project-modal').dispatchEvent(new CustomEvent('project-source-chosen', {
+      detail: { mode: 'create' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(calls.map((c) => c.command)).to.include('createProject');
+    expect(el.shadowRoot.querySelector('add-project-modal').open).to.equal(false);
+  });
+
+  it('a cancelled Add project dialog is a silent no-op', async () => {
+    installMock({ code: 0, message: 'cancelled' });
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+      activePrinterId: '0002',
+    });
+    await el.updateComplete;
+
+    addProjectButton(el).click();
+    await el.updateComplete;
+    el.shadowRoot.querySelector('add-project-modal').dispatchEvent(new CustomEvent('project-source-chosen', {
+      detail: { mode: 'create' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el._panelError).to.equal('');
+    expect(el.shadowRoot.querySelector('.panel-error')).to.not.exist;
+  });
+
+  it('a failed Add project (not cancelled) surfaces its message in the panel', async () => {
+    installMock({ code: 404, message: 'No printer selected' });
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+      ],
+      activePrinterId: '0002',
+    });
+    await el.updateComplete;
+
+    addProjectButton(el).click();
+    await el.updateComplete;
+    el.shadowRoot.querySelector('add-project-modal').dispatchEvent(new CustomEvent('project-source-chosen', {
+      detail: { mode: 'open' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot.textContent).to.include('No printer selected');
   });
 
   it('clicking Monitor activates the printer and opens monitor-idle-mode', async () => {

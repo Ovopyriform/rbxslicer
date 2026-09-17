@@ -10,6 +10,7 @@ import '../design-system/status-dot.js';
 import { STATUS_LABEL } from './printer-card.js';
 import './project-list.js';
 import './add-printer-modal.js';
+import './add-project-modal.js';
 import './empty-mode.js';
 import './monitor-idle-mode.js';
 import './prepare-view.js';
@@ -60,6 +61,7 @@ class WorkspaceMode extends LitElement {
     _addPrinterOpen: { state: true },
     _addPrinterBusy: { state: true },
     _addPrinterError: { state: true },
+    _addProjectOpen: { state: true },
     _monitorOpen: { state: true },
     _panelError: { state: true },
     _view: { state: true },
@@ -237,6 +239,7 @@ class WorkspaceMode extends LitElement {
     this._addPrinterOpen = false;
     this._addPrinterBusy = false;
     this._addPrinterError = '';
+    this._addProjectOpen = false;
     this._monitorOpen = false;
     this._panelError = '';
     this._view = 'prepare';
@@ -373,6 +376,60 @@ class WorkspaceMode extends LitElement {
     });
   }
 
+  /** "Add project" click: opens `<add-project-modal>` to ask create-vs-open first, same pattern as
+   *  `model-library-mode.js`'s `#onAddLibraryClick`. */
+  #onAddProjectClick() {
+    this._panelError = '';
+    this._addProjectOpen = true;
+  }
+
+  #onAddProjectClose() {
+    this._addProjectOpen = false;
+  }
+
+  #onProjectSourceChosen(e) {
+    this._addProjectOpen = false;
+    if (e.detail.mode === 'create') this.#createProject();
+    else this.#openProject();
+  }
+
+  /** Pops a native SAVE-mode file chooser (`AppBridge#handleCreateProject`) and, on a typed name,
+   *  creates a new project there against the active printer. A cancelled dialog rejects with
+   *  message 'cancelled' — treated as a silent no-op, not an error, same convention as
+   *  `model-library-mode.js`'s `#createLibrary`. The refreshed project list arrives via
+   *  `PUSH_STATE_UPDATE` (Rule B-6), not this call's own response. */
+  async #createProject() {
+    this._panelError = '';
+    try {
+      await bridge.createProject();
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('createProject failed:', err);
+      this._panelError = err.message;
+    }
+  }
+
+  /** Pops a native file chooser restricted to `.rbxproj` files (`AppBridge#handleOpenProject`)
+   *  and, on a selection, registers it on the active printer's project list. Same
+   *  cancelled-is-silent-no-op convention as `#createProject`. */
+  async #openProject() {
+    this._panelError = '';
+    try {
+      await bridge.openProject();
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('openProject failed:', err);
+      this._panelError = err.message;
+    }
+  }
+
+  /** Surfaces an error from the File menu's create/open flow (`app-shell.js#openProject` pops the
+   *  dialog before navigating here) in the same panel-error slot the in-mode "Add project" flow
+   *  uses — mirrors `model-library-mode.js`'s `showAddLibraryError`. */
+  showAddProjectError(message) {
+    this._panelError = message;
+  }
+
   render() {
     /** @type {PrinterSummary[]} */
     const printers = this.appState.state.printers || [];
@@ -413,6 +470,12 @@ class WorkspaceMode extends LitElement {
         @add-network-printer=${this.#onAddNetworkPrinter}
         @add-virtual-printer=${this.#onAddVirtualPrinter}
       ></add-printer-modal>
+
+      <add-project-modal
+        ?open=${this._addProjectOpen}
+        @close=${this.#onAddProjectClose}
+        @project-source-chosen=${this.#onProjectSourceChosen}
+      ></add-project-modal>
     `;
   }
 
@@ -512,8 +575,9 @@ class WorkspaceMode extends LitElement {
             `)}
         </div>
         <div class="sidebar-footer">
-          <rbx-button variant="outlined" disabled
-            title="Not built yet — no bridge command creates or opens a project">
+          <rbx-button variant="outlined" ?disabled=${!activePrinterId}
+            title=${activePrinterId ? '' : 'Select a printer first — projects belong to a printer'}
+            @click=${this.#onAddProjectClick}>
             <rbx-icon name="plus" size="12"></rbx-icon> Add project
           </rbx-button>
           <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
@@ -540,8 +604,9 @@ class WorkspaceMode extends LitElement {
         `)}
         <div class="rail-footer">
           <icon-button variant="sidebar" icon="folder"
-            label="Add project — not built yet, no bridge command creates or opens a project"
-            disabled></icon-button>
+            label=${activePrinterId ? 'Add project' : 'Select a printer first — projects belong to a printer'}
+            ?disabled=${!activePrinterId}
+            @click=${this.#onAddProjectClick}></icon-button>
           <icon-button variant="sidebar" icon="plus" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
         </div>
       </div>

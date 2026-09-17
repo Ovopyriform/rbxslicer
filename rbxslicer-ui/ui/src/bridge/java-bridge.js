@@ -46,6 +46,8 @@ import {
   CMD_SET_ACTIVE_PRINTER,
   CMD_REMOVE_PRINTER,
   CMD_CLOSE_PROJECT,
+  CMD_CREATE_PROJECT,
+  CMD_OPEN_PROJECT,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
 } from './bridge-contract.js';
@@ -390,6 +392,25 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   closeProject: (path) => call(CMD_CLOSE_PROJECT, { path }),
+
+  /**
+   * Opens a native SAVE-mode file chooser and, on a name, creates a new project there against the
+   * active printer. Rejects with message 'cancelled' when the user dismisses the dialog, or with
+   * an already-exists message if the resolved path is taken, or a "no printer selected" message
+   * if none is active.
+   *
+   * @returns {Promise<void>}
+   */
+  createProject: () => call(CMD_CREATE_PROJECT),
+
+  /**
+   * Opens a native file chooser restricted to `.rbxproj` files and, on a selection, registers it
+   * on the active printer's project list. Rejects with message 'cancelled' when the user dismisses
+   * the dialog, or a "no printer selected" message if none is active.
+   *
+   * @returns {Promise<void>}
+   */
+  openProject: () => call(CMD_OPEN_PROJECT),
 
   /**
    * Starts pushing the active printer's live temperature/head/reel/door detail — see

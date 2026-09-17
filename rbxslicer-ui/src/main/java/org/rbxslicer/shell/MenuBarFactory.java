@@ -71,6 +71,8 @@ public final class MenuBarFactory
 
 		items.put("file.newProject", pushAction("file.newProject",
 			Messages.get("menu.file.newProject"), KeyEvent.VK_N, browserPanel));
+		items.put("file.openProject", pushAction("file.openProject",
+			Messages.get("menu.file.openProject"), null, browserPanel));
 		items.put("file.openFile", pushAction("file.openFile",
 			Messages.get("menu.file.openFile"), KeyEvent.VK_O, browserPanel));
 		items.put("file.newLibrary", pushAction("file.newLibrary",
@@ -110,8 +112,8 @@ public final class MenuBarFactory
 			return new AppMenus(null, items);
 
 		JMenuBar bar = new JMenuBar();
-		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openFile",
-			null, "file.newLibrary", "file.openLibrary"));
+		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openProject",
+			"file.openFile", null, "file.newLibrary", "file.openLibrary"));
 
 		// help.about is only ever in `items` on win/linux (see above) — on mac Help would always
 		// be empty, so it's never added at all, matching the old buildHelpMenu's item-count guard.

@@ -10,9 +10,10 @@ import { LitElement, html, css } from 'lit';
  * sentence-case / hairline-border conventions used elsewhere (see window-chrome.js).
  *
  * Every click fires a composed, bubbling `menu-action` CustomEvent carrying the same command id
- * Java's menu actions use (`file.newProject`, `file.openFile`, `file.newLibrary`,
- * `file.openLibrary`, `file.quit`, `help.about`) — a click here and a Java-side accelerator both
- * end up in app-root's one `_handleMenuAction` dispatch table (Rule L-7).
+ * Java's menu actions use (`file.newProject`, `file.openProject`, `file.openFile`,
+ * `file.newLibrary`, `file.openLibrary`, `file.quit`, `help.about`) — a click here and a
+ * Java-side accelerator both end up in app-root's one `_handleMenuAction` dispatch table
+ * (Rule L-7).
  *
  * The accelerator hints shown next to each item (e.g. "Ctrl+N") are display-only text — the real
  * keyboard binding lives entirely in Java (`MenuBarFactory#installAccelerators`), never a JS
@@ -138,6 +139,7 @@ class MenuBar extends LitElement {
     return html`
       <div class="panel" @pointerdown=${(e) => e.stopPropagation()}>
         ${this._renderItem('file.newProject', 'New project', 'Ctrl+N')}
+        ${this._renderItem('file.openProject', 'Open project…')}
         ${this._renderItem('file.openFile', 'Open file…', 'Ctrl+O')}
         <div class="sep"></div>
         ${this._renderItem('file.newLibrary', 'New library…')}

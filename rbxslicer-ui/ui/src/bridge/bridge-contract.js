@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 17;
+export const BRIDGE_VERSION = 18;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -352,6 +352,38 @@ export const CMD_REMOVE_PRINTER = 'removePrinter';
  * @type {string}
  */
 export const CMD_CLOSE_PROJECT = 'closeProject';
+
+/**
+ * Opens a native SAVE-mode file chooser and, on a name, creates a new project there against the
+ * *active* printer — the "Create new project" branch of the "Add project" sidebar footer action
+ * in `workspace-mode.js` (see {@link CMD_OPEN_PROJECT} for its sibling "Open existing project"
+ * branch), also reachable from the File menu's "New project" item. The typed name is stamped as
+ * the project's display name, and `.rbxproj` is appended if the user didn't type it — same
+ * convention as {@link CMD_CREATE_LIBRARY}. No payload. Fails with 404 if no printer is active,
+ * 400 if the resolved path already exists (an existing archive is never overwritten,
+ * {@link CMD_OPEN_PROJECT} is the way to open it), and 0 with message 'cancelled' if the dialog is
+ * dismissed. Responds with {}; the refreshed project list reaches the panel via
+ * `window.__appBridge.onStateUpdate`'s `projects` field, same convention as
+ * {@link CMD_CLOSE_PROJECT}.
+ *
+ * @type {string}
+ */
+export const CMD_CREATE_PROJECT = 'createProject';
+
+/**
+ * Opens a native file chooser restricted to `.rbxproj` files and, on a selection, registers it on
+ * the *active* printer's project list — metadata only, the archive itself is not loaded (there is
+ * no Prepare screen yet to open it into) — the "Open existing project" branch of the "Add project"
+ * sidebar footer action in `workspace-mode.js` (see {@link CMD_CREATE_PROJECT} for its sibling
+ * "Create new project" branch), also reachable from the File menu's "Open project" item. No
+ * payload. Fails with 404 if no printer is active, 400 if the selection isn't a readable
+ * `.rbxproj`, and 0 with message 'cancelled' if the dialog is dismissed. Responds with {}; the
+ * refreshed project list reaches the panel via `window.__appBridge.onStateUpdate`'s `projects`
+ * field, same convention as {@link CMD_CREATE_PROJECT}/{@link CMD_CLOSE_PROJECT}.
+ *
+ * @type {string}
+ */
+export const CMD_OPEN_PROJECT = 'openProject';
 
 /**
  * Starts pushing the *active* printer's live `PrinterStateDetail` — nozzle/bed/chamber
