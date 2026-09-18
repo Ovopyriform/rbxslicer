@@ -96,6 +96,12 @@ function addProjectButton(el) {
     .find((b) => b.textContent.trim() === 'Add project');
 }
 
+/** Clicks the header's collapse toggle — never pokes `_collapsed` directly, so this exercises the
+ *  same path a real user does. */
+function collapse(el) {
+  el.shadowRoot.querySelector('icon-button[icon="chevronLeft"]').click();
+}
+
 describe('workspace-mode', () => {
 
   beforeEach(() => {
@@ -184,6 +190,29 @@ describe('workspace-mode', () => {
     expect(card.reels.filter((r) => r.present).length).to.equal(1);
     expect(card.shadowRoot.textContent).to.include('Atomic Grey');
     expect(card.shadowRoot.textContent).to.include('line 2471');
+  });
+
+  it('the printer-card header dot carries the printer\'s colour, not its status', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'printing',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+        { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: 'FF8800', removable: true },
+        { identity: '0003', name: 'RBX03', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: null, removable: true },
+      ],
+    });
+    await el.updateComplete;
+
+    const cards = el.shadowRoot.querySelectorAll('printer-card');
+    const swatch = (card) => card.shadowRoot.querySelector('.header .swatch');
+    // Same colour, different statuses — the dot tracks colour, not status.
+    expect(swatch(cards[0]).style.background).to.equal(swatch(cards[1]).style.background);
+    // No colourHex falls back to the same grey token the reel-chip swatch already uses.
+    expect(swatch(cards[2]).style.background).to.equal('var(--text-4)');
   });
 
   it('opening Add Printer starts discovery', async () => {
@@ -670,6 +699,108 @@ describe('workspace-mode', () => {
 
     expect(modal.open).to.equal(true);
     expect(modal.errorMessage).to.equal('Unknown Root: 10.0.0.9');
+  });
+
+  describe('collapsed rail', () => {
+
+    it('renders one status button per printer, named with printer and status', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [
+          { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'printing',
+            meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+        ],
+      });
+      await el.updateComplete;
+      collapse(el);
+      await el.updateComplete;
+
+      const items = el.shadowRoot.querySelectorAll('.rail-item');
+      expect(items.length).to.equal(1);
+      expect(items[0].getAttribute('aria-label')).to.equal('RBX01 · Printing');
+      expect(items[0].getAttribute('title')).to.equal('RBX01 · Printing');
+    });
+
+    it('carries a printer\'s colourHex as the rail icon\'s colour, and leaves it unset without one', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [
+          { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+            meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+          { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+            meta: 'Virtual', serverAddress: null, colourHex: null, removable: true },
+        ],
+      });
+      await el.updateComplete;
+      collapse(el);
+      await el.updateComplete;
+
+      const icons = el.shadowRoot.querySelectorAll('.rail-item rbx-icon');
+      expect(icons[0].style.color).to.equal('rgb(255, 136, 0)');
+      expect(icons[1].style.color).to.equal('');
+    });
+
+    it('clicking a non-active printer activates it without opening the status page', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [
+          { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+            meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+          { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+            meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true },
+        ],
+        activePrinterId: '0001',
+      });
+      await el.updateComplete;
+      collapse(el);
+      await el.updateComplete;
+
+      el.shadowRoot.querySelectorAll('.rail-item')[1].click();
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(calls).to.deep.equal([{ command: 'setActivePrinter', payload: { identity: '0002' } }]);
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    });
+
+    it('clicking the active printer toggles the status page, and clicking it again returns to the project view', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [
+          { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+            meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+        ],
+        activePrinterId: '0001',
+      });
+      await el.updateComplete;
+      collapse(el);
+      await el.updateComplete;
+
+      const item = () => el.shadowRoot.querySelector('.rail-item');
+      item().click();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
+
+      item().click();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+      expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
+    });
+
+    it('exposes the two footer actions by accessible name, and keeps Add project disabled with no active printer', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      collapse(el);
+      await el.updateComplete;
+
+      const addProject = el.shadowRoot.querySelector('.rail-footer icon-button[icon="brandMark"]');
+      const addPrinter = el.shadowRoot.querySelector('.rail-footer icon-button[icon="printer"]');
+      expect(addProject.label).to.equal('Select a printer first — projects belong to a printer');
+      expect(addProject.disabled).to.equal(true);
+      expect(addPrinter.label).to.equal('Add printer');
+      expect(addPrinter.disabled).to.equal(false);
+    });
+
   });
 
 });

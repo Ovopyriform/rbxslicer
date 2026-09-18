@@ -31,6 +31,7 @@ public class SettingsStore
 	private static final String KEY_SCHEMA = "schema";
 	private static final String KEY_THEME = "theme";
 	private static final String KEY_LOCALE = "locale";
+	//TODO: Check if this is still needed, or if we can just use the printer identity and active printerdirectly
 	private static final String KEY_ACTIVE_PRINTER_ID = "activePrinterId";
 
 	// Default values

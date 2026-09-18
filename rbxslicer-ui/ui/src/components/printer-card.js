@@ -1,6 +1,5 @@
 import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
-import '../design-system/status-dot.js';
 import '../design-system/pill.js';
 
 /** @type {Record<string, string>} PrinterCard status token -> Pill tone. Diverges from
@@ -70,8 +69,8 @@ function reelLabel(reel) {
  * `progress` (the design's printing-only bar) stays dropped for that reason. `children` (the
  * design's nested per-printer `ProjectList`) is ported via the default slot — `workspace-mode.js`
  * renders a `<project-list>` into it, but only for the active card (`PrinterCard.prompt.md`: "Only
- * the active card renders children"). `colourHex` becomes the card's left-edge accent stripe (the
- * design's `colorTag`); `reels` renders one small material chip per loaded reel.
+ * the active card renders children"). `colourHex` becomes the header dot's colour (the design's
+ * `colorTag`); `reels` renders one small material chip per loaded reel.
  *
  * Click and the header-action slot follow `model-card.js`'s precedent: a composed `card-click`
  * event on the whole card, and a named slot for content the caller composes itself (here, the
@@ -101,7 +100,6 @@ class PrinterCard extends LitElement {
       border-radius: var(--r-md);
       cursor: pointer;
       border: 1px solid transparent;
-      border-left: 3px solid var(--accent, transparent);
       background: transparent;
       transition: background 0.1s;
     }
@@ -111,7 +109,6 @@ class PrinterCard extends LitElement {
     }
     :host([active]) .card {
       border-color: var(--border-2);
-      border-left-color: var(--accent, var(--border-2));
     }
 
     .header {
@@ -191,10 +188,10 @@ class PrinterCard extends LitElement {
     const loadedReels = (this.reels || []).filter((r) => r.present);
 
     return html`
-      <div class="card" style=${styleMap({ '--accent': this.colourHex ? `#${this.colourHex}` : null })}
-        @click=${this.#onClick}>
+      <div class="card" @click=${this.#onClick}>
         <div class="header">
-          <status-dot .status=${this.status}></status-dot>
+          <span class="swatch"
+            style=${styleMap({ background: this.colourHex ? `#${this.colourHex}` : 'var(--text-4)' })}></span>
           <span class="name" title=${this.model ? `${this.name} · ${this.model}` : this.name}>${this.name}</span>
           <rbx-pill tone=${PILL_TONE[this.status] || 'neutral'}>${STATUS_LABEL[this.status] || this.status}</rbx-pill>
           <slot name="header-action"></slot>

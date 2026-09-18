@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { styleMap } from 'lit/directives/style-map.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import '../design-system/rbx-icon.js';
@@ -129,6 +130,9 @@ class WorkspaceMode extends LitElement {
       margin-top: auto;
       padding: 8px;
       border-top: var(--hairline) solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
     .sidebar-footer rbx-button {
       width: 100%;
@@ -152,6 +156,7 @@ class WorkspaceMode extends LitElement {
       margin: 6px 0;
     }
     .rail-item {
+      box-sizing: border-box;
       width: 30px;
       height: 30px;
       border-radius: var(--r-sm);
@@ -160,9 +165,6 @@ class WorkspaceMode extends LitElement {
       display: grid;
       place-items: center;
       font-family: inherit;
-      font-size: var(--fs-10);
-      font-weight: var(--fw-semibold);
-      letter-spacing: var(--ls-caps);
       color: var(--text-3);
       background: transparent;
       position: relative;
@@ -178,6 +180,9 @@ class WorkspaceMode extends LitElement {
     }
     .rail-footer {
       margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .card-actions {
@@ -337,6 +342,19 @@ class WorkspaceMode extends LitElement {
     bridge.setActivePrinter(identity).catch((err) => {
       console.error('setActivePrinter failed:', err);
     });
+  }
+
+  /** The collapsed rail's per-printer status button. Selecting a *different* printer activates it
+   *  and stays on the project view — it deliberately does not jump into the status page, unlike
+   *  the expanded card's own `#openMonitor`. Clicking the already-active printer toggles between
+   *  the status page and the active project (Prepare/Preview). */
+  #onRailPrinterClick(identity) {
+    if (identity !== this.appState.state.activePrinterId) {
+      this._monitorOpen = false;
+      this.#setActivePrinter(identity);
+      return;
+    }
+    this._monitorOpen = !this._monitorOpen;
   }
 
   /** Opens the Monitor idle status page for this card — activates the printer (same call
@@ -578,10 +596,10 @@ class WorkspaceMode extends LitElement {
           <rbx-button variant="outlined" ?disabled=${!activePrinterId}
             title=${activePrinterId ? '' : 'Select a printer first — projects belong to a printer'}
             @click=${this.#onAddProjectClick}>
-            <rbx-icon name="plus" size="12"></rbx-icon> Add project
+            <rbx-icon name="brandMark" size="12"></rbx-icon> Add project
           </rbx-button>
           <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
-            <rbx-icon name="plus" size="12"></rbx-icon> Add printer
+            <rbx-icon name="printer" size="12"></rbx-icon> Add printer
           </rbx-button>
         </div>
       </div>
@@ -597,17 +615,19 @@ class WorkspaceMode extends LitElement {
         ${repeat(printers, (p) => p.identity, (p) => html`
           <button type="button" class=${classMap({ 'rail-item': true, active: p.identity === activePrinterId })}
             title=${`${p.name} · ${STATUS_LABEL[p.status] || p.status}`}
-            @click=${() => this.#setActivePrinter(p.identity)}>
-            ${p.name.replace(/^RBX-/, '')}
+            aria-label=${`${p.name} · ${STATUS_LABEL[p.status] || p.status}`}
+            @click=${() => this.#onRailPrinterClick(p.identity)}>
+            <rbx-icon name="printer" size="14"
+              style=${styleMap({ color: p.colourHex ? `#${p.colourHex}` : null })}></rbx-icon>
             <span class="dot"><status-dot .status=${p.status} size="4"></status-dot></span>
           </button>
         `)}
         <div class="rail-footer">
-          <icon-button variant="sidebar" icon="folder"
+          <icon-button variant="sidebar" icon="brandMark"
             label=${activePrinterId ? 'Add project' : 'Select a printer first — projects belong to a printer'}
             ?disabled=${!activePrinterId}
             @click=${this.#onAddProjectClick}></icon-button>
-          <icon-button variant="sidebar" icon="plus" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
+          <icon-button variant="sidebar" icon="printer" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
         </div>
       </div>
     `;
