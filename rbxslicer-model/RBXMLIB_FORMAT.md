@@ -27,7 +27,7 @@ Archive layout (see the bundled sample library for the full byte-faithful exampl
 manifest.json                      — RbxmlibManifest: version, libraryId, name, description, colour, models[]
 models/<id>/<originalFileName>     — the model's bytes, verbatim, original file name preserved
 models/<id>/<companionFileName>    — an .obj's companion .mtl, if one was found alongside it at import
-models/<id>/thumbnail.png          — reserved; no writer exists yet (see "Thumbnails" below)
+models/<id>/thumbnail.png          — a generated preview image, if one exists (see "Thumbnails" below)
 ```
 
 `manifest.json` from the real bundled archive (`src/main/resources/models/models.rbxmlib`),
@@ -96,7 +96,7 @@ a 2-arg constructor that silently dropped `name`/`description`; that bug is fixe
 | `format` | string | Lower-case file extension without the leading dot, e.g. `"stl"`, `"obj"` — the only two values `ModelLibrary#addModel` accepts on import, though nothing enforces that constraint on read (a hand-edited manifest could claim any string). |
 | `fileSizeBytes` | integer (long) | Byte size of the stored model file, captured via `Files.size(sourceFile)` at import — not re-verified against the actual ZIP entry length on read. |
 | `dateAdded` | string | ISO-8601 instant (`Instant.toString()`), e.g. `"2026-07-19T22:12:22.403619Z"`. For a bundled model this is a seed-build-time stamp, not a meaningful user action — see "The bundled set" below. |
-| `thumbnailPath` | string, nullable | Reserved archive-relative path to a thumbnail entry (e.g. `"models/<id>/thumbnail.png"`). Always `null` today — see "Thumbnails" below. |
+| `thumbnailPath` | string, nullable | Archive-relative path to a thumbnail entry (e.g. `"models/<id>/thumbnail.png"`), or `null` if none has been generated yet — see "Thumbnails" below. |
 | `companionFileName` | string, nullable | File name of an `.obj` model's companion `.mtl`, stored alongside its own bytes at `models/<id>/<companionFileName>`, or `null` if none was found (or the model isn't an `.obj`). See "Companion files" below. |
 
 `RbxModel.copy(newDisplayName, newDescription, newCategories)` is the one mutation path — it
@@ -174,10 +174,14 @@ the bundled archives currently ship an `.obj` model, so every bundled `RbxModel`
 
 ## Thumbnails
 
-`thumbnailPath` and a `models/<id>/thumbnail.png` entry are a **reserved slot, not implemented**.
-`RbxmlibArchive.readThumbnail`/`ModelLibrary#openThumbnail` exist so a future writer has somewhere
-to put a generated preview image; nothing in this module currently generates or writes one, and
-every model's `thumbnailPath` is `null` today, bundled or user.
+`ModelLibrary#saveThumbnail(modelId, pngBytes)` writes (or replaces) `models/<id>/thumbnail.png`
+and stamps that model's manifest entry's `thumbnailPath` to the archive-relative path, verbatim —
+this module does no image decoding/encoding of its own, it only stores whatever PNG bytes the
+caller hands it (`rbxslicer-ui`'s model preview renders and hands over its own snapshot; see
+`AppBridge#handleSaveModelThumbnail`). `RbxmlibArchive.readThumbnail`/`ModelLibrary#openThumbnail`
+read it back. Bundled models never carry one (the bundled library is read-only, `saveThumbnail`
+throws `IllegalStateException` on it like every other mutator); a user model's `thumbnailPath` is
+`null` until its first snapshot is saved.
 
 ## Creating and mutating an archive
 
@@ -340,8 +344,6 @@ the reactor) — this library isn't wired into `rbxslicer-ui`, `rbxslicer-projec
 - **No override/shadow layer.** Unlike `MaterialOrigin`'s `OVERRIDDEN` state, `ModelOrigin` has
   only `BUNDLED`/`USER` — the bundled library is read-only and can't be shadowed by a user library
   sharing its fixed id, and there is no reset-to-default operation.
-- **No thumbnail writer.** `thumbnailPath` and the `thumbnail.png` entry are read-only reserved
-  slots today — see "Thumbnails" above.
 - **`FAIL_ON_UNKNOWN_PROPERTIES` is left at Jackson's default (`true`).** A stray/extra key in a
   hand-edited `manifest.json` is a hard parse failure for the whole archive — `RbxmlibArchive`
   has no partial-recovery mode, unlike `PrintHeadLibraryManager`'s per-file skip-and-warn behaviour

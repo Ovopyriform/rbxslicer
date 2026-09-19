@@ -280,6 +280,24 @@ class ModelPreview extends LitElement {
     this.#renderer.render(this.#scene, this.#camera);
   }
 
+  /**
+   * Renders one fresh frame and returns it as a PNG data URL — the camera-icon snapshot button in
+   * `model-detail-dialog.js` calls this to produce a library thumbnail. Per threejs.org's own
+   * screenshot guidance (https://threejs.org/manual/#tips#screenshot), `toDataURL()` is called
+   * synchronously right after `render()`, in the same task: the WebGL drawing buffer is still
+   * intact at that point even without the renderer's `preserveDrawingBuffer: true` flag (which
+   * this component deliberately doesn't set — it would cost every frame of the on-demand render
+   * loop above, not just this one-off capture).
+   *
+   * @returns {?string} a `data:image/png;base64,...` string, or `null` if there's no rendered
+   *   scene to capture yet (still loading, errored, or torn down)
+   */
+  captureSnapshot() {
+    if (this._state !== 'ready' || !this.#renderer) return null;
+    this.#render();
+    return this.#renderer.domElement.toDataURL('image/png');
+  }
+
   #teardown() {
     if (this.#rafId != null) {
       cancelAnimationFrame(this.#rafId);

@@ -25,8 +25,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  * Reads and writes a {@code .rbxmlib} archive: a ZIP container holding one {@code manifest.json}
  * (see {@link RbxmlibManifest}) plus each model's bytes at {@code models/<id>/<originalFileName>},
  * optionally an {@code .obj} model's companion {@code .mtl} at
- * {@code models/<id>/<companionFileName>}, and optionally {@code models/<id>/thumbnail.png}
- * (reserved — no writer for it yet).
+ * {@code models/<id>/<companionFileName>}, and optionally {@code models/<id>/thumbnail.png} (see
+ * {@link #writeThumbnail}).
  *
  * <p>Stateless static utility operating on a real filesystem {@link Path} via the JDK's NIO ZIP
  * FileSystem provider ({@code jdk.zipfs}), the same mechanism {@code RbxprojWriter} in
@@ -345,6 +345,40 @@ public final class RbxmlibArchive
 			if (!Files.exists(thumbnail))
 				return Optional.empty();
 			return Optional.of(Files.readAllBytes(thumbnail));
+		}
+	}
+
+	/**
+	 * Write (or replace) {@code id}'s thumbnail as {@code models/<id>/thumbnail.png} and stamp its
+	 * manifest entry's {@code thumbnailPath} accordingly. {@code pngBytes} is stored verbatim — no
+	 * image decoding/validation happens here, the same opaque-bytes discipline {@link #addModel}
+	 * already applies to a model's own mesh bytes.
+	 *
+	 * @return {@code true} if a model with that id was present and its thumbnail written,
+	 *         {@code false} if the archive doesn't exist or has no such entry
+	 */
+	public static boolean writeThumbnail(Path archivePath, String id, byte[] pngBytes) throws IOException
+	{
+		if (!Files.exists(archivePath))
+			return false;
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			RbxmlibManifest manifest = readManifest(zip);
+			boolean found = manifest.getModels().stream().anyMatch(m -> m.getId().equals(id));
+			if (!found)
+				return false;
+
+			Path modelDir = zip.getPath(MODELS_DIR + id);
+			Files.createDirectories(modelDir);
+			Files.write(modelDir.resolve(THUMBNAIL_FILENAME), pngBytes);
+
+			String thumbnailPath = MODELS_DIR + id + "/" + THUMBNAIL_FILENAME;
+			List<RbxModel> updated = manifest.getModels().stream()
+					.map(m -> m.getId().equals(id) ? m.withThumbnailPath(thumbnailPath) : m)
+					.toList();
+			writeManifest(zip, manifest.withModels(updated));
+			return true;
 		}
 	}
 

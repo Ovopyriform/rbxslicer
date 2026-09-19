@@ -12,6 +12,7 @@ import './library-info-dialog.js';
 import './add-model-library-modal.js';
 import './add-library-modal.js';
 import { formatFileSize, formatDateAdded } from './model-format.js';
+import { thumbnailUrl } from './mesh-geometry.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 /** @typedef {import('../bridge/bridge-contract.js').ModelSummary} ModelSummary */
@@ -342,6 +343,12 @@ class ModelLibraryMode extends LitElement {
       justify-content: center;
       color: var(--text-4);
     }
+    .card-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
 
     .lib-chip {
       position: absolute;
@@ -407,6 +414,13 @@ class ModelLibraryMode extends LitElement {
       align-items: center;
       justify-content: center;
       color: var(--text-4);
+      overflow: hidden;
+    }
+    .row-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
 
     .name {
@@ -466,6 +480,17 @@ class ModelLibraryMode extends LitElement {
       box-shadow: var(--focus-ring);
     }
   `;
+
+  /**
+   * Cache-busting counter per `libraryId/modelId`, bumped whenever a thumbnail save succeeds. A
+   * saved thumbnail keeps the same `app://model-thumbnail/...` URL, so neither Lit's attribute
+   * diffing (it skips re-setting an `src` whose value didn't change) nor the browser itself (an
+   * unchanged `img.src` assignment doesn't trigger a reload) would otherwise pick up the
+   * replacement — `Cache-Control: no-store` on the Java side only stops HTTP-level caching, it
+   * doesn't make an identical `src` re-fetch. Not a reactive property: it's only ever read during
+   * a render already triggered by `_models` changing (`#write`'s own state replacement).
+   */
+  #thumbnailVersions = new Map();
 
   constructor() {
     super();
@@ -635,6 +660,33 @@ class ModelLibraryMode extends LitElement {
   #onModelSave(e) {
     const { libraryId, modelId, patch } = e.detail;
     this.#write(() => bridge.saveModel(libraryId, modelId, patch), libraryId, modelId);
+  }
+
+  async #onModelThumbnailSave(e) {
+    const { libraryId, modelId, imageDataUrl } = e.detail;
+    const ok = await this.#write(() => bridge.saveModelThumbnail(libraryId, modelId, imageDataUrl), libraryId, modelId);
+    if (!ok) return;
+
+    // #write's own `_models = state.models` assignment above already scheduled (and, by the time
+    // this `await` resumes, likely already ran) a render against the *old* version number — Lit
+    // batches property-change renders onto a microtask queued the instant `_models` is set, which
+    // beats this function's own continuation back onto the microtask queue. Bumping the version
+    // afterwards is therefore invisible until something else happens to re-render — on the next
+    // snapshot this same race repeats, so the grid/list `<img>` always shows the *previous*
+    // snapshot, one version behind. `#thumbnailVersions` isn't a reactive property (mutating the
+    // Map wouldn't be noticed even if it were — same reference), so force the follow-up render
+    // explicitly rather than relying on one that already happened.
+    const key = `${libraryId}/${modelId}`;
+    this.#thumbnailVersions.set(key, (this.#thumbnailVersions.get(key) ?? 0) + 1);
+    this.requestUpdate();
+  }
+
+  /** `thumbnailUrl` plus this row's cache-busting version, if a snapshot has ever replaced its
+   *  thumbnail this session — see {@link #thumbnailVersions}. */
+  #thumbnailSrc(m) {
+    const version = this.#thumbnailVersions.get(`${m.libraryId}/${m.id}`);
+    const url = thumbnailUrl(m.libraryId, m.id);
+    return version ? `${url}?v=${version}` : url;
   }
 
   // ── Library info + eject — deliberately not #write(): a library write must never touch
@@ -946,6 +998,7 @@ class ModelLibraryMode extends LitElement {
         .errorMessage=${this._writeError}
         @close=${this.#closeDetail}
         @model-save=${this.#onModelSave}
+        @model-thumbnail-save=${this.#onModelThumbnailSave}
       ></model-detail-dialog>
       <library-info-dialog
         .library=${this._libraryOf(this._libraryInfo) ?? null}
@@ -1044,7 +1097,9 @@ class ModelLibraryMode extends LitElement {
             @favorite-toggle=${(e) => this.#onToggleFavourite(e, m)}
           >
             <div class="card-thumb">
-              <rbx-icon name="modelCube" size="32"></rbx-icon>
+              ${m.hasThumbnail
+                ? html`<img src=${this.#thumbnailSrc(m)} alt="" />`
+                : html`<rbx-icon name="modelCube" size="32"></rbx-icon>`}
             </div>
             <span class="lib-chip">
               <span class="dot" style="background:${this._libraryDot(m)}"></span>
@@ -1077,7 +1132,13 @@ class ModelLibraryMode extends LitElement {
         <tbody>
           ${rows.map((m) => html`
             <tr @click=${() => this.#openDetail(m)}>
-              <td><div class="row-thumb"><rbx-icon name="modelCube" size="16"></rbx-icon></div></td>
+              <td>
+                <div class="row-thumb">
+                  ${m.hasThumbnail
+                    ? html`<img src=${this.#thumbnailSrc(m)} alt="" />`
+                    : html`<rbx-icon name="modelCube" size="16"></rbx-icon>`}
+                </div>
+              </td>
               <td class="name">${m.displayName}</td>
               <td><div class="row-tags">${m.categories.map((t) => html`<tag-pill>${t}</tag-pill>`)}</div></td>
               <td>${m.libraryName}</td>

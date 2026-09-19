@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 19;
+	public static final int VERSION = 20;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -213,6 +213,22 @@ public final class BridgeContract
 	 * {@code ModelLibraryState}, same convention as the other model-library writes.
 	 */
 	public static final String CMD_ADD_MODEL = "addModel";
+
+	/**
+	 * Saves a generated PNG snapshot as one model's library thumbnail — the camera-icon button over
+	 * the model detail dialog's {@code <model-preview>} in {@code model-detail-dialog.js}, which
+	 * captures the three.js canvas client-side (Rule L-7 — the dialog itself makes no bridge call,
+	 * {@code model-library-mode.js} owns this write, same convention as {@link #CMD_SAVE_MODEL}).
+	 * Payload: {@code { libraryId, modelId, imageDataUrl } } where {@code imageDataUrl} is a
+	 * {@code data:image/png;base64,...} string (a canvas {@code toDataURL('image/png')} result).
+	 * Fails with status 400 if {@code imageDataUrl} isn't shaped like a base64 PNG data URL, 404 for
+	 * an unknown library/model, 409 if the owning library is read-only (including the
+	 * always-read-only bundled library — a bundled model can never carry a user-generated
+	 * thumbnail). Responds with the full refreshed {@code ModelLibraryState}, same convention as
+	 * {@link #CMD_SAVE_MODEL}; the grid/list thumbnails pick up the change from the row's own
+	 * {@code hasThumbnail} flag, no separate push.
+	 */
+	public static final String CMD_SAVE_MODEL_THUMBNAIL = "saveModelThumbnail";
 
 	/**
 	 * Returns the user's per-library enable/disable preference for each of

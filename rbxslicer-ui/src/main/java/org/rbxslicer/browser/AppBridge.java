@@ -207,6 +207,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_OPEN_LIBRARY -> handleOpenLibrary(msg, callback);
 				case BridgeContract.CMD_CREATE_LIBRARY -> handleCreateLibrary(msg, callback);
 				case BridgeContract.CMD_ADD_MODEL -> handleAddModel(msg, callback);
+				case BridgeContract.CMD_SAVE_MODEL_THUMBNAIL -> handleSaveModelThumbnail(msg, callback);
 				case BridgeContract.CMD_GET_LIBRARY_PREFERENCES -> handleGetLibraryPreferences(msg, callback);
 				case BridgeContract.CMD_SET_LIBRARY_PREFERENCE -> handleSetLibraryPreference(msg, callback);
 				case BridgeContract.CMD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(msg, callback);
@@ -720,6 +721,46 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			catch (Exception e)
 			{
 				LOGGER.error("saveModel failed for '{}/{}'", libraryId, modelId, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Saves a generated PNG snapshot as one model's library thumbnail. See
+	 * {@link BridgeContract#CMD_SAVE_MODEL_THUMBNAIL}. Same owning-library resolution shape as
+	 * {@link #handleSaveModel}.
+	 */
+	public void handleSaveModelThumbnail(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		String modelId = msg.path("modelId").asText(null);
+		String imageDataUrl = msg.path("imageDataUrl").asText(null);
+		modelIo.submit(() -> {
+			try
+			{
+				ModelJson.requireSafeModelId(modelId);
+				byte[] pngBytes = ModelJson.decodePngDataUrl(imageDataUrl);
+				ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+					.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+				library.saveThumbnail(modelId, pngBytes);
+				callback.success(modelLibraryStateJson());
+			}
+			catch (NoSuchElementException e)
+			{
+				callback.failure(404, e.getMessage());
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("saveModelThumbnail failed for '{}/{}'", libraryId, modelId, e);
 				callback.failure(500, String.valueOf(e.getMessage()));
 			}
 		});

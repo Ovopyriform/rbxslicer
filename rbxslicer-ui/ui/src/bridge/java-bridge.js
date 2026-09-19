@@ -34,6 +34,7 @@ import {
   CMD_OPEN_LIBRARY,
   CMD_CREATE_LIBRARY,
   CMD_ADD_MODEL,
+  CMD_SAVE_MODEL_THUMBNAIL,
   CMD_GET_LIBRARY_PREFERENCES,
   CMD_SET_LIBRARY_PREFERENCE,
   CMD_OPEN_EXTERNAL_URL,
@@ -282,6 +283,18 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
    */
   addModel: (libraryId) => call(CMD_ADD_MODEL, { libraryId }),
+
+  /**
+   * Saves a generated PNG snapshot as one model's library thumbnail. Fails with a conflict if the
+   * owning library is read-only (including the always-read-only bundled library).
+   *
+   * @param {string} libraryId
+   * @param {string} modelId
+   * @param {string} imageDataUrl — a `data:image/png;base64,...` string
+   * @returns {Promise<import('./bridge-contract.js').ModelLibraryState>} the refreshed state
+   */
+  saveModelThumbnail: (libraryId, modelId, imageDataUrl) =>
+    call(CMD_SAVE_MODEL_THUMBNAIL, { libraryId, modelId, imageDataUrl }),
 
   /**
    * Fetches the user's enable/disable preference for each bundled model library.

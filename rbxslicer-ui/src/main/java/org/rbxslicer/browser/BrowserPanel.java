@@ -310,10 +310,14 @@ public class BrowserPanel extends JPanel
 						CefFrame frame, CefRequest request)
 					{
 						String url = request.getURL();
-						// A second app:// host (Rule J-4) — model-mesh serves parsed geometry for
-						// the library preview; everything else is a classpath UI asset as before.
-						if ("model-mesh".equals(URI.create(url).getHost()))
+						// Further app:// hosts (Rule J-4) — model-mesh serves parsed geometry for the
+						// library preview, model-thumbnail serves a saved snapshot PNG; everything
+						// else is a classpath UI asset as before.
+						String host = URI.create(url).getHost();
+						if ("model-mesh".equals(host))
 							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url);
+						if ("model-thumbnail".equals(host))
+							return new ModelThumbnailResourceHandler(modelLibraryManager, appBridge, url);
 						return new ClasspathResourceHandler("/ui", url);
 					}
 				};

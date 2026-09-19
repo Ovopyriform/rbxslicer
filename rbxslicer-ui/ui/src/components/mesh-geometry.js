@@ -36,6 +36,19 @@ export function meshUrl(libraryId, modelId) {
 }
 
 /**
+ * `app://model-thumbnail/<libraryId>/<modelId>` — a saved snapshot PNG
+ * (`ModelThumbnailResourceHandler` on the Java side). Same `libraryId` encoding rationale as
+ * {@link meshUrl}. Only resolves once a `ModelSummary`'s `hasThumbnail` is `true` — 404 otherwise.
+ *
+ * @param {string} libraryId
+ * @param {string} modelId
+ * @returns {string}
+ */
+export function thumbnailUrl(libraryId, modelId) {
+  return `app://model-thumbnail/${encodeURIComponent(libraryId)}/${modelId}`;
+}
+
+/**
  * Axis-aligned bounding box over a triangle-soup vertex buffer.
  *
  * @param {Float32Array} vertices

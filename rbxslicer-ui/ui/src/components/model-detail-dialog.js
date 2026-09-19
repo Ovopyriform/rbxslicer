@@ -28,10 +28,19 @@ import { formatFileSize, formatDateAdded, formatDimensions } from './model-forma
  * mesh (fetched from `app://model-mesh/<libraryId>/<modelId>`, parsed client-side into a three.js
  * `BufferGeometry`) in place of the static `modelCube` glyph, and its `mesh-loaded` event
  * (`{bounds, volume, triangleCount}`) feeds the Dimensions row below — see `#onMeshLoaded`. File
- * name and Volume are omitted from the kv-grid by product request. What the design still has
- * that this doesn't: real card/list thumbnails (the
- * grid and list views keep the glyph — rendering all of them needs offscreen render-and-cache
- * machinery, its own increment), print history, and library management; its "Add to project"
+ * name and Volume are omitted from the kv-grid by product request.
+ *
+ * A camera icon-button floats over the preview's bottom-right corner (`.snapshot-btn`), disabled
+ * under the same `!this.model.mutable` guard (and title) as the Edit button — a bundled or
+ * read-only-library model can't be given a thumbnail any more than it can be renamed. Clicking it
+ * calls `<model-preview>#captureSnapshot()` and emits `model-thumbnail-save`
+ * `{libraryId, modelId, imageDataUrl}` for `model-library-mode.js` to write (same "this dialog
+ * makes no bridge calls" convention `model-save` follows — see `#onSnapshotClick`). That's also
+ * what backs real card/list thumbnails now: `model-library-mode.js`'s grid/list rows render the
+ * saved PNG (`app://model-thumbnail/<libraryId>/<id>`, gated on a row's own `hasThumbnail` flag)
+ * in place of the `modelCube` glyph once one has been saved — a user-driven snapshot rather than
+ * the offscreen render-and-cache-every-model machinery a fully automatic thumbnail would need.
+ * Print history and library management are still not part of this dialog; its "Add to project"
  * primary action renders permanently disabled for the same reason as before — no Workspace mode or
  * project bridge exists yet (Rule L-9's source guidance: "the app never hides an unavailable
  * action").
@@ -124,6 +133,7 @@ class ModelDetailDialog extends LitElement {
     }
 
     .preview {
+      position: relative;
       aspect-ratio: 1 / 1;
       background: linear-gradient(180deg, var(--thumb-from) 0%, var(--thumb-to) 100%);
       border: var(--hairline) solid var(--border);
@@ -132,6 +142,15 @@ class ModelDetailDialog extends LitElement {
       align-items: center;
       justify-content: center;
       color: var(--text-4);
+    }
+
+    .snapshot-btn {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      background: rgba(255, 255, 255, 0.7);
+      backdrop-filter: blur(4px);
+      border-radius: var(--r-sm);
     }
 
     .fields {
@@ -241,14 +260,22 @@ class ModelDetailDialog extends LitElement {
     super.disconnectedCallback();
   }
 
-  /** Reset edit state — and any geometry from the *previous* model — whenever a different model
-   *  is opened (or the dialog is closed). `<model-preview>` re-fetches on its own when `modelId`
-   *  changes; this just clears the stale Dimensions row until its next `mesh-loaded`. */
+  /** Reset edit state whenever `model` is reassigned — including a same-model refresh after a
+   *  metadata or thumbnail save (`model-library-mode.js#write` always hands down a fresh object
+   *  from the server response, never mutates the existing one), so a save also exits edit mode.
+   *  Geometry (`_dimensions`), though, is only cleared when a *different* model was opened —
+   *  compared by `(libraryId, id)`, not object identity, since a refreshed-but-same model's mesh
+   *  hasn't changed and `<model-preview>` won't even re-fetch it (its `libraryId`/`modelId`
+   *  properties are unchanged primitives), so nothing would ever repopulate a cleared value. */
   willUpdate(changed) {
     if (changed.has('model')) {
       this._editing = false;
       this._draft = null;
-      this._dimensions = null;
+
+      const previous = changed.get('model');
+      const sameModel = previous && this.model
+        && previous.libraryId === this.model.libraryId && previous.id === this.model.id;
+      if (!sameModel) this._dimensions = null;
     }
   }
 
@@ -297,6 +324,21 @@ class ModelDetailDialog extends LitElement {
 
   #onDescriptionInput(e) {
     this._draft = { ...this._draft, description: e.target.value };
+  }
+
+  /** Captures `<model-preview>`'s current frame (see its own `captureSnapshot()` javadoc) and
+   *  emits it for `model-library-mode.js` to write — this dialog makes no bridge calls of its own
+   *  (Rule L-7/B-5), same convention as `#onSaveClick` below. A `null` capture (preview not yet
+   *  rendered) is a silent no-op rather than an error state — the button simply does nothing
+   *  useful yet, matching Rule L-9's "never hide", not "always succeeds". */
+  #onSnapshotClick() {
+    const imageDataUrl = this.renderRoot.querySelector('model-preview')?.captureSnapshot();
+    if (!imageDataUrl) return;
+    this.dispatchEvent(new CustomEvent('model-thumbnail-save', {
+      detail: { libraryId: this.model.libraryId, modelId: this.model.id, imageDataUrl },
+      bubbles: true,
+      composed: true,
+    }));
   }
 
   #onSaveClick() {
@@ -348,6 +390,14 @@ class ModelDetailDialog extends LitElement {
                 .modelId=${this.model.id}
                 @mesh-loaded=${this.#onMeshLoaded}
               ></model-preview>
+              <icon-button
+                class="snapshot-btn"
+                variant="ghost"
+                icon="camera"
+                label=${this.model.mutable ? 'Save snapshot as thumbnail' : 'Not editable — open a writable library to edit models'}
+                ?disabled=${this.saving || !this.model.mutable}
+                @click=${this.#onSnapshotClick}
+              ></icon-button>
             </div>
             <div class="fields">
               <div class="field">

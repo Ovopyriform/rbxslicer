@@ -214,4 +214,33 @@ describe('model-detail-dialog', () => {
     expect(el.shadowRoot.textContent).to.not.include('Dimensions');
     expect(el.shadowRoot.textContent).to.not.include('Volume');
   });
+
+  it('keeps Dimensions/Volume when the same model is refreshed (e.g. after a thumbnail save)', async () => {
+    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
+    const preview = el.shadowRoot.querySelector('model-preview');
+    preview.dispatchEvent(new CustomEvent('mesh-loaded', {
+      detail: { bounds: { minX: 0, minY: 0, minZ: 0, maxX: 10, maxY: 10, maxZ: 10, width: 10, height: 10, depth: 10 }, volume: 1000, triangleCount: 12 },
+      bubbles: true,
+      composed: true,
+    }));
+    await el.updateComplete;
+    expect(el.shadowRoot.textContent).to.include('Dimensions');
+
+    // Same (libraryId, id) but a new object — exactly what model-library-mode.js#write hands down
+    // after any bridge write, including a thumbnail save, since it always reads the refreshed
+    // ModelLibraryState back from the server rather than mutating the existing model in place.
+    el.model = { ...USER_MODEL, hasThumbnail: true };
+    await el.updateComplete;
+
+    expect(el.shadowRoot.textContent).to.include('Dimensions');
+    expect(el.shadowRoot.textContent).to.include('10 × 10 × 10 mm');
+  });
+
+  it('snapshot button is disabled for a read-only (bundled) model, enabled for a mutable one', async () => {
+    const bundled = await fixture(html`<model-detail-dialog .model=${BUNDLED_MODEL}></model-detail-dialog>`);
+    expect(bundled.shadowRoot.querySelector('icon-button.snapshot-btn').hasAttribute('disabled')).to.be.true;
+
+    const user = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
+    expect(user.shadowRoot.querySelector('icon-button.snapshot-btn').hasAttribute('disabled')).to.be.false;
+  });
 });

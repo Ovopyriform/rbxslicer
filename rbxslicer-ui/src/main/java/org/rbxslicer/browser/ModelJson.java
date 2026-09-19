@@ -1,5 +1,7 @@
 package org.rbxslicer.browser;
 
+import java.util.Base64;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -125,7 +127,8 @@ final class ModelJson
 			.put("dateAdded", model.getDateAdded())
 			.put("origin", entry.getOrigin().name())
 			.put("mutable", entry.isMutable())
-			.put("favourite", favourite);
+			.put("favourite", favourite)
+			.put("hasThumbnail", model.getThumbnailPath() != null);
 		json.set("categories", MAPPER.valueToTree(model.getCategories()));
 		return json;
 	}
@@ -208,5 +211,36 @@ final class ModelJson
 	{
 		if (modelId == null || !SAFE_ID.matcher(modelId).matches())
 			throw new IllegalArgumentException("Invalid model id");
+	}
+
+	/** `data:image/png;base64,<payload>` — the shape a canvas's {@code toDataURL('image/png')}
+	 *  produces client-side; {@link #decodePngDataUrl} accepts exactly this and nothing else. */
+	private static final Pattern PNG_DATA_URL = Pattern.compile("^data:image/png;base64,(.+)$", Pattern.DOTALL);
+
+	/**
+	 * Decodes a {@code data:image/png;base64,...} string — the snapshot payload
+	 * {@link BridgeContract#CMD_SAVE_MODEL_THUMBNAIL} carries — into raw PNG bytes ready for
+	 * {@link org.rbxslicer.model.ModelLibrary#saveThumbnail}.
+	 *
+	 * @throws IllegalArgumentException with a user-presentable message if {@code imageDataUrl}
+	 *                                  isn't shaped like a base64 PNG data URL
+	 */
+	static byte[] decodePngDataUrl(String imageDataUrl)
+	{
+		if (imageDataUrl == null)
+			throw new IllegalArgumentException("Missing snapshot image data");
+
+		Matcher matcher = PNG_DATA_URL.matcher(imageDataUrl);
+		if (!matcher.matches())
+			throw new IllegalArgumentException("Snapshot image must be a PNG data URL");
+
+		try
+		{
+			return Base64.getDecoder().decode(matcher.group(1));
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IllegalArgumentException("Snapshot image is not valid base64");
+		}
 	}
 }

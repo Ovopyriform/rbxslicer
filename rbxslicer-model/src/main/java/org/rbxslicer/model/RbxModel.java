@@ -35,8 +35,7 @@ public final class RbxModel
 	private final String dateAdded;
 
 	/** Archive-relative path to the thumbnail entry (e.g. {@code "models/<id>/thumbnail.png"}),
-	 *  or {@code null} if none has been generated yet. Thumbnail generation is not implemented
-	 *  by this module — this field is a reserved slot for a future writer. */
+	 *  or {@code null} if none has been generated yet — see {@link ModelLibrary#saveThumbnail}. */
 	private final String thumbnailPath;
 
 	/** File name of the companion {@code .mtl} material file stored alongside an {@code .obj}
@@ -102,6 +101,13 @@ public final class RbxModel
 	{
 		return new RbxModel(id, originalFileName, newDisplayName, newDescription, newCategories,
 				format, fileSizeBytes, dateAdded, thumbnailPath, companionFileName);
+	}
+
+	/** A copy of this model with its {@link #getThumbnailPath()} set; every other field unchanged. */
+	public RbxModel withThumbnailPath(String newThumbnailPath)
+	{
+		return new RbxModel(id, originalFileName, displayName, description, categories,
+				format, fileSizeBytes, dateAdded, newThumbnailPath, companionFileName);
 	}
 
 	@Override

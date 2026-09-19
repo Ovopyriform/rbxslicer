@@ -128,6 +128,46 @@ class RbxmlibArchiveTest
 	}
 
 	@Test
+	void writeThumbnailStoresBytesAndStampsManifestEntry(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		Path cube = fixtureCube();
+		RbxModel model = modelFor(cube, "M000000000000001");
+		RbxmlibArchive.addModel(archive, model, cube);
+		byte[] png = {1, 2, 3, 4};
+
+		boolean written = RbxmlibArchive.writeThumbnail(archive, "M000000000000001", png);
+
+		assertThat(written).isTrue();
+		assertThat(RbxmlibArchive.readThumbnail(archive, "M000000000000001")).contains(png);
+		RbxModel reread = RbxmlibArchive.readManifest(archive).getModels().get(0);
+		assertThat(reread.getThumbnailPath()).isEqualTo("models/M000000000000001/thumbnail.png");
+	}
+
+	@Test
+	void writeThumbnailReplacesAPreviousOne(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		Path cube = fixtureCube();
+		RbxModel model = modelFor(cube, "M000000000000001");
+		RbxmlibArchive.addModel(archive, model, cube);
+		RbxmlibArchive.writeThumbnail(archive, "M000000000000001", new byte[] {1});
+
+		RbxmlibArchive.writeThumbnail(archive, "M000000000000001", new byte[] {2, 3});
+
+		assertThat(RbxmlibArchive.readThumbnail(archive, "M000000000000001")).contains(new byte[] {2, 3});
+	}
+
+	@Test
+	void writeThumbnailReturnsFalseForAnUnknownModel(@TempDir Path tempDir) throws Exception
+	{
+		Path archive = tempDir.resolve("library.rbxmlib");
+		RbxmlibArchive.create(archive);
+
+		assertThat(RbxmlibArchive.writeThumbnail(archive, "NO-SUCH-ID", new byte[] {1})).isFalse();
+	}
+
+	@Test
 	void addModelWithCompanionStoresBothFiles(@TempDir Path tempDir) throws Exception
 	{
 		Path archive = tempDir.resolve("library.rbxmlib");

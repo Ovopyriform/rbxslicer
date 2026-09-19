@@ -42,6 +42,7 @@ const PATHS = {
   arrange: '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>',
   play: '<path d="M4 2.5l8 5.5-8 5.5V2.5z" fill="currentColor"/>',
   download: '<path d="M8 2v9M5 8l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 13h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  camera: '<path d="M2 5.7c0-.9.7-1.6 1.6-1.6h1.6l.8-1.3c.1-.2.4-.4.6-.4h2.8c.2 0 .5.2.6.4l.8 1.3h1.6c.9 0 1.6.7 1.6 1.6v6c0 .9-.7 1.6-1.6 1.6H3.6C2.7 13.3 2 12.6 2 11.7v-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8.7" r="2.3" stroke="currentColor" stroke-width="1.3"/>',
   // brandMark is the rbxslicer mark, not a line glyph — fill-based currentColor, ported verbatim
   // from the design project's assets/brand/mark-mono.svg (same one-off as starFilled/play). The
   // outer transform fits its 100-unit viewBox into this registry's 16x16 one.

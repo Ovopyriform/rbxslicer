@@ -141,6 +141,8 @@ class ModelLibraryTest
 				.isInstanceOf(IllegalStateException.class);
 		assertThatThrownBy(() -> bundled.updateMetadata("SAMPLE-CUBE", "x", "x", List.of()))
 				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> bundled.saveThumbnail("SAMPLE-CUBE", new byte[] {1}))
+				.isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test
@@ -226,6 +228,36 @@ class ModelLibraryTest
 		assertThat(updated.getDisplayName()).isEqualTo("New Name");
 		assertThat(library.findById(added.getId()).orElseThrow().getDescription()).isEqualTo("New description");
 		assertThat(library.findById(added.getId()).orElseThrow().getCategories()).containsExactly("Custom");
+	}
+
+	@Test
+	void saveThumbnailRoundTripsThroughUserLibrary(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		RbxModel added = library.addModel(fixtureCube(), "", List.of());
+		byte[] png = {1, 2, 3};
+
+		RbxModel updated = library.saveThumbnail(added.getId(), png);
+
+		assertThat(updated.getThumbnailPath()).isEqualTo("models/" + added.getId() + "/thumbnail.png");
+		assertThat(library.findById(added.getId()).orElseThrow().getThumbnailPath()).isNotNull();
+		try (var in = library.openThumbnail(added.getId()).orElseThrow())
+		{
+			assertThat(in.readAllBytes()).isEqualTo(png);
+		}
+	}
+
+	@Test
+	void saveThumbnailUnknownIdThrows(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+
+		assertThatThrownBy(() -> library.saveThumbnail("NO-SUCH-ID", new byte[] {1}))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

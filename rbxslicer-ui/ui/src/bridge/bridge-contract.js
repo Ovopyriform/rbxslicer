@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 19;
+export const BRIDGE_VERSION = 20;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -216,6 +216,22 @@ export const CMD_CREATE_LIBRARY = 'createLibrary';
  * @type {string}
  */
 export const CMD_ADD_MODEL = 'addModel';
+
+/**
+ * Saves a generated PNG snapshot as one model's library thumbnail — the camera-icon button over
+ * `<model-preview>` in `model-detail-dialog.js`, which captures the three.js canvas client-side
+ * (the dialog itself makes no bridge call; `model-library-mode.js` owns this write, same
+ * convention as {@link CMD_SAVE_MODEL}). Payload: { libraryId, modelId, imageDataUrl } where
+ * `imageDataUrl` is a `data:image/png;base64,...` string (a canvas `toDataURL('image/png')`
+ * result). Fails with 400 if `imageDataUrl` isn't shaped like a base64 PNG data URL, 404 for an
+ * unknown library/model, 409 if the owning library is read-only (including the always-read-only
+ * bundled library). Responds with the full refreshed {@link ModelLibraryState}, same convention
+ * as {@link CMD_SAVE_MODEL}; the grid/list thumbnails pick up the change from the row's own
+ * `hasThumbnail` flag.
+ *
+ * @type {string}
+ */
+export const CMD_SAVE_MODEL_THUMBNAIL = 'saveModelThumbnail';
 
 /**
  * Returns the user's per-library enable/disable preference for each of rbxslicer-model's
@@ -643,6 +659,9 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
  * @property {boolean}  mutable — whether this entry's catalog metadata can be edited (USER origin
  *   in a writable library); the always-read-only bundled library is never mutable
  * @property {boolean}  favourite — per-user preference, persisted outside any `.rbxmlib` archive
+ * @property {boolean}  hasThumbnail — whether a snapshot has been saved for this model
+ *   ({@link CMD_SAVE_MODEL_THUMBNAIL}); when true, `app://model-thumbnail/<libraryId>/<id>`
+ *   (see `mesh-geometry.js`'s `thumbnailUrl`) resolves to its PNG
  */
 
 /**

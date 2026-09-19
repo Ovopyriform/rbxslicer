@@ -412,6 +412,29 @@ public final class ModelLibrary
 	}
 
 	/**
+	 * Generate (or replace) {@code modelId}'s thumbnail from already-encoded PNG bytes — this
+	 * library does no image processing of its own, it only stores what the caller hands it (the
+	 * model preview's own rendered snapshot). The stored model bytes and catalog metadata other
+	 * than {@link RbxModel#getThumbnailPath()} are unchanged.
+	 *
+	 * @throws IllegalStateException if this library is read-only
+	 * @throws IllegalArgumentException if {@code modelId} is not a model in this library
+	 */
+	public RbxModel saveThumbnail(String modelId, byte[] pngBytes) throws IOException
+	{
+		requireWritable();
+
+		if (!modelsById.containsKey(modelId))
+			throw new IllegalArgumentException("No model with id '" + modelId + "' in library '" + this.displayName + "'");
+
+		boolean applied = RbxmlibArchive.writeThumbnail(path, modelId, pngBytes);
+		if (!applied)
+			throw new IllegalStateException("Model '" + modelId + "' is no longer present in the underlying archive — library state is stale: " + path);
+		reload();
+		return modelsById.get(modelId);
+	}
+
+	/**
 	 * Re-read the archive from disk, picking up any external changes. A read failure on the very
 	 * first load (from the constructor) degrades to an empty library, since there is no previous
 	 * state to fall back on; a failure on a later reload instead keeps whatever was last

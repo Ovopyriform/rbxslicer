@@ -45,7 +45,7 @@ let openLibraryFailure = null;
 let createLibraryFailure = null;
 
 window.javaCall = ({ request, onSuccess, onFailure }) => {
-  const { command, libraryId, modelId, favourite, patch } = JSON.parse(request);
+  const { command, libraryId, modelId, favourite, patch, imageDataUrl } = JSON.parse(request);
   if (command === 'getModelLibraries') {
     models = MODELS.map((m) => ({ ...m }));
     libraries = LIBRARIES.map((l) => ({ ...l }));
@@ -98,6 +98,15 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     if (index === -1) { onFailure(404, `Unknown model: ${libraryId}/${modelId}`); return; }
     if (models[index].origin === 'BUNDLED') { onFailure(409, 'Library is read-only: Sample Models'); return; }
     models[index] = { ...models[index], ...patch };
+    onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
+    return;
+  }
+  if (command === 'saveModelThumbnail') {
+    const index = models.findIndex((m) => m.libraryId === libraryId && m.id === modelId);
+    if (index === -1) { onFailure(404, `Unknown model: ${libraryId}/${modelId}`); return; }
+    if (models[index].origin === 'BUNDLED') { onFailure(409, 'Library is read-only: Sample Models'); return; }
+    if (!imageDataUrl) { onFailure(400, 'Missing snapshot image data'); return; }
+    models[index] = { ...models[index], hasThumbnail: true };
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
@@ -340,6 +349,42 @@ describe('model-library-mode', () => {
     await settle(el);
 
     expect(rowNames(el)).to.include('Renamed clip');
+  });
+
+  it('a second thumbnail save shows the new snapshot, not the previous one', async () => {
+    const el = await loadedFixture();
+    await switchToList(el);
+    const clipRow = [...el.shadowRoot.querySelectorAll('tbody tr')]
+      .find((tr) => tr.querySelector('.name').textContent === 'Cable clip');
+    clipRow.click();
+    await settle(el);
+
+    const dialog = el.shadowRoot.querySelector('model-detail-dialog');
+    const rowImg = () => [...el.shadowRoot.querySelectorAll('tbody tr')]
+      .find((tr) => tr.querySelector('.name').textContent === 'Cable clip')
+      .querySelector('.row-thumb img');
+
+    dialog.dispatchEvent(new CustomEvent('model-thumbnail-save', {
+      detail: { libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE', imageDataUrl: 'data:image/png;base64,AAAA' },
+      bubbles: true,
+      composed: true,
+    }));
+    await settle(el);
+    const firstSrc = rowImg().src;
+    expect(firstSrc).to.include('?v=1');
+
+    dialog.dispatchEvent(new CustomEvent('model-thumbnail-save', {
+      detail: { libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE', imageDataUrl: 'data:image/png;base64,BBBB' },
+      bubbles: true,
+      composed: true,
+    }));
+    await settle(el);
+
+    // The bug this pins: without forcing a render after the version bump, the row's <img> kept
+    // whichever version happened to already be mid-render when the bump landed — one save behind,
+    // forever, since a plain Map mutation isn't itself reactive. See #onModelThumbnailSave.
+    expect(rowImg().src).to.include('?v=2');
+    expect(rowImg().src).to.not.equal(firstSrc);
   });
 
   it('a rejected metadata save keeps the dialog open with the draft intact', async () => {

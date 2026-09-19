@@ -72,9 +72,9 @@ ZIP container. **One archive holds one library** (all of that library's models, 
 per model): `manifest.json` (an `RbxmlibManifest` — format version, the library's own `name`/
 `description`, and every model's `RbxModel` catalog metadata) plus each model's bytes, stored
 opaquely (no geometry parsing) at `models/<id>/<originalFileName>`, an `.obj`'s companion `.mtl`
-alongside it if one was found at import, and a reserved (unimplemented) `models/<id>/thumbnail.png`
-slot. Field names are a stable wire contract. See `RBXMLIB_FORMAT.md` for the full field
-reference, the bundled sample set, and known limits.
+alongside it if one was found at import, and a generated `models/<id>/thumbnail.png` preview image
+if one has been saved (`ModelLibrary#saveThumbnail`). Field names are a stable wire contract. See
+`RBXMLIB_FORMAT.md` for the full field reference, the bundled sample set, and known limits.
 
 ## Multiple Libraries
 
