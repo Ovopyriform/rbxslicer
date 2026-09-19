@@ -61,4 +61,59 @@ describe('project-list', () => {
     expect(innerButton.hasAttribute('disabled')).to.equal(false);
   });
 
+  it('marks exactly the row matching activeId as active', async () => {
+    const projects = [
+      { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved' },
+      { path: '/tmp/b.rbxproj', projectName: 'b', lastModified: null, state: 'saved' },
+    ];
+    const el = await fixture(html`<project-list .projects=${projects} .activeId=${'/tmp/b.rbxproj'}></project-list>`);
+
+    const rows = el.shadowRoot.querySelectorAll('.row');
+    expect(rows[0].classList.contains('active')).to.equal(false);
+    expect(rows[1].classList.contains('active')).to.equal(true);
+  });
+
+  it('clicking a row dispatches project-select with that project\'s path', async () => {
+    const projects = [
+      { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved' },
+    ];
+    const el = await fixture(html`<project-list .projects=${projects}></project-list>`);
+
+    let detail = null;
+    el.addEventListener('project-select', (e) => { detail = e.detail; });
+    el.shadowRoot.querySelector('.row').click();
+
+    expect(detail).to.deep.equal({ path: '/tmp/a.rbxproj' });
+  });
+
+  it('Enter/Space on a focused row dispatches project-select (Rule A-4)', async () => {
+    const projects = [
+      { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved' },
+    ];
+    const el = await fixture(html`<project-list .projects=${projects}></project-list>`);
+    const row = el.shadowRoot.querySelector('.row');
+    expect(row.getAttribute('role')).to.equal('button');
+    expect(row.getAttribute('tabindex')).to.equal('0');
+
+    let calls = 0;
+    el.addEventListener('project-select', () => { calls += 1; });
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+
+    expect(calls).to.equal(2);
+  });
+
+  it('clicking the close icon does not also dispatch project-select', async () => {
+    const projects = [
+      { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved' },
+    ];
+    const el = await fixture(html`<project-list .projects=${projects}></project-list>`);
+
+    let selectCalled = false;
+    el.addEventListener('project-select', () => { selectCalled = true; });
+    el.shadowRoot.querySelector('icon-button.close-btn').click();
+
+    expect(selectCalled).to.equal(false);
+  });
+
 });

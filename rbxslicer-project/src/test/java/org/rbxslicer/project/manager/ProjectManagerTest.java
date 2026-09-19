@@ -144,7 +144,7 @@ class ProjectManagerTest {
 	void restore_skipsPersistedRefWhoseFileNoLongerExists() {
 		Path missing = tempDir.resolve("gone.rbxproj");
 		FakeStore preloaded = new FakeStore();
-		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", missing.toString(), "Gone", "2026-01-01T00:00:00Z")));
+		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", missing.toString(), "Gone", "2026-01-01T00:00:00Z", false)));
 
 		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
 
@@ -156,12 +156,159 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("still-here.rbxproj");
 		Files.createFile(path);
 		FakeStore preloaded = new FakeStore();
-		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", path.toString(), "Still Here", "2026-01-01T00:00:00Z")));
+		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", path.toString(), "Still Here", "2026-01-01T00:00:00Z", false)));
 
 		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
 
 		assertThat(restored.getAllProjects()).extracting(ProjectSummary::getProjectName)
 				.containsExactly("Still Here");
+	}
+
+	@Test
+	void restore_eagerlyLoadsRefMarkedActive() throws Exception {
+		Path path = tempDir.resolve("active.rbxproj");
+		Files.createFile(path);
+		FakeStore preloaded = new FakeStore();
+		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", path.toString(), "Active", "2026-01-01T00:00:00Z", true)));
+		when(projectReader.read(path)).thenReturn(project);
+
+		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
+
+		assertThat(restored.getActiveProject(printerA)).isSameAs(project);
+	}
+
+	@Test
+	void restore_activeRefFailsToLoad_leavesNoActiveProject() throws Exception {
+		Path path = tempDir.resolve("broken-active.rbxproj");
+		Files.createFile(path);
+		FakeStore preloaded = new FakeStore();
+		preloaded.saves.add(List.of(new PersistedProjectRef("printer-a", path.toString(), "Broken", "2026-01-01T00:00:00Z", true)));
+		when(projectReader.read(path)).thenReturn(null);
+
+		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
+
+		assertThat(restored.getActiveProject(printerA)).isNull();
+		assertThat(restored.getAllProjects()).extracting(ProjectSummary::getProjectName).containsExactly("Broken");
+	}
+
+	@Test
+	void setActiveProject_loadsArchive_andReplacesPreviousActive() throws Exception {
+		Path pathOne = tempDir.resolve("one.rbxproj");
+		Files.createFile(pathOne);
+		Path pathTwo = tempDir.resolve("two.rbxproj");
+		Files.createFile(pathTwo);
+		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(pathOne, printerA);
+		manager.registerExistingProject(pathTwo, printerA);
+		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);
+		ProjectSummary summaryTwo = manager.getProjectsForPrinter(printerA).get(1);
+
+		IProject projectOne = org.mockito.Mockito.mock(IProject.class);
+		IProject projectTwo = org.mockito.Mockito.mock(IProject.class);
+		when(projectReader.read(pathOne)).thenReturn(projectOne);
+		when(projectReader.read(pathTwo)).thenReturn(projectTwo);
+
+		manager.setActiveProject(printerA, summaryOne);
+		assertThat(manager.getActiveProject(printerA)).isSameAs(projectOne);
+
+		manager.setActiveProject(printerA, summaryTwo);
+		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+	}
+
+	@Test
+	void setActiveProject_unreadableArchive_throwsAndKeepsPreviousActive() throws Exception {
+		Path path = tempDir.resolve("good.rbxproj");
+		Files.createFile(path);
+		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Good", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(path, printerA);
+		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
+		when(projectReader.read(path)).thenReturn(project);
+		manager.setActiveProject(printerA, summary);
+
+		Path badPath = tempDir.resolve("bad.rbxproj");
+		Files.createFile(badPath);
+		when(projectReader.readMetadata(badPath)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Bad", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(badPath, printerA);
+		ProjectSummary badSummary = manager.getProjectsForPrinter(printerA).get(1);
+		when(projectReader.read(badPath)).thenReturn(null);
+
+		assertThatThrownBy(() -> manager.setActiveProject(printerA, badSummary))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(manager.getActiveProject(printerA)).isSameAs(project);
+	}
+
+	@Test
+	void closeProject_activatesNextEntry_andLeavesRegistryUntouched() throws Exception {
+		Path pathOne = tempDir.resolve("one.rbxproj");
+		Files.createFile(pathOne);
+		Path pathTwo = tempDir.resolve("two.rbxproj");
+		Files.createFile(pathTwo);
+		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(pathOne, printerA);
+		manager.registerExistingProject(pathTwo, printerA);
+		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);
+
+		IProject projectOne = org.mockito.Mockito.mock(IProject.class);
+		IProject projectTwo = org.mockito.Mockito.mock(IProject.class);
+		when(projectReader.read(pathOne)).thenReturn(projectOne);
+		when(projectReader.read(pathTwo)).thenReturn(projectTwo);
+		manager.setActiveProject(printerA, summaryOne);
+
+		manager.closeProject(projectOne);
+
+		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(2); // registry untouched
+	}
+
+	@Test
+	void closeProject_lastEntry_leavesNoActiveProject() throws Exception {
+		Path path = tempDir.resolve("only.rbxproj");
+		Files.createFile(path);
+		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Only", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(path, printerA);
+		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
+		when(projectReader.read(path)).thenReturn(project);
+		manager.setActiveProject(printerA, summary);
+
+		manager.closeProject(project);
+
+		assertThat(manager.getActiveProject(printerA)).isNull();
+		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1); // registry untouched
+	}
+
+	@Test
+	void forgetProject_onActiveProject_activatesNextEntry_andRemovesFromRegistry() throws Exception {
+		Path pathOne = tempDir.resolve("one.rbxproj");
+		Files.createFile(pathOne);
+		Path pathTwo = tempDir.resolve("two.rbxproj");
+		Files.createFile(pathTwo);
+		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+		manager.registerExistingProject(pathOne, printerA);
+		manager.registerExistingProject(pathTwo, printerA);
+		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);
+
+		IProject projectOne = org.mockito.Mockito.mock(IProject.class);
+		IProject projectTwo = org.mockito.Mockito.mock(IProject.class);
+		when(projectReader.read(pathOne)).thenReturn(projectOne);
+		when(projectReader.read(pathTwo)).thenReturn(projectTwo);
+		manager.setActiveProject(printerA, summaryOne);
+
+		manager.forgetProject(summaryOne);
+
+		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1);
 	}
 
 	/** Records every {@link #save} call, and seeds {@link #load()} from the most recent one. */

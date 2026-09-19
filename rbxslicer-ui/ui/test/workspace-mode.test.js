@@ -46,6 +46,7 @@ function installMock(failure) {
       case 'closeProject':
       case 'createProject':
       case 'openProject':
+      case 'setActiveProject':
         onSuccess('{}');
         return;
       case 'startPrinterDetail':
@@ -646,17 +647,71 @@ describe('workspace-mode', () => {
     expect(el.shadowRoot.querySelector('.info').textContent).to.include('RBX01');
   });
 
-  it('the info bar names the first open project, or "—" when none are open', async () => {
+  it('the info bar names the active project, or "—" when none is active', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     await el.updateComplete;
     expect(el.shadowRoot.querySelector('.info').textContent.trim()).to.equal('—');
 
     el.appState.update({
-      projects: [{ path: '/tmp/a.rbxproj', projectName: 'spaceship_base.rbxproj', lastModified: null, state: 'saved' }],
+      projects: [
+        { path: '/tmp/a.rbxproj', projectName: 'cable_clip', lastModified: null, state: 'saved', active: false },
+        { path: '/tmp/b.rbxproj', projectName: 'spaceship_base.rbxproj', lastModified: null, state: 'saved', active: true },
+      ],
     });
     await el.updateComplete;
 
     expect(el.shadowRoot.querySelector('.info').textContent).to.include('spaceship_base.rbxproj');
+    expect(el.shadowRoot.querySelector('.info').textContent).to.not.include('cable_clip');
+  });
+
+  it('selecting a project restores that project\'s remembered tab and closes Monitor', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle',
+          meta: 'USB · /dev/ttyACM0', serverAddress: null, colourHex: 'FF8800', removable: false },
+      ],
+      activePrinterId: '0001',
+      projects: [
+        { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true },
+        { path: '/tmp/b.rbxproj', projectName: 'b', lastModified: null, state: 'saved', active: false },
+      ],
+    });
+    await el.updateComplete;
+
+    // Switch project a to Preview, then select project b (defaults to Prepare — never visited).
+    el.shadowRoot.querySelector('.tabs-bar rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+      detail: { id: 'preview' }, bubbles: true, composed: true,
+    }));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
+
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.equal(null);
+
+    calls = [];
+    const list = el.shadowRoot.querySelector('project-list');
+    list.dispatchEvent(new CustomEvent('project-select', {
+      detail: { path: '/tmp/b.rbxproj' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    // Closing Monitor (a side effect of selecting a project) also stops its detail push, so
+    // check for setActiveProject rather than asserting the whole call list.
+    expect(calls).to.deep.include({ command: 'setActiveProject', payload: { path: '/tmp/b.rbxproj' } });
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
+
+    // Re-selecting project a restores its remembered Preview tab.
+    list.dispatchEvent(new CustomEvent('project-select', {
+      detail: { path: '/tmp/a.rbxproj' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
   });
 
   it('clicking Monitor again for the already-open, already-active printer returns to Prepare', async () => {

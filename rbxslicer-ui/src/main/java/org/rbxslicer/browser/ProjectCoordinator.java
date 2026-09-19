@@ -6,10 +6,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -19,6 +21,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.rbxslicer.printer.definition.RbxPrinter;
+import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.manager.ProjectManager;
@@ -35,16 +38,22 @@ import jakarta.inject.Singleton;
  * {@link PrinterPanelCoordinator#addActivePrinterListener}), so nothing else needs to know
  * which printer is selected to keep this section in sync.
  *
- * <p><b>Metadata-only, deliberately.</b> {@link #createProject} reaches
- * {@link ProjectManager#createProject}/{@link ProjectManager#saveProjectAs} to write a new archive
- * immediately (via {@code IProjectFactory}/{@code IProjectWriter}), and {@link #openProject}
- * reaches {@link ProjectManager#registerExistingProject} to register one already on disk — but
- * {@code IProjectReader#read} (a full archive load) is still never exercised here, since there is
- * no Prepare screen yet to open a project into.
+ * <p><b>Open vs. active.</b> {@code ProjectManager} distinguishes a project that's merely
+ * <i>open</i> (a registered {@code ProjectSummary} — {@link #createProject}/{@link #openProject}
+ * both register one) from a printer's one <i>active</i> project (a fully loaded {@code IProject}
+ * — see {@link ProjectManager}'s own "Open vs. active" Javadoc). {@link #createProject}/
+ * {@link #openProject} both activate the project they add; {@link #setActiveProject} is how a
+ * row click activates a different already-open one.
  *
  * <p><b>"Close" means "forget."</b> {@link #closeProject} removes a list entry and never touches
  * the {@code .rbxproj} file on disk — matching {@code CMD_CLOSE_LIBRARY}'s convention for model
- * libraries, not the design source's "close an open editor tab" (nothing here can be open yet).
+ * libraries, not the design source's "close an open editor tab."
+ *
+ * <p><b>Eject teardown.</b> {@link PrinterPanelCoordinator#addActivePrinterListener} only fires
+ * for the panel's own selection — ejecting a printer that isn't currently active never touches it,
+ * yet that printer's active project (if any) still needs to be closed. {@link #start()} also
+ * subscribes {@link #onPrinterSetChanged} directly to {@link PrinterSubsystem}'s own printer-set
+ * change (the same source {@link PrinterPanelCoordinator} itself listens to) to catch that case.
  *
  * <p><b>Threading.</b> {@link ProjectManager} documents itself as not thread-safe ("call from a
  * single thread"). This class serialises every call into it onto its own dedicated
@@ -65,8 +74,10 @@ public class ProjectCoordinator extends APushCoordinator
 
 	private final ProjectManager projectManager;
 	private final PrinterPanelCoordinator panelCoordinator;
+	private final PrinterSubsystem subsystem;
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
+	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
 
 	/** Serialises all {@link ProjectManager} reads and writes onto one thread (see class Javadoc's
 	 *  "Threading" section). Daemon, so a missed {@link #stop()} can never wedge JVM exit. */
@@ -78,16 +89,20 @@ public class ProjectCoordinator extends APushCoordinator
 		});
 
 	@Inject
-	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator)
+	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
+			PrinterSubsystem subsystem)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
+		this.subsystem = subsystem;
 	}
 
-	/** Subscribes to the active-printer selection. Call once, at app startup. */
+	/** Subscribes to the active-printer selection and the printer set itself (see the class
+	 *  Javadoc's "Eject teardown" section). Call once, at app startup. */
 	public void start()
 	{
 		panelCoordinator.addActivePrinterListener(onActivePrinterChanged);
+		subsystem.addPrinterChangeListener(onPrinterSetChanged);
 		LOGGER.info("ProjectCoordinator started");
 	}
 
@@ -95,20 +110,24 @@ public class ProjectCoordinator extends APushCoordinator
 	public void stop()
 	{
 		panelCoordinator.removeActivePrinterListener(onActivePrinterChanged);
+		subsystem.removePrinterChangeListener(onPrinterSetChanged);
 		projectIo.shutdown();
 		LOGGER.info("ProjectCoordinator stopped");
 	}
 
-	/** The active printer's project list — {@code []} if none is selected or it has none. */
+	/** The active printer's project list — {@code []} if none is selected or it has none. Each
+	 *  row's own {@code active} flag names the printer's currently loaded project, if any. */
 	public ArrayNode projectsArrayJson()
 	{
-		return ProjectJson.projectsArray(
-				panelCoordinator.activePrinter().map(this::projectsForPrinter).orElseGet(List::of));
+		return panelCoordinator.activePrinter()
+				.map(printer -> ProjectJson.projectsArray(projectsForPrinter(printer), activeSummaryFor(printer)))
+				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null));
 	}
 
 	/**
 	 * Closes one project on the active printer's list — see the class Javadoc on why "close"
-	 * means "forget."
+	 * means "forget." If it was the printer's active project, the next entry in the list becomes
+	 * active (see {@code ProjectManager#closeProject}).
 	 *
 	 * @throws NoSuchElementException if no printer is active, or it has no project matching
 	 *         {@code path}
@@ -126,9 +145,31 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * Creates a new project against the active printer and saves it immediately to
-	 * {@code targetPath} — the "Create new project" branch of the "Add project" sidebar footer
-	 * action. See {@link BridgeContract#CMD_CREATE_PROJECT}.
+	 * Makes one of the active printer's open projects its active (loaded) one — see the class
+	 * Javadoc's "Open vs. active" section.
+	 *
+	 * @throws NoSuchElementException  if no printer is active, or it has no project matching
+	 *         {@code path}
+	 * @throws IllegalArgumentException if the archive fails to load — the previous active project,
+	 *         if any, is left in place
+	 */
+	public void setActiveProject(String path)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		ProjectSummary summary = projectsForPrinter(printer).stream()
+				.filter(s -> pathMatches(s, path))
+				.findFirst()
+				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
+		runOnProjectIo(() -> projectManager.setActiveProject(printer, summary));
+		pushProjects();
+	}
+
+	/**
+	 * Creates a new project against the active printer, saves it immediately to
+	 * {@code targetPath}, and makes it that printer's active project — the "Create new project"
+	 * branch of the "Add project" sidebar footer action. See
+	 * {@link BridgeContract#CMD_CREATE_PROJECT}.
 	 *
 	 * @throws NoSuchElementException  if no printer is active
 	 * @throws IllegalArgumentException if {@code targetPath} already exists — an existing archive
@@ -152,32 +193,60 @@ public class ProjectCoordinator extends APushCoordinator
 			{
 				throw new UncheckedIOException(e);
 			}
-			projectManager.closeProject(project);
+			projectManager.setActiveProject(printer, project);
 		});
 		pushProjects();
 	}
 
 	/**
-	 * Registers an existing {@code .rbxproj} archive on the active printer's project list, without
-	 * loading it — the "Open existing project" branch of the "Add project" sidebar footer action.
-	 * See {@link BridgeContract#CMD_OPEN_PROJECT}.
+	 * Registers an existing {@code .rbxproj} archive on the active printer's project list and
+	 * makes it that printer's active project — the "Open existing project" branch of the "Add
+	 * project" sidebar footer action. See {@link BridgeContract#CMD_OPEN_PROJECT}.
 	 *
 	 * @throws NoSuchElementException  if no printer is active
-	 * @throws IllegalArgumentException if {@code rbxprojPath} isn't a readable {@code .rbxproj}
+	 * @throws IllegalArgumentException if {@code rbxprojPath} isn't a readable {@code .rbxproj},
+	 *         or its metadata reads but the full archive fails to load
 	 */
 	public void openProject(Path rbxprojPath)
 	{
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		boolean registered = callOnProjectIo(() -> projectManager.registerExistingProject(rbxprojPath, printer));
-		if (!registered)
-			throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
+		runOnProjectIo(() -> {
+			if (!projectManager.registerExistingProject(rbxprojPath, printer))
+				throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
+
+			ProjectSummary summary = projectManager.getProjectsForPrinter(printer).stream()
+					.filter(s -> rbxprojPath.equals(s.getPath()))
+					.findFirst()
+					.orElseThrow(() -> new IllegalStateException("Just-registered project vanished: " + rbxprojPath));
+			projectManager.setActiveProject(printer, summary);
+		});
 		pushProjects();
 	}
 
 	private List<ProjectSummary> projectsForPrinter(RegisteredPrinter printer)
 	{
 		return callOnProjectIo(() -> projectManager.getProjectsForPrinter(printer));
+	}
+
+	private ProjectSummary activeSummaryFor(RegisteredPrinter printer)
+	{
+		return callOnProjectIo(() -> projectManager.getActiveProjectSummary(printer));
+	}
+
+	/** Closes any active project belonging to a printer no longer tracked — see the class
+	 *  Javadoc's "Eject teardown" section. */
+	private void reconcileEjectedPrinters()
+	{
+		Set<String> trackedIds = subsystem.registeredPrinters().stream()
+				.map(RegisteredPrinter::getIdentity)
+				.collect(Collectors.toSet());
+		runOnProjectIo(() -> {
+			for (String printerId : projectManager.activePrinterIds())
+				if (!trackedIds.contains(printerId))
+					projectManager.clearActiveProject(printerId);
+		});
+		pushProjects();
 	}
 
 	/** Runs {@code task} on {@link #projectIo} and blocks for its result, unwrapping a thrown
@@ -219,9 +288,10 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/** Fires whenever the active printer changes (selection, or an ejected selection's fallback —
-	 *  see {@link PrinterDiscoveryCoordinator#addActivePrinterListener}) and after every
-	 *  {@link #closeProject} — the only two ways this section's data can change, since
-	 *  {@link ProjectManager} has no change-listener of its own to subscribe to instead. */
+	 *  see {@link PrinterDiscoveryCoordinator#addActivePrinterListener}), after
+	 *  {@link #closeProject}/{@link #setActiveProject}/{@link #createProject}/{@link #openProject},
+	 *  and after {@link #reconcileEjectedPrinters} — the only ways this section's data can change,
+	 *  since {@link ProjectManager} has no change-listener of its own to subscribe to instead. */
 	private void pushProjects()
 	{
 		ObjectNode patch = MAPPER.createObjectNode();

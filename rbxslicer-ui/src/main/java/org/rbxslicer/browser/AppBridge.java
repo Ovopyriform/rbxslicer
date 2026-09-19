@@ -221,6 +221,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_CLOSE_PROJECT -> handleCloseProject(msg, callback);
 				case BridgeContract.CMD_CREATE_PROJECT -> handleCreateProject(msg, callback);
 				case BridgeContract.CMD_OPEN_PROJECT -> handleOpenProject(msg, callback);
+				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
 				default ->
@@ -1290,6 +1291,21 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "closeProject for '" + path + "'", () ->
 		{
 			projectCoordinator.closeProject(path);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Makes one of the active printer's open projects its active (loaded) one. See
+	 * {@link BridgeContract#CMD_SET_ACTIVE_PROJECT}. The refreshed project list itself reaches the
+	 * UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetActiveProject(JsonNode msg, CefQueryCallback callback)
+	{
+		String path = textOrNull(msg, "path");
+		submitPrinterIo(callback, "setActiveProject for '" + path + "'", () ->
+		{
+			projectCoordinator.setActiveProject(path);
 			return "{}";
 		});
 	}

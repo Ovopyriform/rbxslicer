@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 18;
+	public static final int VERSION = 19;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -344,11 +344,12 @@ public final class BridgeContract
 	 * project's {@code ProjectSummary#getPath()}, stringified; {@code null}/absent selects the
 	 * project's one unsaved entry (a project with no path yet), of which at most one can exist.
 	 * Non-destructive — same "remove from the list, never touch the file" convention as
-	 * {@link #CMD_CLOSE_LIBRARY} on a model library; nothing can currently *open* a project (no
-	 * Prepare screen exists yet), so this list is the registry, not a set of live editor tabs.
-	 * Fails with 404 if the active printer has no such project. Responds with {@code {} }; the
-	 * refreshed project list reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects}
-	 * field, same convention as {@link #CMD_REMOVE_PRINTER}.
+	 * {@link #CMD_CLOSE_LIBRARY} on a model library: this is the registry (open == registered), not
+	 * a set of live editor tabs. If the closed project was the printer's active one (see
+	 * {@link #CMD_SET_ACTIVE_PROJECT}), the next entry in the list becomes active. Fails with 404
+	 * if the active printer has no such project. Responds with {@code {} }; the refreshed project
+	 * list reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects} field, same
+	 * convention as {@link #CMD_REMOVE_PRINTER}.
 	 */
 	public static final String CMD_CLOSE_PROJECT = "closeProject";
 
@@ -383,6 +384,24 @@ public final class BridgeContract
 	 * field, same convention as {@link #CMD_CREATE_PROJECT}/{@link #CMD_CLOSE_PROJECT}.
 	 */
 	public static final String CMD_OPEN_PROJECT = "openProject";
+
+	/**
+	 * Makes one of the active printer's <i>open</i> (registered) projects its <i>active</i>
+	 * (loaded) one — see {@code ProjectManager}'s "Open vs. active" Javadoc. Payload:
+	 * {@code { path } } — the project's {@code ProjectSummary#getPath()}, stringified, same
+	 * convention as {@link #CMD_CLOSE_PROJECT}. Loads the archive (a real
+	 * {@code IProjectReader#read}, not the metadata-only read {@link #CMD_OPEN_PROJECT} does),
+	 * replacing whichever project was previously active for that printer — at most one active
+	 * project per printer, kept loaded until something else is activated, the project is closed or
+	 * forgotten, or the printer is ejected. {@link #CMD_CREATE_PROJECT}/{@link #CMD_OPEN_PROJECT}
+	 * both activate the project they add, so this command is mainly reached by clicking a
+	 * different row in an already-populated list. Fails with 404 if no printer is active or it has
+	 * no such project, 400 if the archive fails to load (the previous active project, if any, is
+	 * left in place). Responds with {@code {} }; the refreshed project list — each row's own
+	 * {@code active} flag — reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects}
+	 * field, same convention as every other project command.
+	 */
+	public static final String CMD_SET_ACTIVE_PROJECT = "setActiveProject";
 
 	/**
 	 * Starts pushing the <b>active</b> printer's live {@code PrinterState} detail —

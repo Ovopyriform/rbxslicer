@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 18;
+export const BRIDGE_VERSION = 19;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -343,9 +343,10 @@ export const CMD_REMOVE_PRINTER = 'removePrinter';
  * Closes one project on the active printer's project list. Payload: { path } — a
  * {@link ProjectSummary#path}; omit for the one unsaved entry, if any. Non-destructive — same
  * "remove from the list, never touch the file" convention as {@link CMD_CLOSE_LIBRARY} on a model
- * library; nothing can currently *open* a project (no Prepare screen exists yet), so this list is
- * the registry, not a set of live editor tabs. Fails with 404 if the active printer has no such
- * project. Responds with {}; the refreshed project list reaches the panel via
+ * library: this is the registry (open == registered), not a set of live editor tabs. If the
+ * closed project was the printer's active one (see {@link CMD_SET_ACTIVE_PROJECT}), the next
+ * entry in the list becomes active. Fails with 404 if the active printer has no such project.
+ * Responds with {}; the refreshed project list reaches the panel via
  * `window.__appBridge.onStateUpdate`'s `projects` field, same convention as
  * {@link CMD_REMOVE_PRINTER}.
  *
@@ -384,6 +385,24 @@ export const CMD_CREATE_PROJECT = 'createProject';
  * @type {string}
  */
 export const CMD_OPEN_PROJECT = 'openProject';
+
+/**
+ * Makes one of the active printer's *open* (registered) projects its *active* (loaded) one.
+ * Payload: { path } — a {@link ProjectSummary#path}, same convention as
+ * {@link CMD_CLOSE_PROJECT}. Loads the archive (a real full read, not the metadata-only read
+ * {@link CMD_OPEN_PROJECT} does), replacing whichever project was previously active for that
+ * printer — at most one active project per printer, kept loaded until something else is
+ * activated, the project is closed or forgotten, or the printer is ejected.
+ * {@link CMD_CREATE_PROJECT}/{@link CMD_OPEN_PROJECT} both activate the project they add, so this
+ * command is mainly reached by clicking a different row in an already-populated list. Fails with
+ * 404 if no printer is active or it has no such project, 400 if the archive fails to load (the
+ * previous active project, if any, is left in place). Responds with {}; the refreshed project
+ * list — each row's own `active` flag — reaches the panel via `window.__appBridge.onStateUpdate`'s
+ * `projects` field, same convention as every other project command.
+ *
+ * @type {string}
+ */
+export const CMD_SET_ACTIVE_PROJECT = 'setActiveProject';
 
 /**
  * Starts pushing the *active* printer's live `PrinterStateDetail` — nozzle/bed/chamber
@@ -761,6 +780,8 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
  * @property {?string} lastModified — ISO-8601 instant string, passed through verbatim; `null` for
  *   an unsaved project
  * @property {'unsaved'|'saved'} state — `'unsaved'` exactly when `path` is `null`
+ * @property {boolean} active — whether this is its printer's currently loaded/active project —
+ *   see {@link CMD_SET_ACTIVE_PROJECT}
  */
 
 /**

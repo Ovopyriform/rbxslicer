@@ -31,15 +31,18 @@ import '../design-system/tabs.js';
  * `_view` (Prepare or Preview) — same as `App.jsx`'s own `openMonitor`. A second header action,
  * eject, is real too (see `#removePrinter`). Selecting a card (`printer-card`'s `card-click`) calls
  * `setActivePrinter`; the active card alone renders its `<project-list>` (Rule L-9's own "restore
- * the design's `children`" — see `printer-card.js`).
+ * the design's `children`" — see `printer-card.js`). Clicking a row in that list activates a
+ * different open project for the same printer (`CMD_SET_ACTIVE_PROJECT`, see `#onProjectSelect`)
+ * and restores whichever of Prepare/Preview that project was last showing (`#viewByProject`, a
+ * session-scoped map — only *which* project is active survives a restart, not the per-project tab).
  *
  * The tab bar's actions are all permanently disabled with a `title` explaining why (Rule L-9's
  * source guidance, "never hide an unavailable action") — there is no bridge command to add a
  * model, arrange, slice, save g-code, or send a project to a printer yet; only the layout and
  * copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
  * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
- * screen. With no project selection (`project-list.js` still doesn't support it — see its own
- * class Javadoc), the info bar simply names the first open project, or `—` when there is none.
+ * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
+ * when the printer has none active.
  *
  * `printers`/`activePrinterId`/`projects` are read from the shared `AppStateController` (Rule
  * B-6), not fetched — hydrated once via `CMD_GET_APP_STATE` at handshake (see `app-root.js`) and
@@ -56,6 +59,10 @@ import '../design-system/tabs.js';
  */
 class WorkspaceMode extends LitElement {
   appState = new AppStateController(this);
+
+  /** Each project's own last-shown tab (`'prepare'`|`'preview'`), by `ProjectSummary.path` —
+   *  session-scoped only (see class Javadoc); a project not yet in this map defaults to Prepare. */
+  #viewByProject = new Map();
 
   static properties = {
     _collapsed: { state: true },
@@ -394,6 +401,19 @@ class WorkspaceMode extends LitElement {
     });
   }
 
+  /** Activates a different open project for the active printer. Fire-and-forget, same convention
+   *  as `#setActivePrinter` — the push that follows is what actually moves the highlight. Also
+   *  closes Monitor (a project selection is a Prepare/Preview concern) and restores whichever tab
+   *  that project last showed (see `#viewByProject`). */
+  #onProjectSelect(e) {
+    const path = e.detail.path;
+    this._monitorOpen = false;
+    this._view = this.#viewByProject.get(path) ?? 'prepare';
+    bridge.setActiveProject(path).catch((err) => {
+      console.error('setActiveProject failed:', err);
+    });
+  }
+
   /** "Add project" click: opens `<add-project-modal>` to ask create-vs-open first, same pattern as
    *  `model-library-mode.js`'s `#onAddLibraryClick`. */
   #onAddProjectClick() {
@@ -500,22 +520,27 @@ class WorkspaceMode extends LitElement {
   /** The main area's tab bar: Prepare/Preview while Monitor is closed, a single non-interactive
    *  Status tab while it's open (`rbx-tabs`'s own `#select` already no-ops when clicking the
    *  already-active tab, so no extra guard is needed here); an info bar naming the current printer
-   *  (Monitor) or project (Prepare/Preview); and the view's action strip. */
+   *  (Monitor) or project (Prepare/Preview); and the view's action strip. A tab change is recorded
+   *  into `#viewByProject` for the active project, if any, so `#onProjectSelect` can restore it. */
   #renderTabsBar(monitorActive, activePrinter, projects) {
     const items = monitorActive
       ? [{ id: 'monitor', label: 'Status' }]
       : [{ id: 'prepare', label: 'Prepare' }, { id: 'preview', label: 'Preview' }];
     const value = monitorActive ? 'monitor' : this._view;
+    const activeProject = projects.find((p) => p.active) ?? null;
 
     return html`
       <div class="tabs-bar">
         <rbx-tabs .items=${items} value=${value}
-          @tab-change=${(e) => { this._view = e.detail.id; }}></rbx-tabs>
+          @tab-change=${(e) => {
+            this._view = e.detail.id;
+            if (activeProject) this.#viewByProject.set(activeProject.path, e.detail.id);
+          }}></rbx-tabs>
         <div class="info">
           ${monitorActive
             ? html`<strong>${activePrinter.name}</strong><span>·</span>
                 <span>${STATUS_LABEL[activePrinter.status] || activePrinter.status}</span>`
-            : html`<strong>${projects[0]?.projectName ?? '—'}</strong>`}
+            : html`<strong>${activeProject?.projectName ?? '—'}</strong>`}
         </div>
         <div class="spacer"></div>
         <div class="actions">${this.#renderActions(monitorActive, activePrinter)}</div>
@@ -587,7 +612,10 @@ class WorkspaceMode extends LitElement {
                     @click=${(e) => this.#removePrinter(p.identity, e)}></icon-button>
                 </div>
                 ${p.identity === activePrinterId
-                  ? html`<project-list .projects=${projects} @project-close=${this.#onProjectClose}></project-list>`
+                  ? html`<project-list .projects=${projects}
+                      .activeId=${projects.find((proj) => proj.active)?.path ?? null}
+                      @project-select=${this.#onProjectSelect}
+                      @project-close=${this.#onProjectClose}></project-list>`
                   : ''}
               </printer-card>
             `)}

@@ -14,21 +14,27 @@ const DOT_STATUS = { unsaved: 'unsaved', saved: 'sliced' };
  * (the active card only — see `printer-card.js`'s default slot). Ported from
  * `ui_kits/rbxslicer/PrintersSidebar.jsx`'s local `ProjectList` function.
  *
- * Real deltas from the design source, all because nothing can currently *open* a project (no
- * Prepare screen exists yet — see `rbxslicer-ui/CLAUDE.md`'s component map):
- * - No row selection (`activeId`/`onSelect` dropped) — rows aren't clickable, only closeable.
+ * Rows are clickable and dispatch `project-select` — this used to be a dropped delta (nothing
+ * could *open* a project) until `CMD_SET_ACTIVE_PROJECT` landed; `activeId` (a `ProjectSummary`'s
+ * `path`) now marks the active row with the design source's own treatment. Real deltas that
+ * remain, because there is still no Prepare screen to show a project's own content:
  * - `ProjectSummary` carries two states, not three (`unsaved`/`saved`), not the design's
  *   `printing`/`unsaved`/`sliced` — see {@link DOT_STATUS}.
+ * - The design source's "close a project with unsaved changes?" confirm is dropped — nothing can
+ *   currently be dirty, since a project's own content is never edited here.
  *
  * The close action is a real `<icon-button>` (`ghost` variant, sized down via
  * `--icon-button-box`) rather than a hand-rolled `<span role="button">` — it gets Enter/Space
  * activation and a `:focus-visible` ring for free from icon-button's own native `<button>`,
  * satisfying the same keyboard-reachability requirement (Rule A-4) `materials-mode.js`'s
- * favourite star meets by hand.
+ * favourite star meets by hand. The row itself follows the same pattern for its own click:
+ * `role="button" tabindex="0"` plus an Enter/Space `keydown` handler and a `:focus-visible` ring,
+ * since the design source's row is a plain unreachable `<div onClick>`.
  */
 class ProjectList extends LitElement {
   static properties = {
     projects: { type: Array },
+    activeId: { type: String },
   };
 
   static styles = css`
@@ -63,6 +69,18 @@ class ProjectList extends LitElement {
       color: var(--text-2);
       margin: 1px 0;
       user-select: none;
+      cursor: pointer;
+    }
+    .row:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 1.5px var(--brand);
+    }
+
+    .row.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: var(--fw-medium);
+      box-shadow: var(--ring-hairline);
     }
 
     .name {
@@ -77,6 +95,7 @@ class ProjectList extends LitElement {
       flex-shrink: 0;
       opacity: 0.4;
     }
+    .row.active .close-btn,
     .row:hover .close-btn,
     .close-btn:focus-within {
       opacity: 1;
@@ -87,10 +106,26 @@ class ProjectList extends LitElement {
     super();
     /** @type {import('../bridge/bridge-contract.js').ProjectSummary[]} */
     this.projects = [];
+    /** @type {?string} */
+    this.activeId = null;
+  }
+
+  #select(p) {
+    this.dispatchEvent(new CustomEvent('project-select', {
+      detail: { path: p.path },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  #onRowKeydown(e, p) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    this.#select(p);
   }
 
   #close(e, p) {
-    e.stopPropagation(); // never also select the owning printer-card
+    e.stopPropagation(); // never also select the row, or the owning printer-card
     this.dispatchEvent(new CustomEvent('project-close', {
       detail: { path: p.path },
       bubbles: true,
@@ -104,7 +139,10 @@ class ProjectList extends LitElement {
       ${this.projects.length === 0
         ? html`<div class="empty">No open projects</div>`
         : this.projects.map((p) => html`
-          <div class="row">
+          <div class="row ${p.path === this.activeId ? 'active' : ''}"
+            role="button" tabindex="0"
+            @click=${() => this.#select(p)}
+            @keydown=${(e) => this.#onRowKeydown(e, p)}>
             <status-dot .status=${DOT_STATUS[p.state] || 'unsaved'} size="6"></status-dot>
             <span class="name">${p.projectName}</span>
             <icon-button class="close-btn" variant="ghost" style="--icon-button-box: 16px"

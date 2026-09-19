@@ -48,6 +48,7 @@ import {
   CMD_CLOSE_PROJECT,
   CMD_CREATE_PROJECT,
   CMD_OPEN_PROJECT,
+  CMD_SET_ACTIVE_PROJECT,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
 } from './bridge-contract.js';
@@ -411,6 +412,17 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   openProject: () => call(CMD_OPEN_PROJECT),
+
+  /**
+   * Makes one of the active printer's open (registered) projects its active (loaded) one,
+   * replacing whichever project was previously active for that printer. Rejects with a "no
+   * printer selected"/"unknown project" message, or an unreadable-archive message (the previous
+   * active project, if any, is left in place).
+   *
+   * @param {?string} path — a {@link import('./bridge-contract.js').ProjectSummary}'s `path`
+   * @returns {Promise<void>}
+   */
+  setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
 
   /**
    * Starts pushing the active printer's live temperature/head/reel/door detail — see

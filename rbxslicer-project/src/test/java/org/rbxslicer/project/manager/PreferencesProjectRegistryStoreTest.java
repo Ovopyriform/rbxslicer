@@ -43,8 +43,8 @@ class PreferencesProjectRegistryStoreTest {
 		PreferencesProjectRegistryStore store = newStore();
 
 		store.save(List.of(
-				new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z"),
-				new PersistedProjectRef("printer-b", "/tmp/two.rbxproj", "Two", "2026-01-02T00:00:00Z")));
+				new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z", true),
+				new PersistedProjectRef("printer-b", "/tmp/two.rbxproj", "Two", "2026-01-02T00:00:00Z", false)));
 
 		List<PersistedProjectRef> loaded = store.load();
 
@@ -52,10 +52,12 @@ class PreferencesProjectRegistryStoreTest {
 		assertThat(loaded).anySatisfy(ref -> {
 			assertThat(ref.getPrinterId()).isEqualTo("printer-a");
 			assertThat(ref.getProjectName()).isEqualTo("One");
+			assertThat(ref.isActive()).isTrue();
 		});
 		assertThat(loaded).anySatisfy(ref -> {
 			assertThat(ref.getPrinterId()).isEqualTo("printer-b");
 			assertThat(ref.getProjectName()).isEqualTo("Two");
+			assertThat(ref.isActive()).isFalse();
 		});
 	}
 
@@ -63,7 +65,7 @@ class PreferencesProjectRegistryStoreTest {
 	void save_replacesPreviousEntries() {
 		PreferencesProjectRegistryStore store = newStore();
 
-		store.save(List.of(new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z")));
+		store.save(List.of(new PersistedProjectRef("printer-a", "/tmp/one.rbxproj", "One", "2026-01-01T00:00:00Z", false)));
 		store.save(List.of()); // empty set replaces the previous one
 
 		assertThat(store.load()).isEmpty();
