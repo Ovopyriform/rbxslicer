@@ -91,7 +91,7 @@
   } ],
   "roboxSettings" : {
     "infillLayerThickness" : 1,
-    "firstLayerNozzle" : 2,
+    "firstLayerNozzle" : 0,
     "ejectionVolume" : [ 0.8, 0.8 ],
     "partialBMinimum" : [ 50, 50 ],
     "supportGapEnabled" : false,

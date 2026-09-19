@@ -78,6 +78,51 @@ producing the same key) are kept as harmless identity renames: `adhesion_extrude
   angle-list string (e.g. `"[0]"`), not a bare number. Formatted as a single-element list.
   Pinned by `LegacyProfileMigratorTest.formatsSupportPatternAngleAsACuraAngleList`.
 
+## Nozzle/extruder index validity (FIXED)
+
+Legacy's own Robox nozzle keys (`perimeterNozzle`, `fillNozzle`, `skinNozzle`,
+`outerPerimeterNozzle`, `innerPerimeterNozzle`, `firstLayerNozzle`) were set to a literal `2` on
+`Cura5/RBX01-DM/RBX01-DM.roboxprofile` for the model-material nozzle, and to `1` on
+`Cura5/RBX01-SM/Draft.roboxprofile`/`Cura5/RBX01-S2/Draft.roboxprofile` for the coarse nozzle —
+values that were never actually invalid *for legacy*, since legacy fed them straight into
+`nozzleProxies.get(n)` (`openautomaker-base/.../nouveau/NozzleManagementUtilities.java:131-151`,
+no bounds check) or, for `firstLayerNozzle` only, through an explicit clamp-to-`0`-if-out-of-range
+(`openautomaker-base/.../nouveau/NozzleAssignmentUtilities.java:304-312`). Both paths only run
+under `PostProcessingMode.TASK_BASED_NOZZLE_SELECTION`, which legacy's `PostProcessor` selects
+only for non-`RBX01-DM` heads — so `RBX01-DM`'s nozzle values were never actually read at
+post-processing time; `RBX01-SM`/`RBX01-S2`'s (a valid `1` in Robox-nozzle terms) were.
+
+The migration translates these straight into Cura's own `*_extruder_nr` settings
+(`perimeterNozzle` → `wall_extruder_nr`, etc. — see "Orphaned keys re-expressed" above), which
+**are** range-checked, both by CuraEngine itself and by this module's own
+`ProfileValidator.checkExtruderRanges`. A Robox nozzle index is not the same number space as a
+Cura extruder index (a head can have more physical nozzles than Cura extruders — e.g. `RBX01-SM`
+has two nozzles sharing one extruder), so the literal legacy values needed correcting rather than
+carrying through:
+
+- **`*_extruder_nr` (`RBX01-DM` base, `RBX01-SM`/`RBX01-S2` draft).** Clamped to
+  `machine_extruder_count - 1` where the raw translated value would exceed it: `RBX01-DM`'s
+  model-material keys `2 → 1` (a genuine 2-extruder head — model material is extruder 1),
+  `RBX01-SM`/`RBX01-S2` draft's `1 → 0` (a single-extruder head — every extruder index must be
+  `0`). First corrected by hand in commit `5f9a79d4`; `LegacyProfileMigrator.clampIndices` now
+  reproduces the same correction mechanically, from each head's own converted `settings.
+  machine_extruder_count`, so a re-migration doesn't reintroduce it. Pinned by
+  `ProfileValidatorTest.everyBundledProfilePassesTheExtruderRangeCheck`,
+  `LegacyProfileMigratorTest.clampsModelMaterialExtruderIndicesIntoRange`,
+  `LegacyProfileMigratorTest.clampsEveryExtruderIndexToZeroOnASingleExtruderHead`.
+- **`roboxSettings.firstLayerNozzle` (`RBX01-DM` base).** `2` is out of range for a two-nozzle
+  head (`ejectionVolume` has 2 entries; valid indices `0`/`1`) — invisible to
+  `checkExtruderRanges` since `roboxSettings` sits outside `CuraSettingSchema`'s vocabulary
+  entirely. Reset to `0`, matching legacy's own clamp-to-`0` behaviour for an out-of-range value
+  (`NozzleAssignmentUtilities.java:304-312`, ported to
+  `rbxslicer-postprocessor`'s `ToolAssignment.resolveToolNumber`). `ProfileValidator.
+  checkNozzleIndexRange` and `LegacyProfileMigrator.clampIndices` now both enforce this — the
+  former as a range guard on any resolved profile, the latter as the same clamp-on-migrate
+  mechanism as the extruder case above. Pinned by
+  `ProfileValidatorTest.firstLayerNozzleOutOfNozzleRangeIsAnError`,
+  `ProfileValidatorTest.everyBundledProfilePassesTheFirstLayerNozzleRangeCheck`,
+  `LegacyProfileMigratorTest.clampsOutOfRangeFirstLayerNozzleToZero`.
+
 ## Dropped — confirmed no Cura counterpart anywhere (DROPPED)
 
 `smallPerimeterSpeed_mm_per_s`, `gapFillSpeed_mm_per_s`, `fillEveryNLayers`,
@@ -87,7 +132,8 @@ weight.
 
 ## Kept in `roboxSettings` — no Cura counterpart, still needed (KEPT)
 
-`ejectionVolume`, `partialBMinimum`, `firstLayerNozzle`, `maxClosesBeforeNozzleReselect`,
+`ejectionVolume`, `partialBMinimum`, `firstLayerNozzle` (value corrected on `RBX01-DM` — see
+"Nozzle/extruder index validity" above), `maxClosesBeforeNozzleReselect`,
 `supportGapEnabled`, `infillLayerThickness`, `supportInfillLayerThickness`. The last two are
 layer counts; `CuraConfigEmitter` multiplies them by `layer_height` at resolve time to produce
 `infill_sparse_thickness`/`support_infill_sparse_thickness`, replacing what

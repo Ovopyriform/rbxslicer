@@ -40,6 +40,11 @@ defect fixed along the way.
   per-nozzle Cura definition files.
 - **`roboxSettings`** — settings with no Cura counterpart at all, consumed directly by
   `rbxslicer-postprocessor` via `PostProcessorSettingsAdapter`. Never emitted into a Cura config.
+  `firstLayerNozzle` is a 0-indexed **Robox nozzle index** (`0` to `ejectionVolume`'s
+  length/1-for-a-scalar minus one) — not a Cura extruder index; the two vocabularies can diverge,
+  e.g. `RBX01-SM` has two physical nozzles (valid `firstLayerNozzle`: `0`/`1`) sharing a single
+  Cura extruder (`machine_extruder_count: 1`, so every `*_extruder_nr` in `settings` must be `0`).
+  `ProfileValidator` range-checks both separately.
 
 ## Base + quality delta
 

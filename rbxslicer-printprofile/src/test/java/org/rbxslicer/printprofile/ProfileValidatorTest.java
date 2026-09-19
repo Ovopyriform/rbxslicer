@@ -149,6 +149,37 @@ class ProfileValidatorTest
 	}
 
 	@Test
+	void firstLayerNozzleOutOfNozzleRangeIsAnError()
+	{
+		// Real migration bug this guard now catches: the legacy RBX01-DM profile shipped a
+		// literal 2 for firstLayerNozzle on a two-nozzle head (valid indices: 0, 1) — see
+		// RBXPRINTPROFILE_FORMAT.md/PORTING_LEDGER.md.
+		Map<String, Object> robox = completeRoboxSettings();
+		robox.put("firstLayerNozzle", 2);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(completeSettings(), robox));
+
+		assertThat(result.isValid()).isFalse();
+		assertThat(result.errors()).anyMatch(e -> e.contains("firstLayerNozzle") && e.contains("nozzle count 2"));
+	}
+
+	@Test
+	void firstLayerNozzleIsRangeCheckedAgainstAScalarEjectionVolume()
+	{
+		// Single-nozzle unvalved heads (RBXDV-S1/RBXDV-S3) store ejectionVolume as a bare scalar,
+		// not a List — only firstLayerNozzle 0 is valid there.
+		Map<String, Object> robox = completeRoboxSettings();
+		robox.put("ejectionVolume", 24.6);
+		robox.put("partialBMinimum", 50);
+		robox.put("firstLayerNozzle", 1);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(completeSettings(), robox));
+
+		assertThat(result.isValid()).isFalse();
+		assertThat(result.errors()).anyMatch(e -> e.contains("firstLayerNozzle") && e.contains("nozzle count 1"));
+	}
+
+	@Test
 	void missingMachineExtruderCountSkipsTheRangeCheckEntirely()
 	{
 		// completeSettings() never sets machine_extruder_count — confirms the existing tests above
@@ -176,6 +207,24 @@ class ProfileValidatorTest
 			assertThat(result.errors())
 					.as("profile %s/%s", entry.getProfile().getHeadType(), entry.getProfile().getId())
 					.filteredOn(e -> e.contains("extruder_nr"))
+					.isEmpty();
+		}
+	}
+
+	@Test
+	void everyBundledProfilePassesTheFirstLayerNozzleRangeCheck()
+	{
+		// Regression pin for the RBX01-DM firstLayerNozzle data fix: every bundled (headType, id)
+		// profile, fully resolved, must pass with no firstLayerNozzle-range errors.
+		PrintProfileLibraryManager manager = new PrintProfileLibraryManager(null);
+		for (PrintProfileEntry entry : manager.getEntries())
+		{
+			RbxPrintProfile resolved = manager.resolveEffective(entry.getProfile().getHeadType(), entry.getProfile().getId())
+					.orElseThrow();
+			ProfileValidator.ValidationResult result = ProfileValidator.validate(resolved);
+			assertThat(result.errors())
+					.as("profile %s/%s", entry.getProfile().getHeadType(), entry.getProfile().getId())
+					.filteredOn(e -> e.contains("firstLayerNozzle"))
 					.isEmpty();
 		}
 	}

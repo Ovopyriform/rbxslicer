@@ -22,6 +22,12 @@ import java.util.Map;
  *       {@code -1}, {@code optional_extruder}'s "use the mesh's own extruder" sentinel) are valid.
  *       Concretely caught a real migration bug: the legacy {@code RBX01-DM} profile shipped
  *       {@code 2} for several of these keys — see {@code checkExtruderRanges}.</li>
+ *   <li>{@code roboxSettings.firstLayerNozzle} out of range for this profile's own nozzle count
+ *       ({@code roboxSettings.ejectionVolume}'s length — a Robox nozzle index, distinct from a
+ *       Cura extruder index and outside {@link CuraSettingSchema}'s vocabulary, so
+ *       {@code checkExtruderRanges} can't see it). Caught the same class of legacy migration bug
+ *       as above: the legacy {@code RBX01-DM} profile shipped a literal {@code 2} here for a
+ *       two-nozzle head — see {@code checkNozzleIndexRange}.</li>
  * </ul>
  *
  * <p>Deliberately does not depend on {@code rbxslicer-postprocessor} — the required-key list below
@@ -78,6 +84,7 @@ public final class ProfileValidator
 			checkUnknownKeys(perExtruder, "extruderSettings", warnings);
 
 		checkExtruderRanges(settings, errors);
+		checkNozzleIndexRange(robox, errors);
 
 		return new ValidationResult(List.copyOf(errors), List.copyOf(warnings));
 	}
@@ -110,6 +117,34 @@ public final class ProfileValidator
 			if (!validUnset && (value < 0 || value >= extruderCount))
 				errors.add("settings." + id + " (" + value + ") is out of range for machine_extruder_count " + extruderCount);
 		}
+	}
+
+	/**
+	 * {@code roboxSettings.firstLayerNozzle} must resolve to a valid Robox nozzle index —
+	 * {@code 0} to {@code nozzleCount - 1}, where {@code nozzleCount} comes from
+	 * {@code roboxSettings.ejectionVolume}'s shape: a {@code List} on the two-nozzle valved heads
+	 * ({@code size()}), a bare scalar {@code Number} on the single-nozzle unvalved heads
+	 * ({@code 1}). Skipped if {@code ejectionVolume} is neither — {@link #checkNumberList} already
+	 * reports that shape problem separately, and piling a confusing secondary error on top would
+	 * only obscure it. Unlike {@link #checkExtruderRanges}, there is no valid "unset" sentinel here.
+	 */
+	private static void checkNozzleIndexRange(Map<String, Object> robox, List<String> errors)
+	{
+		Object ejectionVolume = robox.get("ejectionVolume");
+		int nozzleCount;
+		if (ejectionVolume instanceof List<?> list)
+			nozzleCount = list.size();
+		else if (ejectionVolume instanceof Number)
+			nozzleCount = 1;
+		else
+			return;
+
+		if (!(robox.get("firstLayerNozzle") instanceof Number nozzleNumber))
+			return;
+
+		int nozzle = nozzleNumber.intValue();
+		if (nozzle < 0 || nozzle >= nozzleCount)
+			errors.add("roboxSettings.firstLayerNozzle (" + nozzle + ") is out of range for nozzle count " + nozzleCount);
 	}
 
 	private static void checkNumberList(Map<String, Object> robox, String key, List<String> errors)

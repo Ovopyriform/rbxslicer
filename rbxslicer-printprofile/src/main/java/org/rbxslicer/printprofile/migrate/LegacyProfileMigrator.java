@@ -101,6 +101,8 @@ public final class LegacyProfileMigrator
 
 				RbxPrintProfile base = convert(RoboxProfileTextFormat.parse(legacyBaseFile), headType,
 						RbxPrintProfile.BASE_PROFILE_ID, headType + " Base", droppedCount, unmapped);
+				IndexLimits limits = IndexLimits.of(base);
+				clampIndices(base, limits);
 				writeProfile(base, outHeadDir, indexEntries, headType);
 				profileCount++;
 
@@ -112,6 +114,7 @@ public final class LegacyProfileMigrator
 
 					RbxPrintProfile delta = convert(RoboxProfileTextFormat.parse(legacyQualityFile), headType,
 							QUALITY_IDS.get(i), QUALITY_LEGACY_NAMES.get(i), droppedCount, unmapped);
+					clampIndices(delta, limits);
 					writeProfile(delta, outHeadDir, indexEntries, headType);
 					profileCount++;
 				}
@@ -129,6 +132,69 @@ public final class LegacyProfileMigrator
 		String fileName = profile.getId() + NEW_EXTENSION;
 		RbxPrintProfileCodec.write(profile, outHeadDir.resolve(fileName));
 		indexEntries.add(headType + "/" + fileName);
+	}
+
+	/**
+	 * A head's Cura extruder count and Robox nozzle count, as declared by its already-converted
+	 * base profile — a quality delta carries neither {@code machine_extruder_count} nor {@code
+	 * ejectionVolume} itself, so {@link #clampIndices} needs these derived once per head and
+	 * reused for every delta.
+	 */
+	private record IndexLimits(int extruderCount, int nozzleCount)
+	{
+		static IndexLimits of(RbxPrintProfile base)
+		{
+			int extruderCount = base.getSettings().get("machine_extruder_count") instanceof Number n ? n.intValue() : 1;
+
+			Object ejectionVolume = base.getRoboxSettings().get("ejectionVolume");
+			int nozzleCount = ejectionVolume instanceof List<?> list ? list.size() : 1;
+
+			return new IndexLimits(extruderCount, nozzleCount);
+		}
+	}
+
+	/**
+	 * Clamps two legacy-nozzle-index defects the same migration otherwise reproduces verbatim —
+	 * see {@code PORTING_LEDGER.md}'s nozzle/extruder index validity section:
+	 *
+	 * <ul>
+	 *   <li>every {@code settings} key whose {@link CuraSettingDefinition#type()} is {@code
+	 *       extruder}/{@code optional_extruder} is clamped to {@code extruderCount - 1} if it
+	 *       exceeds it ({@code optional_extruder}'s {@code -1} "unset" sentinel is left alone) —
+	 *       a Robox nozzle index fed unchanged into a Cura extruder-index field, caught by
+	 *       {@code ProfileValidator.checkExtruderRanges}.</li>
+	 *   <li>{@code roboxSettings.firstLayerNozzle}, if out of {@code 0 .. nozzleCount - 1}, is
+	 *       reset to {@code 0} — mirroring the legacy clamp in {@code
+	 *       NozzleAssignmentUtilities.java:304-312} (ported to {@code ToolAssignment}), not
+	 *       clamped to the top index like the extruder case above.</li>
+	 * </ul>
+	 *
+	 * Mutates {@code profile}'s {@code settings}/{@code roboxSettings} maps in place via their
+	 * getters, which return the live internal maps rather than defensive copies.
+	 */
+	private static void clampIndices(RbxPrintProfile profile, IndexLimits limits)
+	{
+		Map<String, Object> settings = profile.getSettings();
+		for (String id : CuraSettingSchema.allSettingIds())
+		{
+			CuraSettingDefinition definition = CuraSettingSchema.get(id).orElseThrow();
+			boolean isExtruderSetting = "extruder".equals(definition.type()) || "optional_extruder".equals(definition.type());
+			if (!isExtruderSetting || !(settings.get(id) instanceof Number valueNumber))
+				continue;
+
+			int value = valueNumber.intValue();
+			boolean validUnset = value == -1 && "optional_extruder".equals(definition.type());
+			if (!validUnset && value >= limits.extruderCount())
+				settings.put(id, limits.extruderCount() - 1);
+		}
+
+		Map<String, Object> robox = profile.getRoboxSettings();
+		if (robox.get("firstLayerNozzle") instanceof Number nozzleNumber)
+		{
+			int nozzle = nozzleNumber.intValue();
+			if (nozzle < 0 || nozzle >= limits.nozzleCount())
+				robox.put("firstLayerNozzle", 0);
+		}
 	}
 
 	private static RbxPrintProfile convert(LinkedHashMap<String, String> raw, String headType, String id, String name,
