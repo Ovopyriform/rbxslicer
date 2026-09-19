@@ -22,7 +22,7 @@ class RbxModelJsonTest
 	private static RbxModel sample()
 	{
 		return new RbxModel("SAMPLE-CUBE", "sample-cube.stl", "Sample Cube", "Bundled sample model.",
-				List.of("Sample"), "stl", 1255L, "1970-01-01T00:00:00Z", null, null);
+				List.of("Sample"), "stl", 1255L, "1970-01-01T00:00:00Z", null, null, null);
 	}
 
 	@Test
@@ -41,6 +41,7 @@ class RbxModelJsonTest
 		assertThat(parsed.getFileSizeBytes()).isEqualTo(original.getFileSizeBytes());
 		assertThat(parsed.getDateAdded()).isEqualTo(original.getDateAdded());
 		assertThat(parsed.getThumbnailPath()).isNull();
+		assertThat(parsed.getThumbnailUpdatedAt()).isNull();
 	}
 
 	@Test
@@ -58,6 +59,7 @@ class RbxModelJsonTest
 		assertThat(json).contains("\"dateAdded\"");
 		assertThat(json).contains("\"thumbnailPath\"");
 		assertThat(json).contains("\"companionFileName\"");
+		assertThat(json).contains("\"thumbnailUpdatedAt\"");
 	}
 
 	@Test

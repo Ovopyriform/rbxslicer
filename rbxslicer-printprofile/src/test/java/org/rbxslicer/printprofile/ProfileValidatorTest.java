@@ -104,4 +104,79 @@ class ProfileValidatorTest
 
 		assertThat(result.warnings()).isEmpty();
 	}
+
+	@Test
+	void outOfRangeExtruderNrIsAnError()
+	{
+		// A real migration bug this guard now catches: the legacy RBX01-DM profile shipped a
+		// 1-indexed nozzle number (2) straight into a 0-indexed Cura extruder_nr field for a
+		// 2-extruder machine (valid indices: 0, 1) — see RBXPRINTPROFILE_FORMAT.md/PORTING_LEDGER.md.
+		Map<String, Object> settings = completeSettings();
+		settings.put("machine_extruder_count", 2);
+		settings.put("wall_extruder_nr", 2);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(settings, completeRoboxSettings()));
+
+		assertThat(result.isValid()).isFalse();
+		assertThat(result.errors()).anyMatch(e -> e.contains("wall_extruder_nr") && e.contains("machine_extruder_count"));
+	}
+
+	@Test
+	void negativeExtruderNrIsAnErrorUnlessOptionalExtruderMinusOne()
+	{
+		// support_extruder_nr is schema type "extruder" (not "optional_extruder") — -1 is only a
+		// valid "unset" sentinel for optional_extruder-typed keys, e.g. infill_extruder_nr.
+		Map<String, Object> settings = completeSettings();
+		settings.put("machine_extruder_count", 1);
+		settings.put("support_extruder_nr", -1);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(settings, completeRoboxSettings()));
+
+		assertThat(result.isValid()).isFalse();
+		assertThat(result.errors()).anyMatch(e -> e.contains("support_extruder_nr"));
+	}
+
+	@Test
+	void optionalExtruderMinusOneIsValid()
+	{
+		Map<String, Object> settings = completeSettings();
+		settings.put("machine_extruder_count", 1);
+		settings.put("infill_extruder_nr", -1);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(settings, completeRoboxSettings()));
+
+		assertThat(result.isValid()).isTrue();
+	}
+
+	@Test
+	void missingMachineExtruderCountSkipsTheRangeCheckEntirely()
+	{
+		// completeSettings() never sets machine_extruder_count — confirms the existing tests above
+		// (all built from it) aren't accidentally exercising this guard.
+		Map<String, Object> settings = completeSettings();
+		settings.put("wall_extruder_nr", 99);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(settings, completeRoboxSettings()));
+
+		assertThat(result.isValid()).isTrue();
+	}
+
+	@Test
+	void everyBundledProfilePassesTheExtruderRangeCheck()
+	{
+		// Regression pin for the RBX01-DM data fix itself: every bundled (headType, id) profile,
+		// fully resolved (base + quality delta, matching what a real slice actually validates —
+		// see SliceWorkflow.runOrThrow), must pass with no extruder-range errors.
+		PrintProfileLibraryManager manager = new PrintProfileLibraryManager(null);
+		for (PrintProfileEntry entry : manager.getEntries())
+		{
+			RbxPrintProfile resolved = manager.resolveEffective(entry.getProfile().getHeadType(), entry.getProfile().getId())
+					.orElseThrow();
+			ProfileValidator.ValidationResult result = ProfileValidator.validate(resolved);
+			assertThat(result.errors())
+					.as("profile %s/%s", entry.getProfile().getHeadType(), entry.getProfile().getId())
+					.filteredOn(e -> e.contains("extruder_nr"))
+					.isEmpty();
+		}
+	}
 }

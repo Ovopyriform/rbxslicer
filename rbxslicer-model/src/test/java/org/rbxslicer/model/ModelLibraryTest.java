@@ -242,6 +242,7 @@ class ModelLibraryTest
 		RbxModel updated = library.saveThumbnail(added.getId(), png);
 
 		assertThat(updated.getThumbnailPath()).isEqualTo("models/" + added.getId() + "/thumbnail.png");
+		assertThat(updated.getThumbnailUpdatedAt()).isNotNull();
 		assertThat(library.findById(added.getId()).orElseThrow().getThumbnailPath()).isNotNull();
 		try (var in = library.openThumbnail(added.getId()).orElseThrow())
 		{
@@ -382,7 +383,7 @@ class ModelLibraryTest
 		Path libraryFile = userLibraryFile(tempDir);
 		RbxmlibArchive.create(libraryFile);
 		RbxmlibArchive.addModel(libraryFile,
-				new RbxModel("M000000000000001", "cube.stl", "Cube", "", List.of(), "stl", 1L, "1970-01-01T00:00:00Z", null, null),
+				new RbxModel("M000000000000001", "cube.stl", "Cube", "", List.of(), "stl", 1L, "1970-01-01T00:00:00Z", null, null, null),
 				fixtureCube());
 		ModelLibrary library = ModelLibrary.forTesting(libraryFile, false);
 

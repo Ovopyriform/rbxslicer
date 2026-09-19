@@ -44,6 +44,11 @@ let addModelFailure = null;
 let openLibraryFailure = null;
 let createLibraryFailure = null;
 
+/** Bumped on every `saveModelThumbnail` call to produce a distinct `thumbnailVersion` per save —
+ *  mirrors the real server's `thumbnailUpdatedAt` timestamp (see ModelJson.java), reset alongside
+ *  `models`/`libraries` on every fresh load. */
+let thumbnailSaveCount = 0;
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command, libraryId, modelId, favourite, patch, imageDataUrl } = JSON.parse(request);
   if (command === 'getModelLibraries') {
@@ -52,6 +57,7 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     addModelFailure = null;
     openLibraryFailure = null;
     createLibraryFailure = null;
+    thumbnailSaveCount = 0;
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
@@ -106,7 +112,8 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     if (index === -1) { onFailure(404, `Unknown model: ${libraryId}/${modelId}`); return; }
     if (models[index].origin === 'BUNDLED') { onFailure(409, 'Library is read-only: Sample Models'); return; }
     if (!imageDataUrl) { onFailure(400, 'Missing snapshot image data'); return; }
-    models[index] = { ...models[index], hasThumbnail: true };
+    thumbnailSaveCount += 1;
+    models[index] = { ...models[index], hasThumbnail: true, thumbnailVersion: `v${thumbnailSaveCount}` };
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
@@ -145,6 +152,13 @@ async function loadedFixture() {
 
 async function settle(el) {
   await new Promise((r) => setTimeout(r, 0));
+  await el.updateComplete;
+}
+
+/** Waits out #onSearchInput's 180ms debounce, then a render — use after dispatching an `input`
+ *  event on `.search input`. */
+async function settleSearch(el) {
+  await new Promise((r) => setTimeout(r, 200));
   await el.updateComplete;
 }
 
@@ -189,13 +203,28 @@ describe('model-library-mode', () => {
     expect(cardNames(el)).to.have.members(['3DBenchy', 'Calibration cube', 'Cable clip']);
   });
 
+  it('search is debounced — filtering does not apply until the debounce window elapses', async () => {
+    const el = await loadedFixture();
+    const input = el.shadowRoot.querySelector('.search input');
+
+    input.value = 'clip';
+    input.dispatchEvent(new Event('input'));
+    await settle(el); // well under the 180ms debounce window
+
+    expect(cardNames(el)).to.have.members(['3DBenchy', 'Calibration cube', 'Cable clip']);
+
+    await settleSearch(el);
+
+    expect(cardNames(el)).to.deep.equal(['Cable clip']);
+  });
+
   it('search narrows models by name, file name, description and category', async () => {
     const el = await loadedFixture();
     const input = el.shadowRoot.querySelector('.search input');
 
     input.value = 'clip';
     input.dispatchEvent(new Event('input'));
-    await el.updateComplete;
+    await settleSearch(el);
 
     expect(cardNames(el)).to.deep.equal(['Cable clip']);
   });
@@ -223,7 +252,7 @@ describe('model-library-mode', () => {
     const input = el.shadowRoot.querySelector('.search input');
     input.value = 'cube';
     input.dispatchEvent(new Event('input'));
-    await el.updateComplete;
+    await settleSearch(el);
 
     expect(cardNames(el)).to.deep.equal(['Calibration cube']);
   });
@@ -233,7 +262,7 @@ describe('model-library-mode', () => {
     const input = el.shadowRoot.querySelector('.search input');
     input.value = 'nonexistent';
     input.dispatchEvent(new Event('input'));
-    await el.updateComplete;
+    await settleSearch(el);
 
     expect(el.shadowRoot.querySelector('.state')?.textContent).to.equal('No models match.');
   });
@@ -371,7 +400,7 @@ describe('model-library-mode', () => {
     }));
     await settle(el);
     const firstSrc = rowImg().src;
-    expect(firstSrc).to.include('?v=1');
+    expect(firstSrc).to.include('?v=v1');
 
     dialog.dispatchEvent(new CustomEvent('model-thumbnail-save', {
       detail: { libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE', imageDataUrl: 'data:image/png;base64,BBBB' },
@@ -380,10 +409,10 @@ describe('model-library-mode', () => {
     }));
     await settle(el);
 
-    // The bug this pins: without forcing a render after the version bump, the row's <img> kept
-    // whichever version happened to already be mid-render when the bump landed — one save behind,
-    // forever, since a plain Map mutation isn't itself reactive. See #onModelThumbnailSave.
-    expect(rowImg().src).to.include('?v=2');
+    // thumbnailVersion is server-sourced (ModelJson.java's thumbnailUpdatedAt) and arrives as
+    // part of the same `_models` state assignment that already triggers a render — no
+    // client-side version tracking or manual requestUpdate() needed for the row to pick it up.
+    expect(rowImg().src).to.include('?v=v2');
     expect(rowImg().src).to.not.equal(firstSrc);
   });
 

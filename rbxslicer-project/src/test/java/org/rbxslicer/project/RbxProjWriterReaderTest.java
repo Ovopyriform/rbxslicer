@@ -746,6 +746,19 @@ class RbxProjWriterReaderTest {
 	}
 
 	@Test
+	void write_returnsTheSameGeometryHashReadGeometryHashWouldDeriveIndependently() throws IOException {
+		Path stlPath = createStlFile("part.stl");
+		IProjectModel m = modelMock(stlPath);
+		when(project.getTopLevelModels()).thenReturn(List.of(m));
+		Path archive = tempDir.resolve(System.nanoTime() + ".rbxproj");
+
+		String returnedHash = writer.write(project, archive);
+
+		assertThat(returnedHash).isNotBlank();
+		assertThat(returnedHash).isEqualTo(reader.readGeometryHash(archive).orElseThrow());
+	}
+
+	@Test
 	void readGcodeProfile_returnsResolvedProfileStoredByUpdateGcode() throws IOException {
 		Path archive = archiveWithNoModels();
 		writer.updateGcode(archive, writeFile("out.gcode", "; g"), gcodeSettings(), sampleProfile("draft"));

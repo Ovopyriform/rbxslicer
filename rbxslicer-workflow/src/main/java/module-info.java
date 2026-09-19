@@ -26,12 +26,12 @@ module org.rbxslicer.workflow
 	// ArcusClient/SliceRequest/SliceResult appear in ISliceEngine's public method signature.
 	requires transitive org.rbxslicer.curaengine;
 
-	// MacroLibrary/MacroSourceAdapter are used only internally by PostProcessorFactory — not
-	// exposed on this module's own public API, so not transitive.
+	// MacroExpander appears in PostProcessorFactory's public constructor (MacroSourceAdapter
+	// itself stays internal).
 	requires transitive org.rbxslicer.macro;
 
-	// TriangleMesh/MeshTransform/ProjectMeshLoader are used only internally while assembling a
-	// SliceRequest's meshes — not exposed on this module's own public API, so not transitive.
+	// TriangleMesh appears in CuraSettingsAssembler.assemble/leafModelsInGcodeOrder's public
+	// signatures (Map<IProjectModel, TriangleMesh>).
 	requires transitive org.rbxslicer.mesh;
 
 	// DI — SliceWorkflow and its collaborators are provided as container-managed singletons

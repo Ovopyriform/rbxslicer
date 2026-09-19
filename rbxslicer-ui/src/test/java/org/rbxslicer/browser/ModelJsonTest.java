@@ -31,7 +31,7 @@ class ModelJsonTest
 	private static RbxModel baseModel()
 	{
 		return new RbxModel("SAMPLE-001", "widget.stl", "Widget", "A test widget",
-			List.of("Sample"), "stl", 1024L, "2024-01-01T00:00:00Z", null, null);
+			List.of("Sample"), "stl", 1024L, "2024-01-01T00:00:00Z", null, null, null);
 	}
 
 	/** A real bundled library — no store/favourites persistence, so this never touches
@@ -171,6 +171,9 @@ class ModelJsonTest
 		assertThat(json.get("mutable").asBoolean()).isEqualTo(entry.isMutable());
 		assertThat(json.get("favourite").asBoolean()).isTrue();
 		assertThat(json.get("categories").isArray()).isTrue();
+		assertThat(json.get("hasThumbnail").asBoolean()).isEqualTo(entry.getModel().getThumbnailPath() != null);
+		assertThat(json.has("thumbnailVersion")).isTrue();
+		assertThat(json.get("thumbnailVersion").isNull()).isEqualTo(entry.getModel().getThumbnailUpdatedAt() == null);
 	}
 
 	@Test

@@ -24,11 +24,13 @@ public interface IProjectWriter {
 	 *
 	 * @param project    the project to save
 	 * @param targetPath path on the base filesystem (should end with {@link RbxprojFile#EXTENSION})
+	 * @return {@code project}'s geometry hash, computed from exactly what was just written — see
+	 *         {@code RbxprojWriter#write}'s own javadoc for why a caller gets this for free
 	 * @throws IOException if writing fails, or (when this writer validates against a
 	 *                      {@link PrintProfileLibraryManager}) if a project profile fails
 	 *                      {@link ProfileValidator}
 	 */
-	void write(IProject project, Path targetPath) throws IOException;
+	String write(IProject project, Path targetPath) throws IOException;
 
 	/**
 	 * Add a model to an existing {@code .rbxproj} archive, reusing an already-stored copy if

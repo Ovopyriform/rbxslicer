@@ -98,11 +98,12 @@ a 2-arg constructor that silently dropped `name`/`description`; that bug is fixe
 | `dateAdded` | string | ISO-8601 instant (`Instant.toString()`), e.g. `"2026-07-19T22:12:22.403619Z"`. For a bundled model this is a seed-build-time stamp, not a meaningful user action — see "The bundled set" below. |
 | `thumbnailPath` | string, nullable | Archive-relative path to a thumbnail entry (e.g. `"models/<id>/thumbnail.png"`), or `null` if none has been generated yet — see "Thumbnails" below. |
 | `companionFileName` | string, nullable | File name of an `.obj` model's companion `.mtl`, stored alongside its own bytes at `models/<id>/<companionFileName>`, or `null` if none was found (or the model isn't an `.obj`). See "Companion files" below. |
+| `thumbnailUpdatedAt` | string, nullable | ISO-8601 instant (`Instant.toString()`) of the most recent `ModelLibrary#saveThumbnail`, or `null` if no thumbnail has been saved yet. A content-derived cache-busting value for a consumer serving `thumbnailPath`'s bytes over a stable URL — not a meaningful timestamp otherwise. See "Thumbnails" below. |
 
 `RbxModel.copy(newDisplayName, newDescription, newCategories)` is the one mutation path — it
 returns a new instance with `id`, `originalFileName`, `format`, `fileSizeBytes`, `dateAdded`,
-`thumbnailPath`, and `companionFileName` all carried over unchanged; only the three catalog-editing
-fields can move.
+`thumbnailPath`, `thumbnailUpdatedAt`, and `companionFileName` all carried over unchanged; only the
+three catalog-editing fields can move.
 
 ## Library-level vs. per-model metadata
 
@@ -178,10 +179,14 @@ the bundled archives currently ship an `.obj` model, so every bundled `RbxModel`
 and stamps that model's manifest entry's `thumbnailPath` to the archive-relative path, verbatim —
 this module does no image decoding/encoding of its own, it only stores whatever PNG bytes the
 caller hands it (`rbxslicer-ui`'s model preview renders and hands over its own snapshot; see
-`AppBridge#handleSaveModelThumbnail`). `RbxmlibArchive.readThumbnail`/`ModelLibrary#openThumbnail`
-read it back. Bundled models never carry one (the bundled library is read-only, `saveThumbnail`
-throws `IllegalStateException` on it like every other mutator); a user model's `thumbnailPath` is
-`null` until its first snapshot is saved.
+`AppBridge#handleSaveModelThumbnail`). It also stamps `thumbnailUpdatedAt` to the current instant,
+so a consumer serving the thumbnail over a stable URL (a save can replace one in place at the same
+path) has a content-derived value to cache-bust with, distinguishing "the same thumbnail" from "a
+new one just replaced it" without diffing bytes. `RbxmlibArchive.readThumbnail`/
+`ModelLibrary#openThumbnail` read the bytes back. Bundled models never carry one (the bundled
+library is read-only, `saveThumbnail` throws `IllegalStateException` on it like every other
+mutator); a user model's `thumbnailPath`/`thumbnailUpdatedAt` are both `null` until its first
+snapshot is saved.
 
 ## Creating and mutating an archive
 

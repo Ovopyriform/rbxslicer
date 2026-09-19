@@ -169,6 +169,76 @@ describe('model-detail-dialog', () => {
     expect(el.shadowRoot.querySelector('.title').textContent).to.include('3DBenchy');
   });
 
+  it('a same-model refresh from Save changes exits edit mode', async () => {
+    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
+    clickButton(el, 'Edit');
+    await el.updateComplete;
+    expect(el._editing).to.be.true;
+
+    clickButton(el, 'Save changes');
+    // model-library-mode.js#write hands down a fresh object (same libraryId/id) once the save
+    // round trip resolves — simulate that here, since this dialog makes no bridge calls itself.
+    el.model = { ...USER_MODEL, displayName: 'Cable clip v2' };
+    await el.updateComplete;
+
+    expect(el._editing).to.be.false;
+    expect(el._draft).to.be.null;
+  });
+
+  it('a same-model refresh NOT caused by this dialog\'s own save (e.g. a thumbnail save mid-edit) does not wipe the unsaved draft', async () => {
+    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
+    clickButton(el, 'Edit');
+    await el.updateComplete;
+    const nameInput = el.shadowRoot.querySelector('text-input').shadowRoot.querySelector('input');
+    nameInput.value = 'Renamed while editing';
+    nameInput.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+    expect(el._draft.displayName).to.equal('Renamed while editing');
+
+    // Simulate a thumbnail-save round trip: model-library-mode.js hands down a fresh (same
+    // libraryId/id) object, same shape a real bridge.saveModelThumbnail response would produce —
+    // this dialog's own #onSnapshotClick was never called, so no save was "submitted".
+    el.model = { ...USER_MODEL, hasThumbnail: true };
+    await el.updateComplete;
+
+    expect(el._editing).to.be.true;
+    expect(el._draft.displayName).to.equal('Renamed while editing');
+    expect(el.shadowRoot.querySelector('.title').textContent).to.include('Renamed while editing');
+  });
+
+  it('clicking the snapshot button after a save that never round-tripped does not later wipe an unrelated draft', async () => {
+    // Pins the #awaitingOwnSave staleness edge case: a save whose write rejects (or whose
+    // response just hasn't landed yet) never reassigns `model` (see the existing "a rejected
+    // write shows the error inline" test) — so without clearing the flag in #onSnapshotClick, a
+    // *later*, unrelated same-model refresh (e.g. a thumbnail save) would be wrongly treated as
+    // "the edit was submitted" and would close edit mode / drop the draft.
+    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
+    clickButton(el, 'Edit');
+    await el.updateComplete;
+    const nameInput = el.shadowRoot.querySelector('text-input').shadowRoot.querySelector('input');
+    nameInput.value = 'Attempted rename';
+    nameInput.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+
+    // "Save changes" is clicked but nothing ever answers it (no listener re-assigns `model`,
+    // matching a save that's rejected or still in flight) — #awaitingOwnSave is left set.
+    clickButton(el, 'Save changes');
+    await el.updateComplete;
+    expect(el._editing).to.be.true; // still mid-edit — the (non-existent) write never resolved
+
+    const preview = el.shadowRoot.querySelector('model-preview');
+    preview.captureSnapshot = () => 'data:image/png;base64,AAAA';
+    el.shadowRoot.querySelector('icon-button.snapshot-btn').shadowRoot.querySelector('button').click();
+    await el.updateComplete;
+
+    // Now a real, unrelated write resolves (the thumbnail save the click above triggered).
+    el.model = { ...USER_MODEL, hasThumbnail: true };
+    await el.updateComplete;
+
+    expect(el._editing).to.be.true;
+    expect(el._draft.displayName).to.equal('Attempted rename');
+  });
+
   it('shows no Dimensions/Volume rows before mesh-loaded fires', async () => {
     const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
     expect(el.shadowRoot.textContent).to.not.include('Dimensions');

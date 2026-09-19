@@ -34,7 +34,7 @@ class ModelLibraryManagerTest
 	{
 		Path cube = fixtureCube();
 		return new RbxModel(id, "cube.stl", "Cube " + id, "", List.of(), "stl",
-				Files.size(cube), Instant.now().toString(), null, null);
+				Files.size(cube), Instant.now().toString(), null, null, null);
 	}
 
 	// --- open set ---

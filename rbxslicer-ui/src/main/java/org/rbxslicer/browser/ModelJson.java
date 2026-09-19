@@ -128,7 +128,8 @@ final class ModelJson
 			.put("origin", entry.getOrigin().name())
 			.put("mutable", entry.isMutable())
 			.put("favourite", favourite)
-			.put("hasThumbnail", model.getThumbnailPath() != null);
+			.put("hasThumbnail", model.getThumbnailPath() != null)
+			.put("thumbnailVersion", model.getThumbnailUpdatedAt());
 		json.set("categories", MAPPER.valueToTree(model.getCategories()));
 		return json;
 	}

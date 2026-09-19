@@ -150,10 +150,8 @@ public final class SliceWorkflow
 					"Resolved profile failed validation: " + String.join("; ", validation.errors()));
 
 		RbxprojWriter writer = new RbxprojWriter(profileLibrary);
-		writer.write(job.project(), job.rbxprojPath());
+		String geometryHash = writer.write(job.project(), job.rbxprojPath());
 
-		String geometryHash = projectReader.readGeometryHash(job.rbxprojPath())
-				.orElseThrow(() -> new IOException("Could not read geometry from " + job.rbxprojPath()));
 		GcodeSettingsData candidateSettings = GcodeSettingsBuilder.build(
 				job.printContext(), resolvedProfile, geometryHash, engineManifest);
 
@@ -168,7 +166,7 @@ public final class SliceWorkflow
 
 		String curaVersion = engineManifest != null ? engineManifest.version() : "unknown";
 		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(
-				job.project(), meshes, resolvedProfile, job.printContext(), curaVersion);
+				job.project(), meshes, orderedLeaves, resolvedProfile, job.printContext(), curaVersion);
 		if (sliceRequest.meshes().isEmpty())
 			return SliceOutcome.failed(SlicePhase.PREPARE, "Project has no printable geometry");
 

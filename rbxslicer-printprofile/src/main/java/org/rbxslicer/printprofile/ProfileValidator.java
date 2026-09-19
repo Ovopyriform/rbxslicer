@@ -16,6 +16,12 @@ import java.util.Map;
  *   <li>a key in {@code settings}/{@code extruderSettings} that {@link CuraSettingSchema} does not
  *       recognise — inert in CuraEngine, so this is a warning, not an error: rejecting it would
  *       make a profile written by a newer build unopenable on an older one.</li>
+ *   <li>an {@code extruder}/{@code optional_extruder}-typed setting (e.g. {@code wall_extruder_nr})
+ *       whose value is out of range for this profile's own {@code machine_extruder_count} — Cura's
+ *       own extruder indices are 0-based, so for a 2-extruder machine only {@code 0}/{@code 1} (or
+ *       {@code -1}, {@code optional_extruder}'s "use the mesh's own extruder" sentinel) are valid.
+ *       Concretely caught a real migration bug: the legacy {@code RBX01-DM} profile shipped
+ *       {@code 2} for several of these keys — see {@code checkExtruderRanges}.</li>
  * </ul>
  *
  * <p>Deliberately does not depend on {@code rbxslicer-postprocessor} — the required-key list below
@@ -71,7 +77,39 @@ public final class ProfileValidator
 		for (Map<String, Object> perExtruder : resolved.getExtruderSettings())
 			checkUnknownKeys(perExtruder, "extruderSettings", warnings);
 
+		checkExtruderRanges(settings, errors);
+
 		return new ValidationResult(List.copyOf(errors), List.copyOf(warnings));
+	}
+
+	/**
+	 * Every {@code extruder}/{@code optional_extruder}-typed setting present in {@code settings}
+	 * must resolve to a valid extruder index for this profile's own declared
+	 * {@code machine_extruder_count} — {@code 0} to {@code machine_extruder_count - 1}, or
+	 * {@code -1} ({@code optional_extruder}'s "unset — use the mesh's own extruder" sentinel,
+	 * never valid for a plain {@code extruder}-typed key). Skipped entirely if
+	 * {@code machine_extruder_count} itself isn't present as a number — that's already reported by
+	 * {@link #REQUIRED_SETTINGS} today only for a handful of keys, not this one, so a profile
+	 * missing it just isn't range-checked rather than producing a confusing secondary error.
+	 */
+	private static void checkExtruderRanges(Map<String, Object> settings, List<String> errors)
+	{
+		if (!(settings.get("machine_extruder_count") instanceof Number countNumber))
+			return;
+		int extruderCount = countNumber.intValue();
+
+		for (String id : CuraSettingSchema.allSettingIds())
+		{
+			CuraSettingDefinition definition = CuraSettingSchema.get(id).orElseThrow();
+			boolean isExtruderSetting = "extruder".equals(definition.type()) || "optional_extruder".equals(definition.type());
+			if (!isExtruderSetting || !(settings.get(id) instanceof Number valueNumber))
+				continue;
+
+			int value = valueNumber.intValue();
+			boolean validUnset = value == -1 && "optional_extruder".equals(definition.type());
+			if (!validUnset && (value < 0 || value >= extruderCount))
+				errors.add("settings." + id + " (" + value + ") is out of range for machine_extruder_count " + extruderCount);
+		}
 	}
 
 	private static void checkNumberList(Map<String, Object> robox, String key, List<String> errors)

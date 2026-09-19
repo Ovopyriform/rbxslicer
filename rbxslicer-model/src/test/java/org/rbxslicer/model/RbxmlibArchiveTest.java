@@ -30,7 +30,7 @@ class RbxmlibArchiveTest
 	private static RbxModel modelFor(Path sourceFile, String id) throws IOException
 	{
 		return new RbxModel(id, sourceFile.getFileName().toString(), "Cube", "A test cube",
-				List.of(), "stl", Files.size(sourceFile), Instant.now().toString(), null, null);
+				List.of(), "stl", Files.size(sourceFile), Instant.now().toString(), null, null, null);
 	}
 
 	@Test
@@ -142,6 +142,7 @@ class RbxmlibArchiveTest
 		assertThat(RbxmlibArchive.readThumbnail(archive, "M000000000000001")).contains(png);
 		RbxModel reread = RbxmlibArchive.readManifest(archive).getModels().get(0);
 		assertThat(reread.getThumbnailPath()).isEqualTo("models/M000000000000001/thumbnail.png");
+		assertThat(reread.getThumbnailUpdatedAt()).isNotNull();
 	}
 
 	@Test
@@ -174,7 +175,7 @@ class RbxmlibArchiveTest
 		Path obj = Path.of(RbxmlibArchiveTest.class.getResource("/cube.obj").toURI());
 		Path mtl = Path.of(RbxmlibArchiveTest.class.getResource("/cube.mtl").toURI());
 		RbxModel model = new RbxModel("M000000000000001", "cube.obj", "Cube", "A test cube",
-				List.of(), "obj", Files.size(obj), Instant.now().toString(), null, "cube.mtl");
+				List.of(), "obj", Files.size(obj), Instant.now().toString(), null, "cube.mtl", null);
 
 		RbxmlibArchive.addModel(archive, model, obj, mtl);
 

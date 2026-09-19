@@ -290,56 +290,42 @@ class WorkspaceMode extends LitElement {
     });
   }
 
-  async #onPairRoot(e) {
+  /** Runs one Add Printer modal action (pair/probe/add-network/add-virtual), tracking
+   *  `_addPrinterBusy`/`_addPrinterError` — the four callers below were identical apart from
+   *  which single `bridge.*` call they made. Deliberately separate from `_panelError`, which
+   *  covers the sidebar's unrelated project/eject flows (those have their own cancelled-is-silent
+   *  handling `#write`-style helpers elsewhere don't need). */
+  async #addPrinterAction(fn) {
+    this._addPrinterBusy = true;
+    this._addPrinterError = '';
+    try {
+      await fn();
+    } catch (err) {
+      console.error('add printer action failed:', err);
+      this._addPrinterError = err.message;
+    } finally {
+      this._addPrinterBusy = false;
+    }
+  }
+
+  #onPairRoot(e) {
     const { serverAddress, pin } = e.detail;
-    this._addPrinterBusy = true;
-    this._addPrinterError = '';
-    try {
-      await bridge.pairRoot(serverAddress, pin);
-    } catch (err) {
-      this._addPrinterError = err.message;
-    } finally {
-      this._addPrinterBusy = false;
-    }
+    this.#addPrinterAction(() => bridge.pairRoot(serverAddress, pin));
   }
 
-  async #onProbeRoot(e) {
+  #onProbeRoot(e) {
     const { address } = e.detail;
-    this._addPrinterBusy = true;
-    this._addPrinterError = '';
-    try {
-      await bridge.probeRoot(address);
-    } catch (err) {
-      this._addPrinterError = err.message;
-    } finally {
-      this._addPrinterBusy = false;
-    }
+    this.#addPrinterAction(() => bridge.probeRoot(address));
   }
 
-  async #onAddNetworkPrinter(e) {
+  #onAddNetworkPrinter(e) {
     const { printerId, serverAddress } = e.detail;
-    this._addPrinterBusy = true;
-    this._addPrinterError = '';
-    try {
-      await bridge.addNetworkPrinter(printerId, serverAddress);
-    } catch (err) {
-      this._addPrinterError = err.message;
-    } finally {
-      this._addPrinterBusy = false;
-    }
+    this.#addPrinterAction(() => bridge.addNetworkPrinter(printerId, serverAddress));
   }
 
-  async #onAddVirtualPrinter(e) {
+  #onAddVirtualPrinter(e) {
     const { model, displayName } = e.detail;
-    this._addPrinterBusy = true;
-    this._addPrinterError = '';
-    try {
-      await bridge.addVirtualPrinter(model, displayName);
-    } catch (err) {
-      this._addPrinterError = err.message;
-    } finally {
-      this._addPrinterBusy = false;
-    }
+    this.#addPrinterAction(() => bridge.addVirtualPrinter(model, displayName));
   }
 
   /** Activates a card. The push that follows is what actually updates `active` everywhere — this

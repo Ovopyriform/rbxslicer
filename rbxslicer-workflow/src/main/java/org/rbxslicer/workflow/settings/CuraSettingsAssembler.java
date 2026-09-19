@@ -56,12 +56,18 @@ public final class CuraSettingsAssembler
 	 *        placement by its own (and its ancestors') {@code ModelTransformData} via
 	 *        {@link MeshTransform}
 	 * @param meshes geometry for {@code project}'s leaf models — see {@code ProjectMeshLoader.loadAll}
+	 * @param orderedLeaves {@code project}'s leaf models in the same depth-first, left-to-right
+	 *        order {@link #collectMeshes} builds {@link ArcusMesh} entries in — the caller's own
+	 *        {@link #leafModelsInGcodeOrder} result, passed in rather than recomputed here since
+	 *        every caller (this class's own {@code SliceWorkflow}) already needs it separately for
+	 *        {@code PostProcessorFactory}'s object-number inference
 	 * @param resolvedProfile the fully resolved (base + delta) profile — see {@code ProfileResolver}
 	 * @param printContext hardware inputs — printer, head, per-extruder materials
 	 * @param curaVersion informational only — see {@link SliceRequest#curaVersion()}
 	 */
 	public static SliceRequest assemble(IProject project, Map<IProjectModel, TriangleMesh> meshes,
-			RbxPrintProfile resolvedProfile, PrintContext printContext, String curaVersion)
+			List<IProjectModel> orderedLeaves, RbxPrintProfile resolvedProfile, PrintContext printContext,
+			String curaVersion)
 	{
 		int nozzleCount = printContext.head().getNozzles().size();
 		CuraConfig config = CuraConfigEmitter.emit(resolvedProfile);
@@ -73,7 +79,7 @@ public final class CuraSettingsAssembler
 		RbxMaterial[] materials = printContext.materialsByExtruder().toArray(new RbxMaterial[0]);
 		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);
 		MaterialSettingsOverlay.applyAbsRaftHack(global, resolvedProfile.getId(), materials);
-		forceSingleExtruderIfUnambiguous(global, project, meshes);
+		forceSingleExtruderIfUnambiguous(global, orderedLeaves);
 
 		List<ArcusExtruderSettings> extruders = new ArrayList<>(nozzleCount);
 		for (int i = 0; i < nozzleCount; i++)
@@ -129,19 +135,23 @@ public final class CuraSettingsAssembler
 	 * Cura per-feature extruder-assignment setting (schema type {@code extruder}/
 	 * {@code optional_extruder} — {@code infill_extruder_nr}, {@code wall_0_extruder_nr},
 	 * {@code support_extruder_nr}, …) to that extruder. <b>Confirmed necessary by real-engine
-	 * testing:</b> those settings default (per the distilled schema) to extruder {@code 1}
-	 * regardless of which extruder a mesh itself is assigned to, so a project that only ever uses
-	 * extruder 0 still produced an unrequested tool change to extruder 1 for walls/infill — which
-	 * in turn triggered a nozzle-switch prime/wipe move landing outside the bed, rejected by
-	 * {@code CuraGCodeParser}'s own bounds check. Left alone (not forced) whenever more than one
-	 * extruder is actually in use, since there is no single correct value to force in that case.
+	 * testing:</b> a per-feature setting left unset by the resolved profile falls back to its
+	 * distilled-schema default — {@code -1} ("use the mesh's own extruder") for
+	 * {@code optional_extruder}-typed keys, {@code 0} for {@code extruder}-typed keys — neither of
+	 * which is guaranteed to equal whichever single extruder a project's meshes actually use, so a
+	 * project that only ever uses extruder 1 could still see a schema-defaulted key point back at
+	 * extruder 0, producing an unrequested tool change — which in turn triggered a nozzle-switch
+	 * prime/wipe move landing outside the bed, rejected by {@code CuraGCodeParser}'s own bounds
+	 * check. Left alone (not forced) whenever more than one extruder is actually in use, since
+	 * there is no single correct value to force in that case — the resolved profile is expected to
+	 * already assign each feature correctly itself (validated by
+	 * {@code rbxslicer-printprofile}'s {@code ProfileValidator}, which rejects an out-of-range
+	 * {@code *_extruder_nr} before a slice ever reaches this method).
 	 */
-	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, IProject project,
-			Map<IProjectModel, TriangleMesh> meshes)
+	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, List<IProjectModel> orderedLeaves)
 	{
-		List<IProjectModel> leaves = leafModelsInGcodeOrder(project, meshes);
 		java.util.Set<Integer> extrudersInUse = new java.util.LinkedHashSet<>();
-		for (IProjectModel leaf : leaves)
+		for (IProjectModel leaf : orderedLeaves)
 			extrudersInUse.add(leaf.getExtruder());
 
 		if (extrudersInUse.size() != 1)

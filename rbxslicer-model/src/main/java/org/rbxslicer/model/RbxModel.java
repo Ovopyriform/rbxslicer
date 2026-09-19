@@ -38,6 +38,13 @@ public final class RbxModel
 	 *  or {@code null} if none has been generated yet — see {@link ModelLibrary#saveThumbnail}. */
 	private final String thumbnailPath;
 
+	/** ISO-8601 instant string ({@code Instant.toString()}) of the most recent
+	 *  {@link ModelLibrary#saveThumbnail}, or {@code null} if no thumbnail has been saved yet.
+	 *  Exists purely as a content-derived cache-busting value for a consumer serving
+	 *  {@link #thumbnailPath}'s bytes over a stable URL (a saved thumbnail can be replaced in
+	 *  place at the same path) — not a meaningful timestamp otherwise. */
+	private final String thumbnailUpdatedAt;
+
 	/** File name of the companion {@code .mtl} material file stored alongside an {@code .obj}
 	 *  model's own bytes (e.g. {@code "widget.mtl"}), or {@code null} if this model is not an
 	 *  {@code .obj} or was imported without a companion file found. */
@@ -54,7 +61,8 @@ public final class RbxModel
 			@JsonProperty("fileSizeBytes") long fileSizeBytes,
 			@JsonProperty("dateAdded") String dateAdded,
 			@JsonProperty("thumbnailPath") String thumbnailPath,
-			@JsonProperty("companionFileName") String companionFileName)
+			@JsonProperty("companionFileName") String companionFileName,
+			@JsonProperty("thumbnailUpdatedAt") String thumbnailUpdatedAt)
 	{
 		this.id = id;
 		this.originalFileName = originalFileName;
@@ -66,6 +74,7 @@ public final class RbxModel
 		this.dateAdded = dateAdded;
 		this.thumbnailPath = thumbnailPath;
 		this.companionFileName = companionFileName;
+		this.thumbnailUpdatedAt = thumbnailUpdatedAt;
 	}
 
 	/** Library-unique id, e.g. {@code "M..."} for a user model or {@code "SAMPLE-..."} for a bundled one. */
@@ -91,23 +100,26 @@ public final class RbxModel
 
 	public String getThumbnailPath() { return thumbnailPath; }
 
+	public String getThumbnailUpdatedAt() { return thumbnailUpdatedAt; }
+
 	/** File name of the companion {@code .mtl} material file stored alongside an {@code .obj}
 	 *  model, or {@code null} if none. */
 	public String getCompanionFileName() { return companionFileName; }
 
-	/** A copy of this model with edited catalog metadata; id, file name, format, size, date and
-	 *  companion file unchanged. */
+	/** A copy of this model with edited catalog metadata; id, file name, format, size, date,
+	 *  thumbnail and companion file unchanged. */
 	public RbxModel copy(String newDisplayName, String newDescription, List<String> newCategories)
 	{
 		return new RbxModel(id, originalFileName, newDisplayName, newDescription, newCategories,
-				format, fileSizeBytes, dateAdded, thumbnailPath, companionFileName);
+				format, fileSizeBytes, dateAdded, thumbnailPath, companionFileName, thumbnailUpdatedAt);
 	}
 
-	/** A copy of this model with its {@link #getThumbnailPath()} set; every other field unchanged. */
-	public RbxModel withThumbnailPath(String newThumbnailPath)
+	/** A copy of this model with its {@link #getThumbnailPath()}/{@link #getThumbnailUpdatedAt()}
+	 *  set; every other field unchanged. */
+	public RbxModel withThumbnail(String newThumbnailPath, String newThumbnailUpdatedAt)
 	{
 		return new RbxModel(id, originalFileName, displayName, description, categories,
-				format, fileSizeBytes, dateAdded, newThumbnailPath, companionFileName);
+				format, fileSizeBytes, dateAdded, newThumbnailPath, companionFileName, newThumbnailUpdatedAt);
 	}
 
 	@Override

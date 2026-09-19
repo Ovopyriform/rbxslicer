@@ -481,16 +481,18 @@ class ModelLibraryMode extends LitElement {
     }
   `;
 
-  /**
-   * Cache-busting counter per `libraryId/modelId`, bumped whenever a thumbnail save succeeds. A
-   * saved thumbnail keeps the same `app://model-thumbnail/...` URL, so neither Lit's attribute
-   * diffing (it skips re-setting an `src` whose value didn't change) nor the browser itself (an
-   * unchanged `img.src` assignment doesn't trigger a reload) would otherwise pick up the
-   * replacement — `Cache-Control: no-store` on the Java side only stops HTTP-level caching, it
-   * doesn't make an identical `src` re-fetch. Not a reactive property: it's only ever read during
-   * a render already triggered by `_models` changing (`#write`'s own state replacement).
-   */
-  #thumbnailVersions = new Map();
+  /** Debounce timer id for {@link #onSearchInput} — see that method's own javadoc. */
+  #searchDebounceId = null;
+
+  /** Applies a refreshed {@link import('../bridge/bridge-contract.js').ModelLibraryState}'s three
+   *  shared fields — the common replacement every read/write below does after a successful bridge
+   *  round trip. Callers layer their own additional bookkeeping (status, `_selected`, `_filter`,
+   *  error state) around this. */
+  #setLibraryState(state) {
+    this._libraries = state.libraries;
+    this._models = state.models;
+    this._activeLibraryId = state.activeLibraryId;
+  }
 
   constructor() {
     super();
@@ -522,13 +524,16 @@ class ModelLibraryMode extends LitElement {
     this._load();
   }
 
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.#searchDebounceId);
+  }
+
   async _load() {
     this._status = 'loading';
     try {
       const state = await bridge.getModelLibraries();
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#setLibraryState(state);
       this._status = 'ok';
     } catch (err) {
       console.error('getModelLibraries failed:', err);
@@ -601,8 +606,16 @@ class ModelLibraryMode extends LitElement {
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
   }
 
+  /** Debounces the reactive `_query` update (not the native `<input>`'s own DOM value, which the
+   *  browser already reflects live) — every keystroke otherwise re-ran the full search/facet/sort
+   *  pipeline synchronously in the render path. Safe with the `.value=${this._query}` binding on
+   *  the input: `_query` doesn't change (so Lit schedules no render) until the debounce fires, at
+   *  which point `.value` is set to what the DOM already has — a harmless no-op, never fighting
+   *  the user's live typing. */
   #onSearchInput(e) {
-    this._query = e.target.value;
+    const value = e.target.value;
+    clearTimeout(this.#searchDebounceId);
+    this.#searchDebounceId = setTimeout(() => { this._query = value; }, 180);
   }
 
   #onSortChange(e) {
@@ -643,9 +656,7 @@ class ModelLibraryMode extends LitElement {
     this._writeError = '';
     try {
       const state = await fn();
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#setLibraryState(state);
       this._selected = state.models.find((m) => m.libraryId === libraryId && m.id === modelId) ?? null;
       return true;
     } catch (err) {
@@ -662,31 +673,18 @@ class ModelLibraryMode extends LitElement {
     this.#write(() => bridge.saveModel(libraryId, modelId, patch), libraryId, modelId);
   }
 
-  async #onModelThumbnailSave(e) {
+  #onModelThumbnailSave(e) {
     const { libraryId, modelId, imageDataUrl } = e.detail;
-    const ok = await this.#write(() => bridge.saveModelThumbnail(libraryId, modelId, imageDataUrl), libraryId, modelId);
-    if (!ok) return;
-
-    // #write's own `_models = state.models` assignment above already scheduled (and, by the time
-    // this `await` resumes, likely already ran) a render against the *old* version number — Lit
-    // batches property-change renders onto a microtask queued the instant `_models` is set, which
-    // beats this function's own continuation back onto the microtask queue. Bumping the version
-    // afterwards is therefore invisible until something else happens to re-render — on the next
-    // snapshot this same race repeats, so the grid/list `<img>` always shows the *previous*
-    // snapshot, one version behind. `#thumbnailVersions` isn't a reactive property (mutating the
-    // Map wouldn't be noticed even if it were — same reference), so force the follow-up render
-    // explicitly rather than relying on one that already happened.
-    const key = `${libraryId}/${modelId}`;
-    this.#thumbnailVersions.set(key, (this.#thumbnailVersions.get(key) ?? 0) + 1);
-    this.requestUpdate();
+    this.#write(() => bridge.saveModelThumbnail(libraryId, modelId, imageDataUrl), libraryId, modelId);
   }
 
-  /** `thumbnailUrl` plus this row's cache-busting version, if a snapshot has ever replaced its
-   *  thumbnail this session — see {@link #thumbnailVersions}. */
+  /** `thumbnailUrl` plus the server-sourced `thumbnailVersion` cache-buster (see its own JSDoc in
+   *  `bridge-contract.js`'s `ModelSummary` typedef) — arrives as part of the same `_models` state
+   *  a save's own render already reads, so a replaced thumbnail's `<img>` reloads correctly with
+   *  no client-side version tracking needed. */
   #thumbnailSrc(m) {
-    const version = this.#thumbnailVersions.get(`${m.libraryId}/${m.id}`);
     const url = thumbnailUrl(m.libraryId, m.id);
-    return version ? `${url}?v=${version}` : url;
+    return m.thumbnailVersion ? `${url}?v=${encodeURIComponent(m.thumbnailVersion)}` : url;
   }
 
   // ── Library info + eject — deliberately not #write(): a library write must never touch
@@ -715,9 +713,7 @@ class ModelLibraryMode extends LitElement {
     this._libraryWriteError = '';
     try {
       const state = await fn();
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#setLibraryState(state);
       return true;
     } catch (err) {
       console.error('library write failed:', err);
@@ -841,9 +837,7 @@ class ModelLibraryMode extends LitElement {
    * off from `app-shell.js#openLibrary`'s own bridge call).
    */
   #applyLibraryState(state, selectLibraryId) {
-    this._libraries = state.libraries;
-    this._models = state.models;
-    this._activeLibraryId = state.activeLibraryId;
+    this.#setLibraryState(state);
     if (selectLibraryId) this._filter = `lib:${selectLibraryId}`;
   }
 
@@ -872,9 +866,7 @@ class ModelLibraryMode extends LitElement {
     this._addModelError = '';
     try {
       const state = await bridge.addModel(libraryId);
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#setLibraryState(state);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error('addModel failed:', err);
@@ -895,9 +887,7 @@ class ModelLibraryMode extends LitElement {
     this._favouriteError = '';
     try {
       const state = await bridge.setModelFavourite(m.libraryId, m.id, !m.favourite);
-      this._libraries = state.libraries;
-      this._models = state.models;
-      this._activeLibraryId = state.activeLibraryId;
+      this.#setLibraryState(state);
       if (this._selected) {
         this._selected = state.models
           .find((x) => x.libraryId === this._selected.libraryId && x.id === this._selected.id) ?? null;

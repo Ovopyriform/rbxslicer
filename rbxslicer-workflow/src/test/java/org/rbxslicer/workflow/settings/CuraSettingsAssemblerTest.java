@@ -44,7 +44,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		// Every schema id with a literal default (all but reset_flow_duration) must be resolvable
 		// somewhere in the global map — connect mode has no fallback (see CuraValueFormatter's javadoc).
@@ -64,7 +64,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		assertThat(request.globalSettings().get("machine_extruder_count")).isEqualTo(String.valueOf(head.getNozzles().size()));
 		assertThat(request.extruders()).hasSize(head.getNozzles().size());
@@ -78,7 +78,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		for (ArcusExtruderSettings extruder : request.extruders())
 		{
@@ -96,7 +96,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		assertThat(request.meshes()).hasSize(1);
 		ArcusMesh mesh = request.meshes().get(0);
@@ -125,7 +125,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		assertThat(request.meshes()).hasSize(1);
 		float[] vertices = request.meshes().get(0).vertices();
@@ -141,7 +141,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		assertThat(request.globalSettings().get("machine_gcode_flavor")).isEqualTo("RepRap (Volumetric)");
 	}
@@ -162,7 +162,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, dualMaterialHead, java.util.Arrays.asList(pla, pva), true, true, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		String extruder0Flow = request.extruders().get(0).settings().get("wall_0_material_flow");
 		String extruder1Flow = request.extruders().get(1).settings().get("wall_0_material_flow");
@@ -194,7 +194,7 @@ class CuraSettingsAssemblerTest
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
 		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
 
-		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, resolved, context, "test");
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
 		assertThat(request.meshes().get(0).vertices()).containsExactly(loaded.vertices());
 	}

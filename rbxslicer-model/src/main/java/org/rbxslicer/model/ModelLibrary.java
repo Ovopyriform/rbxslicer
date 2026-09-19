@@ -335,7 +335,7 @@ public final class ModelLibrary
 		RbxModel model = new RbxModel(modelId, originalFileName, baseNameOf(originalFileName), description,
 				categories == null ? List.of() : List.copyOf(categories), format,
 				Files.size(sourceFile), Instant.now().toString(), null,
-				companion == null ? null : companion.getFileName().toString());
+				companion == null ? null : companion.getFileName().toString(), null);
 
 		RbxmlibArchive.addModel(path, model, sourceFile, companion);
 		reload();

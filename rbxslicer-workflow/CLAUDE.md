@@ -51,10 +51,11 @@ regardless.
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.workflow`) exports
 `org.rbxslicer.workflow`, `.settings`, `.postprocess`, `.project`. `requires transitive` on
 `org.rbxslicer.project`, `.printer`, `.printprofile`, `.material`, `.printhead`,
-`.postprocessor`, `.curaengine` — each appears in this module's own public API (`SliceJob`,
-`PrintContext`, `SliceOutcome`, `ISliceEngine`); `requires` (non-transitive) on `.mesh` and
-`.macro` — both used only internally (mesh geometry while assembling a `SliceRequest`, the macro
-library inside `PostProcessorFactory`), never exposed on this module's own public types. **No
+`.postprocessor`, `.curaengine`, `.mesh`, and `.macro` — each appears in this module's own public
+API: `SliceJob`, `PrintContext`, `SliceOutcome`, `ISliceEngine` carry the first six; `TriangleMesh`
+appears in `CuraSettingsAssembler.assemble`/`leafModelsInGcodeOrder`'s public signatures
+(`Map<IProjectModel, TriangleMesh>`); `MacroExpander` appears in `PostProcessorFactory`'s public
+constructor (`MacroSourceAdapter` itself stays internal). **No
 `requires jdk.zipfs`** — this module never opens a `.rbxproj` itself; the geometry hash and cached
 gcode settings `StalenessCheck` needs come from `SliceWorkflow`'s injected `IProjectReader`
 (`RbxprojReader#readGeometryHash`/`#readGcodeSettings`), the one place in the reactor allowed to

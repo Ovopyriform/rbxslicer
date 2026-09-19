@@ -662,6 +662,11 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
  * @property {boolean}  hasThumbnail — whether a snapshot has been saved for this model
  *   ({@link CMD_SAVE_MODEL_THUMBNAIL}); when true, `app://model-thumbnail/<libraryId>/<id>`
  *   (see `mesh-geometry.js`'s `thumbnailUrl`) resolves to its PNG
+ * @property {?string} thumbnailVersion — a content-derived value (the thumbnail's own save
+ *   timestamp) that changes whenever the saved thumbnail is replaced, `null` when `hasThumbnail`
+ *   is `false`; append as `?v=<thumbnailVersion>` to `thumbnailUrl`'s result so a replaced
+ *   thumbnail's `<img>` actually reloads instead of keeping whatever the browser last painted for
+ *   an otherwise-unchanged URL
  */
 
 /**

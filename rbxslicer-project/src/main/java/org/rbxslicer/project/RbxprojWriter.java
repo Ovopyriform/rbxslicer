@@ -102,31 +102,40 @@ public class RbxprojWriter implements IProjectWriter {
 	 *
 	 * @param project    the project to save
 	 * @param targetPath path on the base filesystem (should end with {@link RbxprojFile#EXTENSION})
+	 * @return {@code project}'s geometry hash ({@link GeometryHasher#hash}), computed from exactly
+	 *         the {@code PlacementsData}/{@code ModelsManifest} just written — a caller that needs
+	 *         it (e.g. a staleness check right after saving) gets it for free instead of reopening
+	 *         the archive it just closed to re-derive the same value via {@link RbxprojReader#readGeometryHash}
 	 * @throws IOException if writing fails, or (when this writer was constructed with a
 	 *                      {@link PrintProfileLibraryManager}) if a project profile fails
 	 *                      {@link ProfileValidator} — see {@link #RbxprojWriter(PrintProfileLibraryManager)}
 	 */
 	@Override
-	public void write(IProject project, Path targetPath) throws IOException {
+	public String write(IProject project, Path targetPath) throws IOException {
 		if (profileLibrary != null)
 			validateProfiles(project);
 
 		Files.createDirectories(targetPath.getParent());
 
+		String geometryHash;
 		try (FileSystem zip = FileSystems.newFileSystem(targetPath, Map.of("create", "true"))) {
 			Files.createDirectories(zip.getPath(RbxprojFile.MODELS_DIR));
 
 			IdentityHashMap<IProjectModel, String> modelToZipPath = new IdentityHashMap<>();
 			ModelsManifest manifest = writeModels(project, zip, modelToZipPath);
+			PlacementsData placements = buildPlacementsData(project, modelToZipPath);
 
 			writeJson(zip, RbxprojFile.PROJECT_JSON_ENTRY, buildMetadata(project));
-			writeJson(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, buildPlacementsData(project, modelToZipPath));
+			writeJson(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, placements);
 			writeJson(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, manifest);
 
 			writeProfiles(project, zip);
+
+			geometryHash = GeometryHasher.hash(placements, manifest);
 		}
 
 		LOGGER.info("Saved project to {}", targetPath);
+		return geometryHash;
 	}
 
 	/**

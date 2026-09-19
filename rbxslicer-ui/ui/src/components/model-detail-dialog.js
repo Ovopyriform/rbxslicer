@@ -260,22 +260,41 @@ class ModelDetailDialog extends LitElement {
     super.disconnectedCallback();
   }
 
-  /** Reset edit state whenever `model` is reassigned — including a same-model refresh after a
-   *  metadata or thumbnail save (`model-library-mode.js#write` always hands down a fresh object
-   *  from the server response, never mutates the existing one), so a save also exits edit mode.
-   *  Geometry (`_dimensions`), though, is only cleared when a *different* model was opened —
-   *  compared by `(libraryId, id)`, not object identity, since a refreshed-but-same model's mesh
-   *  hasn't changed and `<model-preview>` won't even re-fetch it (its `libraryId`/`modelId`
-   *  properties are unchanged primitives), so nothing would ever repopulate a cleared value. */
+  /** Set right when {@link #onSaveClick} dispatches `model-save`, so the very next `model`
+   *  reassignment (that save's own round trip) is recognized as "the edit was submitted" and
+   *  closes edit mode — as opposed to some other write (e.g. a thumbnail save while mid-edit)
+   *  refreshing `model` out from under an in-progress, unsubmitted draft. Cleared on consumption
+   *  in {@link #willUpdate}, and also cleared at the top of {@link #onSnapshotClick} — a snapshot
+   *  click is never "I submitted my edit", which matters when a *previous* save attempt failed
+   *  (failure never reassigns `model`, so without this the stale flag would wrongly close edit
+   *  mode on the next unrelated same-model refresh). */
+  #awaitingOwnSave = false;
+
+  /** Reset edit state whenever `model` is reassigned. A genuinely *different* model (compared by
+   *  `(libraryId, id)`, not object identity) always resets both edit state and geometry
+   *  (`_dimensions`) — `<model-preview>` re-fetches on its own when `modelId` changes. A
+   *  same-model refresh (`model-library-mode.js#write` always hands down a fresh object from the
+   *  server response, never mutates the existing one) only resets edit state when it's *this*
+   *  dialog's own save that caused it (see {@link #awaitingOwnSave}) — any other same-model write
+   *  (a thumbnail save while mid-edit) must not silently discard an unsubmitted draft. Geometry
+   *  is never cleared on a same-model refresh either way: the mesh hasn't changed, and
+   *  `<model-preview>` won't even re-fetch it (its `libraryId`/`modelId` properties are unchanged
+   *  primitives), so nothing would ever repopulate a cleared value. */
   willUpdate(changed) {
     if (changed.has('model')) {
-      this._editing = false;
-      this._draft = null;
-
       const previous = changed.get('model');
       const sameModel = previous && this.model
         && previous.libraryId === this.model.libraryId && previous.id === this.model.id;
-      if (!sameModel) this._dimensions = null;
+
+      if (!sameModel) {
+        this._editing = false;
+        this._draft = null;
+        this._dimensions = null;
+      } else if (this.#awaitingOwnSave) {
+        this._editing = false;
+        this._draft = null;
+      }
+      this.#awaitingOwnSave = false;
     }
   }
 
@@ -332,6 +351,7 @@ class ModelDetailDialog extends LitElement {
    *  rendered) is a silent no-op rather than an error state — the button simply does nothing
    *  useful yet, matching Rule L-9's "never hide", not "always succeeds". */
   #onSnapshotClick() {
+    this.#awaitingOwnSave = false; // a snapshot click is never "I submitted my edit" — see the field's javadoc
     const imageDataUrl = this.renderRoot.querySelector('model-preview')?.captureSnapshot();
     if (!imageDataUrl) return;
     this.dispatchEvent(new CustomEvent('model-thumbnail-save', {
@@ -343,6 +363,7 @@ class ModelDetailDialog extends LitElement {
 
   #onSaveClick() {
     if (!this._draft || !this._draft.displayName.trim()) return;
+    this.#awaitingOwnSave = true;
     this.dispatchEvent(new CustomEvent('model-save', {
       detail: {
         libraryId: this.model.libraryId,

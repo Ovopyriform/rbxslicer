@@ -7,6 +7,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -374,8 +375,9 @@ public final class RbxmlibArchive
 			Files.write(modelDir.resolve(THUMBNAIL_FILENAME), pngBytes);
 
 			String thumbnailPath = MODELS_DIR + id + "/" + THUMBNAIL_FILENAME;
+			String thumbnailUpdatedAt = Instant.now().toString();
 			List<RbxModel> updated = manifest.getModels().stream()
-					.map(m -> m.getId().equals(id) ? m.withThumbnailPath(thumbnailPath) : m)
+					.map(m -> m.getId().equals(id) ? m.withThumbnail(thumbnailPath, thumbnailUpdatedAt) : m)
 					.toList();
 			writeManifest(zip, manifest.withModels(updated));
 			return true;

@@ -748,12 +748,48 @@ describe('workspace-mode', () => {
       detail: { serverAddress: '10.0.0.9', pin: '0000' },
       bubbles: true, composed: true,
     }));
-    // #onPairRoot is async — dispatchEvent() returning doesn't mean its catch block has run yet.
+    // #addPrinterAction is async — dispatchEvent() returning doesn't mean its catch block has run yet.
     await new Promise((r) => setTimeout(r, 0));
     await el.updateComplete;
 
     expect(modal.open).to.equal(true);
     expect(modal.errorMessage).to.equal('Unknown Root: 10.0.0.9');
+  });
+
+  it('a failed probe-root surfaces its error in the modal without closing it', async () => {
+    installMock({ code: 404, message: 'No Root at that address' });
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el._addPrinterOpen = true;
+    await el.updateComplete;
+
+    const modal = el.shadowRoot.querySelector('add-printer-modal');
+    modal.dispatchEvent(new CustomEvent('probe-root', {
+      detail: { address: '10.0.0.9' },
+      bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(modal.open).to.equal(true);
+    expect(modal.errorMessage).to.equal('No Root at that address');
+  });
+
+  it('a failed add-network-printer surfaces its error in the modal without closing it', async () => {
+    installMock({ code: 404, message: 'Unknown printer' });
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el._addPrinterOpen = true;
+    await el.updateComplete;
+
+    const modal = el.shadowRoot.querySelector('add-printer-modal');
+    modal.dispatchEvent(new CustomEvent('add-network-printer', {
+      detail: { printerId: 'printer-1', serverAddress: '10.0.0.9' },
+      bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(modal.open).to.equal(true);
+    expect(modal.errorMessage).to.equal('Unknown printer');
   });
 
   describe('collapsed rail', () => {
