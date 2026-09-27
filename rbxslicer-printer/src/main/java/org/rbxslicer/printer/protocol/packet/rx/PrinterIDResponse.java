@@ -28,10 +28,47 @@ public class PrinterIDResponse extends RoboxRxPacket
 	@JsonProperty private String printerFriendlyName;
 	/** RRGGBB hex string, e.g. {@code "FF8800"}. Set by {@link #populatePacket}. */
 	@JsonProperty private String colourHex = "";
+	/**
+	 * The raw, unconverted form of the colour value as received — debug aid only, for
+	 * {@link #toString()}. On the USB path ({@link #populatePacket}) this is a byte-level hex dump
+	 * of the colour field (whitespace inside a legible ASCII payload dump can be collapsed by
+	 * copy/paste, which makes {@link #getColourHex()} look wrong when it isn't; this lets the
+	 * actual on-wire bytes at that offset be checked directly instead). On the network path
+	 * ({@link #setPrinterColour}) this is the verbatim {@code printerColour} string the Root server
+	 * sent, before conversion to {@link #colourHex}.
+	 */
+	@JsonProperty private String colourRawHex = "";
 
 	public PrinterIDResponse()
 	{
 		super(RxPacketTypeEnum.PRINTER_ID_RESPONSE, false, false);
+	}
+
+	/**
+	 * Jackson entry point for the network path. The Root server's own {@code PrinterIDResponse}
+	 * (see {@code celtech.roboxbase.comms.rx.PrinterIDResponse}) never serialises a
+	 * {@code colourHex} property — it builds the colour as
+	 * {@code Color.web("#" + colourDigits).toString()} and serialises the result under the
+	 * property name {@code printerColour}, in JavaFX {@code Color#toString()} format:
+	 * {@code "0x" + RRGGBBAA} lowercase hex, alpha included (e.g. {@code "0x0000ffff"}). Confirmed
+	 * against a real Root server's raw JSON response. Silently ignored (via
+	 * {@code @JsonIgnoreProperties(ignoreUnknown = true)} on {@link RoboxRxPacket}) before this
+	 * setter existed, leaving {@link #colourHex} at its blank default on every network-connected
+	 * printer. {@link #populatePacket} (the USB path) never calls this — it sets
+	 * {@link #colourHex} directly from the wire bytes instead.
+	 */
+	@JsonProperty("printerColour")
+	private void setPrinterColour(String javaFxColourString)
+	{
+		if (javaFxColourString == null)
+			return;
+		String hex = javaFxColourString.trim();
+		if (hex.startsWith("0x") || hex.startsWith("0X"))
+			hex = hex.substring(2);
+		if (hex.length() < 6)
+			return;
+		colourHex = hex.substring(0, 6).toUpperCase();
+		colourRawHex = javaFxColourString;
 	}
 
 	@Override
@@ -76,6 +113,7 @@ public class PrinterIDResponse extends RoboxRxPacket
 			offset += PrinterIDDataStructure.secondPadBytes;
 
 			colourHex = new String(byteData, offset, PrinterIDDataStructure.colourBytes, CHARSET).trim();
+			colourRawHex = toHex(byteData, offset, PrinterIDDataStructure.colourBytes);
 			offset += PrinterIDDataStructure.colourBytes;
 
 			return true;
@@ -162,7 +200,7 @@ public class PrinterIDResponse extends RoboxRxPacket
 				+ "ID: " + getUniqueId() + "\n"
 				+ "Friendly name: " + printerFriendlyName + "\n"
 				+ "Electronics version: " + electronicsVersion + "\n"
-				+ "Colour: " + getColourHex() + "\n"
+				+ "Colour: " + getColourHex() + " (raw bytes: " + colourRawHex + ")\n"
 				+ "Payload: " + getMessagePayload() + "\n"
 				+ ">>>>>>>>>>";
 	}
@@ -170,6 +208,19 @@ public class PrinterIDResponse extends RoboxRxPacket
 	// -------------------------------------------------------------------------
 	// Helpers inlined from openautomaker-base (no external deps)
 	// -------------------------------------------------------------------------
+
+	/** Formats {@code length} bytes starting at {@code offset} as space-separated uppercase hex. */
+	private static String toHex(byte[] data, int offset, int length)
+	{
+		StringBuilder sb = new StringBuilder(length * 3);
+		for (int i = 0; i < length; i++)
+		{
+			if (i > 0)
+				sb.append(' ');
+			sb.append(String.format("%02X", data[offset + i]));
+		}
+		return sb.toString();
+	}
 
 	/**
 	 * Decodes a MIME Base64-encoded printer friendly name.

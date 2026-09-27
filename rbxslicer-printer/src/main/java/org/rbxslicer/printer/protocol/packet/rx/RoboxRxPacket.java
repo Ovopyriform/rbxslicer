@@ -1,5 +1,7 @@
 package org.rbxslicer.printer.protocol.packet.rx;
 
+import java.nio.charset.StandardCharsets;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -60,7 +62,28 @@ public abstract class RoboxRxPacket
 
 	public void setMessagePayloadBytes(byte[] messagePayload)
 	{
-		this.messagePayload = new String(messagePayload, 1, messagePayload.length - 1);
+		String ascii = new String(messagePayload, 1, messagePayload.length - 1, StandardCharsets.US_ASCII);
+		this.messagePayload = sanitiseForDisplay(ascii);
+	}
+
+	/**
+	 * Replaces every non-printable US-ASCII character — NUL padding, other control/whitespace
+	 * chars, and anything above 0x7E (a decode artefact: {@code US_ASCII} maps out-of-range bytes
+	 * to {@code '?'}, but the printer only ever sends US-ASCII) — with {@code '.'} so a raw packet
+	 * dump renders as one legible line instead of the printing-terminal's tofu/box glyphs. Same
+	 * "firmware pads with control bytes, callers should not have to see them raw" rationale as
+	 * {@link StatusResponse}'s {@code normalisePrintJobID}, just applied per-character across the
+	 * whole payload rather than truncating at the first NUL.
+	 */
+	private static String sanitiseForDisplay(String ascii)
+	{
+		StringBuilder sb = new StringBuilder(ascii.length());
+		for (int i = 0; i < ascii.length(); i++)
+		{
+			char c = ascii.charAt(i);
+			sb.append(c >= 0x20 && c < 0x7F ? c : '.');
+		}
+		return sb.toString();
 	}
 
 	public int getSequenceNumber()

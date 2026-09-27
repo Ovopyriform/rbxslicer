@@ -1270,7 +1270,7 @@ public class PrinterManager
 							orElse(idResponse.getSerialNumber(), dp.getSerialNumber()),
 							orElse(idResponse.getElectronicsVersion(), dp.getFirmwareVersion()),
 							orElse(idResponse.getPrinterFriendlyName(), dp.getFriendlyName()),
-							dp.getColourHex(), dp.getPrinterID(),
+							orElse(idResponse.getColourHex(), dp.getColourHex()), dp.getPrinterID(),
 							orElse(uniqueId, dp.getUniqueId()));
 				});
 	}

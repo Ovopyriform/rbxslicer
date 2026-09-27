@@ -122,9 +122,29 @@ class PrinterIDResponseTest
 	}
 
 	@Test
-	void networkPathDecodesFieldsWithoutColour() throws Exception
+	void networkPathDecodesPrinterColourField() throws Exception
 	{
-		// Root's PrinterIDResponse JSON carries no colour — that's WhoAreYouResponse's job
+		// Root's own PrinterIDResponse serialises colour as "printerColour" in JavaFX
+		// Color#toString() format ("0x" + RRGGBBAA lowercase, alpha included) — confirmed against
+		// a real Root server's raw JSON response (see git history / PR discussion for the capture).
+		String json = "{\"@class\":\"celtech.roboxbase.comms.rx.PrinterIDResponse\","
+				+ "\"model\":\"RBX01\",\"edition\":\"sm\","
+				+ "\"weekOfManufacture\":\"14\",\"yearOfManufacture\":\"26\","
+				+ "\"poNumber\":\"RBX\",\"serialNumber\":\"0001\",\"checkByte\":\"C\","
+				+ "\"electronicsVersion\":\"1\",\"printerFriendlyName\":\"My Robox\","
+				+ "\"printerColour\":\"0xff8800ff\"}";
+
+		CeltechCommandCodec codec = new CeltechCommandCodec();
+		PrinterIDResponse id = (PrinterIDResponse) codec.decode(json);
+
+		assertThat(id.getModel()).isEqualTo("RBX01");
+		assertThat(id.getColourHex()).isEqualTo("FF8800");
+	}
+
+	@Test
+	void networkPathMissingPrinterColourDefaultsToBlank() throws Exception
+	{
+		// Defensive: older/different Root firmware may not send printerColour at all.
 		String json = "{\"@class\":\"celtech.roboxbase.comms.rx.PrinterIDResponse\","
 				+ "\"model\":\"RBX01\",\"edition\":\"sm\","
 				+ "\"weekOfManufacture\":\"14\",\"yearOfManufacture\":\"26\","
@@ -136,5 +156,44 @@ class PrinterIDResponseTest
 
 		assertThat(id.getModel()).isEqualTo("RBX01");
 		assertThat(id.getColourHex()).isEmpty();
+	}
+
+	@Test
+	void networkPathDecodesRealRootCapture() throws Exception
+	{
+		// Byte-for-byte capture from a real Root server (RoboxPro, serverVersion 4.02.00)
+		// responding to READ_PRINTER_ID — pins the actual on-the-wire JSON shape, including the
+		// right-justified friendly-name padding (NUL before ID fields, spaces around the base64
+		// name) that the offset investigation turned up.
+		String json = "{\"@class\":\"celtech.roboxbase.comms.rx.PrinterIDResponse\","
+				+ "\"packetType\":\"PRINTER_ID_RESPONSE\","
+				+ "\"messagePayload\":\"RBX10SK44291103131000322"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "                                                                                        "
+				+ "Um9ib3hQcm8="
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000"
+				+ "0000FF\","
+				+ "\"sequenceNumber\":-1,\"includeSequenceNumber\":false,\"includeCharsOfDataInOutput\":false,"
+				+ "\"model\":\"RBX10\",\"edition\":\"SK\",\"weekOfManufacture\":\"44\",\"yearOfManufacture\":\"29\","
+				+ "\"poNumber\":\"1103131\",\"serialNumber\":\"0003\",\"checkByte\":\"2\",\"electronicsVersion\":\"2\","
+				+ "\"printerFriendlyName\":\"RoboxPro\",\"printerColour\":\"0x0000ffff\"}";
+
+		CeltechCommandCodec codec = new CeltechCommandCodec();
+		PrinterIDResponse id = (PrinterIDResponse) codec.decode(json);
+
+		assertThat(id.getModel()).isEqualTo("RBX10");
+		assertThat(id.getPrinterFriendlyName()).isEqualTo("RoboxPro");
+		assertThat(id.getColourHex()).isEqualTo("0000FF");
 	}
 }

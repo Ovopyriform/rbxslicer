@@ -87,7 +87,7 @@ public class PrinterManagerTestApp
 	 * only maps {@code QUERY_FIRMWARE_VERSION} and {@code READ_PRINTER_ID}; sending any other type
 	 * to a NETWORK printer will surface as an {@code ERROR:} transcript line.
 	 */
-	private static final List<TxPacketTypeEnum> INFORMATIONAL_PACKET_TYPES = List.of(
+	static final List<TxPacketTypeEnum> INFORMATIONAL_PACKET_TYPES = List.of(
 			TxPacketTypeEnum.STATUS_REQUEST,
 			TxPacketTypeEnum.QUERY_FIRMWARE_VERSION,
 			TxPacketTypeEnum.READ_PRINTER_ID,

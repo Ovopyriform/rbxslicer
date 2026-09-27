@@ -20,7 +20,14 @@
 	  Provides on-demand Robox printer discovery via direct serial handshake.
 	  Intended for consumption via CEF Java-to-JS bridge in rbxslicer-ui.
 	  Includes a debug app (org.rbxslicer.printer.debug.PrinterManagerTestApp) runnable via mvn exec:exec.
+	  Includes a live Root-server CLI probe (org.rbxslicer.printer.debug.RootProbe) runnable via
+	  mvn exec:exec@probe -Dprobe.address=<ip> -Dprobe.pin=<pin> [-Dprobe.command=<TxPacketTypeEnum>].
 	-->
+
+	<properties>
+		<!-- Default command for `mvn exec:exec@probe` — override with -Dprobe.command=... -->
+		<probe.command>READ_PRINTER_ID</probe.command>
+	</properties>
 
 	<dependencies>
 
@@ -158,6 +165,24 @@
 						<argument>org.rbxslicer.printer.debug.PrinterManagerTestApp</argument>
 					</arguments>
 				</configuration>
+				<executions>
+					<!-- Live Root-server probe: mvn exec:exec@probe -Dprobe.address=<ip> -Dprobe.pin=<pin> -->
+					<execution>
+						<id>probe</id>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>--enable-native-access=ALL-UNNAMED</argument>
+								<argument>-cp</argument>
+								<classpath/>
+								<argument>org.rbxslicer.printer.debug.RootProbe</argument>
+								<argument>${probe.address}</argument>
+								<argument>${probe.pin}</argument>
+								<argument>${probe.command}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 
 		</plugins>
