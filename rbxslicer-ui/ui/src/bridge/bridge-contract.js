@@ -753,6 +753,9 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @property {?string} serverAddress — the owning Root's address; `null` except for NETWORK printers
  * @property {?string} colourHex — bare "RRGGBB", no leading '#'; may be `null`
  * @property {boolean} removable — false only for USB (see {@link CMD_REMOVE_PRINTER})
+ * @property {'stable'|'unstable'} connection — `unstable` while the owning Root's network is flagged
+ *   flaky (`RegisteredServer#isNetworkUnstable`: set on any missed/slow heartbeat, cleared after 12
+ *   consecutive healthy ones); always `stable` for USB/virtual printers
  * @property {ReelStateSummary[]} reels — both reel slots, each stamped with its own `reel` index
  *   (0 or 1); material/head identity only, no temperatures — see {@link PrinterStateDetail} for
  *   the Monitor page's fuller, dialog-scoped detail

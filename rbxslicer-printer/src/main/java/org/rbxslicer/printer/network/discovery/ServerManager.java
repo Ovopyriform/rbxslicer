@@ -45,6 +45,15 @@ public class ServerManager
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
+	/**
+	 * Consecutive heartbeat misses (~5s apart) tolerated on a CONNECTED Root before it is marked
+	 * {@code DISCONNECTED} — rides out a short stall rather than cascading every printer offline.
+	 */
+	static final int HEARTBEAT_MISSES_BEFORE_DISCONNECT = 3;
+
+	/** Consecutive prompt heartbeats (~60s) after which {@link RegisteredServer#isNetworkUnstable()} clears. */
+	static final int HEALTHY_BEATS_TO_CLEAR_UNSTABLE = 12;
+
 	private final ExecutorService workerExecutor;
 	private final Consumer<Runnable> fxDispatcher;
 	private final ObjectMapper objectMapper;
@@ -71,6 +80,10 @@ public class ServerManager
 	 * Wire to {@link org.rbxslicer.printer.manager.PrinterManager#reconnectPrintersFromServer}.
 	 */
 	private final List<Consumer<RegisteredServer>> onRootConnected = new CopyOnWriteArrayList<>();
+
+	/** Fired for every CONNECTED Root that answered a heartbeat (healthy or slow). */
+	private final List<Consumer<RegisteredServer>> onRootAlive = new CopyOnWriteArrayList<>();
+	private final List<Consumer<RegisteredServer>> onNetworkStabilityChanged = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Called on the FX thread with the {@link RegisteredServer} when it is removed via
@@ -405,6 +418,50 @@ public class ServerManager
 		onRootForgotten.remove(listener);
 	}
 
+	/**
+	 * Registers a listener fired on every heartbeat tick for each CONNECTED Root that answered
+	 * (promptly or slowly) — a periodic "this Root is reachable right now" signal, used to retry
+	 * printers that were declared dead during a stall. Fired on the heartbeat's own scheduler
+	 * thread's dispatch, so listeners must be quick and must not block.
+	 *
+	 * @param listener receives the live {@link RegisteredServer}; ignored if {@code null}
+	 */
+	public void addRootAliveListener(Consumer<RegisteredServer> listener)
+	{
+		if (listener != null)
+			onRootAlive.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addRootAliveListener}. */
+	public void removeRootAliveListener(Consumer<RegisteredServer> listener)
+	{
+		onRootAlive.remove(listener);
+	}
+
+	/**
+	 * Registers a listener fired when a Root's {@link RegisteredServer#isNetworkUnstable()} flag
+	 * flips either way (not on every bad beat), so a host can refresh anything it derives from it.
+	 *
+	 * @param listener receives the live {@link RegisteredServer}; ignored if {@code null}
+	 */
+	public void addNetworkStabilityListener(Consumer<RegisteredServer> listener)
+	{
+		if (listener != null)
+			onNetworkStabilityChanged.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addNetworkStabilityListener}. */
+	public void removeNetworkStabilityListener(Consumer<RegisteredServer> listener)
+	{
+		onNetworkStabilityChanged.remove(listener);
+	}
+
+	private void fireNetworkStabilityChanged(RegisteredServer root)
+	{
+		for (Consumer<RegisteredServer> listener : onNetworkStabilityChanged)
+			listener.accept(root);
+	}
+
 	private void fireRootConnected(RegisteredServer root)
 	{
 		for (Consumer<RegisteredServer> listener : onRootConnected)
@@ -589,10 +646,50 @@ public class ServerManager
 			if (root == null || root.getStatus() != ConnectionStatus.CONNECTED)
 				continue;
 
-			LOGGER.warn("Root heartbeat: marking {} DISCONNECTED", id);
+			int misses = root.getConsecutiveHeartbeatMisses() + 1;
+			root.setConsecutiveHeartbeatMisses(misses);
+			root.setConsecutiveHealthyBeats(0);
+			markUnstable(root, "heartbeat miss " + misses + "/" + HEARTBEAT_MISSES_BEFORE_DISCONNECT);
+
+			if (misses < HEARTBEAT_MISSES_BEFORE_DISCONNECT)
+				continue;
+
+			LOGGER.warn("Root heartbeat: marking {} DISCONNECTED after {} consecutive misses", id, misses);
+			root.setConsecutiveHeartbeatMisses(0);
 			root.setStatus(ConnectionStatus.DISCONNECTED);
 			fireRootDisconnected(root);
 			submitClose(root);
+		}
+
+		for (String id : result.slow())
+		{
+			RegisteredServer root = byIdentity.get(id);
+			if (root == null || root.getStatus() != ConnectionStatus.CONNECTED)
+				continue;
+
+			root.setConsecutiveHeartbeatMisses(0);
+			root.setConsecutiveHealthyBeats(0);
+			markUnstable(root, "slow heartbeat response");
+			fireRootAlive(root);
+		}
+
+		for (String id : result.healthy())
+		{
+			RegisteredServer root = byIdentity.get(id);
+			if (root == null || root.getStatus() != ConnectionStatus.CONNECTED)
+				continue;
+
+			root.setConsecutiveHeartbeatMisses(0);
+			int healthyBeats = root.getConsecutiveHealthyBeats() + 1;
+			root.setConsecutiveHealthyBeats(healthyBeats);
+			if (root.isNetworkUnstable() && healthyBeats >= HEALTHY_BEATS_TO_CLEAR_UNSTABLE)
+			{
+				root.setNetworkUnstable(false);
+				LOGGER.info("Root {} network stable again after {} consecutive healthy heartbeats",
+						id, healthyBeats);
+				fireNetworkStabilityChanged(root);
+			}
+			fireRootAlive(root);
 		}
 
 		for (String id : result.recovered())
@@ -605,6 +702,24 @@ public class ServerManager
 			root.setStatus(ConnectionStatus.CONNECTING);
 			submitConnect(root);
 		}
+	}
+
+	/** Sets the unstable flag, warning only on the clear→set transition (not every bad beat). */
+	private void markUnstable(RegisteredServer root, String reason)
+	{
+		boolean transition = !root.isNetworkUnstable();
+		if (transition)
+			LOGGER.warn("Root {} network unstable ({}) — tolerating until {} consecutive missed heartbeats",
+					root.getIdentity(), reason, HEARTBEAT_MISSES_BEFORE_DISCONNECT);
+		root.setNetworkUnstable(true);
+		if (transition)
+			fireNetworkStabilityChanged(root);
+	}
+
+	private void fireRootAlive(RegisteredServer root)
+	{
+		for (Consumer<RegisteredServer> listener : onRootAlive)
+			listener.accept(root);
 	}
 
 	// -------------------------------------------------------------------------
@@ -631,8 +746,11 @@ public class ServerManager
 			}
 			catch (ServerConnectionException ex)
 			{
+				// ERROR means "needs the user" (PIN rejected) and the heartbeat skips it for good; an
+				// unreachable/timed-out Root is DISCONNECTED so the heartbeat's recovery path retries.
 				LOGGER.error("Failed to connect Root {}: {}", root.getIdentity(), ex.getMessage());
-				fxDispatcher.accept(() -> root.setStatus(ConnectionStatus.ERROR));
+				ConnectionStatus failed = ex.isAuthRejected() ? ConnectionStatus.ERROR : ConnectionStatus.DISCONNECTED;
+				fxDispatcher.accept(() -> root.setStatus(failed));
 			}
 		});
 	}

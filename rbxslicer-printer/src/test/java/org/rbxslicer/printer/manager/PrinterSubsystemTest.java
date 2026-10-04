@@ -570,6 +570,88 @@ class PrinterSubsystemTest
 		verify(printerManager, never()).connectNetwork(any(), any());
 	}
 
+	// -------------------------------------------------------------------------
+	// Root-alive: retry printers declared dead while the Root itself stayed connected
+	// -------------------------------------------------------------------------
+
+	@Test
+	void rootAlive_withDisconnectedOwnedPrinter_rescansAndReconnects_withoutAutoConnect()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> alive = captureRootAliveListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		List<DiscoveredPrinter> live = List.of(networkPrinter("printer-1", "10.0.0.1"));
+		when(printerManager.hasDisconnectedPrintersFrom(root)).thenReturn(true);
+		when(networkPrinterDiscoveryService.scanOnce(new ServerTarget("10.0.0.1", "1234"))).thenReturn(live);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+		when(printerManager.reconnectPrintersFromServer(same(root), eq(live))).thenReturn(live);
+
+		alive.accept(root);
+
+		verify(printerManager).reconnectPrintersFromServer(same(root), eq(live));
+		// A retry restores tracked printers only — a sole unclaimed printer is not auto-connected.
+		verify(printerManager, never()).connectNetwork(any(), any());
+	}
+
+	@Test
+	void rootAlive_nothingDisconnected_doesNotScan()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> alive = captureRootAliveListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(printerManager.hasDisconnectedPrintersFrom(root)).thenReturn(false);
+
+		alive.accept(root);
+
+		verify(networkPrinterDiscoveryService, never()).scanOnce(any());
+	}
+
+	@Test
+	void rootAlive_retriesAreThrottledPerRoot()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> alive = captureRootAliveListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(printerManager.hasDisconnectedPrintersFrom(root)).thenReturn(true);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+
+		alive.accept(root);
+		alive.accept(root); // next heartbeat, well inside deadPrinterRetryMillis
+
+		verify(networkPrinterDiscoveryService, times(1)).scanOnce(any());
+	}
+
+	@Test
+	void rootAlive_retriesAgainOnceTheThrottleHasElapsed()
+	{
+		subsystem.deadPrinterRetryMillis = 0;
+		subsystem.start();
+		Consumer<RegisteredServer> alive = captureRootAliveListener();
+
+		RegisteredServer root = registeredServer("uuid-1", "10.0.0.1", "1234");
+		when(printerManager.hasDisconnectedPrintersFrom(root)).thenReturn(true);
+		when(serverManager.connectedRootForAddress("10.0.0.1")).thenReturn(root);
+
+		alive.accept(root);
+		alive.accept(root);
+
+		verify(networkPrinterDiscoveryService, times(2)).scanOnce(any());
+	}
+
+	@Test
+	void stop_removesTheRootAliveListener()
+	{
+		subsystem.start();
+		Consumer<RegisteredServer> alive = captureRootAliveListener();
+
+		subsystem.stop();
+
+		verify(serverManager).removeRootAliveListener(same(alive));
+	}
+
 	@Test
 	void isAutoConnectSolePrinter_delegatesToPreferences()
 	{
@@ -616,6 +698,14 @@ class PrinterSubsystemTest
 	{
 		ArgumentCaptor<Consumer<RegisteredServer>> captor = ArgumentCaptor.forClass(Consumer.class);
 		verify(serverManager).addRootConnectedListener(captor.capture());
+		return captor.getValue();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Consumer<RegisteredServer> captureRootAliveListener()
+	{
+		ArgumentCaptor<Consumer<RegisteredServer>> captor = ArgumentCaptor.forClass(Consumer.class);
+		verify(serverManager).addRootAliveListener(captor.capture());
 		return captor.getValue();
 	}
 

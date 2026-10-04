@@ -67,6 +67,22 @@ class ServerManagerTest
 		return new HeartbeatResult(List.of(), List.of(ids));
 	}
 
+	private static HeartbeatResult slow(String... ids)
+	{
+		return new HeartbeatResult(List.of(), List.of(), List.of(ids), List.of());
+	}
+
+	private static HeartbeatResult healthy(String... ids)
+	{
+		return new HeartbeatResult(List.of(), List.of(), List.of(), List.of(ids));
+	}
+
+	private RegisteredServer connectedRoot() throws Exception
+	{
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+		return manager.getRegisteredRoots().get(0);
+	}
+
 	// -------------------------------------------------------------------------
 	// identityFor
 	// -------------------------------------------------------------------------
@@ -100,12 +116,22 @@ class ServerManagerTest
 	}
 
 	@Test
-	void connectRoot_openFails_statusIsError() throws Exception
+	void connectRoot_pinRejected_statusIsError() throws Exception
 	{
-		doThrow(new ServerConnectionException("wrong PIN")).when(conn).open();
+		doThrow(new ServerConnectionException("wrong PIN", true)).when(conn).open();
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "bad");
 
 		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.ERROR);
+	}
+
+	@Test
+	void connectRoot_unreachable_statusIsDisconnected_soHeartbeatCanRetry() throws Exception
+	{
+		doThrow(new ServerConnectionException("Root unreachable: Connect timed out")).when(conn).open();
+		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
+
+		// ERROR would be skipped by the heartbeat forever; DISCONNECTED is what its recovery path retries.
+		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
 	}
 
 	@Test
@@ -209,14 +235,125 @@ class ServerManagerTest
 	// -------------------------------------------------------------------------
 
 	@Test
-	void heartbeat_failedId_marksDisconnected() throws Exception
+	void heartbeat_threeConsecutiveMisses_marksDisconnected() throws Exception
 	{
-		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
-		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		RegisteredServer root = connectedRoot();
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+	}
+
+	@Test
+	void heartbeat_singleMiss_staysConnectedButFlagsUnstable() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
 
 		manager.onHeartbeatResult(failed("uuid-1"));
 
-		assertThat(manager.getRegisteredRoots().get(0).getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(root.isNetworkUnstable()).isTrue();
+	}
+
+	@Test
+	void networkStabilityListener_firesOnlyWhenTheFlagFlips() throws Exception
+	{
+		connectedRoot();
+		List<RegisteredServer> flips = new java.util.ArrayList<>();
+		manager.addNetworkStabilityListener(flips::add);
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(slow("uuid-1"));
+		assertThat(flips).as("set once, not per bad beat").hasSize(1);
+
+		for (int i = 0; i < ServerManager.HEALTHY_BEATS_TO_CLEAR_UNSTABLE; i++)
+			manager.onHeartbeatResult(healthy("uuid-1"));
+		assertThat(flips).as("cleared").hasSize(2);
+	}
+
+	@Test
+	void heartbeat_missesMustBeConsecutive() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(healthy("uuid-1")); // resets the miss count
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+	}
+
+	@Test
+	void heartbeat_slowResponse_staysConnectedFlagsUnstableAndResetsMisses() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(slow("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+		assertThat(root.isNetworkUnstable()).isTrue();
+	}
+
+	@Test
+	void heartbeat_unstableClearsOnlyAfterTwelveConsecutiveHealthyBeats() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		for (int i = 0; i < ServerManager.HEALTHY_BEATS_TO_CLEAR_UNSTABLE - 1; i++)
+			manager.onHeartbeatResult(healthy("uuid-1"));
+		assertThat(root.isNetworkUnstable()).isTrue();
+
+		manager.onHeartbeatResult(healthy("uuid-1"));
+		assertThat(root.isNetworkUnstable()).isFalse();
+	}
+
+	@Test
+	void heartbeat_badBeatRestartsTheHealthyRun() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		for (int i = 0; i < ServerManager.HEALTHY_BEATS_TO_CLEAR_UNSTABLE - 1; i++)
+			manager.onHeartbeatResult(healthy("uuid-1"));
+		manager.onHeartbeatResult(slow("uuid-1"));
+		manager.onHeartbeatResult(healthy("uuid-1"));
+
+		assertThat(root.isNetworkUnstable()).isTrue();
+	}
+
+	@Test
+	void heartbeat_healthyRoot_isNeverFlagged() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+
+		for (int i = 0; i < 20; i++)
+			manager.onHeartbeatResult(healthy("uuid-1"));
+
+		assertThat(root.isNetworkUnstable()).isFalse();
+	}
+
+	@Test
+	void heartbeat_aliveListener_firesForHealthyAndSlowButNotFailed() throws Exception
+	{
+		RegisteredServer root = connectedRoot();
+		List<RegisteredServer> alive = new ArrayList<>();
+		manager.addRootAliveListener(alive::add);
+
+		manager.onHeartbeatResult(healthy("uuid-1"));
+		manager.onHeartbeatResult(slow("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(alive).containsExactly(root, root);
 	}
 
 	@Test
@@ -297,6 +434,10 @@ class ServerManagerTest
 		manager.addRootDisconnectedListener(fired::add);
 		manager.connectRoot(root("uuid-1", "192.168.1.5"), "0000");
 		RegisteredServer tracked = manager.getRegisteredRoots().get(0);
+
+		manager.onHeartbeatResult(failed("uuid-1"));
+		manager.onHeartbeatResult(failed("uuid-1"));
+		assertThat(fired).isEmpty(); // tolerated — printers must not cascade offline on a short stall
 
 		manager.onHeartbeatResult(failed("uuid-1"));
 

@@ -91,6 +91,8 @@ final class PrinterJson
 	 * watch, this rides along on every push every registered printer already gets, so the panel no
 	 * longer has to stay coarser than what {@code PrinterStatePollService} already polls.
 	 * {@code removable} is {@code false} only for USB — see {@link PrinterSubsystem#removePrinter}.
+	 * {@code connection} is {@code "unstable"} while the owning Root's network is flagged flaky
+	 * (see {@link #connectionToken}), {@code "stable"} otherwise.
 	 */
 	static ObjectNode printerSummaryJson(RegisteredPrinter p)
 	{
@@ -108,7 +110,8 @@ final class PrinterJson
 				.put("meta", metaLine(p.getType(), dp))
 				.put("serverAddress", p.getType() == ConnectionType.NETWORK ? dp.getServerAddress() : null)
 				.put("colourHex", dp.getColourHex())
-				.put("removable", p.getType() != ConnectionType.USB);
+				.put("removable", p.getType() != ConnectionType.USB)
+				.put("connection", connectionToken(p));
 
 		ArrayNode reels = MAPPER.createArrayNode();
 		reels.add(reelStateJson(state.getReel0()).put("reel", 0));
@@ -116,6 +119,23 @@ final class PrinterJson
 		json.set("reels", reels);
 		json.set("head", headStateJson(state.getHead()));
 		return json;
+	}
+
+	/**
+	 * {@code "unstable"} when {@code p} is reached through a Root whose
+	 * {@code RegisteredServer#isNetworkUnstable()} flag is set, else {@code "stable"}. USB and
+	 * virtual printers have no Root, so they are always {@code "stable"}.
+	 */
+	static String connectionToken(RegisteredPrinter p)
+	{
+		RegisteredServer via = p.getConnectedVia();
+		return connectionToken(via != null && via.isNetworkUnstable());
+	}
+
+	/** The wire token for a Root's {@code networkUnstable} flag. */
+	static String connectionToken(boolean networkUnstable)
+	{
+		return networkUnstable ? "unstable" : "stable";
 	}
 
 	/**

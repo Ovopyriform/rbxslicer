@@ -20,6 +20,7 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.definition.RbxPrinterEdition;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
@@ -210,6 +211,52 @@ class PrinterStatePollServiceTest
 		service.tick(); // t=3000 — this tick's dead-check now sees the 3rd failure
 		assertThat(results).hasSize(1);
 		assertThat(results.get(0)).containsExactly("0004");
+	}
+
+	/** Ticks once a second, failing every poll, and returns the number of ticks before {@code printer} was reported dead. */
+	private static int ticksUntilDead(RegisteredPrinter printer, String identity)
+	{
+		AtomicLong clock = new AtomicLong(0);
+		List<List<String>> results = new ArrayList<>();
+		PrinterStatePollService service = new PrinterStatePollService(
+				() -> List.of(printer), Runnable::run, PRINT_HEADS, () -> identity, clock::get, 1);
+		service.markRunningForTest();
+		service.setOnResult(results::add);
+
+		for (int tick = 1; tick <= 20; tick++)
+		{
+			service.tick();
+			if (!results.isEmpty())
+				return tick;
+			clock.addAndGet(1000);
+		}
+		return -1;
+	}
+
+	@Test
+	void printerBehindUnstableRoot_getsWiderToleranceBeforeBeingDeclaredDead() throws Exception
+	{
+		IPrinterConnection stableConn = mock(IPrinterConnection.class);
+		when(stableConn.send(any())).thenThrow(new PrinterConnectionException("timeout"));
+		RegisteredPrinter stable = connectedPrinter("0006", stableConn);
+		RegisteredServer stableRoot = mock(RegisteredServer.class);
+		stable.setConnectedVia(stableRoot);
+
+		IPrinterConnection flakyConn = mock(IPrinterConnection.class);
+		when(flakyConn.send(any())).thenThrow(new PrinterConnectionException("timeout"));
+		RegisteredPrinter flaky = connectedPrinter("0007", flakyConn);
+		RegisteredServer flakyRoot = mock(RegisteredServer.class);
+		when(flakyRoot.isNetworkUnstable()).thenReturn(true);
+		flaky.setConnectedVia(flakyRoot);
+
+		int stableTicks = ticksUntilDead(stable, "0006");
+		int flakyTicks = ticksUntilDead(flaky, "0007");
+
+		assertThat(stableTicks).isPositive();
+		assertThat(flakyTicks).isGreaterThan(stableTicks);
+		assertThat(flakyTicks - stableTicks)
+				.isEqualTo(PrinterStatePollService.UNSTABLE_DEAD_AFTER_CONSECUTIVE_FAILURES
+						- PrinterStatePollService.DEAD_AFTER_CONSECUTIVE_FAILURES);
 	}
 
 	@Test

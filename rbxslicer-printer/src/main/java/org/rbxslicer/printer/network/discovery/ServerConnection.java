@@ -57,7 +57,7 @@ class ServerConnection
 				return;
 			}
 			if (code == 401)
-				throw new ServerConnectionException("Root at " + serverAddress + " rejected PIN (401)");
+				throw new ServerConnectionException("Root at " + serverAddress + " rejected PIN (401)", true);
 			throw new ServerConnectionException("Root at " + serverAddress + " returned HTTP " + code);
 		}
 		catch (IOException ex)

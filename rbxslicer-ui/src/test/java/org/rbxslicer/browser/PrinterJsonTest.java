@@ -44,6 +44,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PrinterJsonTest
 {
+	// ── connectionToken ────────────────────────────────────────────────────────
+
+	@Test
+	void connectionTokenReflectsTheRootsNetworkUnstableFlag()
+	{
+		assertThat(PrinterJson.connectionToken(true)).isEqualTo("unstable");
+		assertThat(PrinterJson.connectionToken(false)).isEqualTo("stable");
+	}
+
 	// ── statusToken / detailToken ──────────────────────────────────────────────
 
 	/** A fixture builder, per {@code PrinterJson}'s own Javadoc on why these tests can't drive a

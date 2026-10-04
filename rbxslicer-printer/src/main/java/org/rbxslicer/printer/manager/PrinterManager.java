@@ -400,6 +400,12 @@ public class PrinterManager
 	 * have {@code submitClose}/{@code persistPrinters} to do afterwards) — a throwing listener is
 	 * caught and logged here so a host bug can't silently skip that remaining work.
 	 */
+	/** Tells change listeners something a printer's summary derives from changed outside its own status (e.g. its Root's network stability). */
+	void notifyChanged()
+	{
+		fireChange();
+	}
+
 	private void fireChange()
 	{
 		for (Runnable listener : changeListeners)
@@ -916,6 +922,24 @@ public class PrinterManager
 			persistPrinters();
 
 		return unclaimedLive;
+	}
+
+	/**
+	 * @param server a Root
+	 * @return {@code true} if a tracked NETWORK printer {@code server} owns is {@code DISCONNECTED}
+	 *         or {@code ERROR} with a channel to retry — i.e. {@link #reconnectPrintersFromServer}
+	 *         has something to do for it. A still-detached restored entry (no channel) doesn't count:
+	 *         it is adopted by the Root-connected reconcile, not by a retry.
+	 */
+	public synchronized boolean hasDisconnectedPrintersFrom(RegisteredServer server)
+	{
+		for (RegisteredPrinter p : ownedNetworkPrinters(server))
+		{
+			ConnectionStatus s = p.getStatus();
+			if (p.getChannel() != null && (s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR))
+				return true;
+		}
+		return false;
 	}
 
 	/** Removes and returns the first element of {@code live} whose {@code printerID} equals

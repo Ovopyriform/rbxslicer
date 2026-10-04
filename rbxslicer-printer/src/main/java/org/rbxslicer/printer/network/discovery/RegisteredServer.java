@@ -38,6 +38,21 @@ public class RegisteredServer
 	 */
 	private volatile ConnectionStatus statusValue = ConnectionStatus.DISCONNECTED;
 
+	/**
+	 * {@code true} while this Root's network looks flaky — set by {@link ServerManager} on any
+	 * heartbeat that missed or answered slowly, cleared only after a sustained run of healthy ones.
+	 * Deliberately independent of {@link #getStatus()}: a Root can be {@code CONNECTED} and
+	 * unstable (the point of the heartbeat's miss tolerance), and the flag survives a
+	 * disconnect/reconnect since it describes the network path, not the session.
+	 */
+	private volatile boolean networkUnstable;
+
+	/** Consecutive heartbeats with no answer; owned by {@link ServerManager}, guarded by its monitor. */
+	private int consecutiveHeartbeatMisses;
+
+	/** Consecutive prompt heartbeats; owned by {@link ServerManager}, guarded by its monitor. */
+	private int consecutiveHealthyBeats;
+
 	/** Listeners notified (with the new value) each time {@link #setStatus} changes it. */
 	private final List<Consumer<ConnectionStatus>> statusListeners = new CopyOnWriteArrayList<>();
 
@@ -69,6 +84,9 @@ public class RegisteredServer
 	/** @return current connection status; safe to call from any thread */
 	public ConnectionStatus getStatus() { return statusValue; }
 
+	/** @return {@code true} if recent heartbeats missed or were slow — see {@link #networkUnstable}; safe from any thread */
+	public boolean isNetworkUnstable() { return networkUnstable; }
+
 	/**
 	 * Registers a listener notified (with the new status) on every status change.
 	 *
@@ -95,6 +113,16 @@ public class RegisteredServer
 		for (Consumer<ConnectionStatus> listener : statusListeners)
 			listener.accept(s);
 	}
+
+	void setNetworkUnstable(boolean unstable) { this.networkUnstable = unstable; }
+
+	int getConsecutiveHeartbeatMisses() { return consecutiveHeartbeatMisses; }
+
+	void setConsecutiveHeartbeatMisses(int n) { this.consecutiveHeartbeatMisses = n; }
+
+	int getConsecutiveHealthyBeats() { return consecutiveHealthyBeats; }
+
+	void setConsecutiveHealthyBeats(int n) { this.consecutiveHealthyBeats = n; }
 
 	void updateInfo(DiscoveredServer newInfo) { this.info = newInfo; }
 

@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.ConnectionStatus;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
@@ -70,6 +71,16 @@ public class PrinterStatePollService
 
 	/** Floor for the "no successful poll in a while" liveness deadline — see the class Javadoc. */
 	static final Duration MIN_DEAD_DEADLINE = Duration.ofSeconds(15);
+
+	/**
+	 * {@link #DEAD_AFTER_CONSECUTIVE_FAILURES} for a network printer whose Root is flagged
+	 * {@link RegisteredServer#isNetworkUnstable()} — its polls are failing because the Root's
+	 * network is flaky, not because the printer is gone, so it gets wider tolerance.
+	 */
+	static final int UNSTABLE_DEAD_AFTER_CONSECUTIVE_FAILURES = 6;
+
+	/** {@link #MIN_DEAD_DEADLINE} under the same unstable-Root condition. */
+	static final Duration UNSTABLE_MIN_DEAD_DEADLINE = Duration.ofSeconds(45);
 
 	private final Supplier<List<RegisteredPrinter>> printerSnapshot;
 	private final Consumer<Runnable> fxDispatcher;
@@ -254,14 +265,19 @@ public class PrinterStatePollService
 	/** @see #DEAD_AFTER_CONSECUTIVE_FAILURES and the class Javadoc's "Liveness" section */
 	private static boolean isDead(RegisteredPrinter p, long now, Duration interval)
 	{
-		if (p.getConsecutivePollFailures() >= DEAD_AFTER_CONSECUTIVE_FAILURES)
+		RegisteredServer via = p.getConnectedVia();
+		boolean unstableRoot = via != null && via.isNetworkUnstable();
+		int deadAfterFailures = unstableRoot ? UNSTABLE_DEAD_AFTER_CONSECUTIVE_FAILURES : DEAD_AFTER_CONSECUTIVE_FAILURES;
+		Duration minDeadline = unstableRoot ? UNSTABLE_MIN_DEAD_DEADLINE : MIN_DEAD_DEADLINE;
+
+		if (p.getConsecutivePollFailures() >= deadAfterFailures)
 			return true;
 
 		Long lastSuccess = p.getLastSuccessfulPollAt();
 		if (lastSuccess == null)
 			return false; // no successful poll yet since connecting — rely on the failure count alone
 
-		long deadlineMillis = Math.max(interval.toMillis() * 3, MIN_DEAD_DEADLINE.toMillis());
+		long deadlineMillis = Math.max(interval.toMillis() * 3, minDeadline.toMillis());
 		return now - lastSuccess > deadlineMillis;
 	}
 }

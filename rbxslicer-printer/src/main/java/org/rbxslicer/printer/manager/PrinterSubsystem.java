@@ -3,13 +3,16 @@ package org.rbxslicer.printer.manager;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -90,6 +93,16 @@ public class PrinterSubsystem
 	long reconcileScanRetryMillis = 2_000L;
 
 	/**
+	 * Minimum gap between {@link #onRootAlive} retries for one Root, so a printer that stays
+	 * unreachable isn't re-dialled on every 5s heartbeat. Package-visible test seam, like
+	 * {@link #reconcileScanRetryMillis}.
+	 */
+	long deadPrinterRetryMillis = 30_000L;
+
+	/** Per-Root time of the last {@link #onRootAlive} retry (identity → {@code System.nanoTime()}). */
+	private final Map<String, Long> lastDeadPrinterRetryNanos = new ConcurrentHashMap<>();
+
+	/**
 	 * Runs {@link #onRootConnected}'s scan-then-reconcile off the event dispatcher — that work
 	 * blocks on HTTP I/O. Non-null only while {@link #started}; created in {@link #start()}, shut
 	 * down and nulled in {@link #stop()} — same create-on-start/shutdown-on-stop pattern as the
@@ -118,6 +131,8 @@ public class PrinterSubsystem
 	 * {@code printerManager::reconnectPrintersFromServer} expressions are not {@code equals()}.
 	 */
 	private final Consumer<RegisteredServer> onRootConnected;
+	private final Consumer<RegisteredServer> onRootAlive;
+	private final Consumer<RegisteredServer> onNetworkStabilityChanged = this::onNetworkStabilityChanged;
 	private final Consumer<RegisteredServer> onRootDisconnected;
 	private final Consumer<RegisteredServer> onRootForgotten;
 
@@ -136,6 +151,7 @@ public class PrinterSubsystem
 		this.serverStore = serverStore;
 		this.connectivityPreferences = connectivityPreferences;
 		this.onRootConnected = this::onRootConnected;
+		this.onRootAlive = this::onRootAlive;
 		this.onRootDisconnected = printerManager::disconnectPrintersFromServer;
 		this.onRootForgotten = printerManager::forgetPrintersFromServer;
 		this.rootReconcileExecutorFactory = () -> Executors.newSingleThreadExecutor(r ->
@@ -165,6 +181,7 @@ public class PrinterSubsystem
 		this.serverStore = serverStore;
 		this.connectivityPreferences = connectivityPreferences;
 		this.onRootConnected = this::onRootConnected;
+		this.onRootAlive = this::onRootAlive;
 		this.onRootDisconnected = printerManager::disconnectPrintersFromServer;
 		this.onRootForgotten = printerManager::forgetPrintersFromServer;
 		this.rootReconcileExecutorFactory = () -> rootReconcileExecutorForTest;
@@ -186,6 +203,8 @@ public class PrinterSubsystem
 		started = true;
 
 		serverManager.addRootConnectedListener(onRootConnected);
+		serverManager.addRootAliveListener(onRootAlive);
+		serverManager.addNetworkStabilityListener(onNetworkStabilityChanged);
 		serverManager.addRootDisconnectedListener(onRootDisconnected);
 		serverManager.addRootForgottenListener(onRootForgotten);
 
@@ -213,6 +232,9 @@ public class PrinterSubsystem
 		stopDiscovery();
 
 		serverManager.removeRootConnectedListener(onRootConnected);
+		serverManager.removeRootAliveListener(onRootAlive);
+		serverManager.removeNetworkStabilityListener(onNetworkStabilityChanged);
+		lastDeadPrinterRetryNanos.clear();
 		serverManager.removeRootDisconnectedListener(onRootDisconnected);
 		serverManager.removeRootForgottenListener(onRootForgotten);
 
@@ -628,6 +650,45 @@ public class PrinterSubsystem
 	 */
 	private void onRootConnected(RegisteredServer root)
 	{
+		reconcileOnExecutor(root, true);
+	}
+
+	/**
+	 * A Root answered a heartbeat. If printers it owns were declared dead during an earlier stall
+	 * (their own poll liveness gave up, but the Root itself stayed {@code CONNECTED} so no
+	 * Root-connected transition will ever re-fire), re-run the scan-then-reconcile for it — at most
+	 * once per {@link #deadPrinterRetryMillis}. Retries tracked printers only: unlike a fresh
+	 * Root-connect, no sole-printer auto-connect.
+	 */
+	/** A Root's network-stability flag flipped — its printers' summaries changed, so tell listeners. */
+	private void onNetworkStabilityChanged(RegisteredServer root)
+	{
+		printerManager.notifyChanged();
+	}
+
+	private void onRootAlive(RegisteredServer root)
+	{
+		if (!printerManager.hasDisconnectedPrintersFrom(root))
+			return;
+
+		long now = System.nanoTime();
+		Long last = lastDeadPrinterRetryNanos.get(root.getIdentity());
+		if (last != null && now - last < TimeUnit.MILLISECONDS.toNanos(deadPrinterRetryMillis))
+			return;
+
+		lastDeadPrinterRetryNanos.put(root.getIdentity(), now);
+		LOGGER.info("Root {} is reachable but owns disconnected printer(s) — retrying", root.getIdentity());
+		reconcileOnExecutor(root, false);
+	}
+
+	/**
+	 * Hands the blocking scan-then-reconcile for {@code root} to {@link #rootReconcileExecutor}.
+	 *
+	 * @param autoConnect whether the sole-printer auto-connect policy also runs afterwards — true
+	 *                    for a Root that just connected, false for a retry on an already-connected one
+	 */
+	private void reconcileOnExecutor(RegisteredServer root, boolean autoConnect)
+	{
 		ExecutorService executor = rootReconcileExecutor;
 		if (executor == null)
 			return;
@@ -645,7 +706,8 @@ public class PrinterSubsystem
 			}
 
 			List<DiscoveredPrinter> unclaimed = printerManager.reconnectPrintersFromServer(via, live);
-			autoConnectSolePrinter(via, live, unclaimed);
+			if (autoConnect)
+				autoConnectSolePrinter(via, live, unclaimed);
 		});
 	}
 
