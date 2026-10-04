@@ -375,6 +375,7 @@ final class PrinterJson
 		ObjectNode json = MAPPER.createObjectNode()
 				.put("present", present)
 				.put("name", reel.getFriendlyName())
+				.put("materialId", reel.getFilamentId())
 				.put("materialName", reel.getMaterialType() != null ? reel.getMaterialType().getFriendlyName() : null)
 				.put("colourHex", reel.getColourHex());
 		if (present)

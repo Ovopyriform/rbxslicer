@@ -814,6 +814,8 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  *   {@link PrinterStateDetail} keys its own `reel0`/`reel1` fields by name instead
  * @property {boolean} present — the reel's EEPROM is physically there
  * @property {string} name — the reel's own product/colour name from its EEPROM, e.g. "Atomic Grey"
+ * @property {?string} materialId — the reel's library material id (the EEPROM's filament id); may be
+ *   empty or absent from the library
  * @property {?string} materialName — the material type's friendly name, e.g. "PLA"; `null` if unresolved
  * @property {string} colourHex — bare "RRGGBB", no leading '#'; empty if absent
  * @property {?number} remainingPct — filament left, 0–100: the EEPROM's remaining length over the
