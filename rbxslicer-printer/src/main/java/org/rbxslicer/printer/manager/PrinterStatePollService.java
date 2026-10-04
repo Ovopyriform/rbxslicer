@@ -102,6 +102,9 @@ public class PrinterStatePollService
 	/** Receives the identities declared dead on each tick — see the class Javadoc's "Liveness" section. */
 	private volatile Consumer<List<String>> onResult = failed -> {};
 
+	/** Receives each reel EEPROM actually read by a poll, on the dispatcher — see {@link PrinterStatePoll}. */
+	private volatile ReelReadObserver onReelRead = (p, reelNumber, eeprom) -> {};
+
 	/**
 	 * The active identity as of the previous tick — read and updated only from {@link #tick()},
 	 * which always runs on the same scheduler thread, so no synchronization is needed. Lets a
@@ -150,6 +153,12 @@ public class PrinterStatePollService
 		this.activeIdentity = activeIdentity;
 		this.clock = clock;
 		this.periodSeconds = periodSeconds;
+	}
+
+	/** Sets the callback invoked with each reel EEPROM a poll reads; replaces any previous one. */
+	void setOnReelRead(ReelReadObserver onReelRead)
+	{
+		this.onReelRead = onReelRead != null ? onReelRead : (p, reelNumber, eeprom) -> {};
 	}
 
 	/**
@@ -247,7 +256,7 @@ public class PrinterStatePollService
 				if (now >= p.getNextPollDueAt() || justBecameActive)
 				{
 					p.setNextPollDueAt(now + interval.toMillis());
-					PrinterStatePoll.poll(p, fxDispatcher, printHeads, clock);
+					PrinterStatePoll.poll(p, fxDispatcher, printHeads, clock, onReelRead);
 				}
 			}
 

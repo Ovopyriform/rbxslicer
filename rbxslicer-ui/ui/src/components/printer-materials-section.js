@@ -36,6 +36,7 @@ class PrinterMaterialsSection extends LitElement {
       <reel-card .color=${cssColour(r.colourHex, '#888780')}
         .name=${r.name || r.materialName || 'Unknown material'}
         .material=${r.materialName || ''}
+        .remainingPct=${r.remainingPct ?? undefined}
         .status=${unused ? 'Not used' : ''}
         ?dimmed=${unused} ejectable
         title=${unused ? `${headName} has one nozzle heater — this reel is not used` : ''}></reel-card>

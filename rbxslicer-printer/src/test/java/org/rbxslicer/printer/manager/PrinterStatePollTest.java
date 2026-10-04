@@ -178,6 +178,50 @@ class PrinterStatePollTest
 	}
 
 	@Test
+	void reelRemaining_isCaptured_andReReadOnlyWhenAPrintEnds() throws Exception
+	{
+		IPrinterConnection conn = mock(IPrinterConnection.class);
+		StatusResponse printing = statusWith(EEPROMState.NOT_PRESENT, EEPROMState.PROGRAMMED, EEPROMState.NOT_PRESENT);
+		printing.setRunningPrintJobID("JOB1");
+		StatusResponse idle = statusWith(EEPROMState.NOT_PRESENT, EEPROMState.PROGRAMMED, EEPROMState.NOT_PRESENT);
+
+		ReelEEPROM0DataResponse reelResponse = new ReelEEPROM0DataResponse();
+		reelResponse.setFilamentID("RBX-PLA-NT001");
+		reelResponse.setMaterialType(MaterialType.PLA);
+		reelResponse.setFriendlyName("Natural White PLA");
+		reelResponse.setDisplayColourHex("FFFFFF");
+		reelResponse.setRemainingFilament(200000f);
+		when(conn.send(argThat(TxPacketTypeEnum.READ_REEL_0_EEPROM))).thenReturn(reelResponse);
+
+		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
+
+		when(conn.send(argThat(TxPacketTypeEnum.STATUS_REQUEST))).thenReturn(printing);
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		awaitState(printer);
+		assertThat(printer.getState().getReel0().getRemainingFilamentMm()).isEqualTo(200000f);
+
+		// Mid-print ticks don't re-read.
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		Thread.sleep(50);
+		verify(conn, org.mockito.Mockito.times(1)).send(argThat(TxPacketTypeEnum.READ_REEL_0_EEPROM));
+
+		// Print ends: the firmware has used filament, so the reel is read again.
+		reelResponse.setRemainingFilament(150000f);
+		when(conn.send(argThat(TxPacketTypeEnum.STATUS_REQUEST))).thenReturn(idle);
+		PrinterState before = printer.getState();
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		waitUntilChanged(printer, before);
+
+		verify(conn, org.mockito.Mockito.times(2)).send(argThat(TxPacketTypeEnum.READ_REEL_0_EEPROM));
+		assertThat(printer.getState().getReel0().getRemainingFilamentMm()).isEqualTo(150000f);
+
+		// Idle ticks afterwards don't re-read.
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		Thread.sleep(50);
+		verify(conn, org.mockito.Mockito.times(2)).send(argThat(TxPacketTypeEnum.READ_REEL_0_EEPROM));
+	}
+
+	@Test
 	void rememberedHead_isReReadOnFirstPoll_soASwapWhileOfflineIsNotMissed() throws Exception
 	{
 		IPrinterConnection conn = mock(IPrinterConnection.class);

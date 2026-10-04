@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
@@ -43,6 +45,9 @@ import org.rbxslicer.printhead.RbxPrintHead;
 final class PrinterJson
 {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	/** Full reel length assumed when the library has none (0/absent) for a reel's material. */
+	static final int DEFAULT_REEL_LENGTH_M = 240;
 
 	private PrinterJson() {}
 
@@ -96,6 +101,15 @@ final class PrinterJson
 	 */
 	static ObjectNode printerSummaryJson(RegisteredPrinter p)
 	{
+		return printerSummaryJson(p, null);
+	}
+
+	/**
+	 * As {@link #printerSummaryJson(RegisteredPrinter)}, resolving each reel's full length against
+	 * {@code materials} for its {@code remainingPct} (see {@link #reelStateJson}).
+	 */
+	static ObjectNode printerSummaryJson(RegisteredPrinter p, MaterialLibraryManager materials)
+	{
 		DiscoveredPrinter dp = p.getDiscoveredPrinter();
 		PrinterState state = p.getState();
 
@@ -114,8 +128,8 @@ final class PrinterJson
 				.put("connection", connectionToken(p));
 
 		ArrayNode reels = MAPPER.createArrayNode();
-		reels.add(reelStateJson(state.getReel0()).put("reel", 0));
-		reels.add(reelStateJson(state.getReel1()).put("reel", 1));
+		reels.add(reelStateJson(state.getReel0(), materials).put("reel", 0));
+		reels.add(reelStateJson(state.getReel1(), materials).put("reel", 1));
 		json.set("reels", reels);
 		json.set("head", headStateJson(state.getHead()));
 		return json;
@@ -282,6 +296,16 @@ final class PrinterJson
 	 */
 	static ObjectNode printerStateJson(String identity, PrinterState state, LightState lights)
 	{
+		return printerStateJson(identity, state, lights, null);
+	}
+
+	/**
+	 * As {@link #printerStateJson(String, PrinterState, LightState)}, resolving each reel's full
+	 * length against {@code materials} for its {@code remainingPct} (see {@link #reelStateJson}).
+	 */
+	static ObjectNode printerStateJson(String identity, PrinterState state, LightState lights,
+			MaterialLibraryManager materials)
+	{
 		ObjectNode json = MAPPER.createObjectNode();
 		json.put("identity", identity);
 		json.set("nozzle0", heaterStateJson(state.getNozzle0()));
@@ -292,8 +316,8 @@ final class PrinterJson
 				.put("target", state.getAmbientTargetTemperature())
 				.put("fanOn", state.isAmbientFanOn()));
 		json.set("head", headStateJson(state.getHead()));
-		json.set("reel0", reelStateJson(state.getReel0()));
-		json.set("reel1", reelStateJson(state.getReel1()));
+		json.set("reel0", reelStateJson(state.getReel0(), materials));
+		json.set("reel1", reelStateJson(state.getReel1(), materials));
 		json.put("doorOpen", state.isDoorOpen());
 		if (lights == null)
 			json.putNull("lights");
@@ -338,18 +362,41 @@ final class PrinterJson
 	 * {@code present} is {@code true} whenever a reel's EEPROM is physically there — see
 	 * {@link #headStateJson}'s same note. {@code materialName} is {@link MaterialType}'s own
 	 * human-friendly name (e.g. {@code "PLA"}); {@code name} is the reel's own product/colour name
-	 * from its EEPROM (e.g. {@code "Atomic Grey"}) — no remaining-filament figure exists to report
-	 * anywhere in the bridge (see {@code rbxslicer-ui/CLAUDE.md}'s printer-card component-map row).
+	 * from its EEPROM (e.g. {@code "Atomic Grey"}). {@code remainingPct} is the EEPROM's remaining
+	 * length over the reel's full length — the library material's {@code defaultLengthM}, or
+	 * {@link #DEFAULT_REEL_LENGTH_M} if {@code materials} is {@code null}, doesn't know the id, or
+	 * records 0 — clamped to 0..100, and JSON {@code null} when no reel is present.
 	 * Called from both {@link #printerSummaryJson} (which additionally stamps a {@code reel} index
 	 * onto the returned node) and {@link #printerStateJson}.
 	 */
-	static ObjectNode reelStateJson(ReelState reel)
+	static ObjectNode reelStateJson(ReelState reel, MaterialLibraryManager materials)
 	{
-		return MAPPER.createObjectNode()
-				.put("present", reel.getEepromState() != EEPROMState.NOT_PRESENT)
+		boolean present = reel.getEepromState() != EEPROMState.NOT_PRESENT;
+		ObjectNode json = MAPPER.createObjectNode()
+				.put("present", present)
 				.put("name", reel.getFriendlyName())
 				.put("materialName", reel.getMaterialType() != null ? reel.getMaterialType().getFriendlyName() : null)
 				.put("colourHex", reel.getColourHex());
+		if (present)
+			json.put("remainingPct", remainingPct(reel, materials));
+		else
+			json.putNull("remainingPct");
+		return json;
+	}
+
+	static ObjectNode reelStateJson(ReelState reel)
+	{
+		return reelStateJson(reel, null);
+	}
+
+	private static double remainingPct(ReelState reel, MaterialLibraryManager materials)
+	{
+		int lengthM = materials == null ? 0
+				: materials.findById(reel.getFilamentId()).map(RbxMaterial::getDefaultLengthM).orElse(0);
+		if (lengthM <= 0)
+			lengthM = DEFAULT_REEL_LENGTH_M;
+		double pct = reel.getRemainingFilamentMm() / (lengthM * 1000.0) * 100.0;
+		return Math.max(0, Math.min(100, pct));
 	}
 
 	// -------------------------------------------------------------------------

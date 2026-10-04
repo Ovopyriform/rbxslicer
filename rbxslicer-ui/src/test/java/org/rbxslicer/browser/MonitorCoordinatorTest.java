@@ -59,7 +59,7 @@ class MonitorCoordinatorTest
 		lenient().when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 		lenient().when(panelCoordinator.activePrinterId()).thenReturn("0001");
 
-		coordinator = new MonitorCoordinator(panelCoordinator, subsystem);
+		coordinator = new MonitorCoordinator(panelCoordinator, subsystem, null);
 		coordinator.setStateSink(pushes::add);
 	}
 

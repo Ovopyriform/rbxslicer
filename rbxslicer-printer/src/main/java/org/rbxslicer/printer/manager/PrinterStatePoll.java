@@ -58,6 +58,17 @@ final class PrinterStatePoll
 	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads,
 			LongSupplier now)
 	{
+		poll(printer, fxDispatcher, printHeads, now, (p, reelNumber, eeprom) -> {});
+	}
+
+	/**
+	 * As {@link #poll(RegisteredPrinter, Consumer, PrintHeadLibraryManager, LongSupplier)}, also
+	 * handing {@code onReelRead} each reel EEPROM actually read this tick (not a carried-forward
+	 * one), via {@code fxDispatcher} — after the poll's own state update.
+	 */
+	static void poll(RegisteredPrinter printer, Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads,
+			LongSupplier now, ReelReadObserver onReelRead)
+	{
 		if (!printer.beginPoll())
 		{
 			LOGGER.debug("State poll skipped for {} — previous poll still in flight", printer.getIdentity());
@@ -67,7 +78,7 @@ final class PrinterStatePoll
 		PrinterCommsChannel channel = printer.getChannel();
 
 		channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST))
-				.thenCompose(rx -> composeState(printer, rx, printHeads))
+				.thenCompose(rx -> composeState(printer, rx, printHeads, fxDispatcher, onReelRead))
 				.whenComplete((newState, ex) ->
 				{
 					try
@@ -98,7 +109,8 @@ final class PrinterStatePoll
 	}
 
 	private static CompletableFuture<PrinterState> composeState(RegisteredPrinter printer, RoboxRxPacket rx,
-			PrintHeadLibraryManager printHeads)
+			PrintHeadLibraryManager printHeads, Consumer<Runnable> fxDispatcher,
+			ReelReadObserver onReelRead)
 	{
 		if (!(rx instanceof StatusResponse status))
 			return CompletableFuture.completedFuture(null);
@@ -107,16 +119,27 @@ final class PrinterStatePoll
 		// printer now — treat it as unknown so the EEPROM is actually re-read.
 		PrinterState previous = printer.isLoadedUnverified() ? PrinterState.UNKNOWN : printer.getState();
 
+		// A print just ended: the firmware has decremented the reels' remaining length, so re-read them.
+		boolean printJustEnded = isJobRunning(previous.getRunningPrintJobID())
+				&& !isJobRunning(status.getRunningPrintJobID());
+		ReelState previousReel0 = printJustEnded ? ReelState.absent(0) : previous.getReel0();
+		ReelState previousReel1 = printJustEnded ? ReelState.absent(1) : previous.getReel1();
+
 		CompletableFuture<HeadState> headFuture = resolveHead(printer, status, previous.getHead(), printHeads);
 		CompletableFuture<ReelState> reel0Future =
-				resolveReel(printer, 0, status.getReelEEPROMState(0), previous.getReel0());
+				resolveReel(printer, 0, status.getReelEEPROMState(0), previousReel0, fxDispatcher, onReelRead);
 		CompletableFuture<ReelState> reel1Future =
-				resolveReel(printer, 1, status.getReelEEPROMState(1), previous.getReel1());
+				resolveReel(printer, 1, status.getReelEEPROMState(1), previousReel1, fxDispatcher, onReelRead);
 
 		return headFuture
 				.thenCombine(reel0Future, HeadAndReel0::new)
 				.thenCombine(reel1Future, (headAndReel0, reel1) ->
 						PrinterState.fromStatusResponse(status, headAndReel0.head, headAndReel0.reel0, reel1));
+	}
+
+	private static boolean isJobRunning(String jobId)
+	{
+		return jobId != null && !jobId.isBlank();
 	}
 
 	private record HeadAndReel0(HeadState head, ReelState reel0) {}
@@ -153,7 +176,8 @@ final class PrinterStatePoll
 	}
 
 	private static CompletableFuture<ReelState> resolveReel(RegisteredPrinter printer, int reelNumber,
-			EEPROMState eepromState, ReelState previous)
+			EEPROMState eepromState, ReelState previous, Consumer<Runnable> fxDispatcher,
+			ReelReadObserver onReelRead)
 	{
 		if (eepromState != EEPROMState.PROGRAMMED)
 			return CompletableFuture.completedFuture(ReelState.absent(reelNumber));
@@ -171,8 +195,10 @@ final class PrinterStatePoll
 					if (!(reelRx instanceof ReelEEPROMDataResponse reel))
 						return ReelState.absent(reelNumber);
 
+					fxDispatcher.accept(() -> onReelRead.onReelRead(printer, reelNumber, reel));
 					return new ReelState(reelNumber, EEPROMState.PROGRAMMED, reel.getFilamentID(),
-							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourHex());
+							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourHex(),
+							reel.getRemainingFilament());
 				})
 				.exceptionally(ex ->
 				{

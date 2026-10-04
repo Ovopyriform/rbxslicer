@@ -66,6 +66,14 @@ describe('printer-materials-section', () => {
 
   const cards = (el) => [...el.shadowRoot.querySelectorAll('reel-card, slot-empty-card')];
 
+  it('feeds the reel card its remaining percentage, and leaves the bar off without one', async () => {
+    const withPct = await fixture(html`<printer-materials-section .printer=${printer({ reels: [{ ...REEL(0), remainingPct: 42 }, GONE(1)] })}></printer-materials-section>`);
+    expect(cards(withPct)[0].remainingPct).to.equal(42);
+
+    const without = await fixture(html`<printer-materials-section .printer=${printer({ reels: [{ ...REEL(0), remainingPct: null }, GONE(1)] })}></printer-materials-section>`);
+    expect(cards(without)[0].remainingPct).to.equal(undefined);
+  });
+
   it('shows one bay on a single-reel Robox, filled from the reel EEPROM', async () => {
     const el = await fixture(html`<printer-materials-section .printer=${printer()}></printer-materials-section>`);
     const [only, ...rest] = cards(el);

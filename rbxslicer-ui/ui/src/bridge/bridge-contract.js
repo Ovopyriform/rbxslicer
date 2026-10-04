@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 20;
+export const BRIDGE_VERSION = 22;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -495,6 +495,16 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  */
 
 /**
+ * @typedef {Object} MaterialNotice
+ * @property {number} seq — increases with each notice; two otherwise-identical notices differ by it
+ * @property {'CREATED'|'OVERRIDDEN'} kind — a new user material, or an override of a bundled one
+ * @property {string} materialId
+ * @property {string} materialName
+ * @property {string} printerName
+ * @property {number} reelNumber — 0 or 1
+ */
+
+/**
  * @typedef {Object} AppState
  * @property {string} status  — e.g. 'idle'
  * @property {number} version — bridge contract version
@@ -515,6 +525,8 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @property {ProjectSummary[]} projects — {@link activePrinterId}'s own project list (`[]` when
  *   nothing is selected or it has none); rides along in the same push as `activePrinterId`, so the
  *   UI never fetches it separately (Rule B-6)
+ * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
+ *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor
  *   idle status page's right-hand panel, while {@link CMD_START_PRINTER_DETAIL} is running. Absent
  *   until a detail push is started (no handshake-time hydration, unlike every other field here —
@@ -790,7 +802,7 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
 
 /**
  * A loaded material reel, as flattened by PrinterJson#reelStateJson from `rbxslicer-printer`'s
- * `ReelState`. No remaining-filament figure exists anywhere in the bridge.
+ * `ReelState` plus a derived `remainingPct`.
  *
  * @typedef {Object} ReelStateSummary
  * @property {number} [reel] — which slot (0 or 1) this is; only present in {@link
@@ -800,6 +812,8 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @property {string} name — the reel's own product/colour name from its EEPROM, e.g. "Atomic Grey"
  * @property {?string} materialName — the material type's friendly name, e.g. "PLA"; `null` if unresolved
  * @property {string} colourHex — bare "RRGGBB", no leading '#'; empty if absent
+ * @property {?number} remainingPct — filament left, 0–100: the EEPROM's remaining length over the
+ *   library material's `defaultLengthM` (240 m if the library has none); `null` if no reel present
  */
 
 /**

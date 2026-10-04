@@ -12,6 +12,7 @@ import org.apache.logging.log4j.Logger;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.state.LightState;
@@ -57,6 +58,7 @@ public class MonitorCoordinator extends APushCoordinator
 
 	private final PrinterPanelCoordinator panelCoordinator;
 	private final PrinterSubsystem subsystem;
+	private final MaterialLibraryManager materials;
 
 	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterStateTick = this::pushIfActive;
 	private final Runnable onActivePrinterChanged = this::pushActivePrinterDetail;
@@ -66,8 +68,10 @@ public class MonitorCoordinator extends APushCoordinator
 	private volatile boolean detailEnabled;
 
 	@Inject
-	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator, PrinterSubsystem subsystem)
+	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator, PrinterSubsystem subsystem,
+			MaterialLibraryManager materials)
 	{
+		this.materials = materials;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
 	}
@@ -105,7 +109,7 @@ public class MonitorCoordinator extends APushCoordinator
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
 		detailEnabled = true;
 		return PrinterJson.printerStateJson(printer.getIdentity(), printer.getState(),
-				printer.getLights().orElse(null));
+				printer.getLights().orElse(null), materials);
 	}
 
 	/** Idempotent. See {@code BridgeContract#CMD_STOP_PRINTER_DETAIL}. */
@@ -185,7 +189,7 @@ public class MonitorCoordinator extends APushCoordinator
 			return;
 
 		ObjectNode patch = MAPPER.createObjectNode();
-		patch.set("printerState", PrinterJson.printerStateJson(p.getIdentity(), state, p.getLights().orElse(null)));
+		patch.set("printerState", PrinterJson.printerStateJson(p.getIdentity(), state, p.getLights().orElse(null), materials));
 		push(patch.toString());
 	}
 

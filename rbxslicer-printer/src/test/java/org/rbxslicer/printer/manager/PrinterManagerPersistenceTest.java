@@ -263,7 +263,7 @@ class PrinterManagerPersistenceTest
 		when(factory.create(dp)).thenReturn(usbConn);
 		PrinterState remembered = PrinterState.UNKNOWN
 				.withHead(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "HEAD-1", true, null))
-				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF"));
+				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF", 0f));
 
 		manager.restore(List.of(PersistedPrinter.forUsb(dp, remembered)));
 
@@ -286,7 +286,7 @@ class PrinterManagerPersistenceTest
 		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
 
 		PrinterState withReel = PrinterState.UNKNOWN
-				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF"));
+				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF", 0f));
 		p.updateState(withReel, 1L);
 		assertThat(store.saves).hasSize(2);
 		assertThat(store.saves.get(1).get(0).getLoadedReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");
@@ -302,7 +302,7 @@ class PrinterManagerPersistenceTest
 		DiscoveredPrinter dp = usbPrinter("0001");
 		PrinterState state = PrinterState.UNKNOWN
 				.withHead(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "HEAD-1", true, null))
-				.withReel1(new ReelState(1, EEPROMState.PROGRAMMED, "RBX-ABS-NT001", MaterialType.ABS, "ABS", "000000"));
+				.withReel1(new ReelState(1, EEPROMState.PROGRAMMED, "RBX-ABS-NT001", MaterialType.ABS, "ABS", "000000", 0f));
 		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
 		PersistedPrinter back = mapper.readValue(

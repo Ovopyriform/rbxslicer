@@ -20,11 +20,12 @@ public final class ReelState
 	private final MaterialType materialType;
 	private final String friendlyName;
 	private final String colourHex;
+	private final float remainingFilamentMm;
 
 	/** No reel loaded, or its EEPROM is not present/programmed. */
 	public static ReelState absent(int reelNumber)
 	{
-		return new ReelState(reelNumber, EEPROMState.NOT_PRESENT, "", null, "", "");
+		return new ReelState(reelNumber, EEPROMState.NOT_PRESENT, "", null, "", "", 0f);
 	}
 
 	@JsonCreator
@@ -34,7 +35,8 @@ public final class ReelState
 			@JsonProperty("filamentId") String filamentId,
 			@JsonProperty("materialType") MaterialType materialType,
 			@JsonProperty("friendlyName") String friendlyName,
-			@JsonProperty("colourHex") String colourHex)
+			@JsonProperty("colourHex") String colourHex,
+			@JsonProperty("remainingFilamentMm") float remainingFilamentMm)
 	{
 		this.reelNumber = reelNumber;
 		this.eepromState = eepromState;
@@ -42,6 +44,7 @@ public final class ReelState
 		this.materialType = materialType;
 		this.friendlyName = friendlyName;
 		this.colourHex = ColourHex.normalise(colourHex);
+		this.remainingFilamentMm = remainingFilamentMm;
 	}
 
 	public int getReelNumber() { return reelNumber; }
@@ -55,6 +58,9 @@ public final class ReelState
 	/** Bare {@code RRGGBB}, no leading {@code #}; empty if absent. */
 	public String getColourHex() { return colourHex; }
 
+	/** Filament left on the reel in millimetres, as stored in its EEPROM; 0 if absent or unread. */
+	public float getRemainingFilamentMm() { return remainingFilamentMm; }
+
 	@Override
 	public String toString()
 	{
@@ -64,6 +70,7 @@ public final class ReelState
 				+ ", materialType=" + materialType
 				+ ", friendlyName='" + friendlyName + '\''
 				+ ", colourHex='" + colourHex + '\''
+				+ ", remainingFilamentMm=" + remainingFilamentMm
 				+ '}';
 	}
 }

@@ -407,6 +407,22 @@ public class PrinterSubsystem
 		printerManager.addChangeListener(listener);
 	}
 
+	/**
+	 * Registers a listener notified when reading a reel's EEPROM added a material to the library
+	 * (a new user material, or an override of a bundled default) — delegates directly to
+	 * {@link PrinterManager#addReelMaterialListener}.
+	 */
+	public void addReelMaterialListener(java.util.function.Consumer<ReelMaterialEvent> listener)
+	{
+		printerManager.addReelMaterialListener(listener);
+	}
+
+	/** Removes a listener registered via {@link #addReelMaterialListener}. */
+	public void removeReelMaterialListener(java.util.function.Consumer<ReelMaterialEvent> listener)
+	{
+		printerManager.removeReelMaterialListener(listener);
+	}
+
 	/** Removes a listener registered via {@link #addPrinterChangeListener}. */
 	public void removePrinterChangeListener(Runnable listener)
 	{

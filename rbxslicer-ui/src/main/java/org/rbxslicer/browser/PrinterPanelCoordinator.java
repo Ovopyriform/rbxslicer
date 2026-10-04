@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -18,7 +19,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.ReelMaterialEvent;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.settings.SettingsStore;
@@ -84,6 +87,12 @@ public class PrinterPanelCoordinator extends APushCoordinator
 
 	private final Runnable onPrinterManagerChanged = this::pushPrinters;
 
+	/** Pushes a reel-created/overridden material to the UI as a one-off notice — see {@link #pushMaterialNotice}. */
+	private final Consumer<ReelMaterialEvent> onReelMaterial = this::pushMaterialNotice;
+
+	/** Distinguishes one {@code materialNotice} from the next, since two can be otherwise identical. */
+	private final AtomicLong materialNoticeSeq = new AtomicLong();
+
 	private final List<Runnable> activePrinterListeners = new CopyOnWriteArrayList<>();
 
 	/** Notified on every tracked printer's live {@link PrinterState} tick — see
@@ -114,9 +123,14 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	 *  monitor. */
 	private final Map<RegisteredPrinter, String> lastPrinterSummaryJson = new IdentityHashMap<>();
 
+	/** Resolves a reel material's full length for the reel card's remaining bar; may be {@code null}. */
+	private final MaterialLibraryManager materials;
+
 	@Inject
-	public PrinterPanelCoordinator(PrinterSubsystem subsystem, SettingsStore settingsStore)
+	public PrinterPanelCoordinator(PrinterSubsystem subsystem, SettingsStore settingsStore,
+			MaterialLibraryManager materials)
 	{
+		this.materials = materials;
 		this.subsystem = subsystem;
 		this.settingsStore = settingsStore;
 		subsystem.setActivePrinter(settingsStore.getActivePrinterId());
@@ -132,6 +146,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	public void start()
 	{
 		subsystem.addPrinterChangeListener(onPrinterManagerChanged);
+		subsystem.addReelMaterialListener(onReelMaterial);
 		LOGGER.info("PrinterPanelCoordinator started");
 	}
 
@@ -140,6 +155,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	public synchronized void stop()
 	{
 		subsystem.removePrinterChangeListener(onPrinterManagerChanged);
+		subsystem.removeReelMaterialListener(onReelMaterial);
 		for (Map.Entry<RegisteredPrinter, Consumer<PrinterState>> entry : stateListeners.entrySet())
 			entry.getKey().removeStateListener(entry.getValue());
 		stateListeners.clear();
@@ -348,6 +364,29 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	}
 
 	/**
+	 * Pushes {@code materialNotice} — a reel's EEPROM just added a material to the library (see
+	 * {@link ReelMaterialEvent}). Carries a {@code seq} so the UI can tell a new notice from the
+	 * one it already showed; the UI shows it as an OK-only dialog and refreshes the Materials list.
+	 */
+	private void pushMaterialNotice(ReelMaterialEvent event)
+	{
+		String printerName = findByIdentity(event.printerIdentity())
+				.map(p -> PrinterJson.resolveName(p.getDiscoveredPrinter(), p.getDefinition(), p.getIdentity()))
+				.orElse(event.printerIdentity());
+
+		ObjectNode notice = MAPPER.createObjectNode()
+				.put("seq", materialNoticeSeq.incrementAndGet())
+				.put("kind", event.kind().name())
+				.put("materialId", event.materialId())
+				.put("materialName", event.materialName())
+				.put("printerName", printerName)
+				.put("reelNumber", event.reelNumber());
+		ObjectNode patch = MAPPER.createObjectNode();
+		patch.set("materialNotice", notice);
+		push(patch.toString());
+	}
+
+	/**
 	 * Fires on one tracked printer's live {@link PrinterState} tick (see
 	 * {@link #reconcileStateListeners}). Cheap-checks just {@code p}'s own serialized summary
 	 * against what was last pushed for it before falling through to a full {@link #pushPrinters()}
@@ -358,7 +397,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 	 */
 	private synchronized void onPrinterStateTick(RegisteredPrinter p)
 	{
-		String summary = PrinterJson.printerSummaryJson(p).toString();
+		String summary = PrinterJson.printerSummaryJson(p, materials).toString();
 		if (summary.equals(lastPrinterSummaryJson.put(p, summary)))
 			return;
 		pushPrinters();

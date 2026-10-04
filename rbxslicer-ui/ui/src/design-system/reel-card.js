@@ -13,8 +13,8 @@ import './eject-button.js';
  * - `status` follows the material after a dot ("Not used", "Not loaded"); with `remainingPct`
  *   under 10 and no explicit `status`, it defaults to "Reel low" and tints the bar `warn`.
  *   `tone` overrides the tint (`neutral`/`warn`/`danger`).
- * - `remainingPct` draws the depletion bar; the bridge carries no remaining-filament figure
- *   today (`ReelStateSummary` has none), so no caller sets it and the bar is simply absent.
+ * - `remainingPct` draws the depletion bar; fed from `ReelStateSummary#remainingPct`; absent
+ *   (no bar) when the caller leaves it undefined.
  * - `dimmed` is the design's 0.6-opacity treatment for an unused or unloaded reel.
  * - `ejectable` renders eject-button.js, disabled — see its own note.
  * - `status` is plain text only — the design's "Not used" also carries a small print-head glyph;

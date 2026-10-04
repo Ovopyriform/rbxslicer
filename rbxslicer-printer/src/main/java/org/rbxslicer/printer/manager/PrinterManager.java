@@ -32,6 +32,7 @@ import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
@@ -97,6 +98,7 @@ public class PrinterManager
 	 * skipped) — see {@link #restoreVirtual}.
 	 */
 	private final MaterialLibraryManager materials;
+	private final ReelMaterialSync reelMaterialSync;
 
 	/**
 	 * Persists the tracked printer set after each membership-changing mutation.
@@ -141,6 +143,9 @@ public class PrinterManager
 
 	/** Listeners notified whenever the tracked set or any member's status changes. */
 	private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
+
+	/** Notified when a reel EEPROM read added a material to the library — see {@link ReelMaterialSync}. */
+	private final List<Consumer<ReelMaterialEvent>> reelMaterialListeners = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Shared across every tracked printer so {@link #removeFromRegistered} can remove the exact
@@ -245,6 +250,7 @@ public class PrinterManager
 		this.definitions = definitions;
 		this.printHeads = printHeads;
 		this.materials = materials;
+		this.reelMaterialSync = new ReelMaterialSync(materials);
 		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
@@ -267,6 +273,7 @@ public class PrinterManager
 		this.definitions = definitions;
 		this.printHeads = printHeads;
 		this.materials = materials;
+		this.reelMaterialSync = new ReelMaterialSync(materials);
 		this.printerStore = printerStore;
 		this.channelFactory = channelFactory;
 		this.fxExecutor = fxDispatcher::accept;
@@ -314,6 +321,7 @@ public class PrinterManager
 		if (statePollService != null)
 		{
 			statePollService.setOnResult(this::onLivenessFailure);
+			statePollService.setOnReelRead(this::onReelRead);
 			statePollService.start();
 		}
 
@@ -386,6 +394,41 @@ public class PrinterManager
 	public void addChangeListener(Runnable listener)
 	{
 		changeListeners.add(listener);
+	}
+
+	/**
+	 * Registers a listener notified when reading a reel's EEPROM added a material to the library:
+	 * a new user material for an unknown id, or an override of a bundled default whose values the
+	 * reel changed. Called on the event dispatcher; a throwing listener is logged and skipped.
+	 */
+	public void addReelMaterialListener(Consumer<ReelMaterialEvent> listener)
+	{
+		reelMaterialListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addReelMaterialListener}. */
+	public void removeReelMaterialListener(Consumer<ReelMaterialEvent> listener)
+	{
+		reelMaterialListeners.remove(listener);
+	}
+
+	/** Runs on the event dispatcher — {@code MaterialLibraryManager} is single-writer. */
+	void onReelRead(RegisteredPrinter printer, int reelNumber, ReelEEPROMDataResponse eeprom)
+	{
+		reelMaterialSync.reconcile(printer.getIdentity(), reelNumber, eeprom).ifPresent(event ->
+		{
+			for (Consumer<ReelMaterialEvent> listener : reelMaterialListeners)
+			{
+				try
+				{
+					listener.accept(event);
+				}
+				catch (RuntimeException ex)
+				{
+					LOGGER.warn("Reel material listener threw", ex);
+				}
+			}
+		});
 	}
 
 	/** Removes a listener registered via {@link #addChangeListener}. */

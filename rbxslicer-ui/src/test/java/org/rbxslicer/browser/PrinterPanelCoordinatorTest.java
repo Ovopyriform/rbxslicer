@@ -80,7 +80,7 @@ class PrinterPanelCoordinatorTest
 			return null;
 		}).when(subsystem).setActivePrinter(nullable(String.class));
 
-		coordinator = new PrinterPanelCoordinator(subsystem, settingsStore);
+		coordinator = new PrinterPanelCoordinator(subsystem, settingsStore, null);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 

@@ -31,7 +31,7 @@ class PrintContextTest
 
 		RbxPrintHead head = mock(RbxPrintHead.class);
 		HeadState headState = new HeadState(EEPROMState.PROGRAMMED, head.getId(), "unique", true, head);
-		ReelState reel0 = new ReelState(0, EEPROMState.PROGRAMMED, material.getId(), material.getMaterial(), material.getName(), material.getDisplayColourHex());
+		ReelState reel0 = new ReelState(0, EEPROMState.PROGRAMMED, material.getId(), material.getMaterial(), material.getName(), material.getDisplayColourHex(), 0f);
 		ReelState reel1 = ReelState.absent(1);
 
 		PrinterState printerState = mock(PrinterState.class);

@@ -376,7 +376,16 @@ class MaterialsMode extends LitElement {
     super.connectedCallback();
     this._load();
     this._loadMaterialTypes();
+    window.addEventListener('materials-changed', this._onMaterialsChanged);
   }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener('materials-changed', this._onMaterialsChanged);
+  }
+
+  /** The library changed outside this screen (e.g. a reel created a material) — refetch. */
+  _onMaterialsChanged = () => this._load();
 
   /**
    * Fetched once alongside the material list, for the detail dialog's create-mode Material

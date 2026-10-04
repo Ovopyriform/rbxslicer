@@ -371,7 +371,7 @@ class PrinterJsonTest
 	void reelStateJsonCarriesNameMaterialAndColour()
 	{
 		ReelState reel = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001",
-				MaterialType.PLA, "Atomic Grey", "888780");
+				MaterialType.PLA, "Atomic Grey", "888780", 0f);
 
 		ObjectNode json = PrinterJson.reelStateJson(reel);
 
@@ -379,6 +379,37 @@ class PrinterJsonTest
 		assertThat(json.get("name").asText()).isEqualTo("Atomic Grey");
 		assertThat(json.get("materialName").asText()).isEqualTo("PLA");
 		assertThat(json.get("colourHex").asText()).isEqualTo("888780");
+	}
+
+	@Test
+	void reelStateJsonReportsRemainingAsPercentOfLibraryLength(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+	{
+		var library = new org.rbxslicer.material.MaterialLibraryManager(dir);
+		var base = library.findById("RBX-PLA-NT001").orElseThrow();
+		int lengthM = base.getDefaultLengthM() > 0 ? base.getDefaultLengthM() : PrinterJson.DEFAULT_REEL_LENGTH_M;
+		ReelState reel = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001",
+				MaterialType.PLA, "Atomic Grey", "888780", lengthM * 500f);
+
+		assertThat(PrinterJson.reelStateJson(reel, library).get("remainingPct").asDouble()).isEqualTo(50.0);
+	}
+
+	@Test
+	void reelStateJsonFallsBackTo240mWhenLibraryHasNoLength()
+	{
+		ReelState half = new ReelState(0, EEPROMState.PROGRAMMED, "UNKNOWN",
+				MaterialType.PLA, "x", "888780", 120_000f);
+
+		assertThat(PrinterJson.reelStateJson(half, null).get("remainingPct").asDouble()).isEqualTo(50.0);
+	}
+
+	@Test
+	void reelStateJsonClampsRemainingAndNullsAbsentReel()
+	{
+		ReelState over = new ReelState(0, EEPROMState.PROGRAMMED, "UNKNOWN",
+				MaterialType.PLA, "x", "888780", 999_999f);
+
+		assertThat(PrinterJson.reelStateJson(over, null).get("remainingPct").asDouble()).isEqualTo(100.0);
+		assertThat(PrinterJson.reelStateJson(ReelState.absent(0), null).get("remainingPct").isNull()).isTrue();
 	}
 
 	@Test

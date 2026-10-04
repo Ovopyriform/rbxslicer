@@ -5,6 +5,7 @@ import { AppStateController } from '../state/app-state.js';
 import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
+import './material-notice-dialog.js';
 
 /**
  * Root application component.
@@ -28,6 +29,9 @@ class AppRoot extends LitElement {
 
     /** @private internal loading/error state (Rule L-3) */
     _bridgeStatus: { state: true },
+
+    /** @private reel-material notices awaiting acknowledgement; the head one is on screen. */
+    _materialNotices: { state: true },
 
     /** @private 'mac' | 'windows' | 'linux', from the handshake response (Rule M-1) — only
      *  'windows'/'linux' render menu-bar.js; macOS's menu is the real screen menu bar. */
@@ -97,6 +101,7 @@ class AppRoot extends LitElement {
     this._platform = null; // set from the handshake response; null renders no menu bar (Rule M-1)
     this._appState = new AppStateController(this);
     this._errorMessage = '';
+    this._materialNotices = [];
   }
 
   connectedCallback() {
@@ -106,6 +111,7 @@ class AppRoot extends LitElement {
     window.__appBridge = {
       onStateUpdate: (state) => {
         this._appState.update(state);
+        if (state.materialNotice) this._onMaterialNotice(state.materialNotice);
       },
       onMenuAction: (action) => {
         this._handleMenuAction(action);
@@ -155,7 +161,20 @@ class AppRoot extends LitElement {
         ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
         : ''}
       <app-shell id="shell"></app-shell>
+      <material-notice-dialog
+        .notice=${this._materialNotices[0] || null}
+        @close=${() => { this._materialNotices = this._materialNotices.slice(1); }}
+      ></material-notice-dialog>
     `;
+  }
+
+  /**
+   * A reel's EEPROM added a material to the library: queue the OK prompt (several reels can land
+   * together) and tell the Materials screen its list is stale.
+   */
+  _onMaterialNotice(notice) {
+    this._materialNotices = [...this._materialNotices, notice];
+    window.dispatchEvent(new CustomEvent('materials-changed'));
   }
 
   // ── Bridge handshake (Rule B-7) ───────────────────────────────────────────
