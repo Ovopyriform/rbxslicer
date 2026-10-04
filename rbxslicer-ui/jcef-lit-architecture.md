@@ -814,9 +814,8 @@ There are three exceptions, all shell lifecycle/native-window concerns rather th
   mac `Action`s call `BrowserPanel#edit` directly; win/linux's `menu-bar.js` click calls
   `bridge.edit(op)` (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
   values are copy-only by construction; `edit-focus.js` additionally drives the items' enabled
-  state (Rule M-3) from whether a writable text field has focus. **Unverified:** whether the
-  Java-bound accelerators double-fire alongside Chromium's own Ctrl/Cmd+C/V/X handling on a given
-  platform — if a shortcut acts twice, stop binding that edit accelerator (keep the menu item).
+  state (Rule M-3) from whether a writable text field has focus. Confirmed on macOS: the
+  Java-bound accelerators don't double-fire. win/linux (`installAccelerators`) hasn't been run.
 - **About** — the `rbxslicer Design system`'s "About dialog.dc.html" specifies a standalone native
   window (its own title bar, traffic lights), not a page in the *main* app, so it's opened as its
   own `JDialog` shell (`AboutDialog`) rather than a page the main JS layer renders — even though
