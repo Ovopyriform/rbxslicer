@@ -15,8 +15,10 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 
 /**
@@ -122,6 +124,23 @@ public class RegisteredPrinter
 
 	/** Listeners notified (with the new value) each time {@link #updateState} changes it. */
 	private final List<Consumer<PrinterState>> stateListeners = new CopyOnWriteArrayList<>();
+
+	/**
+	 * {@code true} while the head/reel identity in {@link #stateValue} is only what this printer
+	 * was last <em>remembered</em> to have — restored from a previous session, or carried over from
+	 * before the printer last went offline — rather than confirmed by a poll of the live
+	 * connection. The remembered values are what lets an offline printer still display and slice for
+	 * its last-known head and materials; this flag is what stops {@code PrinterStatePoll} trusting
+	 * them as a "no need to re-read the EEPROM" shortcut after reconnect, since the user may have
+	 * swapped head or reel while it was away. Cleared by the next {@link #updateState}.
+	 */
+	private volatile boolean loadedUnverified;
+
+	/**
+	 * Listeners notified when {@link #updateState} changes which head or reels are loaded (not on
+	 * any other state change) — what {@link PrinterManager} persists.
+	 */
+	private final List<Runnable> loadedListeners = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Guards against {@code PrinterStatePoll} tick pile-up: {@code true} while a poll sequence
@@ -347,7 +366,10 @@ public class RegisteredPrinter
 		LOGGER.debug("{}: {} → {}", identity, statusValue, newStatus);
 		this.statusValue = newStatus;
 		if (newStatus != ConnectionStatus.CONNECTED)
+		{
 			lights = null;
+			loadedUnverified = true;
+		}
 		if (newStatus == ConnectionStatus.CONNECTED)
 		{
 			idleSince = null;
@@ -418,6 +440,48 @@ public class RegisteredPrinter
 	}
 
 	/**
+	 * Package-private — only {@link PrinterManager#restore} seeds a printer with the head and reels
+	 * it was last known to have. Everything else in the state stays at its
+	 * {@link PrinterState#UNKNOWN} placeholder value. Marks them {@linkplain #loadedUnverified
+	 * unverified} so the next poll re-reads the EEPROMs rather than trusting them.
+	 *
+	 * @param head  remembered head, {@link HeadState#ABSENT} if none
+	 * @param reel0 remembered reel 0, {@link ReelState#absent} if none
+	 * @param reel1 remembered reel 1, {@link ReelState#absent} if none
+	 */
+	void restoreLoaded(HeadState head, ReelState reel0, ReelState reel1)
+	{
+		this.stateValue = PrinterState.UNKNOWN.withHead(head).withReel0(reel0).withReel1(reel1);
+		this.loadedUnverified = true;
+	}
+
+	/** @return {@code true} if the head/reels in {@link #getState()} are remembered, not yet re-read — see {@link #loadedUnverified} */
+	boolean isLoadedUnverified()
+	{
+		return loadedUnverified;
+	}
+
+	/** Registers a listener notified when the loaded head or reels change — see {@link #loadedListeners}. */
+	void addLoadedListener(Runnable listener)
+	{
+		loadedListeners.add(listener);
+	}
+
+	/** Removes a listener registered via {@link #addLoadedListener}. */
+	void removeLoadedListener(Runnable listener)
+	{
+		loadedListeners.remove(listener);
+	}
+
+	private static boolean sameLoaded(PrinterState a, PrinterState b)
+	{
+		return a.getHead().getTypeCode().equals(b.getHead().getTypeCode())
+				&& a.getHead().getUniqueId().equals(b.getHead().getUniqueId())
+				&& a.getReel0().getFilamentId().equals(b.getReel0().getFilamentId())
+				&& a.getReel1().getFilamentId().equals(b.getReel1().getFilamentId());
+	}
+
+	/**
 	 * Registers a listener notified (with the new state) on every state change.
 	 *
 	 * @param listener called synchronously on whatever thread {@link #updateState} runs on
@@ -458,9 +522,14 @@ public class RegisteredPrinter
 			idleSince = null;
 		}
 
+		PrinterState previous = this.stateValue;
 		this.stateValue = newState;
+		this.loadedUnverified = false;
 		for (Consumer<PrinterState> listener : stateListeners)
 			listener.accept(newState);
+		if (!sameLoaded(previous, newState))
+			for (Runnable listener : loadedListeners)
+				listener.run();
 	}
 
 	/**

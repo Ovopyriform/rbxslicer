@@ -27,9 +27,12 @@ import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.direct.UsbPrinterMonitor;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
@@ -154,6 +157,9 @@ public class PrinterManager
 	 * {@code PrinterPanelCoordinator}) would silently miss it.
 	 */
 	private final Runnable onPrinterInfoChanged = this::fireChange;
+
+	/** Re-persists the tracked set when a printer's loaded head/reels change — see {@link RegisteredPrinter#addLoadedListener}. */
+	private final Runnable onPrinterLoadedChanged = this::persistPrintersLocked;
 
 	// -------------------------------------------------------------------------
 	// Construction
@@ -415,6 +421,7 @@ public class PrinterManager
 		registeredPrinters.add(p);
 		p.addStatusListener(onPrinterStatusChanged);
 		p.addInfoListener(onPrinterInfoChanged);
+		p.addLoadedListener(onPrinterLoadedChanged);
 		fireChange();
 	}
 
@@ -424,6 +431,7 @@ public class PrinterManager
 		registeredPrinters.remove(p);
 		p.removeStatusListener(onPrinterStatusChanged);
 		p.removeInfoListener(onPrinterInfoChanged);
+		p.removeLoadedListener(onPrinterLoadedChanged);
 		fireChange();
 	}
 
@@ -468,6 +476,7 @@ public class PrinterManager
 
 		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.create(dp)),
 				resolveDefinition(dp));
+		restoreLoaded(tracked, pp);
 		byIdentity.put(id, tracked);
 		addToRegistered(tracked);
 		LOGGER.info("Restored USB printer (disconnected): {}", id);
@@ -482,10 +491,35 @@ public class PrinterManager
 
 		RegisteredPrinter tracked = new RegisteredPrinter(id, dp, resolveDefinition(dp), ConnectionType.NETWORK,
 				pp.getOwningServerIdentity());
+		restoreLoaded(tracked, pp);
 		byIdentity.put(id, tracked);
 		addToRegistered(tracked);
 		LOGGER.info("Restored network printer (detached, awaiting Root {}): {}",
 				pp.getOwningServerIdentity(), id);
+	}
+
+	/**
+	 * Seeds {@code tracked} with the head and reels {@code pp} remembers, so the printer shows and
+	 * can slice for them while offline. The head is re-resolved against the print head library and
+	 * the printer's compatible-heads list (neither is persisted); one that no longer resolves is
+	 * still kept by type code, just without a definition, same as a live poll would.
+	 */
+	private void restoreLoaded(RegisteredPrinter tracked, PersistedPrinter pp)
+	{
+		String typeCode = pp.getLoadedHeadTypeCode();
+		HeadState head = HeadState.ABSENT;
+		if (typeCode != null && !typeCode.isBlank())
+		{
+			boolean compatible = tracked.getDefinition()
+					.map(def -> def.getCompatibleHeads().contains(typeCode))
+					.orElse(false);
+			String uniqueId = pp.getLoadedHeadUniqueId() == null ? "" : pp.getLoadedHeadUniqueId();
+			head = new HeadState(EEPROMState.PROGRAMMED, typeCode, uniqueId, compatible,
+					printHeads.findById(typeCode).orElse(null));
+		}
+		ReelState reel0 = pp.getLoadedReel0() != null ? pp.getLoadedReel0() : ReelState.absent(0);
+		ReelState reel1 = pp.getLoadedReel1() != null ? pp.getLoadedReel1() : ReelState.absent(1);
+		tracked.restoreLoaded(head, reel0, reel1);
 	}
 
 	/**
@@ -530,6 +564,11 @@ public class PrinterManager
 	 * restore a dead handle next session (see {@link #restoreNetwork}); skipping it is strictly
 	 * better, since the next scan rediscovers the same physical printer under its (then-)live handle.
 	 */
+	private synchronized void persistPrintersLocked()
+	{
+		persistPrinters();
+	}
+
 	private void persistPrinters()
 	{
 		if (printerStore == null)
@@ -540,7 +579,7 @@ public class PrinterManager
 		{
 			switch (p.getType())
 			{
-				case USB -> snapshot.add(PersistedPrinter.forUsb(p.getDiscoveredPrinter()));
+				case USB -> snapshot.add(PersistedPrinter.forUsb(p.getDiscoveredPrinter(), p.getState()));
 				case NETWORK ->
 				{
 					if (isProvisionalNetwork(p))
@@ -551,7 +590,7 @@ public class PrinterManager
 					}
 					RegisteredServer via = p.getConnectedVia();
 					String owningId = via != null ? via.getIdentity() : p.getPendingServerIdentity();
-					snapshot.add(PersistedPrinter.forNetwork(p.getDiscoveredPrinter(), owningId));
+					snapshot.add(PersistedPrinter.forNetwork(p.getDiscoveredPrinter(), owningId, p.getState()));
 				}
 				case VIRTUAL ->
 				{

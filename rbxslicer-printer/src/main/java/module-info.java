@@ -33,6 +33,7 @@ module org.rbxslicer.printer
 
 	opens org.rbxslicer.printer to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.manager to com.fasterxml.jackson.databind;
+	opens org.rbxslicer.printer.state to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.definition to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.protocol.json to com.fasterxml.jackson.databind;
 	opens org.rbxslicer.printer.network.discovery to com.fasterxml.jackson.databind;

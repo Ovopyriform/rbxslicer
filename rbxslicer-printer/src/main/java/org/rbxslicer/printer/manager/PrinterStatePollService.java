@@ -218,7 +218,7 @@ public class PrinterStatePollService
 				// that hasn't been polled yet doesn't get the slower background-idle interval before
 				// its first real result is in.
 				PrinterState state = p.getState();
-				boolean idle = state != PrinterState.UNKNOWN && state.isIdle();
+				boolean idle = state != PrinterState.UNKNOWN && !p.isLoadedUnverified() && state.isIdle();
 				Duration interval = PrinterPollPolicy.interval(isActive, idle, p.idleFor(now));
 
 				if (isDead(p, now, interval))

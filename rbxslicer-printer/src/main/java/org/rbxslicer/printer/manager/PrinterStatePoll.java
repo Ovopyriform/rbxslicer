@@ -103,7 +103,9 @@ final class PrinterStatePoll
 		if (!(rx instanceof StatusResponse status))
 			return CompletableFuture.completedFuture(null);
 
-		PrinterState previous = printer.getState();
+		// A remembered (restored / pre-disconnect) head or reel is not evidence of what is in the
+		// printer now — treat it as unknown so the EEPROM is actually re-read.
+		PrinterState previous = printer.isLoadedUnverified() ? PrinterState.UNKNOWN : printer.getState();
 
 		CompletableFuture<HeadState> headFuture = resolveHead(printer, status, previous.getHead(), printHeads);
 		CompletableFuture<ReelState> reel0Future =

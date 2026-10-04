@@ -24,13 +24,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
 import org.rbxslicer.printer.direct.UsbPrinterMonitor;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.json.CeltechCommandCodec;
 import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
@@ -249,6 +254,64 @@ class PrinterManagerPersistenceTest
 		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
 		assertThat(p.getType()).isEqualTo(ConnectionType.USB);
 		assertThat(p.getChannel()).isNotNull();
+	}
+
+	@Test
+	void restore_usb_withRememberedHeadAndReels_exposesThemWhileOffline_butUnverified()
+	{
+		DiscoveredPrinter dp = usbPrinter("0001");
+		when(factory.create(dp)).thenReturn(usbConn);
+		PrinterState remembered = PrinterState.UNKNOWN
+				.withHead(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "HEAD-1", true, null))
+				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF"));
+
+		manager.restore(List.of(PersistedPrinter.forUsb(dp, remembered)));
+
+		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
+		assertThat(p.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+		assertThat(p.getState().getHead().getTypeCode()).isEqualTo("RBX01-SM");
+		assertThat(p.getState().getHead().getHead()).isPresent(); // re-resolved from the library
+		assertThat(p.getState().getReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");
+		assertThat(p.getState().getReel1().getFilamentId()).isEmpty();
+		// Must not be trusted as "already read" by the next poll — the user may have swapped them.
+		assertThat(p.isLoadedUnverified()).isTrue();
+	}
+
+	@Test
+	void loadedHeadOrReelChange_persists_otherStateChangesDoNot()
+	{
+		DiscoveredPrinter dp = usbPrinter("0001");
+		when(factory.create(dp)).thenReturn(usbConn);
+		manager.onUsbDiscovery(List.of(dp)); // save #1
+		RegisteredPrinter p = manager.getRegisteredPrinters().get(0);
+
+		PrinterState withReel = PrinterState.UNKNOWN
+				.withReel0(new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", MaterialType.PLA, "PLA", "FFFFFF"));
+		p.updateState(withReel, 1L);
+		assertThat(store.saves).hasSize(2);
+		assertThat(store.saves.get(1).get(0).getLoadedReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");
+		assertThat(p.isLoadedUnverified()).isFalse();
+
+		p.updateState(withReel, 2L); // same hardware again — a routine poll tick
+		assertThat(store.saves).hasSize(2);
+	}
+
+	@Test
+	void persistedPrinter_loadedHardware_roundTripsThroughJson() throws Exception
+	{
+		DiscoveredPrinter dp = usbPrinter("0001");
+		PrinterState state = PrinterState.UNKNOWN
+				.withHead(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "HEAD-1", true, null))
+				.withReel1(new ReelState(1, EEPROMState.PROGRAMMED, "RBX-ABS-NT001", MaterialType.ABS, "ABS", "000000"));
+		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+		PersistedPrinter back = mapper.readValue(
+				mapper.writeValueAsString(PersistedPrinter.forUsb(dp, state)), PersistedPrinter.class);
+
+		assertThat(back.getLoadedHeadTypeCode()).isEqualTo("RBX01-SM");
+		assertThat(back.getLoadedHeadUniqueId()).isEqualTo("HEAD-1");
+		assertThat(back.getLoadedReel1().getMaterialType()).isEqualTo(MaterialType.ABS);
+		assertThat(back.getLoadedReel0().getFilamentId()).isEmpty();
 	}
 
 	@Test

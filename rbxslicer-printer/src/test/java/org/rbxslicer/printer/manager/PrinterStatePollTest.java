@@ -26,6 +26,7 @@ import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 /**
@@ -174,6 +175,31 @@ class PrinterStatePollTest
 		assertThat(state.getReel0().getMaterialType()).isEqualTo(MaterialType.PLA);
 		assertThat(state.getReel0().getFriendlyName()).isEqualTo("Natural White PLA");
 		assertThat(state.getReel1().getEepromState()).isEqualTo(EEPROMState.NOT_PRESENT);
+	}
+
+	@Test
+	void rememberedHead_isReReadOnFirstPoll_soASwapWhileOfflineIsNotMissed() throws Exception
+	{
+		IPrinterConnection conn = mock(IPrinterConnection.class);
+		// Same EEPROM presence as when the head was remembered — only a re-read can tell it changed.
+		when(conn.send(any())).thenReturn(
+				statusWith(EEPROMState.PROGRAMMED, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
+		HeadEEPROMDataResponse swapped = new HeadEEPROMDataResponse();
+		swapped.setHeadTypeCode("RBX01-DM");
+		swapped.setUniqueID("FEDCBA9876543210FEDCBA98");
+		when(conn.send(argThat(TxPacketTypeEnum.READ_HEAD_EEPROM))).thenReturn(swapped);
+
+		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM", "RBX01-DM"));
+		printer.restoreLoaded(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "OLD", true, null),
+				ReelState.absent(0), ReelState.absent(1));
+
+		PrinterState remembered = printer.getState();
+
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		waitUntilChanged(printer, remembered);
+
+		assertThat(printer.getState().getHead().getTypeCode()).isEqualTo("RBX01-DM");
+		assertThat(printer.isLoadedUnverified()).isFalse();
 	}
 
 	@Test
