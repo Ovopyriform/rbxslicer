@@ -21,9 +21,11 @@ import org.rbxslicer.printer.protocol.domain.PauseStatus;
 import org.rbxslicer.printer.protocol.domain.WhyAreWeWaitingState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.HeaterState;
+import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printhead.HeadType;
+import org.rbxslicer.printhead.NozzleHeater;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printhead.ValveType;
 
@@ -306,6 +308,18 @@ class PrinterJsonTest
 		assertThat(json.get("present").asBoolean()).isFalse();
 		assertThat(json.get("typeCode").asText()).isEmpty();
 		assertThat(json.get("name").isNull()).isTrue();
+		assertThat(json.get("heaterCount").isNull()).isTrue();
+	}
+
+	@Test
+	void headStateJsonReportsTheResolvedHeadsNozzleHeaterCount()
+	{
+		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm",
+				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, 0f,
+				List.of(new NozzleHeater(300, 0f, 0f), new NozzleHeater(300, 0f, 0f)), List.of());
+		HeadState head = new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "unique-id-1", true, dualMaterial);
+
+		assertThat(PrinterJson.headStateJson(head).get("heaterCount").asInt()).isEqualTo(2);
 	}
 
 	@Test
@@ -379,5 +393,24 @@ class PrinterJsonTest
 		assertThat(json.has("head")).isTrue();
 		assertThat(json.has("reel0")).isTrue();
 		assertThat(json.has("reel1")).isTrue();
+	}
+
+	@Test
+	void printerStateJsonReportsUnknownLightsAsNull_notOff()
+	{
+		ObjectNode json = PrinterJson.printerStateJson("0001", PrinterState.UNKNOWN);
+
+		assertThat(json.has("lights")).isTrue();
+		assertThat(json.get("lights").isNull()).isTrue();
+	}
+
+	@Test
+	void printerStateJsonCarriesTheRecordedLightState()
+	{
+		ObjectNode json = PrinterJson.printerStateJson("0001", PrinterState.UNKNOWN, new LightState(true, true, false));
+
+		assertThat(json.get("lights").get("chamber").asBoolean()).isTrue();
+		assertThat(json.get("lights").get("daylight").asBoolean()).isTrue();
+		assertThat(json.get("lights").get("head").asBoolean()).isFalse();
 	}
 }

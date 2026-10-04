@@ -33,6 +33,8 @@ class IconButton extends LitElement {
     active: { type: Boolean, reflect: true },
     disabled: { type: Boolean, reflect: true },
     size: { type: Number },
+    /** 'info' tints the glyph with `--info` (e.g. a printing printer's Monitor action). */
+    tone: { type: String, reflect: true },
   };
 
   static styles = css`
@@ -80,6 +82,17 @@ class IconButton extends LitElement {
     :host([variant='sidebar']) button:hover {
       background: var(--surface-3);
       color: var(--text);
+    }
+
+    :host([active][variant='ghost']) button,
+    :host([active][variant='sidebar']) button {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    :host([tone='info']) button,
+    :host([active][tone='info']) button {
+      color: var(--info);
     }
 
     :host([disabled]) button {

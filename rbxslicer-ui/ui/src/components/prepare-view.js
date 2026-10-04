@@ -1,22 +1,33 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/side-panel-section.js';
+import './printer-head-section.js';
+import './printer-materials-section.js';
+
+/** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 
 /**
- * `<prepare-view>` — the Prepare screen's shell: a viewport stage on the left, a 296px settings
+ * `<prepare-view>` — the Prepare screen's shell: a viewport stage on the left, a 320px settings
  * panel on the right. Ported from `ui_kits/rbxslicer/Prepare.jsx`'s layout only — no props, no
  * bridge, no state, since there is no model, no slicer settings, and no viewport renderer behind
  * it yet (see `rbxslicer-ui/CLAUDE.md`'s "Prepare/Preview not ported" note and `BED_MODELS.md`).
  *
- * Deliberately absent, all because the pieces they'd show don't exist yet:
+ * The Print head and Materials sections are real and identical to the Monitor idle page's
+ * (`printer-head-section.js`/`printer-materials-section.js`, fed by the active printer's
+ * `PrinterSummary`). Deliberately absent, because the pieces they'd show don't exist yet:
  * - No viewport toolbar, orient gizmo, bed, or `ViewportInfo` overlay — `Viewport.jsx` is itself a
  *   static SVG mock in the design source, not a real renderer to port.
- * - No `HeadCard`/`ReelCard`/`Slider`/`Toggle`/`Select` in the right-hand panel — there is no data
- *   or write path behind any of them (no active project, no resolved profile).
+ * - No `Slider`/`Toggle`/`Select` in Quality/Strength/Build — there is no write path behind any
+ *   of them (no active project, no resolved profile).
  *
- * Each half instead names itself honestly rather than hiding — "the app never hides an
+ * Those halves instead name themselves honestly rather than hiding — "the app never hides an
  * unavailable action" (Rule L-9's source guidance), extended here to an unavailable screen.
  */
 class PrepareView extends LitElement {
+  static properties = {
+    /** @type {?PrinterSummary} the active printer, for the Print head / Materials sections */
+    printer: { type: Object },
+  };
+
   static styles = css`
     :host {
       display: grid;
@@ -63,8 +74,8 @@ class PrepareView extends LitElement {
         </div>
       </div>
       <div class="side">
-        <side-panel-section title="Print head"><div class="note">Not built yet.</div></side-panel-section>
-        <side-panel-section title="Materials"><div class="note">Not built yet.</div></side-panel-section>
+        <printer-head-section .printer=${this.printer}></printer-head-section>
+        <printer-materials-section .printer=${this.printer}></printer-materials-section>
         <side-panel-section title="Quality"><div class="note">Not built yet.</div></side-panel-section>
         <side-panel-section title="Strength"><div class="note">Not built yet.</div></side-panel-section>
         <side-panel-section title="Build" last><div class="note">Not built yet.</div></side-panel-section>

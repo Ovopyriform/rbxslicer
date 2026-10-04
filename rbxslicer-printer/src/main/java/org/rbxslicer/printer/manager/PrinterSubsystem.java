@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -12,6 +14,7 @@ import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
@@ -21,6 +24,12 @@ import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.network.discovery.ServerTarget;
+import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
+import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
+import org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour;
+import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.state.LightState;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -282,6 +291,86 @@ public class PrinterSubsystem
 			case USB -> throw new IllegalArgumentException(
 					"USB printers can't be removed — unplug the printer instead: " + printer.getIdentity());
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Light commands
+	// -------------------------------------------------------------------------
+
+	/** Ambient LED payloads are bare {@code RRGGBB} (no {@code #}, no alpha) — see {@link SetAmbientLEDColour}. */
+	private static final String LED_OFF = "000000";
+	private static final String LED_WHITE = "FFFFFF";
+
+	/** The head light is a plain gcode on/off; the printer neither acks state nor reports it. */
+	private static final String HEAD_LIGHT_ON_GCODE = "M129";
+	private static final String HEAD_LIGHT_OFF_GCODE = "M128";
+
+	/**
+	 * Sets the chamber (ambient LED) light. {@code on} lights it at the printer's own colour
+	 * ({@link DiscoveredPrinter#getColourHex()}, white if the printer hasn't reported one);
+	 * {@code on} with {@code daylight} lights it white; off is black. {@code daylight} is ignored
+	 * when {@code on} is false.
+	 *
+	 * <p>The returned future carries the {@link LightState} now recorded for the printer, and
+	 * completes only after the printer acknowledged the packet — the recorded state is not touched
+	 * on a failed send. Fails with {@link IllegalStateException} (synchronously) if the printer
+	 * isn't {@code CONNECTED}.
+	 *
+	 * @param printer the printer to command
+	 * @param on      whether the chamber light should be on
+	 * @param daylight whether, when on, it should be white rather than the printer's colour
+	 */
+	public CompletableFuture<LightState> setChamberLight(RegisteredPrinter printer, boolean on, boolean daylight)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+
+		String printerColour = printer.getDiscoveredPrinter().getColourHex();
+		String rgb = !on ? LED_OFF
+				: daylight || printerColour == null || printerColour.isBlank() ? LED_WHITE
+				: printerColour;
+		SetAmbientLEDColour packet = (SetAmbientLEDColour) RoboxTxPacketFactory
+				.createPacket(TxPacketTypeEnum.SET_AMBIENT_LED_COLOUR);
+		packet.setLEDColour(rgb);
+
+		return channel.send(packet).thenApply(response ->
+		{
+			if (response instanceof AckResponse ack && ack.isError())
+				throw new CompletionException(new IllegalStateException(
+						"Printer rejected the chamber light command: " + ack.getFirmwareErrors()));
+			return printer.updateLights(lights -> lights.withChamber(on, daylight));
+		});
+	}
+
+	/**
+	 * Sets the print head's light ({@code M129}/{@code M128}). Same contract as
+	 * {@link #setChamberLight}: the recorded {@link LightState} only changes once the send
+	 * succeeded, and a printer that isn't {@code CONNECTED} fails synchronously with
+	 * {@link IllegalStateException}.
+	 *
+	 * @param printer the printer to command
+	 * @param on      whether the head light should be on
+	 */
+	public CompletableFuture<LightState> setHeadLight(RegisteredPrinter printer, boolean on)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+
+		SendGCodeRequest packet = (SendGCodeRequest) RoboxTxPacketFactory
+				.createPacket(TxPacketTypeEnum.EXECUTE_GCODE);
+		packet.setMessagePayload((on ? HEAD_LIGHT_ON_GCODE : HEAD_LIGHT_OFF_GCODE) + "\n");
+
+		return channel.send(packet).thenApply(response -> printer.updateLights(lights -> lights.withHead(on)));
+	}
+
+	/**
+	 * @throws IllegalStateException if {@code printer} isn't connected, or is a restored network
+	 *         printer still detached from its Root (no channel yet)
+	 */
+	private static PrinterCommsChannel requireConnectedChannel(RegisteredPrinter printer)
+	{
+		PrinterCommsChannel channel = printer.getChannel();
+		if (channel == null || printer.getStatus() != ConnectionStatus.CONNECTED)
+			throw new IllegalStateException("Printer is not connected: " + printer.getIdentity());
+		return channel;
 	}
 
 	/**

@@ -514,7 +514,9 @@ describe('model-library-mode', () => {
     await colourFieldTrigger.updateComplete;
     colourFieldTrigger.shadowRoot.querySelector('button').click();
     await colourField.updateComplete;
-    colourField.shadowRoot.querySelector('.swatches button[title="#185FA5"]').click();
+    colourField.shadowRoot.querySelector('.palette button[title="#185FA5"]').click();
+    await colourField.updateComplete;
+    colourField.shadowRoot.querySelector('.footer rbx-button[variant="primary"]').click();
     await dialog.updateComplete;
 
     [...dialog.shadowRoot.querySelectorAll('rbx-button')]

@@ -7,6 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -14,6 +15,7 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
+import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
 
@@ -111,6 +113,12 @@ public class RegisteredPrinter
 	 * {@code PrinterStatePoll} via {@link #updateState}.
 	 */
 	private volatile PrinterState stateValue = PrinterState.UNKNOWN;
+
+	/**
+	 * What the host last commanded the printer's lights to — see {@link LightState}. {@code null}
+	 * until the first light command, and again whenever the printer leaves {@code CONNECTED}.
+	 */
+	private volatile LightState lights;
 
 	/** Listeners notified (with the new value) each time {@link #updateState} changes it. */
 	private final List<Consumer<PrinterState>> stateListeners = new CopyOnWriteArrayList<>();
@@ -338,6 +346,8 @@ public class RegisteredPrinter
 	{
 		LOGGER.debug("{}: {} → {}", identity, statusValue, newStatus);
 		this.statusValue = newStatus;
+		if (newStatus != ConnectionStatus.CONNECTED)
+			lights = null;
 		if (newStatus == ConnectionStatus.CONNECTED)
 		{
 			idleSince = null;
@@ -347,6 +357,30 @@ public class RegisteredPrinter
 		}
 		for (Consumer<ConnectionStatus> listener : statusListeners)
 			listener.accept(newStatus);
+	}
+
+	/**
+	 * @return what the host last commanded the lights to, or empty if no light command has been
+	 *         sent since this printer last connected — see {@link LightState}
+	 */
+	public Optional<LightState> getLights()
+	{
+		return Optional.ofNullable(lights);
+	}
+
+	/**
+	 * Package-private — only {@link PrinterSubsystem}'s light commands record what they sent.
+	 * Atomic read-modify-write so a chamber and a head command completing together can't lose
+	 * each other's half of the state.
+	 *
+	 * @param change applied to the current state, or to all-off if none is recorded yet
+	 * @return the new state
+	 */
+	synchronized LightState updateLights(UnaryOperator<LightState> change)
+	{
+		LightState next = change.apply(lights != null ? lights : new LightState(false, false, false));
+		lights = next;
+		return next;
 	}
 
 	/** Package-private — only {@link PrinterManager} refreshes discovery info between ticks. */

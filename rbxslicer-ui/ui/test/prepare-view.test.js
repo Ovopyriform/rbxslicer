@@ -18,12 +18,23 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('.canvas')).to.not.equal(null);
   });
 
-  it('renders exactly five side-panel sections, titled to match the design source', async () => {
+  it('renders Quality, Strength and Build placeholders, titled to match the design source', async () => {
     const el = await fixture(html`<prepare-view></prepare-view>`);
     const sections = [...el.shadowRoot.querySelectorAll('side-panel-section')];
-    expect(sections.map((s) => s.title)).to.deep.equal([
-      'Print head', 'Materials', 'Quality', 'Strength', 'Build',
-    ]);
+    expect(sections.map((s) => s.title)).to.deep.equal(['Quality', 'Strength', 'Build']);
+  });
+
+  it('shows the shared Print head and Materials sections first once a printer is active', async () => {
+    const printer = { identity: '0001', model: 'Robox', status: 'idle', reels: [], head: { present: false } };
+    const el = await fixture(html`<prepare-view .printer=${printer}></prepare-view>`);
+    const tags = [...el.shadowRoot.querySelector('.side').children].map((c) => c.localName);
+    expect(tags.slice(0, 2)).to.deep.equal(['printer-head-section', 'printer-materials-section']);
+  });
+
+  it('omits head and materials entirely when no printer is active, rather than faking empty bays', async () => {
+    const el = await fixture(html`<prepare-view></prepare-view>`);
+    const head = el.shadowRoot.querySelector('printer-head-section');
+    expect(head.shadowRoot.querySelector('side-panel-section')).to.equal(null);
   });
 
   it('marks only the last section as `last`, closing its hairline border', async () => {

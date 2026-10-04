@@ -1,47 +1,35 @@
 import { LitElement, html, css } from 'lit';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
-import '../design-system/side-panel-section.js';
-import '../design-system/head-card.js';
-import '../design-system/temp-card.js';
-import '../design-system/reel-card.js';
-import '../design-system/pill.js';
-import './empty-mode.js';
+import './printer-head-section.js';
+import './printer-temperatures-section.js';
+import './printer-materials-section.js';
+import './machine-scene.js';
+import './axis-gizmo.js';
+import './printer-lights.js';
+import { STATUS_LABEL } from './printer-card.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').PrinterStateDetail} PrinterStateDetail */
-/** @typedef {import('../bridge/bridge-contract.js').HeaterStateSummary} HeaterStateSummary */
-
-/** `HeaterStateSummary` → the small line under a temp-card's readout, e.g. "target 215°" /
- *  "standby" — mirrors `ui_kits/rbxslicer/Monitor.jsx`'s own `hotendTarget`/`bedTarget` mock
- *  values. `null` while the heater's state hasn't arrived yet (see `#renderTemps`). */
-function heaterTargetLabel(heater) {
-  if (!heater) return null;
-  return heater.mode === 'OFF' ? 'standby' : `target ${heater.target}°`;
-}
 
 /**
  * The Monitor screen's idle state — `ui_kits/rbxslicer/Monitor.jsx`'s `MonitorIdle` +
  * `MonitorSidePanel`, not-printing branch (the `printing` branch — live g-code/camera follow —
- * isn't built, and neither is the Prepare/Preview live-print handoff that would lead to it).
+ * isn't built, and neither is the Prepare/Preview→print handoff that would lead to it).
  *
- * The centre — a live view of the machine plus manual jog/homing/heater controls — isn't built
- * yet either, and renders as two placeholder panels (same "not built yet" convention as
- * workspace-mode.js's own `<empty-mode>` for the whole main area, one `<empty-mode>` per centre
- * panel here instead of one for everything).
+ * The centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
+ * (`axis-gizmo.js`), the lights strip (`printer-lights.js`) and a status chip laid over it. The
+ * lights are live — their commands go through the bridge from here and their state comes back by
+ * push — while the dial is drawn but inert (no motion command exists yet).
  *
- * The right-hand status panel is real: read-only temperatures, attached print head, loaded
- * reels and the chamber door/fan, sourced from the active printer's live `PrinterState` (Rule
- * B-6) via a detail push this component starts on mount and stops on unmount (see `#watch`) — it
- * always follows the panel's own active-printer selection, so there is nothing to restart when
- * `printer` changes (Java re-pushes fresh detail for the newly-active printer on its own). This is
- * deliberately separate from the printers panel's own `printers` summary's `reels`/`head` fields
- * (see `PrinterJson#printerSummaryJson`'s Javadoc) — this page's detail additionally carries
- * temperatures and the chamber door. No write path exists yet for anything shown here — no jog, no
- * heater target, no eject — so nothing here is a control to disable; head-card.js/reel-card.js/
- * temp-card.js are each ported as read-only-only variants in the first place (see their own class
- * Javadoc, and `HeadCard.d.ts`'s own "Omit for the read-only Monitor variant" note in the design
- * source).
+ * The right-hand status panel is the same head / materials sections Prepare uses
+ * (`printer-head-section.js`, `printer-materials-section.js`, fed from the printers push's
+ * `PrinterSummary`) plus temperatures (`printer-temperatures-section.js`), which need the
+ * dialog-scoped detail push this component starts on mount and stops on unmount (see `#watch`,
+ * Rule B-6) — it always follows the panel's own active-printer selection, so there is nothing to
+ * restart when `printer` changes (Java re-pushes fresh detail for the newly-active printer on its
+ * own). The old "Chamber" door/fan section is gone: the design folds the fan into the head card
+ * and the chamber temperature into a temp card, and has no home for the door state.
  */
 class MonitorIdleMode extends LitElement {
   appState = new AppStateController(this);
@@ -49,6 +37,9 @@ class MonitorIdleMode extends LitElement {
   static properties = {
     /** @type {PrinterSummary} */
     printer: { type: Object },
+    offline: { type: Boolean, reflect: true },
+    _lightsBusy: { state: true },
+    _lightsError: { state: true },
   };
 
   static styles = css`
@@ -61,16 +52,51 @@ class MonitorIdleMode extends LitElement {
     }
 
     .centre {
-      display: flex;
-      flex-direction: column;
+      background: var(--surface);
       min-height: 0;
+      padding: 0 var(--sp-2) var(--sp-5) var(--sp-5);
+    }
+
+    .stage {
+      position: relative;
       overflow: hidden;
+      height: 100%;
+      min-height: 300px;
+      border-radius: var(--r-lg);
+      border: var(--hairline) solid var(--border);
+      background: linear-gradient(180deg, var(--canvas-from) 0%, var(--canvas-to) 100%);
     }
-    .centre empty-mode {
-      border-bottom: var(--hairline) solid var(--border);
+
+    .chip {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--surface);
+      box-shadow: var(--ring-hairline);
+      border-radius: var(--r-sm);
+      padding: var(--sp-2) 9px;
+      font-size: var(--fs-11);
+      color: var(--text-2);
     }
-    .centre empty-mode:last-child {
-      border-bottom: none;
+
+    .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--success);
+      animation: rbx-pulse 2.4s infinite;
+    }
+    :host([offline]) .dot {
+      background: var(--text-4);
+      animation: none;
+    }
+
+    @keyframes rbx-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
     }
 
     .side-panel {
@@ -78,31 +104,13 @@ class MonitorIdleMode extends LitElement {
       background: var(--surface);
       overflow-y: auto;
     }
-
-    .temps {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-3);
-    }
-
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: var(--sp-2) 0;
-      font-size: var(--fs-12);
-      color: var(--text-2);
-    }
-
-    .empty-note {
-      font-size: var(--fs-12);
-      color: var(--text-3);
-    }
   `;
 
   constructor() {
     super();
     this.printer = null;
+    this._lightsBusy = false;
+    this._lightsError = '';
   }
 
   connectedCallback() {
@@ -138,85 +146,72 @@ class MonitorIdleMode extends LitElement {
     return state?.identity === this.printer?.identity ? state : null;
   }
 
+  willUpdate() {
+    this.offline = this.printer?.status === 'offline';
+  }
+
+  /** Whether the printer can take a command right now — only a connected printer can. */
+  #commandable() {
+    return !['offline', 'error', 'connecting'].includes(this.printer?.status);
+  }
+
+  /** Runs one light command: locks the strip while it's in flight, and surfaces a failure under it
+   *  instead of swallowing it. The new state is never applied here — it arrives by push (Rule B-6)
+   *  once the printer acknowledged, so the toggles only ever show what was actually sent. */
+  async #sendLight(label, send) {
+    if (this._lightsBusy) return;
+    this._lightsBusy = true;
+    this._lightsError = '';
+    try {
+      await send();
+    } catch (err) {
+      console.error(`${label} failed:`, err);
+      this._lightsError = err.message;
+    } finally {
+      this._lightsBusy = false;
+    }
+  }
+
+  #onChamberLight(e) {
+    return this.#sendLight('setChamberLight', () => bridge.setChamberLight(e.detail.on, e.detail.daylight));
+  }
+
+  #onHeadLight(e) {
+    return this.#sendLight('setHeadLight', () => bridge.setHeadLight(e.detail.on));
+  }
+
+  #chipLabel() {
+    const status = this.printer.status;
+    if (status === 'offline') return 'No connection';
+    if (status === 'idle') return 'Ready';
+    return STATUS_LABEL[status] || status;
+  }
+
   render() {
     if (!this.printer) return html``;
     const live = this.#liveState();
 
     return html`
       <div class="centre">
-        <empty-mode icon="printer" heading="Printer view"
-          description="A live view of the machine isn't built yet."></empty-mode>
-        <empty-mode icon="move" heading="Manual controls"
-          description="Jog, homing and heater controls aren't built yet."></empty-mode>
+        <div class="stage">
+          <machine-scene .printer=${this.printer} ?offline=${this.offline}></machine-scene>
+          <printer-lights .lights=${live?.lights ?? null}
+            .colour=${this.printer.colourHex ? `#${this.printer.colourHex}` : ''}
+            ?disabled=${!this.#commandable()} ?busy=${this._lightsBusy} .error=${this._lightsError}
+            @chamber-light-change=${this.#onChamberLight}
+            @head-light-change=${this.#onHeadLight}></printer-lights>
+          <axis-gizmo></axis-gizmo>
+          <div class="chip">
+            <span class="dot"></span>${this.printer.model} · ${this.#chipLabel()}
+          </div>
+        </div>
       </div>
       <div class="side-panel">
-        ${this.#renderHead(live)}
-        ${this.#renderTemps(live)}
-        ${this.#renderMaterials(live)}
-        ${this.#renderChamber(live)}
+        <printer-head-section .printer=${this.printer}
+          .fanOn=${live ? live.ambient.fanOn : undefined}></printer-head-section>
+        <printer-temperatures-section .printer=${this.printer} .live=${live}></printer-temperatures-section>
+        <printer-materials-section .printer=${this.printer} last></printer-materials-section>
       </div>
-    `;
-  }
-
-  #renderHead(live) {
-    const head = live?.head;
-    return html`
-      <side-panel-section title="Print head">
-        ${head?.present
-          ? html`<head-card .model=${head.typeCode} .detail=${head.name || (head.compatible ? '' : 'Not compatible with this printer')}></head-card>`
-          : html`<div class="empty-note">No head attached.</div>`}
-      </side-panel-section>
-    `;
-  }
-
-  #renderTemps(live) {
-    return html`
-      <side-panel-section title="Temperatures">
-        <div class="temps">
-          <temp-card name="Nozzle 1" .value=${live ? live.nozzle0.current : '—'}
-            .target=${heaterTargetLabel(live?.nozzle0)}></temp-card>
-          <temp-card name="Nozzle 2" .value=${live ? live.nozzle1.current : '—'}
-            .target=${heaterTargetLabel(live?.nozzle1)}></temp-card>
-          <temp-card name="Bed" .value=${live ? live.bed.current : '—'}
-            .target=${heaterTargetLabel(live?.bed)}></temp-card>
-          <temp-card name="Chamber" .value=${live ? live.ambient.current : '—'}
-            .target=${live ? (live.ambient.fanOn ? 'fan on' : 'fan off') : null}></temp-card>
-        </div>
-      </side-panel-section>
-    `;
-  }
-
-  #renderMaterials(live) {
-    const reels = [live?.reel0, live?.reel1].filter((r) => r?.present);
-    return html`
-      <side-panel-section title="Materials">
-        ${reels.length
-          ? reels.map((r) => html`
-            <reel-card .color=${r.colourHex ? `#${r.colourHex}` : '#888780'}
-              .name=${r.name || r.materialName || 'Unknown material'}
-              .meta=${r.materialName || ''}></reel-card>
-          `)
-          : html`<div class="empty-note">No reels loaded.</div>`}
-      </side-panel-section>
-    `;
-  }
-
-  #renderChamber(live) {
-    return html`
-      <side-panel-section title="Chamber" last>
-        <div class="row">
-          <span>Door</span>
-          <rbx-pill tone=${live ? (live.doorOpen ? 'warn' : 'ok') : 'muted'}>
-            ${live ? (live.doorOpen ? 'Open' : 'Closed') : 'No data'}
-          </rbx-pill>
-        </div>
-        <div class="row">
-          <span>Chamber fan</span>
-          <rbx-pill tone=${live ? (live.ambient.fanOn ? 'info' : 'muted') : 'muted'}>
-            ${live ? (live.ambient.fanOn ? 'On' : 'Off') : 'No data'}
-          </rbx-pill>
-        </div>
-      </side-panel-section>
     `;
   }
 }

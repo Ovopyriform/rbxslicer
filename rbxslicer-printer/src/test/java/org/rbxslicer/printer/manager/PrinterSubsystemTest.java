@@ -15,10 +15,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +30,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
@@ -35,6 +39,11 @@ import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.network.discovery.ServerTarget;
+import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
+import org.rbxslicer.printer.protocol.packet.rx.FirmwareError;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
+import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.state.LightState;
 
 /**
  * Unit tests for {@link PrinterSubsystem}. Every collaborator is a Mockito mock — this class
@@ -640,5 +649,163 @@ class PrinterSubsystemTest
 		ArgumentCaptor<Consumer<List<DiscoveredPrinter>>> captor = ArgumentCaptor.forClass(Consumer.class);
 		verify(service).setOnResult(captor.capture());
 		return captor.getValue();
+	}
+
+	// -------------------------------------------------------------------------
+	// Light commands
+	// -------------------------------------------------------------------------
+
+	/** A CONNECTED USB printer whose connection records every packet sent and answers with a clean ack. */
+	private static final class LightRig
+	{
+		final IPrinterConnection connection = mock(IPrinterConnection.class);
+		final java.util.concurrent.ExecutorService executor = Executors.newSingleThreadExecutor();
+		final List<RoboxTxPacket> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+		final RegisteredPrinter printer;
+
+		LightRig(String colourHex) throws Exception
+		{
+			when(connection.getType()).thenReturn(ConnectionType.USB);
+			lenient().when(connection.send(any())).thenAnswer(inv ->
+			{
+				sent.add(inv.getArgument(0));
+				return new AckResponse();
+			});
+			DiscoveredPrinter info = new DiscoveredPrinter("USB", "/dev/ttyACM0", "", "RBX01", "sm", "0001",
+					"D768", "My Robox", colourHex);
+			printer = new RegisteredPrinter("0001", info, new PrinterCommsChannel(connection, executor), null);
+			printer.setStatus(ConnectionStatus.CONNECTED);
+		}
+	}
+
+	private LightRig rig;
+
+	@AfterEach
+	void shutDownRig()
+	{
+		if (rig != null)
+			rig.executor.shutdownNow();
+	}
+
+	@Test
+	void setChamberLight_on_usesThePrintersOwnColour_andRecordsIt() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		LightState state = subsystem.setChamberLight(rig.printer, true, false).join();
+
+		assertThat(rig.sent).hasSize(1);
+		assertThat(rig.sent.get(0).getPacketType()).isEqualTo(TxPacketTypeEnum.SET_AMBIENT_LED_COLOUR);
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo("FF8800");
+		assertThat(state).isEqualTo(new LightState(true, false, false));
+		assertThat(rig.printer.getLights()).contains(state);
+	}
+
+	@Test
+	void setChamberLight_daylight_sendsWhite()  throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		LightState state = subsystem.setChamberLight(rig.printer, true, true).join();
+
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo("FFFFFF");
+		assertThat(state).isEqualTo(new LightState(true, true, false));
+	}
+
+	@Test
+	void setChamberLight_off_sendsBlack_andDropsDaylight() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		subsystem.setChamberLight(rig.printer, true, true).join();
+
+		LightState state = subsystem.setChamberLight(rig.printer, false, true).join();
+
+		assertThat(rig.sent.get(1).getMessagePayload()).isEqualTo("000000");
+		assertThat(state).isEqualTo(new LightState(false, false, false));
+	}
+
+	@Test
+	void setChamberLight_withNoReportedPrinterColour_fallsBackToWhite() throws Exception
+	{
+		rig = new LightRig("");
+
+		subsystem.setChamberLight(rig.printer, true, false).join();
+
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo("FFFFFF");
+	}
+
+	@Test
+	void setHeadLight_sendsM129ThenM128_asNewlineTerminatedGcode() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		LightState on = subsystem.setHeadLight(rig.printer, true).join();
+		LightState off = subsystem.setHeadLight(rig.printer, false).join();
+
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType)
+				.containsOnly(TxPacketTypeEnum.EXECUTE_GCODE);
+		assertThat(rig.sent).extracting(RoboxTxPacket::getMessagePayload).containsExactly("M129\n", "M128\n");
+		assertThat(on.head()).isTrue();
+		assertThat(off.head()).isFalse();
+	}
+
+	@Test
+	void chamberAndHeadLights_keepEachOthersState() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.setChamberLight(rig.printer, true, true).join();
+		LightState state = subsystem.setHeadLight(rig.printer, true).join();
+
+		assertThat(state).isEqualTo(new LightState(true, true, true));
+	}
+
+	@Test
+	void lightCommands_onAPrinterThatIsNotConnected_failFastAndSendNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThatThrownBy(() -> subsystem.setChamberLight(rig.printer, true, false))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> subsystem.setHeadLight(rig.printer, true))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void aFailedSend_leavesTheRecordedStateUntouched() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		when(rig.connection.send(any())).thenThrow(new PrinterConnectionException("port gone"));
+
+		assertThatThrownBy(() -> subsystem.setHeadLight(rig.printer, true).join())
+				.isInstanceOf(CompletionException.class);
+		assertThat(rig.printer.getLights()).isEmpty();
+	}
+
+	@Test
+	void aFirmwareErrorAck_isRejected_andLeavesTheRecordedStateUntouched() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		when(rig.connection.send(any())).thenReturn(error);
+
+		assertThatThrownBy(() -> subsystem.setChamberLight(rig.printer, true, false).join())
+				.isInstanceOf(CompletionException.class)
+				.hasRootCauseInstanceOf(IllegalStateException.class);
+		assertThat(rig.printer.getLights()).isEmpty();
+	}
+
+	@Test
+	void disconnecting_forgetsTheRecordedLightState() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		subsystem.setHeadLight(rig.printer, true).join();
+
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThat(rig.printer.getLights()).isEmpty();
 	}
 }

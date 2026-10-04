@@ -448,6 +448,29 @@ export const CMD_START_PRINTER_DETAIL = 'startPrinterDetail';
  */
 export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
 
+/**
+ * Sets the *active* printer's chamber (ambient LED) light. Payload:
+ * `{ on: boolean, daylight?: boolean }` — `on` lights it at the printer's own colour, `on` with
+ * `daylight` lights it white, off is black; `daylight` is ignored when `on` is false. Fails with
+ * 400 if `on` isn't a boolean, 404 if no printer is active, 409 if the printer isn't connected,
+ * rejected the command or didn't answer in time. Responds with `{}` once the printer
+ * acknowledged; the resulting state arrives in `window.__appBridge.onStateUpdate`'s
+ * `printerState.lights` (see {@link PrinterStateDetail}), not this response. Light state is the
+ * host's record of what it last sent — the printer never reports it, so `lights` is `null` until
+ * the first command after connecting.
+ *
+ * @type {string}
+ */
+export const CMD_SET_CHAMBER_LIGHT = 'setChamberLight';
+
+/**
+ * Sets the *active* printer's print head light. Payload: `{ on: boolean }`. Same failures,
+ * response and state-push contract as {@link CMD_SET_CHAMBER_LIGHT}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**
@@ -757,6 +780,8 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
  * @property {string} typeCode — e.g. "RBX01-DM"; empty if absent
  * @property {?string} name — resolved print-head-library display name, e.g. "Dual Material
  *   0.4mm"; `null` if the type code doesn't resolve
+ * @property {?number} heaterCount — nozzle heaters on the head (1 or 2); `null` if `typeCode`
+ *   doesn't resolve. A single-heater head leaves the second reel unused.
  * @property {boolean} compatible — whether `typeCode` is compatible with this printer model
  */
 
@@ -777,8 +802,9 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
 /**
  * Response to {@link CMD_START_PRINTER_DETAIL}, and the shape of every subsequent
  * `printerState` push — one printer's live telemetry for the Monitor idle status page's
- * right-hand panel. All read-only; no write path exists for any of it yet (no jog, no heater
- * target, no eject — see monitor-idle-mode.js's own note).
+ * right-hand panel. Telemetry is read-only; the only write paths are the light commands
+ * ({@link CMD_SET_CHAMBER_LIGHT}/{@link CMD_SET_HEAD_LIGHT}, reflected in `lights`) — no jog,
+ * heater target or eject exists yet, and their controls render disabled.
  *
  * @typedef {Object} PrinterStateDetail
  * @property {string} identity
@@ -791,6 +817,16 @@ export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
  * @property {ReelStateSummary} reel0
  * @property {ReelStateSummary} reel1
  * @property {boolean} doorOpen
+ * @property {?LightStateSummary} lights — what the host last commanded the lights to; `null`
+ *   means *unknown* (no light command since the printer connected), not off — the printer never
+ *   reports light state back
+ */
+
+/**
+ * @typedef {Object} LightStateSummary
+ * @property {boolean} chamber  — the chamber light is on (at the printer's colour, or white)
+ * @property {boolean} daylight — the chamber light was set to white; only with `chamber`
+ * @property {boolean} head     — the print head light is on
  */
 
 /**

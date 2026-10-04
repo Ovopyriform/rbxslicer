@@ -3,10 +3,11 @@
  *
  * Focused on the printer-detail push lifecycle (start on mount, stop on unmount, no restart on a
  * printer-prop change — it always follows the panel's own active-printer selection server-side —
- * the bridge is mocked via window.javaCall, Rule TE-2) and the right-hand status panel's
- * rendering of pushed `PrinterStateDetail` — present/absent head and reels, temperature target
- * labels, chamber pills — plus the stale-identity guard against a push that doesn't (yet) name
- * the printer being displayed.
+ * the bridge is mocked via window.javaCall, Rule TE-2), the centre stage (machine scene, jog dial,
+ * lights, status chip — all inert), and the right-hand status panel's use of the shared
+ * head/temperature/materials sections, including the stale-identity guard against a push that
+ * doesn't (yet) name the printer being displayed. The sections' own rendering is covered in
+ * printer-sections.test.js.
  *
  * Run: cd ui && npm test
  */
@@ -30,6 +31,8 @@ function installMock(failure, activeIdentity = '0001') {
         onSuccess(JSON.stringify({ identity: activeIdentity, ...EMPTY_STATE }));
         return;
       case 'stopPrinterDetail':
+      case 'setChamberLight':
+      case 'setHeadLight':
         onSuccess('{}');
         return;
       default:
@@ -52,8 +55,8 @@ const EMPTY_STATE = {
   doorOpen: false,
 };
 
-const PRINTER_1 = { identity: '0001', name: 'RBX01', status: 'idle' };
-const PRINTER_2 = { identity: '0002', name: 'RBX02', status: 'idle' };
+const PRINTER_1 = { identity: '0001', name: 'RBX01', model: 'Robox', status: 'idle', reels: [], head: EMPTY_STATE.head };
+const PRINTER_2 = { identity: '0002', name: 'RBX02', model: 'Robox', status: 'idle', reels: [], head: EMPTY_STATE.head };
 
 /** Resets the shared AppStateController state before every test — see workspace-mode.test.js's
  *  own copy of this helper for why (module-scoped state persists across tests otherwise). */
@@ -63,6 +66,11 @@ function resetAppState() {
     status: 'idle', version: 0, printers: [], activePrinterId: null, projects: [],
     discovery: { scanning: false, roots: [], discoveredPrinters: [] }, printerState: undefined,
   });
+}
+
+/** @returns {ShadowRoot} the shadow root of a shared section inside the page's side panel */
+function section(el, tag) {
+  return el.shadowRoot.querySelector(tag).shadowRoot;
 }
 
 describe('monitor-idle-mode', () => {
@@ -104,54 +112,140 @@ describe('monitor-idle-mode', () => {
     expect(calls).to.deep.equal([]);
   });
 
-  it('renders two centre placeholder panels — no live machine view or controls exist yet', async () => {
+  it('renders the machine scene, jog dial and lights strip over the stage', async () => {
     const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
-    expect(el.shadowRoot.querySelectorAll('.centre empty-mode').length).to.equal(2);
+    const stage = el.shadowRoot.querySelector('.stage');
+
+    expect(stage.querySelector('machine-scene')).to.not.equal(null);
+    expect(stage.querySelector('axis-gizmo')).to.not.equal(null);
+    expect(stage.querySelector('printer-lights')).to.not.equal(null);
   });
 
-  it('shows "no head"/"no reels" placeholders before anything is attached', async () => {
+  it('labels the stage with the model and a status that follows the printer', async () => {
+    const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
+    expect(el.shadowRoot.querySelector('.chip').textContent).to.include('Robox · Ready');
+
+    el.printer = { ...PRINTER_1, status: 'offline' };
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.chip').textContent).to.include('No connection');
+    expect(el.hasAttribute('offline')).to.equal(true);
+  });
+
+  describe('lights', () => {
+
+    async function mounted(printer = PRINTER_1) {
+      const el = await fixture(html`<monitor-idle-mode .printer=${printer}></monitor-idle-mode>`);
+      await new Promise((r) => setTimeout(r, 0));
+      calls = [];
+      return el;
+    }
+    const lightsOf = (el) => el.shadowRoot.querySelector('printer-lights');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    it('sends setChamberLight with daylight when the Daylight pill is pressed', async () => {
+      const el = await mounted();
+      lightsOf(el).shadowRoot.querySelector('.daylight').click();
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'setChamberLight', payload: { on: true, daylight: true } }]);
+    });
+
+    it('sends setChamberLight off (never daylight) when the chamber toggle is switched', async () => {
+      const el = await mounted();
+      el.appState.update({ printerState: { identity: '0001', ...EMPTY_STATE, lights: { chamber: true, daylight: true, head: false } } });
+      await el.updateComplete;
+      calls = [];
+
+      const toggle = lightsOf(el).shadowRoot.querySelector('rbx-toggle[label="Chamber light"]');
+      toggle.shadowRoot.querySelector('.track').click();
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'setChamberLight', payload: { on: false, daylight: false } }]);
+    });
+
+    it('sends setHeadLight when the head toggle is switched', async () => {
+      const el = await mounted();
+      lightsOf(el).shadowRoot.querySelector('rbx-toggle[label="Print head light"]').shadowRoot.querySelector('.track').click();
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'setHeadLight', payload: { on: true } }]);
+    });
+
+    it('shows the pushed light state, and treats null as unknown rather than on', async () => {
+      const el = await mounted();
+      expect(lightsOf(el).lights).to.equal(null);
+
+      el.appState.update({ printerState: { identity: '0001', ...EMPTY_STATE, lights: { chamber: true, daylight: false, head: true } } });
+      await el.updateComplete;
+
+      expect(lightsOf(el).lights).to.deep.equal({ chamber: true, daylight: false, head: true });
+    });
+
+    it('does not flip a toggle itself — only the pushed state does', async () => {
+      const el = await mounted();
+      const toggle = lightsOf(el).shadowRoot.querySelector('rbx-toggle[label="Print head light"]');
+      toggle.shadowRoot.querySelector('.track').click();
+      await settle();
+      await lightsOf(el).updateComplete;
+
+      expect(toggle.checked).to.equal(false);
+    });
+
+    it('surfaces a failed command under the strip instead of swallowing it', async () => {
+      installMock({ code: 409, message: 'Printer is not connected: 0001' });
+      const el = await mounted();
+      lightsOf(el).shadowRoot.querySelector('rbx-toggle[label="Print head light"]').shadowRoot.querySelector('.track').click();
+      await settle();
+      await settle();
+      await lightsOf(el).updateComplete;
+
+      expect(lightsOf(el).error).to.include('not connected');
+      expect(lightsOf(el).shadowRoot.querySelector('.error').textContent).to.include('not connected');
+    });
+
+    it('locks every control while the printer is offline', async () => {
+      const el = await mounted({ ...PRINTER_1, status: 'offline' });
+      const lights = lightsOf(el);
+      await lights.updateComplete;
+
+      expect(lights.disabled).to.equal(true);
+      expect(lights.shadowRoot.querySelector('.daylight').disabled).to.equal(true);
+      expect([...lights.shadowRoot.querySelectorAll('rbx-toggle')].every((t) => t.disabled)).to.equal(true);
+    });
+
+  });
+
+  it('sends nothing when the still-inert jog dial is clicked', async () => {
     const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
     await new Promise((r) => setTimeout(r, 0));
-    await el.updateComplete;
+    calls = [];
 
-    expect(el.shadowRoot.textContent).to.include('No head attached');
-    expect(el.shadowRoot.textContent).to.include('No reels loaded');
+    el.shadowRoot.querySelector('axis-gizmo').shadowRoot.querySelectorAll('g').forEach((g) => g.dispatchEvent(new Event('click', { bubbles: true })));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(calls).to.deep.equal([]);
   });
 
-  it('renders a head-card once the pushed state reports a head present', async () => {
+  it('uses the shared head, temperatures and materials sections, in the design order', async () => {
     const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
+    const tags = [...el.shadowRoot.querySelector('.side-panel').children].map((c) => c.localName);
+    expect(tags).to.deep.equal(['printer-head-section', 'printer-temperatures-section', 'printer-materials-section']);
+  });
+
+  it('passes the chamber fan state through to the head card once detail arrives', async () => {
+    const printer = { ...PRINTER_1, head: { present: true, typeCode: 'RBX01-DM', name: 'Dual Material', heaterCount: 2, compatible: true } };
+    const el = await fixture(html`<monitor-idle-mode .printer=${printer}></monitor-idle-mode>`);
     el.appState.update({
-      printerState: {
-        identity: '0001', ...EMPTY_STATE,
-        head: { present: true, typeCode: 'RBX01-DM', name: 'Dual Material 0.3mm 0.8mm', compatible: true },
-      },
+      printerState: { identity: '0001', ...EMPTY_STATE, ambient: { current: 24, target: 0, fanOn: true } },
     });
     await el.updateComplete;
+    const sec = section(el, 'printer-head-section');
+    await el.shadowRoot.querySelector('printer-head-section').updateComplete;
 
-    const head = el.shadowRoot.querySelector('head-card');
-    expect(head).to.not.equal(null);
-    expect(head.model).to.equal('RBX01-DM');
-    expect(head.detail).to.equal('Dual Material 0.3mm 0.8mm');
+    expect(sec.querySelector('head-card [slot="detail"]').textContent).to.include('Fan On');
   });
 
-  it('renders a reel-card per loaded reel, skipping an absent one', async () => {
-    const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
-    el.appState.update({
-      printerState: {
-        identity: '0001', ...EMPTY_STATE,
-        reel0: { present: true, name: 'Atomic Grey', materialName: 'PLA', colourHex: '888780' },
-      },
-    });
-    await el.updateComplete;
-
-    const reels = el.shadowRoot.querySelectorAll('reel-card');
-    expect(reels.length).to.equal(1);
-    expect(reels[0].name).to.equal('Atomic Grey');
-    expect(reels[0].meta).to.equal('PLA');
-    expect(reels[0].color).to.equal('#888780');
-  });
-
-  it('shows a "target" line while heating and "standby" while the heater is off', async () => {
+  it('reads temperatures off the pushed detail', async () => {
     const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
     el.appState.update({
       printerState: {
@@ -161,31 +255,13 @@ describe('monitor-idle-mode', () => {
       },
     });
     await el.updateComplete;
+    const temps = el.shadowRoot.querySelector('printer-temperatures-section');
+    await temps.updateComplete;
 
-    const cards = el.shadowRoot.querySelectorAll('temp-card');
-    const nozzle1 = [...cards].find((c) => c.name === 'Nozzle 1');
-    const bed = [...cards].find((c) => c.name === 'Bed');
-    expect(nozzle1.value).to.equal(180);
-    expect(nozzle1.target).to.equal('target 215°');
-    expect(bed.target).to.equal('standby');
-  });
-
-  it('reflects the door and chamber fan as pills', async () => {
-    const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
-    el.appState.update({
-      printerState: {
-        identity: '0001', ...EMPTY_STATE,
-        doorOpen: true,
-        ambient: { current: 24, target: 0, fanOn: true },
-      },
-    });
-    await el.updateComplete;
-
-    const pills = el.shadowRoot.querySelectorAll('rbx-pill');
-    expect(pills[0].textContent.trim()).to.equal('Open');
-    expect(pills[0].tone).to.equal('warn');
-    expect(pills[1].textContent.trim()).to.equal('On');
-    expect(pills[1].tone).to.equal('info');
+    const cards = [...temps.shadowRoot.querySelectorAll('temp-card')];
+    expect(cards.find((c) => c.name === 'Nozzle 1').value).to.equal(180);
+    expect(cards.find((c) => c.name === 'Nozzle 1').targetTemp).to.equal(215);
+    expect(cards.find((c) => c.name === 'Bed').heaterOn).to.equal(false);
   });
 
   it('ignores a pushed printerState for a different printer (stale-identity guard)', async () => {
@@ -193,13 +269,15 @@ describe('monitor-idle-mode', () => {
     el.appState.update({
       printerState: {
         identity: '0002', ...EMPTY_STATE,
-        head: { present: true, typeCode: 'RBX01-DM', name: 'Dual Material', compatible: true },
+        nozzle0: { current: 180, target: 215, mode: 'NORMAL' },
       },
     });
     await el.updateComplete;
+    const temps = el.shadowRoot.querySelector('printer-temperatures-section');
+    await temps.updateComplete;
 
-    expect(el.shadowRoot.querySelector('head-card')).to.equal(null);
-    expect(el.shadowRoot.textContent).to.include('No head attached');
+    expect(temps.live).to.equal(null);
+    expect([...temps.shadowRoot.querySelectorAll('temp-card')].find((c) => c.name === 'Nozzle 1').value).to.equal('—');
   });
 
 });

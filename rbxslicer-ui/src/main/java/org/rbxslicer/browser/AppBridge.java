@@ -225,6 +225,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
+				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
+				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -1440,6 +1442,43 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/**
+	 * Sets the active printer's chamber light. See {@link BridgeContract#CMD_SET_CHAMBER_LIGHT}.
+	 */
+	public void handleSetChamberLight(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode on = msg.path("on");
+		if (!on.isBoolean())
+		{
+			callback.failure(400, "'on' must be a boolean");
+			return;
+		}
+		boolean daylight = msg.path("daylight").asBoolean(false);
+		submitPrinterIo(callback, "setChamberLight", () ->
+		{
+			monitorCoordinator.setChamberLight(on.asBoolean(), daylight);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Sets the active printer's head light. See {@link BridgeContract#CMD_SET_HEAD_LIGHT}.
+	 */
+	public void handleSetHeadLight(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode on = msg.path("on");
+		if (!on.isBoolean())
+		{
+			callback.failure(400, "'on' must be a boolean");
+			return;
+		}
+		submitPrinterIo(callback, "setHeadLight", () ->
+		{
+			monitorCoordinator.setHeadLight(on.asBoolean());
+			return "{}";
+		});
+	}
+
+	/**
 	 * A unit of work that touches {@link PrinterPanelCoordinator}/{@link PrinterDiscoveryCoordinator}/
 	 * {@link ProjectCoordinator}/{@link MonitorCoordinator} and returns the JSON response body — the
 	 * shape every {@code printerIo}-dispatched handler below reduces to.
@@ -1452,7 +1491,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	/**
 	 * Runs {@code task} on {@code printerIo} and replies with its result, mapping
-	 * {@link NoSuchElementException} to 404 and {@link IllegalArgumentException} to 400 — the
+	 * {@link NoSuchElementException} to 404, {@link IllegalArgumentException} to 400 and
+	 * {@link IllegalStateException} to 409 (a printer command that can't run right now) — the
 	 * submit/try-catch/log scaffold {@link #handleAddVirtualPrinter}/{@link #handleSetActivePrinter}/
 	 * {@link #handleRemovePrinter}/{@link #handleCloseProject}/{@link #handleStartPrinterDetail}/
 	 * {@link #handleStopPrinterDetail} would otherwise each repeat verbatim. A handler whose
@@ -1474,6 +1514,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			catch (IllegalArgumentException e)
 			{
 				callback.failure(400, e.getMessage());
+			}
+			catch (IllegalStateException e)
+			{
+				callback.failure(409, e.getMessage());
 			}
 			catch (Exception e)
 			{

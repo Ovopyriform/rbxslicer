@@ -1,6 +1,9 @@
 package org.rbxslicer.browser;
 
 import java.util.NoSuchElementException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -9,7 +12,9 @@ import org.apache.logging.log4j.Logger;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 
 import jakarta.inject.Inject;
@@ -46,7 +51,12 @@ public class MonitorCoordinator extends APushCoordinator
 	private static final Logger LOGGER = LogManager.getLogger();
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
+	/** How long a light command may take before the page is told it failed. One printer round trip
+	 *  is normally a few milliseconds; this only matters when a printer stops answering mid-command. */
+	private static final long COMMAND_TIMEOUT_SECONDS = 5;
+
 	private final PrinterPanelCoordinator panelCoordinator;
+	private final PrinterSubsystem subsystem;
 
 	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterStateTick = this::pushIfActive;
 	private final Runnable onActivePrinterChanged = this::pushActivePrinterDetail;
@@ -56,9 +66,10 @@ public class MonitorCoordinator extends APushCoordinator
 	private volatile boolean detailEnabled;
 
 	@Inject
-	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator)
+	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator, PrinterSubsystem subsystem)
 	{
 		this.panelCoordinator = panelCoordinator;
+		this.subsystem = subsystem;
 	}
 
 	/** Subscribes to every tracked printer's live state tick and to active-printer changes. Call
@@ -93,13 +104,71 @@ public class MonitorCoordinator extends APushCoordinator
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
 		detailEnabled = true;
-		return PrinterJson.printerStateJson(printer.getIdentity(), printer.getState());
+		return PrinterJson.printerStateJson(printer.getIdentity(), printer.getState(),
+				printer.getLights().orElse(null));
 	}
 
 	/** Idempotent. See {@code BridgeContract#CMD_STOP_PRINTER_DETAIL}. */
 	public void stopPrinterDetail()
 	{
 		detailEnabled = false;
+	}
+
+	/**
+	 * Sets the active printer's chamber light — see {@code BridgeContract#CMD_SET_CHAMBER_LIGHT}.
+	 * Blocks (on the caller's {@code printer-io} thread) until the printer acknowledged the
+	 * command, then pushes the now-recorded light state to the page.
+	 *
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if the printer isn't connected, rejected the command, or
+	 *         didn't answer in time
+	 */
+	public void setChamberLight(boolean on, boolean daylight) throws Exception
+	{
+		RegisteredPrinter printer = commandTarget();
+		await(subsystem.setChamberLight(printer, on, daylight));
+		pushIfActive(printer, printer.getState());
+	}
+
+	/**
+	 * Sets the active printer's head light — see {@code BridgeContract#CMD_SET_HEAD_LIGHT}. Same
+	 * contract as {@link #setChamberLight}.
+	 */
+	public void setHeadLight(boolean on) throws Exception
+	{
+		RegisteredPrinter printer = commandTarget();
+		await(subsystem.setHeadLight(printer, on));
+		pushIfActive(printer, printer.getState());
+	}
+
+	private RegisteredPrinter commandTarget()
+	{
+		return panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+	}
+
+	/**
+	 * Waits for a printer command, unwrapping its failure so the bridge's status mapping sees the
+	 * real exception (an {@link IllegalStateException} is a 409) rather than an
+	 * {@link ExecutionException} wrapper.
+	 */
+	private static void await(java.util.concurrent.CompletableFuture<LightState> command) throws Exception
+	{
+		try
+		{
+			command.get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		}
+		catch (ExecutionException e)
+		{
+			Throwable cause = e.getCause() != null ? e.getCause() : e;
+			if (cause instanceof java.util.concurrent.CompletionException && cause.getCause() != null)
+				cause = cause.getCause();
+			throw cause instanceof Exception ex ? ex : e;
+		}
+		catch (TimeoutException e)
+		{
+			throw new IllegalStateException("The printer didn't answer in time", e);
+		}
 	}
 
 	/**
@@ -116,7 +185,7 @@ public class MonitorCoordinator extends APushCoordinator
 			return;
 
 		ObjectNode patch = MAPPER.createObjectNode();
-		patch.set("printerState", PrinterJson.printerStateJson(p.getIdentity(), state));
+		patch.set("printerState", PrinterJson.printerStateJson(p.getIdentity(), state, p.getLights().orElse(null)));
 		push(patch.toString());
 	}
 

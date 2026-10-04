@@ -21,6 +21,7 @@ import org.rbxslicer.printer.protocol.domain.PauseStatus;
 import org.rbxslicer.printer.protocol.domain.WhyAreWeWaitingState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.HeaterState;
+import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printhead.RbxPrintHead;
@@ -248,6 +249,19 @@ final class PrinterJson
 	 */
 	static ObjectNode printerStateJson(String identity, PrinterState state)
 	{
+		return printerStateJson(identity, state, null);
+	}
+
+	/**
+	 * As {@link #printerStateJson(String, PrinterState)}, plus a {@code lights} field: what the
+	 * host last commanded the chamber/head lights to (see {@link LightState}), or JSON
+	 * {@code null} if no light command has been sent since the printer connected. That
+	 * {@code null} means <em>unknown</em>, not off — the printer never reports light state back.
+	 *
+	 * @param lights the recorded light state, or {@code null} if none
+	 */
+	static ObjectNode printerStateJson(String identity, PrinterState state, LightState lights)
+	{
 		ObjectNode json = MAPPER.createObjectNode();
 		json.put("identity", identity);
 		json.set("nozzle0", heaterStateJson(state.getNozzle0()));
@@ -261,6 +275,13 @@ final class PrinterJson
 		json.set("reel0", reelStateJson(state.getReel0()));
 		json.set("reel1", reelStateJson(state.getReel1()));
 		json.put("doorOpen", state.isDoorOpen());
+		if (lights == null)
+			json.putNull("lights");
+		else
+			json.set("lights", MAPPER.createObjectNode()
+					.put("chamber", lights.chamber())
+					.put("daylight", lights.daylight())
+					.put("head", lights.head()));
 		return json;
 	}
 
@@ -278,7 +299,9 @@ final class PrinterJson
 	 * not — {@code typeCode}/{@code name} are only meaningful once it's actually
 	 * {@link EEPROMState#PROGRAMMED}. {@code name} is the resolved {@code RbxPrintHead}'s
 	 * human-friendly name (e.g. {@code "Single Material 0.3mm 0.8mm"}), {@code null} if the type
-	 * code doesn't resolve against the print head library. Package-private for the same reason as
+	 * code doesn't resolve against the print head library. {@code heaterCount} is that head's
+	 * nozzle-heater count (1 or 2 — a single-heater head leaves the second reel unused), likewise
+	 * {@code null} if the type code doesn't resolve. Package-private for the same reason as
 	 * {@link #printerStateJson}.
 	 */
 	static ObjectNode headStateJson(HeadState head)
@@ -287,6 +310,7 @@ final class PrinterJson
 				.put("present", head.getEepromState() != EEPROMState.NOT_PRESENT)
 				.put("typeCode", head.getTypeCode())
 				.put("name", head.getHead().map(RbxPrintHead::getName).orElse(null))
+				.put("heaterCount", head.getHead().map(h -> h.getNozzleHeaters().size()).orElse(null))
 				.put("compatible", head.isCompatible());
 	}
 

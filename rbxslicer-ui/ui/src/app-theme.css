@@ -149,10 +149,10 @@
   --h-status-bar:        28px;
   --h-tabs-bar:          48px;
   --w-nav-rail:          56px;
-  --w-sidebar:           220px; /* Library / Materials / History / Settings */
-  --w-sidebar-printers:  296px; /* Workspace — matches --w-side-panel */
-  --w-side-panel:        296px; /* Prepare / Preview */
-  --w-side-panel-wide:   320px; /* Monitor */
+  --w-sidebar:           320px; /* Library / Materials / History / Settings — all panels share 320 */
+  --w-sidebar-printers:  320px; /* Workspace — matches --w-side-panel */
+  --w-side-panel:        320px; /* Prepare / Preview */
+  --w-side-panel-wide:   320px; /* Monitor — unified with side panel */
   --hairline:            0.5px;
 
   /* Elevation — almost nothing floats; depth comes from hairlines and surface steps */

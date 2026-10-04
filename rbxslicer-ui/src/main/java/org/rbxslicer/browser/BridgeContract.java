@@ -447,6 +447,26 @@ public final class BridgeContract
 	 */
 	public static final String CMD_STOP_PRINTER_DETAIL = "stopPrinterDetail";
 
+	/**
+	 * Sets the <b>active</b> printer's chamber (ambient LED) light. Payload:
+	 * {@code { on: boolean, daylight?: boolean } } — {@code on} lights it at the printer's own
+	 * colour, {@code on} with {@code daylight} lights it white, off is black; {@code daylight} is
+	 * ignored when {@code on} is false. Fails with 400 if {@code on} isn't a boolean, 404 if no
+	 * printer is active, 409 if the printer isn't connected, rejected the command or didn't answer
+	 * in time. Responds with {@code {} } once the printer acknowledged; the resulting state
+	 * arrives in {@link #PUSH_STATE_UPDATE}'s {@code printerState.lights} (see
+	 * {@code PrinterStateDetail}), not this response. Light state is the host's record of what it
+	 * last sent — the printer never reports it, so {@code lights} is {@code null} until the first
+	 * command after connecting.
+	 */
+	public static final String CMD_SET_CHAMBER_LIGHT = "setChamberLight";
+
+	/**
+	 * Sets the <b>active</b> printer's print head light. Payload: {@code { on: boolean } }. Same
+	 * failures, response and state-push contract as {@link #CMD_SET_CHAMBER_LIGHT}.
+	 */
+	public static final String CMD_SET_HEAD_LIGHT = "setHeadLight";
+
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------

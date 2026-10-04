@@ -1,20 +1,38 @@
 import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
+import './progress-bar.js';
+import './eject-button.js';
 
 /**
- * `<reel-card color="#888780" name="Atomic Grey" meta="PLA">` — a SmartReel, read-only display
- * only. Ported from `components/hardware/ReelCard.jsx`: the 36px disc is the physical reel
- * (filament colour outside, a punched-out hub in the card's own surface colour inside). The
- * design source's `remainingPct`/`tone` depletion bar and `eprom` chip aren't ported — no
- * remaining-filament figure exists yet (see bridge-contract.js's `ReelStateSummary`), and the
- * design source's own doc calls the eject button out for exactly this "read-only Monitor variant"
- * (see head-card.js's same note) — so neither is wired here.
+ * `<reel-card color="#888780" name="Atomic Grey" material="PLA">` — a SmartReel, auto-populated
+ * from its EEPROM. Ported from `components/hardware/ReelCard.jsx`: the 36px disc is the physical
+ * reel (filament colour outside, a punched-out hub in the card's own surface colour inside).
+ *
+ * - `material` is the second line; `meta` is the design's deprecated alias, shown if `material`
+ *   is empty.
+ * - `status` follows the material after a dot ("Not used", "Not loaded"); with `remainingPct`
+ *   under 10 and no explicit `status`, it defaults to "Reel low" and tints the bar `warn`.
+ *   `tone` overrides the tint (`neutral`/`warn`/`danger`).
+ * - `remainingPct` draws the depletion bar; the bridge carries no remaining-filament figure
+ *   today (`ReelStateSummary` has none), so no caller sets it and the bar is simply absent.
+ * - `dimmed` is the design's 0.6-opacity treatment for an unused or unloaded reel.
+ * - `ejectable` renders eject-button.js, disabled — see its own note.
+ * - `status` is plain text only — the design's "Not used" also carries a small print-head glyph;
+ *   dropped here, its explanation moves to the card's `title` in printer-materials-section.js.
+ * - `eprom` (the chip) stays unported: the EPROM chip's component isn't built and the design's own
+ *   Monitor call sites pass `eprom={false}`.
  */
 class ReelCard extends LitElement {
   static properties = {
     color: { type: String },
     name: { type: String },
+    material: { type: String },
     meta: { type: String },
+    status: { type: String },
+    tone: { type: String },
+    remainingPct: { type: Number },
+    dimmed: { type: Boolean, reflect: true },
+    ejectable: { type: Boolean },
   };
 
   static styles = css`
@@ -29,6 +47,9 @@ class ReelCard extends LitElement {
     }
     :host(:last-child) {
       margin-bottom: 0;
+    }
+    :host([dimmed]) {
+      opacity: 0.6;
     }
 
     .disc {
@@ -57,12 +78,36 @@ class ReelCard extends LitElement {
       font-size: var(--fs-12);
       font-weight: var(--fw-medium);
       color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .meta {
       font-size: var(--fs-11);
       color: var(--text-3);
       margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+      flex-wrap: wrap;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      color: var(--text-3);
+    }
+    .status.warn {
+      color: var(--warning-text);
+    }
+    .status.danger {
+      color: var(--danger);
+    }
+
+    progress-bar {
+      margin-top: var(--sp-3);
     }
   `;
 
@@ -70,16 +115,34 @@ class ReelCard extends LitElement {
     super();
     this.color = '#888780';
     this.name = '';
+    this.material = '';
     this.meta = '';
+    this.status = undefined;
+    this.tone = '';
+    this.remainingPct = undefined;
+    this.dimmed = false;
+    this.ejectable = false;
   }
 
   render() {
+    const hasPct = typeof this.remainingPct === 'number';
+    const low = hasPct && this.remainingPct < 10;
+    const tone = this.tone || (low ? 'warn' : 'neutral');
+    const status = this.status !== undefined ? this.status : (low ? 'Reel low' : '');
+    const line = this.material || this.meta;
+
     return html`
       <div class="disc" style=${styleMap({ background: this.color })}></div>
       <div class="body">
         <div class="name">${this.name}</div>
-        ${this.meta ? html`<div class="meta">${this.meta}</div>` : ''}
+        <div class="meta">
+          ${line ? html`<span>${line}</span>` : ''}
+          ${line && status ? html`<span aria-hidden="true">·</span>` : ''}
+          ${status ? html`<span class="status ${tone}">${status}</span>` : ''}
+        </div>
+        ${hasPct ? html`<progress-bar .value=${this.remainingPct} .height=${3} tone=${tone}></progress-bar>` : ''}
       </div>
+      ${this.ejectable ? html`<eject-button label="Eject reel"></eject-button>` : ''}
     `;
   }
 }

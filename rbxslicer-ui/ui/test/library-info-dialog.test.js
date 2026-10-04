@@ -150,7 +150,9 @@ describe('library-info-dialog', () => {
     await trigger.updateComplete;
     trigger.shadowRoot.querySelector('button').click();
     await colourField.updateComplete;
-    colourField.shadowRoot.querySelector('.swatches button[title="#185FA5"]').click();
+    colourField.shadowRoot.querySelector('.palette button[title="#185FA5"]').click();
+    await colourField.updateComplete;
+    colourField.shadowRoot.querySelector('.footer rbx-button[variant="primary"]').click();
     await el.updateComplete;
 
     clickButton(el, 'Save changes');

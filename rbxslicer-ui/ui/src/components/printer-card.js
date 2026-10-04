@@ -92,7 +92,7 @@ class PrinterCard extends LitElement {
   static styles = css`
     :host {
       display: block;
-      margin: 0 8px 4px;
+      margin: 0 10px 4px 8px;
     }
 
     .card {

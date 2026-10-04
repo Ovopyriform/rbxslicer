@@ -49,7 +49,8 @@ describe('model-detail-dialog', () => {
     expect(el.shadowRoot.querySelector('.subtitle').textContent).to.include('My models');
     expect(el.shadowRoot.querySelector('.field-value.desc').textContent).to.include('My own clip.');
     expect([...el.shadowRoot.querySelectorAll('tag-pill')].map((t) => t.textContent)).to.deep.equal(['Functional']);
-    expect(el.shadowRoot.textContent).to.include('cable_clip.stl');
+    // File name is omitted from the kv-grid by product request.
+    expect(el.shadowRoot.textContent).to.not.include('cable_clip.stl');
     expect(el.shadowRoot.textContent).to.include('STL');
     expect(el.shadowRoot.textContent).to.include('2 KB');
   });
@@ -263,8 +264,9 @@ describe('model-detail-dialog', () => {
     expect(el.shadowRoot.textContent).to.include('Dimensions');
     // width x depth x height, per formatDimensions — not the raw bounds field order
     expect(el.shadowRoot.textContent).to.include('47 × 28 × 19 mm');
-    expect(el.shadowRoot.textContent).to.include('Volume');
-    expect(el.shadowRoot.textContent).to.include('12.4 cm³');
+    // Volume is omitted from the kv-grid by product request, though the event still carries it.
+    expect(el.shadowRoot.textContent).to.not.include('Volume');
+    expect(el.shadowRoot.textContent).to.not.include('12.4 cm³');
   });
 
   it('clears the previous model\'s Dimensions/Volume when a different model is opened', async () => {

@@ -22,6 +22,8 @@ class SegmentedControl extends LitElement {
     /** @type {Array<{value: string, icon: string, label?: string}>} */
     options: { type: Array },
     value: { type: String },
+    /** Stretch to the container's width, options sharing it equally. */
+    fill: { type: Boolean, reflect: true },
   };
 
   static styles = css`
@@ -32,6 +34,13 @@ class SegmentedControl extends LitElement {
       padding: 2px;
       gap: 2px;
       flex-shrink: 0;
+    }
+
+    :host([fill]) {
+      display: flex;
+    }
+    :host([fill]) button {
+      flex: 1;
     }
 
     button {

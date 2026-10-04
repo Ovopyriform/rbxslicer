@@ -52,6 +52,8 @@ import {
   CMD_SET_ACTIVE_PROJECT,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
+  CMD_SET_CHAMBER_LIGHT,
+  CMD_SET_HEAD_LIGHT,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -453,4 +455,23 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   stopPrinterDetail: () => call(CMD_STOP_PRINTER_DETAIL),
+
+  /**
+   * Sets the active printer's chamber light — `on` at the printer's colour, `on` + `daylight`
+   * white, off black. Resolves once the printer acknowledged; the resulting state arrives via the
+   * `printerState.lights` push, not this promise. Rejects (409) if the printer isn't connected.
+   *
+   * @param {boolean} on
+   * @param {boolean} [daylight]
+   * @returns {Promise<void>}
+   */
+  setChamberLight: (on, daylight = false) => call(CMD_SET_CHAMBER_LIGHT, { on, daylight }),
+
+  /**
+   * Sets the active printer's print head light. Same contract as {@link setChamberLight}.
+   *
+   * @param {boolean} on
+   * @returns {Promise<void>}
+   */
+  setHeadLight: (on) => call(CMD_SET_HEAD_LIGHT, { on }),
 };

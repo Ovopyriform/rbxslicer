@@ -73,6 +73,22 @@ class VirtualPrinterConnectionTest
 	}
 
 	@Test
+	void lightCommands_areAcknowledgedCleanly() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+
+		var led = (org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour) RoboxTxPacketFactory
+				.createPacket(TxPacketTypeEnum.SET_AMBIENT_LED_COLOUR);
+		led.setLEDColour("FFFFFF");
+		var gcode = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.EXECUTE_GCODE);
+		gcode.setMessagePayload("M129\n");
+
+		assertThat(conn.send(led)).isInstanceOf(AckResponse.class);
+		assertThat(((AckResponse) conn.send(led)).isError()).isFalse();
+		assertThat(conn.send(gcode)).isNotNull();
+	}
+
+	@Test
 	void statusRequest_reflectsConfiguredReelPresence() throws Exception
 	{
 		VirtualPrinterConnection conn = opened(configWith(pla(), null));

@@ -474,7 +474,7 @@ class WorkspaceMode extends LitElement {
           ${monitorActive
             ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
             : this._view === 'prepare'
-              ? html`<prepare-view></prepare-view>`
+              ? html`<prepare-view .printer=${activePrinter}></prepare-view>`
               : html`<empty-mode icon="layers" heading="Preview"
                   description="The sliced-layer preview isn't built yet."></empty-mode>`}
         </div>
@@ -591,10 +591,20 @@ class WorkspaceMode extends LitElement {
               >
                 <div slot="header-action" class="card-actions">
                   <icon-button variant="sidebar" icon="activity"
-                    label=${`Monitor ${p.name}`} @click=${(e) => this.#openMonitor(p.identity, e)}></icon-button>
+                    label=${p.status === 'offline'
+                      ? `${p.name} is offline`
+                      : p.identity === activePrinterId && this._monitorOpen
+                        ? 'Back to project prep'
+                        : `Monitor ${p.name}`}
+                    ?disabled=${p.status === 'offline'}
+                    ?active=${p.identity === activePrinterId && this._monitorOpen}
+                    tone=${p.status === 'printing' || (p.identity === activePrinterId && this._monitorOpen) ? 'info' : ''}
+                    @click=${(e) => this.#openMonitor(p.identity, e)}></icon-button>
                   <icon-button variant="sidebar" icon="eject"
-                    label=${p.removable ? `Remove ${p.name}` : `Unplug ${p.name} to remove it`}
-                    ?disabled=${!p.removable}
+                    label=${p.status === 'printing'
+                      ? `${p.name} is printing`
+                      : p.removable ? `Remove ${p.name}` : `Unplug ${p.name} to remove it`}
+                    ?disabled=${!p.removable || p.status === 'printing'}
                     @click=${(e) => this.#removePrinter(p.identity, e)}></icon-button>
                 </div>
                 ${p.identity === activePrinterId
