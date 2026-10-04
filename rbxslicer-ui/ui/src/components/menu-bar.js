@@ -1,7 +1,8 @@
 import { LitElement, html, css } from 'lit';
+import { isEditableFocus } from '../state/edit-focus.js';
 
 /**
- * Win/linux menu bar — File/Help, rendered below the title bar strip in place of a native
+ * Win/linux menu bar — File/Edit/Help, rendered below the title bar strip in place of a native
  * `JMenuBar` (see `MenuBarFactory.java`'s class Javadoc, `jcef-lit-architecture.md` Rule M-1).
  * macOS never renders this component; its menu is the real AppKit screen menu bar instead.
  *
@@ -11,7 +12,8 @@ import { LitElement, html, css } from 'lit';
  *
  * Every click fires a composed, bubbling `menu-action` CustomEvent carrying the same command id
  * Java's menu actions use (`file.newProject`, `file.openProject`, `file.openFile`,
- * `file.newLibrary`, `file.openLibrary`, `file.quit`, `help.about`) — a click here and a
+ * `file.newLibrary`, `file.openLibrary`, `file.quit`, `edit.undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`,
+ * `help.about`) — a click here and a
  * Java-side accelerator both end up in app-root's one `_handleMenuAction` dispatch table
  * (Rule L-7).
  *
@@ -23,6 +25,8 @@ class MenuBar extends LitElement {
   static properties = {
     /** @private which top-level menu is open, if any */
     _open: { state: true },
+    /** @private whether a text field was focused when the Edit menu opened (gates Cut/Paste/…) */
+    _editable: { state: true },
   };
 
   static styles = css`
@@ -85,6 +89,11 @@ class MenuBar extends LitElement {
       color: #fff;
     }
 
+    .item.disabled {
+      color: var(--text-3);
+      pointer-events: none;
+    }
+
     .item .hint {
       color: var(--text-3);
     }
@@ -104,12 +113,16 @@ class MenuBar extends LitElement {
   constructor() {
     super();
     this._open = null;
+    this._editable = false;
     this._onDocPointerDown = this._onDocPointerDown.bind(this);
     this._onDocKeyDown = this._onDocKeyDown.bind(this);
   }
 
   connectedCallback() {
     super.connectedCallback();
+    // Keep focus (and any text selection) in the page while the menu is clicked — otherwise a
+    // focused input blurs before Cut/Copy/Paste runs and the command has no target.
+    this.addEventListener('mousedown', (e) => e.preventDefault());
     document.addEventListener('pointerdown', this._onDocPointerDown, true);
     document.addEventListener('keydown', this._onDocKeyDown, true);
   }
@@ -126,6 +139,11 @@ class MenuBar extends LitElement {
            @pointerdown=${(e) => this._toggle(e, 'file')}>
         File
         ${this._open === 'file' ? this._renderFileMenu() : ''}
+      </div>
+      <div class="trigger ${this._open === 'edit' ? 'open' : ''}"
+           @pointerdown=${(e) => this._toggle(e, 'edit')}>
+        Edit
+        ${this._open === 'edit' ? this._renderEditMenu() : ''}
       </div>
       <div class="trigger ${this._open === 'help' ? 'open' : ''}"
            @pointerdown=${(e) => this._toggle(e, 'help')}>
@@ -150,6 +168,22 @@ class MenuBar extends LitElement {
     `;
   }
 
+  _renderEditMenu() {
+    const e = this._editable;
+    return html`
+      <div class="panel" @pointerdown=${(ev) => ev.stopPropagation()}>
+        ${this._renderItem('edit.undo', 'Undo', 'Ctrl+Z', !e)}
+        ${this._renderItem('edit.redo', 'Redo', 'Ctrl+Shift+Z', !e)}
+        <div class="sep"></div>
+        ${this._renderItem('edit.cut', 'Cut', 'Ctrl+X', !e)}
+        ${this._renderItem('edit.copy', 'Copy', 'Ctrl+C')}
+        ${this._renderItem('edit.paste', 'Paste', 'Ctrl+V', !e)}
+        <div class="sep"></div>
+        ${this._renderItem('edit.selectAll', 'Select all', 'Ctrl+A', !e)}
+      </div>
+    `;
+  }
+
   _renderHelpMenu() {
     return html`
       <div class="panel" @pointerdown=${(e) => e.stopPropagation()}>
@@ -158,9 +192,10 @@ class MenuBar extends LitElement {
     `;
   }
 
-  _renderItem(action, label, hint) {
+  _renderItem(action, label, hint, disabled = false) {
     return html`
-      <div class="item" @click=${() => this._select(action)}>
+      <div class="item ${disabled ? 'disabled' : ''}" aria-disabled=${disabled ? 'true' : 'false'}
+           @click=${() => { if (!disabled) this._select(action); }}>
         <span>${label}</span>
         ${hint ? html`<span class="hint">${hint}</span>` : ''}
       </div>
@@ -169,6 +204,8 @@ class MenuBar extends LitElement {
 
   _toggle(e, menu) {
     e.stopPropagation();
+    // Sampled before opening: the menu must not steal focus (see the host's mousedown handler).
+    if (menu === 'edit') this._editable = isEditableFocus();
     this._open = this._open === menu ? null : menu;
   }
 

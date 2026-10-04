@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 22;
+export const BRIDGE_VERSION = 23;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -54,6 +54,10 @@ export const CMD_REQUEST_QUIT = 'requestQuit';
  * @type {string}
  */
 export const CMD_SHOW_ABOUT = 'showAbout';
+
+/** Native editing command on the focused frame; payload `{ op }`, one of `EDIT_OPS`. */
+export const CMD_EDIT = 'edit';
+export const EDIT_OPS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];
 
 /** @type {string} */
 export const CMD_GET_TITLE_BAR = 'getTitleBar';

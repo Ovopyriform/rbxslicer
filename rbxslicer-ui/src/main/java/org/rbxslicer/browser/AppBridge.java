@@ -191,6 +191,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
 				case BridgeContract.CMD_REQUEST_QUIT -> handleRequestQuit(msg, callback);
 				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
+				case BridgeContract.CMD_EDIT -> handleEdit(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
@@ -388,6 +389,19 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		LOGGER.debug("About requested from JS menu bar");
 		SwingUtilities.invokeLater(showAboutAction);
+		callback.success("{}");
+	}
+
+	/** Runs a native editing command on the browser's focused frame (win/linux Edit menu items). */
+	public void handleEdit(JsonNode msg, CefQueryCallback callback)
+	{
+		String op = msg.path("op").asText("");
+		if (!BridgeContract.EDIT_OPS.contains(op))
+		{
+			callback.failure(400, "Unknown edit op: " + op);
+			return;
+		}
+		browserPanel.edit(op);
 		callback.success("{}");
 	}
 

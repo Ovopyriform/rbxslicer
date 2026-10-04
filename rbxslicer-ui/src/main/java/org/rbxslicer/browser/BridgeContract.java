@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 22;
+	public static final int VERSION = 23;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -57,6 +57,18 @@ public final class BridgeContract
 	 * {@link #CMD_REQUEST_QUIT} is (see {@code MenuBarFactory}). No payload.
 	 */
 	public static final String CMD_SHOW_ABOUT = "showAbout";
+
+	/**
+	 * Runs a native editing command on the browser's focused frame. Payload {@code {op}}, one of
+	 * {@link #EDIT_OPS}. Only reached from the win/linux Lit menu bar's Edit items — on macOS the
+	 * screen menu's Edit {@code Action}s call {@code BrowserPanel#edit} directly, the third Rule M-1
+	 * carve-out alongside {@link #CMD_REQUEST_QUIT}/{@link #CMD_SHOW_ABOUT}.
+	 */
+	public static final String CMD_EDIT = "edit";
+
+	/** The editing operations {@link #CMD_EDIT} accepts. */
+	public static final java.util.Set<String> EDIT_OPS =
+		java.util.Set.of("undo", "redo", "cut", "copy", "paste", "selectAll");
 
 	/**
 	 * Returns the custom title bar metrics ({@code supported}, {@code height},

@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { BRIDGE_VERSION } from '../bridge/bridge-contract.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
+import { installEditMenuSync } from '../state/edit-focus.js';
 import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
@@ -192,6 +193,9 @@ class AppRoot extends LitElement {
 
       this._platform = platform;
       this._bridgeStatus = 'ok';
+      // Edit menu enable/disable follows text-field focus (Rule M-3); runs on every platform
+      // because macOS's native screen-menu items are driven by it.
+      installEditMenuSync();
       // Load initial state from Java
       const state = await bridge.getAppState();
       this._appState.update(state);
@@ -271,6 +275,15 @@ class AppRoot extends LitElement {
         // Only reachable from menu-bar.js (win/linux) — macOS's Quit lives in the screen menu
         // bar and closes the window directly in Java, never through this dispatch table.
         bridge.requestQuit().catch(err => console.error('requestQuit error:', err));
+        break;
+      case 'edit.undo':
+      case 'edit.redo':
+      case 'edit.cut':
+      case 'edit.copy':
+      case 'edit.paste':
+      case 'edit.selectAll':
+        // Only reachable from menu-bar.js (win/linux) — macOS's Edit items call Java directly.
+        bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
         break;
       default:
         console.warn('Unhandled menu action:', action);

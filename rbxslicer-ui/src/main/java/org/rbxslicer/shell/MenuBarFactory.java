@@ -2,6 +2,7 @@ package org.rbxslicer.shell;
 
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,12 +40,17 @@ import org.rbxslicer.i18n.Messages;
  * </ul>
  *
  * <p>Either way, menu item handlers push actions to the JS layer via the bridge (Rule M-1); they
- * do not directly invoke business logic. There are two exceptions, both shell lifecycle/native
+ * do not directly invoke business logic. There are three exceptions, all shell lifecycle/native
  * window concerns rather than JS state:
  * <ul>
  * <li><b>Quit/Exit</b> — its {@code Action} calls {@link MainWindow#requestClose} directly, and
  *     on win/linux the Lit menu bar's own "Quit" click reaches the identical close path through
  *     {@link org.rbxslicer.browser.BridgeContract#CMD_REQUEST_QUIT} instead (see {@code AppBridge}).
+ * <li><b>Edit</b> — undo/redo/cut/copy/paste/select-all are native editing commands on the browser
+ *     surface, so their {@code Action}s call {@link BrowserPanel#edit} directly, and on win/linux the
+ *     Lit menu bar's Edit items reach it through
+ *     {@link org.rbxslicer.browser.BridgeContract#CMD_EDIT}. Chromium no-ops cut/paste on a
+ *     read-only target, so read-only values stay copy-only.
  * <li><b>About</b> — the design specifies a native window (its own title bar, traffic lights), so
  *     its {@code Action} calls {@link MainWindow#showAbout} directly, and on win/linux the Lit menu
  *     bar's "About rbxslicer" click reaches the same dialog through
@@ -80,6 +86,14 @@ public final class MenuBarFactory
 		items.put("file.openLibrary", pushAction("file.openLibrary",
 			Messages.get("menu.file.openLibrary"), null, browserPanel));
 
+		items.put("edit.undo", editAction("undo", "menu.edit.undo", KeyEvent.VK_Z, false, browserPanel));
+		items.put("edit.redo", editAction("redo", "menu.edit.redo", KeyEvent.VK_Z, true, browserPanel));
+		items.put("edit.cut", editAction("cut", "menu.edit.cut", KeyEvent.VK_X, false, browserPanel));
+		items.put("edit.copy", editAction("copy", "menu.edit.copy", KeyEvent.VK_C, false, browserPanel));
+		items.put("edit.paste", editAction("paste", "menu.edit.paste", KeyEvent.VK_V, false, browserPanel));
+		items.put("edit.selectAll", editAction("selectAll", "menu.edit.selectAll", KeyEvent.VK_A, false,
+			browserPanel));
+
 		// On macOS, Quit/About live in the screen menu bar's application menu (java.awt.Desktop
 		// quit/about handlers, wired in MainWindow) — a second entry here would duplicate them.
 		if (!mac)
@@ -114,6 +128,8 @@ public final class MenuBarFactory
 		JMenuBar bar = new JMenuBar();
 		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openProject",
 			"file.openFile", null, "file.newLibrary", "file.openLibrary"));
+		bar.add(buildMenu(Messages.get("menu.edit"), items, "edit.undo", "edit.redo", null, "edit.cut",
+			"edit.copy", "edit.paste", null, "edit.selectAll"));
 
 		// help.about is only ever in `items` on win/linux (see above) — on mac Help would always
 		// be empty, so it's never added at all, matching the old buildHelpMenu's item-count guard.
@@ -161,6 +177,23 @@ public final class MenuBarFactory
 		};
 		if (keyEvent != null)
 			action.putValue(Action.ACCELERATOR_KEY, shortcut(keyEvent));
+		return action;
+	}
+
+	/** An {@link Action} that runs a native editing command on the browser (see class Javadoc). */
+	private static AbstractAction editAction(String op, String labelKey, int keyEvent, boolean shift,
+		BrowserPanel browserPanel)
+	{
+		AbstractAction action = new AbstractAction(Messages.get(labelKey))
+		{
+			@Override
+			public void actionPerformed(ActionEvent e)
+			{
+				browserPanel.edit(op);
+			}
+		};
+		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | (shift ? InputEvent.SHIFT_DOWN_MASK : 0);
+		action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(keyEvent, mask));
 		return action;
 	}
 

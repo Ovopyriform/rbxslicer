@@ -18,6 +18,7 @@ import {
   CMD_SET_MENU_STATE,
   CMD_REQUEST_QUIT,
   CMD_SHOW_ABOUT,
+  CMD_EDIT,
   CMD_GET_TITLE_BAR,
   CMD_GET_MATERIALS,
   CMD_SAVE_MATERIAL,
@@ -134,6 +135,16 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   showAbout: () => call(CMD_SHOW_ABOUT),
+
+  /**
+   * Runs a native editing command (`undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`) on the focused
+   * frame. Only ever called from the win/linux menu-bar's Edit items — macOS's Edit menu calls
+   * Java directly.
+   *
+   * @param {string} op
+   * @returns {Promise<void>}
+   */
+  edit: (op) => call(CMD_EDIT, { op }),
 
   /**
    * Requests the current custom title bar metrics (full-bleed layout, see MainWindow.java).

@@ -803,12 +803,20 @@ window.__appBridge.onMenuAction = (action) => {
 };
 ```
 
-There are two exceptions, both shell lifecycle/native-window concerns rather than JS state:
+There are three exceptions, all shell lifecycle/native-window concerns rather than JS state:
 
 - **Quit/Exit** — its mac `Action` calls `MainWindow.requestClose()` directly; win/linux's
   `menu-bar.js` click instead calls `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which
   `AppBridge#handleRequestQuit` turns into the identical `WINDOW_CLOSING` event a close-box click
   fires — one close path, two triggers.
+- **Edit** — undo/redo/cut/copy/paste/select-all are native editing commands on the browser
+  surface (`CefFrame#undo/redo/cut/copy/paste/selectAll` on the focused frame), not JS state. The
+  mac `Action`s call `BrowserPanel#edit` directly; win/linux's `menu-bar.js` click calls
+  `bridge.edit(op)` (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
+  values are copy-only by construction; `edit-focus.js` additionally drives the items' enabled
+  state (Rule M-3) from whether a writable text field has focus. **Unverified:** whether the
+  Java-bound accelerators double-fire alongside Chromium's own Ctrl/Cmd+C/V/X handling on a given
+  platform — if a shortcut acts twice, stop binding that edit accelerator (keep the menu item).
 - **About** — the `rbxslicer Design system`'s "About dialog.dc.html" specifies a standalone native
   window (its own title bar, traffic lights), not a page in the *main* app, so it's opened as its
   own `JDialog` shell (`AboutDialog`) rather than a page the main JS layer renders — even though

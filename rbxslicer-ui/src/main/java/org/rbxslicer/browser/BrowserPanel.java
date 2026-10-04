@@ -169,6 +169,31 @@ public class BrowserPanel extends JPanel
 	}
 
 	/**
+	 * Runs a native editing command on the focused frame (falling back to the main frame). Chromium
+	 * itself no-ops cut/paste/undo/redo on a non-editable target, so a read-only value still only
+	 * supports copy. Safe to call from any thread.
+	 *
+	 * @param op one of {@link BridgeContract#EDIT_OPS}
+	 */
+	public void edit(String op)
+	{
+		CefFrame frame = browser.getFocusedFrame();
+		if (frame == null)
+			frame = browser.getMainFrame();
+		LOGGER.debug("Edit command: {}", op);
+		switch (op)
+		{
+			case "undo" -> frame.undo();
+			case "redo" -> frame.redo();
+			case "cut" -> frame.cut();
+			case "copy" -> frame.copy();
+			case "paste" -> frame.paste();
+			case "selectAll" -> frame.selectAll();
+			default -> LOGGER.warn("Unknown edit op: {}", op);
+		}
+	}
+
+	/**
 	 * Pushes a state update JSON to the JS layer (Rule B-6).
 	 * Safe to call from any thread.
 	 *
