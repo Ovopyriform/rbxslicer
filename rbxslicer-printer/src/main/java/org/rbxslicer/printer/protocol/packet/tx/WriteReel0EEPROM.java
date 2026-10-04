@@ -5,6 +5,7 @@ import java.io.UnsupportedEncodingException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.protocol.util.EnumStringConverter;
 import org.rbxslicer.printer.protocol.util.FixedDecimalFloatFormat;
 import org.rbxslicer.printer.protocol.util.StringToBase64Encoder;
@@ -69,7 +70,7 @@ public class WriteReel0EEPROM extends RoboxTxPacket
 		this.reelRemainingFilament = reelRemainingFilament;
 		this.friendlyName = friendlyName;
 		this.materialType = materialType;
-		this.displayColourString = displayColourString;
+		this.displayColourString = ColourHex.requireBare(displayColourString);
 
 		payload.append(formatString(filamentID, 16));
 		payload.append(formatString(displayColourString, DISPLAY_COLOUR_LENGTH));

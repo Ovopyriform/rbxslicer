@@ -2,6 +2,7 @@ package org.rbxslicer.printer.protocol.packet.tx;
 
 import java.io.UnsupportedEncodingException;
 
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.protocol.domain.PrinterIDDataStructure;
 import org.rbxslicer.printer.protocol.util.StringToBase64Encoder;
 
@@ -72,7 +73,7 @@ public class WritePrinterID extends RoboxTxPacket
 		this.checkByte = checkByte;
 		this.electronicsVersion = electronicsVersion;
 		this.printerFriendlyName = printerFriendlyName;
-		this.colourWebString = printerColourWebString;
+		this.colourWebString = ColourHex.requireBare(printerColourWebString);
 
 		try
 		{
@@ -96,7 +97,7 @@ public class WritePrinterID extends RoboxTxPacket
 		payload.append(firstPad);
 		payload.append(String.format("%1$" + BYTES_FOR_NAME + "s", printerFriendlyName));
 		payload.append(secondPad);
-		payload.append(printerColourWebString);
+		payload.append(colourWebString);
 
 		LOGGER.debug("Outputting string of length " + payload.length());
 		this.setMessagePayload(payload.toString());

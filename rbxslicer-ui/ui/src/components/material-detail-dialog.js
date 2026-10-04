@@ -10,6 +10,7 @@ import '../design-system/text-input.js';
 import '../design-system/colour-field.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
 /** @typedef {import('../bridge/bridge-contract.js').MaterialPatch} MaterialPatch */
@@ -599,7 +600,7 @@ class MaterialDetailDialog extends LitElement {
     // While creating, the header identity reads through the draft so the title and swatch track
     // what's being typed/picked; for a real material it keeps reading `material`, unchanged.
     const head = this.creating ? this._view : m;
-    const color = `#${head.displayColourHex}`;
+    const color = cssColour(head.displayColourHex);
     const title = this.creating ? (String(head.name ?? '').trim() || 'New material') : head.name;
     const definitionLabel = DEFINITION_LABEL[m.origin];
     const tone = DEFINITION_TONE[m.origin] || 'neutral';
@@ -842,7 +843,7 @@ class MaterialDetailDialog extends LitElement {
     const content = this._editing
       ? html`<colour-field .value=${value} @colour-change=${(e) => this.#set('displayColourHex', e.detail.value)}></colour-field>`
       : html`
-          <span class="colour-dot" style="background:#${value}"></span>
+          <span class="colour-dot" style="background:${cssColour(value)}"></span>
           <span class="mono">${hex}</span>
         `;
     return this._row(

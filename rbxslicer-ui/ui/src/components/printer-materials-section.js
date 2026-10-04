@@ -2,6 +2,7 @@ import { LitElement, html } from 'lit';
 import '../design-system/side-panel-section.js';
 import '../design-system/reel-card.js';
 import '../design-system/slot-empty-card.js';
+import { cssColour } from '../design-system/css-colour.js';
 import { nozzleHeaterCount, reelSlotCount } from './printer-hardware.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
@@ -32,7 +33,7 @@ class PrinterMaterialsSection extends LitElement {
     const unused = slot > 0 && heaters === 1;
     const headName = this.printer?.head?.typeCode;
     return html`
-      <reel-card .color=${r.colourHex ? `#${r.colourHex}` : '#888780'}
+      <reel-card .color=${cssColour(r.colourHex, '#888780')}
         .name=${r.name || r.materialName || 'Unknown material'}
         .material=${r.materialName || ''}
         .status=${unused ? 'Not used' : ''}

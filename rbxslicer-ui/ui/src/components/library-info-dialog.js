@@ -4,6 +4,7 @@ import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import '../design-system/text-input.js';
 import '../design-system/colour-field.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 /** @typedef {import('../bridge/bridge-contract.js').LibraryPatch} LibraryPatch */
@@ -28,10 +29,8 @@ import '../design-system/colour-field.js';
  *
  * Only `name`/`description`/`colour` are editable. Location (`Bundled`, or the archive's absolute
  * path for a `USER` library) and Status (`Read/write`/`Read only`) are always read-only — there is
- * no wire field or Java mutator for either. `<colour-field>` speaks a bare uppercase "RRGGBB"; the
- * manifest (and this dialog's own patch) speaks "#RRGGBB" — converted at the two call sites below
- * (`_colourRow`'s edit branch and `#onColourChange`), the same boundary `material-detail-dialog.js`
- * doesn't need since `MaterialSummary#displayColourHex` is already bare.
+ * no wire field or Java mutator for either. `<colour-field>`, the library summary's `colour` and this
+ * dialog's own patch all speak a bare uppercase "RRGGBB"; `cssColour` adds the "#" for the dot.
  */
 class LibraryInfoDialog extends LitElement {
   static properties = {
@@ -280,7 +279,7 @@ class LibraryInfoDialog extends LitElement {
   }
 
   #onColourChange(e) {
-    this._draft = { ...this._draft, colour: `#${e.detail.value}` };
+    this._draft = { ...this._draft, colour: e.detail.value };
   }
 
   #onSaveClick() {
@@ -310,7 +309,7 @@ class LibraryInfoDialog extends LitElement {
   render() {
     if (!this.library) return html``;
     const l = this._view;
-    const dot = l.colour ?? this._fallbackDot;
+    const dot = cssColour(l.colour, this._fallbackDot);
     const bundled = this.library.origin === 'BUNDLED';
 
     return html`
@@ -385,9 +384,9 @@ class LibraryInfoDialog extends LitElement {
 
   _colourRow() {
     const l = this._view;
-    const dot = l.colour ?? this._fallbackDot;
+    const dot = cssColour(l.colour, this._fallbackDot);
     return this._row('Colour', this._editing
-      ? html`<colour-field .value=${(l.colour ?? '888780').replace(/^#/, '')} @colour-change=${this.#onColourChange}></colour-field>`
+      ? html`<colour-field .value=${l.colour ?? '888780'} @colour-change=${this.#onColourChange}></colour-field>`
       : html`
           <span class="colour-dot" style="background:${dot}"></span>
           <span class="mono">${l.colour ? l.colour.toUpperCase() : '—'}</span>

@@ -115,7 +115,7 @@ class VirtualPrinterConnectionTest
 		ReelEEPROMDataResponse reel = (ReelEEPROMDataResponse) rx;
 		assertThat(reel.getFilamentID()).isEqualTo(material.getId());
 		assertThat(reel.getMaterialType()).isEqualTo(MaterialType.PLA);
-		assertThat(reel.getDisplayColourString()).isEqualTo("#" + material.getDisplayColourHex());
+		assertThat(reel.getDisplayColourHex()).isEqualTo(material.getDisplayColourHex());
 	}
 
 	@Test

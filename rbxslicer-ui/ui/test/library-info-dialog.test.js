@@ -12,7 +12,7 @@ import '../src/components/library-info-dialog.js';
 
 const BUNDLED_LIBRARY = {
   id: 'bundled', name: 'Sample Models', description: 'Bundled with the app.',
-  colour: '#639922', path: null, origin: 'BUNDLED', writable: false, modelCount: 8,
+  colour: '639922', path: null, origin: 'BUNDLED', writable: false, modelCount: 8,
 };
 
 const USER_LIBRARY = {
@@ -136,7 +136,7 @@ describe('library-info-dialog', () => {
     });
   });
 
-  it('a colour edit emits library-save with a "#"-prefixed hex', async () => {
+  it('a colour edit emits library-save with a bare hex (no "#")', async () => {
     const el = await fixture(html`<library-info-dialog .library=${USER_LIBRARY}></library-info-dialog>`);
     let detail = null;
     el.addEventListener('library-save', (e) => { detail = e.detail; });
@@ -157,7 +157,7 @@ describe('library-info-dialog', () => {
 
     clickButton(el, 'Save changes');
 
-    expect(detail.patch.colour).to.equal('#185FA5');
+    expect(detail.patch.colour).to.equal('185FA5');
   });
 
   it('Save changes is disabled once the name is cleared', async () => {

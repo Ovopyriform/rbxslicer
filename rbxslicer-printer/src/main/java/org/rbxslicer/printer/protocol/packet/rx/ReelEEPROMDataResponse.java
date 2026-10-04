@@ -10,11 +10,13 @@ import java.text.ParseException;
 import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.protocol.util.EnumStringConverter;
 import org.rbxslicer.printer.protocol.util.FixedDecimalFloatFormat;
 import org.rbxslicer.printer.protocol.util.StringToBase64Encoder;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Abstract base for reel EEPROM response packets (reel 0 and reel 1). 193 bytes.
@@ -45,7 +47,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 	private float feedRateMultiplier;
 	private float remainingFilament;
 	private MaterialType reelMaterialType;
-	private String displayColourString;
+	private String displayColourHex;
 	private String friendlyName;
 
 	private int reelNumber = 0;
@@ -71,8 +73,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 			byteOffset += materialTypeCodeBytes;
 
 			String rawColour = new String(byteData, byteOffset, colourBytes, charsetToUse);
-			// Store as a CSS colour string (web format)
-			this.displayColourString = "#" + rawColour;
+			this.displayColourHex = ColourHex.normalise(rawColour);
 			byteOffset += uniqueIDBytes;
 
 			String firstLayerNozzleTempString = new String(byteData, byteOffset, decimalFloatFormatBytes, charsetToUse);
@@ -166,7 +167,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 				+ "Filament ID: " + filamentID + "\n"
 				+ "Friendly name: " + friendlyName + "\n"
 				+ "Material type: " + reelMaterialType + "\n"
-				+ "Display colour: " + displayColourString + "\n"
+				+ "Display colour: " + displayColourHex + "\n"
 				+ "First layer nozzle temperature: " + firstLayerNozzleTemperature + "\n"
 				+ "Nozzle temperature: " + nozzleTemperature + "\n"
 				+ "First layer bed temperature: " + firstLayerBedTemperature + "\n"
@@ -193,7 +194,9 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 	public float getFeedRateMultiplier() { return feedRateMultiplier; }
 	public float getRemainingFilament() { return remainingFilament; }
 	public MaterialType getMaterialType() { return reelMaterialType; }
-	public String getDisplayColourString() { return displayColourString; }
+	/** Bare uppercase {@code RRGGBB}, no {@code #}; empty if the EEPROM colour isn't a hex colour. */
+	@JsonProperty("displayColourString")
+	public String getDisplayColourHex() { return displayColourHex; }
 	public int getReelNumber() { return reelNumber; }
 
 	// ── setters ────────────────────────────────────────────────────────────────
@@ -209,7 +212,12 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 	public void setFeedRateMultiplier(float v) { this.feedRateMultiplier = v; }
 	public void setRemainingFilament(float v) { this.remainingFilament = v; }
 	public void setMaterialType(MaterialType v) { this.reelMaterialType = v; }
-	public void setDisplayColourString(String v) { this.displayColourString = v; }
+	/**
+	 * Network (Root server) JSON still names this property {@code displayColourString} and carries
+	 * a CSS {@code "#RRGGBB"} value; normalised to bare hex on the way in.
+	 */
+	@JsonProperty("displayColourString")
+	public void setDisplayColourHex(String v) { this.displayColourHex = ColourHex.normalise(v); }
 	public void setFriendlyName(String v) { this.friendlyName = v; }
 	public void setReelNumber(int v) { this.reelNumber = v; }
 
@@ -239,7 +247,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 		feedRateMultiplier = reelFeedRateMultiplierIn;
 		remainingFilament = reelRemainingFilamentIn;
 		reelMaterialType = reelMaterialTypeIn;
-		displayColourString = reelDisplayColourIn;
+		displayColourHex = ColourHex.normalise(reelDisplayColourIn);
 		friendlyName = reelFriendlyNameIn;
 	}
 
@@ -250,7 +258,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 				.append(filamentID).append(firstLayerNozzleTemperature).append(nozzleTemperature)
 				.append(firstLayerBedTemperature).append(bedTemperature).append(ambientTemperature)
 				.append(filamentDiameter).append(filamentMultiplier).append(feedRateMultiplier)
-				.append(remainingFilament).append(reelMaterialType).append(displayColourString)
+				.append(remainingFilament).append(reelMaterialType).append(displayColourHex)
 				.append(friendlyName).append(reelNumber)
 				.toHashCode();
 	}
@@ -273,7 +281,7 @@ public abstract class ReelEEPROMDataResponse extends RoboxRxPacket
 				.append(feedRateMultiplier, rhs.feedRateMultiplier)
 				.append(remainingFilament, rhs.remainingFilament)
 				.append(reelMaterialType, rhs.reelMaterialType)
-				.append(displayColourString, rhs.displayColourString)
+				.append(displayColourHex, rhs.displayColourHex)
 				.append(friendlyName, rhs.friendlyName)
 				.append(reelNumber, rhs.reelNumber)
 				.isEquals();

@@ -8,6 +8,7 @@ import '../design-system/status-dot.js';
 import './material-detail-dialog.js';
 import './new-material-modal.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
 /** @typedef {import('../bridge/bridge-contract.js').MaterialTypeOption} MaterialTypeOption */
@@ -738,7 +739,7 @@ class MaterialsMode extends LitElement {
   }
 
   _renderRow(m) {
-    const color = `#${m.displayColourHex}`;
+    const color = cssColour(m.displayColourHex);
     const definition = DEFINITION_LABEL[m.origin];
     const tone = DEFINITION_TONE[m.origin];
     return html`

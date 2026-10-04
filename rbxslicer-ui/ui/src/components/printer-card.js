@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import '../design-system/pill.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @type {Record<string, string>} PrinterCard status token -> Pill tone. Diverges from
  *  PrinterCard.jsx's own PILL_TONE map (which keys `printing`→`info` only) — `status` now carries
@@ -191,7 +192,7 @@ class PrinterCard extends LitElement {
       <div class="card" @click=${this.#onClick}>
         <div class="header">
           <span class="swatch"
-            style=${styleMap({ background: this.colourHex ? `#${this.colourHex}` : 'var(--text-4)' })}></span>
+            style=${styleMap({ background: cssColour(this.colourHex, 'var(--text-4)') })}></span>
           <span class="name" title=${this.model ? `${this.name} · ${this.model}` : this.name}>${this.name}</span>
           <rbx-pill tone=${PILL_TONE[this.status] || 'neutral'}>${STATUS_LABEL[this.status] || this.status}</rbx-pill>
           <slot name="header-action"></slot>
@@ -201,7 +202,7 @@ class PrinterCard extends LitElement {
           ? html`<div class="reels">
               ${loadedReels.map((r) => html`
                 <span class="reel-chip">
-                  <span class="swatch" style=${styleMap({ background: r.colourHex ? `#${r.colourHex}` : 'var(--text-4)' })}></span>
+                  <span class="swatch" style=${styleMap({ background: cssColour(r.colourHex, 'var(--text-4)') })}></span>
                   ${reelLabel(r)}
                 </span>
               `)}

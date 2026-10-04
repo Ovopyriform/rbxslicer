@@ -172,7 +172,7 @@ final class PrinterStatePoll
 						return ReelState.absent(reelNumber);
 
 					return new ReelState(reelNumber, EEPROMState.PROGRAMMED, reel.getFilamentID(),
-							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourString());
+							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourHex());
 				})
 				.exceptionally(ex ->
 				{

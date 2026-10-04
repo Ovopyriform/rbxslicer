@@ -11,7 +11,7 @@
 import { html, fixture, expect } from '@open-wc/testing';
 
 const LIBRARIES = [
-  { id: 'bundled', name: 'Sample Models', description: null, colour: '#639922', path: null, origin: 'BUNDLED', writable: false, modelCount: 2 },
+  { id: 'bundled', name: 'Sample Models', description: null, colour: '639922', path: null, origin: 'BUNDLED', writable: false, modelCount: 2 },
   { id: 'lib-user-1', name: 'My models', description: null, colour: null, path: '/home/user/Model Library.rbxmlib', origin: 'USER', writable: true, modelCount: 1 },
 ];
 

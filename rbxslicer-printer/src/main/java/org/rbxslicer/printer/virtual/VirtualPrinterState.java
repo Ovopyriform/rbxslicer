@@ -94,7 +94,7 @@ final class VirtualPrinterState
 				material.getFeedRateMultiplier(),
 				DEFAULT_REMAINING_FILAMENT_MM,
 				materialType,
-				"#" + material.getDisplayColourHex(),
+				material.getDisplayColourHex(),
 				material.getName());
 
 		return reel;

@@ -19,8 +19,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * falls back to the archive's file name in that case. Edited via
  * {@link RbxmlibArchive#updateLibraryMetadata}.
  *
- * <p>{@code colour} is the library's own accent colour, an RGB hex string (e.g. {@code "#639922"})
- * matching the {@code rbxslicer Design system}'s library-list "dot" — nullable, {@code null} for
+ * <p>{@code colour} is the library's own accent colour, an RGB hex string (written bare, e.g.
+ * {@code "639922"}; the legacy {@code "#639922"} spelling is still read) matching the {@code rbxslicer Design system}'s library-list "dot" — nullable, {@code null} for
  * an archive that never had one set (every user library, until an editing path for it exists).
  */
 public final class RbxmlibManifest

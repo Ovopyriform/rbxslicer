@@ -8,6 +8,7 @@ import './machine-scene.js';
 import './axis-gizmo.js';
 import './printer-lights.js';
 import { STATUS_LABEL } from './printer-card.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').PrinterStateDetail} PrinterStateDetail */
@@ -196,7 +197,7 @@ class MonitorIdleMode extends LitElement {
         <div class="stage">
           <machine-scene .printer=${this.printer} ?offline=${this.offline}></machine-scene>
           <printer-lights .lights=${live?.lights ?? null}
-            .colour=${this.printer.colourHex ? `#${this.printer.colourHex}` : ''}
+            .colour=${cssColour(this.printer.colourHex)}
             ?disabled=${!this.#commandable()} ?busy=${this._lightsBusy} .error=${this._lightsError}
             @chamber-light-change=${this.#onChamberLight}
             @head-light-change=${this.#onHeadLight}></printer-lights>

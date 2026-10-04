@@ -1,6 +1,7 @@
 package org.rbxslicer.printer.state;
 
 import org.rbxslicer.material.MaterialType;
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -40,7 +41,7 @@ public final class ReelState
 		this.filamentId = filamentId;
 		this.materialType = materialType;
 		this.friendlyName = friendlyName;
-		this.colourHex = colourHex;
+		this.colourHex = ColourHex.normalise(colourHex);
 	}
 
 	public int getReelNumber() { return reelNumber; }
@@ -51,6 +52,7 @@ public final class ReelState
 
 	public MaterialType getMaterialType() { return materialType; }
 	public String getFriendlyName() { return friendlyName; }
+	/** Bare {@code RRGGBB}, no leading {@code #}; empty if absent. */
 	public String getColourHex() { return colourHex; }
 
 	@Override

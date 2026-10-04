@@ -3,6 +3,7 @@ package org.rbxslicer.printer.protocol.packet.rx;
 import java.io.UnsupportedEncodingException;
 import java.util.Base64;
 
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.protocol.domain.PrinterIDDataStructure;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -62,12 +63,10 @@ public class PrinterIDResponse extends RoboxRxPacket
 	{
 		if (javaFxColourString == null)
 			return;
-		String hex = javaFxColourString.trim();
-		if (hex.startsWith("0x") || hex.startsWith("0X"))
-			hex = hex.substring(2);
-		if (hex.length() < 6)
+		String hex = ColourHex.normalise(javaFxColourString);
+		if (hex.isEmpty())
 			return;
-		colourHex = hex.substring(0, 6).toUpperCase();
+		colourHex = hex;
 		colourRawHex = javaFxColourString;
 	}
 

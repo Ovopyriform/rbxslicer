@@ -128,7 +128,7 @@ public final class DiscoveredPrinter
 		this.serialNumber = serialNumber;
 		this.firmwareVersion = firmwareVersion;
 		this.friendlyName = friendlyName;
-		this.colourHex = colourHex;
+		this.colourHex = ColourHex.normalise(colourHex);
 		this.printerID = printerID != null ? printerID : "";
 		this.uniqueId = uniqueId != null ? uniqueId : "";
 	}

@@ -20,6 +20,7 @@ import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.model.PersistedLibraryRef;
 import org.rbxslicer.model.RbxModel;
 import org.rbxslicer.model.RbxmlibArchive;
+import org.rbxslicer.printer.ColourHex;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -185,7 +186,7 @@ class ModelJsonTest
 
 		assertThat(json.get("id").asText()).isEqualTo(bundled.getId());
 		assertThat(json.get("name").asText()).isEqualTo(bundled.getDisplayName());
-		assertThat(json.get("colour").asText()).isEqualTo(bundled.getColour());
+		assertThat(json.get("colour").asText()).isEqualTo(ColourHex.normalise(bundled.getColour()));
 		assertThat(json.get("origin").asText()).isEqualTo(bundled.getOrigin().name());
 		assertThat(json.get("writable").asBoolean()).isEqualTo(bundled.isWritable());
 		assertThat(json.get("modelCount").asInt()).isEqualTo(bundled.getModels().size());

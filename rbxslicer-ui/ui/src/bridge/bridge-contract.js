@@ -654,7 +654,7 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @property {string}  name — ModelLibrary#getDisplayName(): the manifest's name, or the archive
  *   file's base name if unset
  * @property {?string} description
- * @property {?string} colour — manifest accent hex, e.g. "#639922"; `null` if never set
+ * @property {?string} colour — manifest accent, bare "RRGGBB" (e.g. "639922"), no leading '#'; `null` if never set
  * @property {?string} path — absolute archive path; `null` for a `BUNDLED` library (its path is a
  *   per-run temp extraction, meaningless to show a user)
  * @property {'BUNDLED'|'USER'} origin
@@ -720,7 +720,7 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @typedef {Object} LibraryPatch
  * @property {string} [name]
  * @property {string} [description]
- * @property {?string} [colour] — "#RRGGBB", or `null` to clear
+ * @property {?string} [colour] — bare "RRGGBB", no leading '#', or `null` to clear
  */
 
 /**

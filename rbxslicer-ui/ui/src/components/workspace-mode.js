@@ -16,6 +16,7 @@ import './empty-mode.js';
 import './monitor-idle-mode.js';
 import './prepare-view.js';
 import '../design-system/tabs.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ProjectSummary} ProjectSummary */
@@ -642,7 +643,7 @@ class WorkspaceMode extends LitElement {
             aria-label=${`${p.name} · ${STATUS_LABEL[p.status] || p.status}`}
             @click=${() => this.#onRailPrinterClick(p.identity)}>
             <rbx-icon name="printer" size="14"
-              style=${styleMap({ color: p.colourHex ? `#${p.colourHex}` : null })}></rbx-icon>
+              style=${styleMap({ color: cssColour(p.colourHex, null) })}></rbx-icon>
             <span class="dot"><status-dot .status=${p.status} size="4"></status-dot></span>
           </button>
         `)}

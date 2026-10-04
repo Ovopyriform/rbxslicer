@@ -13,6 +13,7 @@ import './add-model-library-modal.js';
 import './add-library-modal.js';
 import { formatFileSize, formatDateAdded } from './model-format.js';
 import { thumbnailUrl } from './mesh-geometry.js';
+import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 /** @typedef {import('../bridge/bridge-contract.js').ModelSummary} ModelSummary */
@@ -1071,7 +1072,7 @@ class ModelLibraryMode extends LitElement {
    *  library, until the info dialog's Edit is used) looks exactly as it did before this field
    *  existed. */
   _libraryDotColour(lib) {
-    return lib.colour ?? (lib.origin === 'BUNDLED' ? 'var(--text-4)' : 'var(--info)');
+    return cssColour(lib.colour, lib.origin === 'BUNDLED' ? 'var(--text-4)' : 'var(--info)');
   }
 
   _renderGrid(rows) {

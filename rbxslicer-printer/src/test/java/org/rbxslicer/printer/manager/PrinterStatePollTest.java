@@ -163,7 +163,7 @@ class PrinterStatePollTest
 		reelResponse.setFilamentID("RBX-PLA-NT001");
 		reelResponse.setMaterialType(MaterialType.PLA);
 		reelResponse.setFriendlyName("Natural White PLA");
-		reelResponse.setDisplayColourString("#FFFFFF");
+		reelResponse.setDisplayColourHex("FFFFFF");
 		when(conn.send(argThat(TxPacketTypeEnum.READ_REEL_0_EEPROM))).thenReturn(reelResponse);
 
 		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));

@@ -7,6 +7,7 @@ import java.util.function.BooleanSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.printer.ColourHex;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.network.discovery.ListPrintersResponse;
 import org.rbxslicer.printer.network.discovery.RootHttpClient;
@@ -93,7 +94,7 @@ class NetworkPrinterScanTask
 			for (int i = 0; i < ids.size(); i++)
 			{
 				String printerID = ids.get(i);
-				String colour = toPlainHex((colours != null && i < colours.size()) ? colours.get(i) : "");
+				String colour = ColourHex.normalise((colours != null && i < colours.size()) ? colours.get(i) : "");
 				String serverVersion = (identity != null && identity.getServerVersion() != null)
 						? identity.getServerVersion() : "";
 				String serverName = (identity != null && identity.getName() != null)
@@ -122,19 +123,6 @@ class NetworkPrinterScanTask
 	 * the same way {@link org.rbxslicer.printer.direct.UsbPrinterScanTask} learns a USB
 	 * printer's model.
 	 */
-	/**
-	 * Converts a "0xRRGGBBAA" colour string, as sent in
-	 * {@link WhoAreYouResponse#getPrinterColours()}, to a plain RRGGBB hex string, matching
-	 * {@link DiscoveredPrinter#getColourHex()}'s documented format. Returns the input unchanged
-	 * if it isn't in the expected {@code "0x"}-prefixed form.
-	 */
-	private static String toPlainHex(String colour)
-	{
-		if (colour != null && colour.startsWith("0x") && colour.length() >= 8)
-			return colour.substring(2, 8).toUpperCase();
-		return colour != null ? colour : "";
-	}
-
 	static DiscoveredPrinter parseNetworkPrinter(
 			String serverIp, String printerID, String serverVersion,
 			String serverName, String colourHex)

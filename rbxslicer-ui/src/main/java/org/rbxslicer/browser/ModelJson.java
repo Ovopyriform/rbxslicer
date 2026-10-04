@@ -15,6 +15,7 @@ import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.model.ModelOrigin;
 import org.rbxslicer.model.RbxModel;
+import org.rbxslicer.printer.ColourHex;
 
 /**
  * The outbound JSON shape for the model library (the whole {@code ModelLibraryState} — every
@@ -100,7 +101,7 @@ final class ModelJson
 			.put("id", library.getId())
 			.put("name", library.getDisplayName())
 			.put("description", library.getDescription())
-			.put("colour", library.getColour())
+			.put("colour", bareColourOrNull(library.getColour()))
 			.put("path", path)
 			.put("origin", library.getOrigin().name())
 			.put("writable", library.isWritable())
@@ -160,8 +161,30 @@ final class ModelJson
 			throw new IllegalArgumentException("Name must not be empty");
 	}
 
-	/** `^#[0-9A-Fa-f]{6}$` — the manifest's {@code colour} wire shape (see {@code RBXMLIB_FORMAT.md}). */
-	private static final Pattern COLOUR = Pattern.compile("^#[0-9A-Fa-f]{6}$");
+	/** `^[0-9A-Fa-f]{6}$` — the manifest's {@code colour} shape as written: bare RRGGBB (see {@code RBXMLIB_FORMAT.md}). */
+	private static final Pattern COLOUR = Pattern.compile("^[0-9A-Fa-f]{6}$");
+
+	/**
+	 * A library colour as the bridge carries it: bare uppercase {@code RRGGBB}, or {@code null} if
+	 * never set. Tolerates a legacy {@code "#RRGGBB"} manifest value (the bundled archives are
+	 * stamped that way) so the web layer never sees a {@code #}.
+	 */
+	private static String bareColourOrNull(String stored)
+	{
+		if (stored == null)
+			return null;
+		String bare = ColourHex.normalise(stored);
+		return bare.isEmpty() ? null : bare;
+	}
+
+	/** Bare form of {@code raw} if it is a recognisable hex colour, else {@code raw} unchanged so validation can reject it. */
+	private static String canonicalColour(String raw)
+	{
+		if (raw == null)
+			return null;
+		String bare = ColourHex.normalise(raw);
+		return bare.isEmpty() ? raw : bare;
+	}
 
 	/** The three values to call {@link ModelLibrary#updateLibraryMetadata(String, String, String)} with. */
 	record LibraryEdit(String name, String description, String colour) {}
@@ -176,8 +199,8 @@ final class ModelJson
 		String name = patch.path("name").asText(library.getDisplayName());
 		String description = patch.path("description").asText(library.getDescription());
 		String colour = patch.has("colour")
-			? (patch.get("colour").isNull() ? null : patch.get("colour").asText())
-			: library.getColour();
+			? (patch.get("colour").isNull() ? null : canonicalColour(patch.get("colour").asText()))
+			: canonicalColour(library.getColour());
 		return new LibraryEdit(name, description, colour);
 	}
 
@@ -192,7 +215,7 @@ final class ModelJson
 		if (name == null || name.isBlank())
 			throw new IllegalArgumentException("Name must not be empty");
 		if (colour != null && !COLOUR.matcher(colour).matches())
-			throw new IllegalArgumentException("Colour must be a 6-digit hex value, e.g. #639922");
+			throw new IllegalArgumentException("Colour must be a 6-digit hex value, e.g. 639922");
 	}
 
 	/**
