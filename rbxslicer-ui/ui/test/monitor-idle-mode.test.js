@@ -171,9 +171,12 @@ describe('monitor-idle-mode', () => {
       expect(calls).to.deep.equal([{ command: 'setHeadLight', payload: { on: true } }]);
     });
 
-    it('shows the pushed light state, and treats null as unknown rather than on', async () => {
+    it('shows the pushed light state, and assumes chamber on / head off while it is unknown', async () => {
       const el = await mounted();
       expect(lightsOf(el).lights).to.equal(null);
+      const toggleOf = (label) => lightsOf(el).shadowRoot.querySelector(`rbx-toggle[label="${label}"]`);
+      expect(toggleOf('Chamber light').checked).to.equal(true);
+      expect(toggleOf('Print head light').checked).to.equal(false);
 
       el.appState.update({ printerState: { identity: '0001', ...EMPTY_STATE, lights: { chamber: true, daylight: false, head: true } } });
       await el.updateComplete;

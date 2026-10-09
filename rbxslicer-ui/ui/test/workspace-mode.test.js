@@ -169,7 +169,7 @@ describe('workspace-mode', () => {
     expect(cards[0].name).to.equal('Printer Two');
   });
 
-  it('passes status/detail/job-line/reels through to the printer-card unchanged', async () => {
+  it('passes status/detail/job-line through to the printer-card unchanged', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
 
     el.appState.update({
@@ -177,10 +177,7 @@ describe('workspace-mode', () => {
         { identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'printing',
           detailToken: null, jobLine: 2471, meta: 'USB · /dev/ttyACM0', serverAddress: null,
           colourHex: 'FF8800', removable: false,
-          reels: [
-            { reel: 0, present: true, name: 'Atomic Grey', materialName: 'PLA', colourHex: '888780' },
-            { reel: 1, present: false, name: '', materialName: null, colourHex: '' },
-          ] },
+        },
       ],
     });
     await el.updateComplete;
@@ -188,8 +185,7 @@ describe('workspace-mode', () => {
     const card = el.shadowRoot.querySelector('printer-card');
     expect(card.status).to.equal('printing');
     expect(card.jobLine).to.equal(2471);
-    expect(card.reels.filter((r) => r.present).length).to.equal(1);
-    expect(card.shadowRoot.textContent).to.include('Atomic Grey');
+    expect(card.shadowRoot.textContent).to.not.include('Atomic Grey');
     expect(card.shadowRoot.textContent).to.include('line 2471');
   });
 

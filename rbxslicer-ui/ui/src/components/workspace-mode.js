@@ -588,7 +588,6 @@ class WorkspaceMode extends LitElement {
                 .colourHex=${p.colourHex}
                 .connection=${p.connection}
                 .link=${p.connectionType === 'NETWORK' ? 'network' : 'direct'}
-                .reels=${p.reels}
                 ?active=${p.identity === activePrinterId}
                 @card-click=${() => this.#setActivePrinter(p.identity)}
               >

@@ -17,8 +17,9 @@ const WHITE = '#FFFFFF';
  * the printer acknowledged and the new `lights` arrive by push, so what's shown is what was sent.
  *
  * `lights` is `null` when the host hasn't commanded the lights since the printer connected. The
- * printer never reports light state, so that is *unknown*, not off: the toggles read unchecked and
- * the strip says so in its title, but stay usable.
+ * printer never reports light state, so that is *unknown*: the chamber light is assumed on (the
+ * host sets the printer's colour on connect) and the head light off, the strip says so in its
+ * title, and the controls stay usable.
  *
  * Events (both `bubbles` + `composed`):
  * - `chamber-light-change` — `detail: { on: boolean, daylight: boolean }`
@@ -149,11 +150,11 @@ class PrinterLights extends LitElement {
 
   render() {
     const locked = this.disabled || this.busy;
-    const chamber = !this.disabled && !!this.lights?.chamber;
+    const chamber = !this.disabled && (this.lights ? !!this.lights.chamber : true);
     const daylight = chamber && !!this.lights?.daylight;
     const head = !this.disabled && !!this.lights?.head;
     const swatch = daylight ? WHITE : (this.colour || 'transparent');
-    const title = this.lights ? '' : "The printer doesn't report its light state, so this shows what was last sent";
+    const title = this.lights ? '' : "The printer doesn't report its light state, so the chamber light is assumed on and the head light off until changed";
 
     return html`
       <div class="rows" title=${title}>

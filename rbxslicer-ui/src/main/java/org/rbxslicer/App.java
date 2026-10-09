@@ -46,6 +46,30 @@ public class App
 
 	public static void main(String[] args) throws Exception
 	{
+		configureSwing();
+
+		boolean isDev = System.getProperty("dev.ui.url") != null;
+		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
+
+		BeanScope beanScope = BeanScope.builder().build();
+		registerShutdownHook(beanScope);
+
+		// CefApp.startup()/getInstance() pin CEF's internal UI-thread identity to whichever
+		// thread calls them. Building on the Swing EDT (rather than main) keeps that identity
+		// aligned with the thread that later creates the browser and disposes CEF in
+		// MainWindow.onClose() — a mismatch there crashes macOS on shutdown: CEF's native
+		// TempWindowMac cleanup (entered from CefApp.dispose()) closes an NSWindow directly on
+		// whichever thread called dispose(), and Cocoa traps (SIGTRAP) if that isn't the
+		// thread CEF's UI-thread was pinned to at startup.
+		SwingUtilities.invokeLater(() ->
+		{
+			CefApp cefApp = buildCefApp();
+			createWindow(cefApp, loadUrl, beanScope);
+		});
+	}
+
+	private static void configureSwing() throws Exception
+	{
 		System.setProperty("apple.laf.useScreenMenuBar", "true");
 		System.setProperty("apple.awt.application.name", "rbxslicer");
 
@@ -64,12 +88,10 @@ public class App
 		// Required: lightweight Swing popups (menus, tooltips) draw *behind* the
 		// heavyweight windowed CEF surface unless popups are forced heavyweight.
 		JPopupMenu.setDefaultLightWeightPopupEnabled(false);
+	}
 
-		boolean isDev = System.getProperty("dev.ui.url") != null;
-		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
-
-		BeanScope beanScope = BeanScope.builder().build();
-
+	private static void registerShutdownHook(BeanScope beanScope)
+	{
 		// MainWindow#onClose is the normal quit path (window close, macOS Quit, Lit menu-bar Exit)
 		// and already stops the printer subsystem before System.exit(0) — but a SIGTERM/kill bypasses
 		// that path entirely, and its comms channels/executors would otherwise leak until process
@@ -80,91 +102,88 @@ public class App
 			LOGGER.info("Shutdown hook — stopping printer subsystem");
 			beanScope.get(PrinterSubsystem.class).stop();
 		}, "shutdown-printer-subsystem"));
+	}
 
-		// CefApp.startup()/getInstance() pin CEF's internal UI-thread identity to whichever
-		// thread calls them. Building on the Swing EDT (rather than main) keeps that identity
-		// aligned with the thread that later creates the browser and disposes CEF in
-		// MainWindow.onClose() — a mismatch there crashes macOS on shutdown: CEF's native
-		// TempWindowMac cleanup (entered from CefApp.dispose()) closes an NSWindow directly on
-		// whichever thread called dispose(), and Cocoa traps (SIGTRAP) if that isn't the
-		// thread CEF's UI-thread was pinned to at startup.
-		SwingUtilities.invokeLater(() ->
+	private static CefApp buildCefApp()
+	{
+		LOGGER.info("Building CefApp");
+		JCefAppConfig config = JCefAppConfig.getInstance();
+		CefSettings settings = config.getCefSettings();
+		settings.windowless_rendering_enabled = false;
+
+		// Unlike jcefmaven's CefAppBuilder, JCefAppConfig.getInstance() leaves cache_path
+		// unset, which surfaces as a native "customize CefSettings.root_cache_path" warning
+		// (silenced by setting it explicitly). Kept under the app's own ~/.rbxslicer user
+		// directory (same rbxslicer.userdir convention every other module resolves its
+		// user-override directory from — see root CLAUDE.md's DI section) rather than the
+		// platform-general cache location, so a general cache wipe can't take out the
+		// browser profile CEF depends on.
+		File cacheDir = resolveCacheDir();
+		cacheDir.mkdirs();
+		settings.cache_path = cacheDir.getAbsolutePath();
+
+		// --no-sandbox: without it the browser process (running as bare java, not inside a
+		// signed .app bundle) SIGTRAPs in CrBrowserMain right after CefApp reaches
+		// INITIALIZED — matches JBR-6668 ("JCEF macOS: sandbox doesn't work if cef binaries
+		// are outside the main bundle"). Revisit once rbxslicer ships as a jpackaged,
+		// code-signed .app (see root CLAUDE.md's "future distributable module" note).
+		//
+		// --disable-background-networking / --disable-client-side-phishing-detection:
+		// this is an embedded, single-purpose browser — Chromium's cloud-messaging (GCM)
+		// check-in and phishing-list downloads have no use case here. Without the first,
+		// startup logs a harmless but noisy "Registration response error message:
+		// DEPRECATED_ENDPOINT" from the GCM registration request hitting a since-retired
+		// Google endpoint.
+		List<String> cefArgList = new ArrayList<>(config.getAppArgsAsList());
+		cefArgList.add("--no-sandbox");
+		cefArgList.add("--disable-background-networking");
+		cefArgList.add("--disable-client-side-phishing-detection");
+		String[] cefArgs = cefArgList.toArray(new String[0]);
+
+		CefApp.addAppHandler(new CefAppHandlerAdapter(cefArgs)
 		{
-			LOGGER.info("Building CefApp");
-			JCefAppConfig config = JCefAppConfig.getInstance();
-			CefSettings settings = config.getCefSettings();
-			settings.windowless_rendering_enabled = false;
-
-			// Unlike jcefmaven's CefAppBuilder, JCefAppConfig.getInstance() leaves cache_path
-			// unset, which surfaces as a native "customize CefSettings.root_cache_path" warning
-			// (silenced by setting it explicitly). Kept under the app's own ~/.rbxslicer user
-			// directory (same rbxslicer.userdir convention every other module resolves its
-			// user-override directory from — see root CLAUDE.md's DI section) rather than the
-			// platform-general cache location, so a general cache wipe can't take out the
-			// browser profile CEF depends on.
-			File cacheDir = resolveCacheDir();
-			cacheDir.mkdirs();
-			settings.cache_path = cacheDir.getAbsolutePath();
-
-			// --no-sandbox: without it the browser process (running as bare java, not inside a
-			// signed .app bundle) SIGTRAPs in CrBrowserMain right after CefApp reaches
-			// INITIALIZED — matches JBR-6668 ("JCEF macOS: sandbox doesn't work if cef binaries
-			// are outside the main bundle"). Revisit once rbxslicer ships as a jpackaged,
-			// code-signed .app (see root CLAUDE.md's "future distributable module" note).
-			//
-			// --disable-background-networking / --disable-client-side-phishing-detection:
-			// this is an embedded, single-purpose browser — Chromium's cloud-messaging (GCM)
-			// check-in and phishing-list downloads have no use case here. Without the first,
-			// startup logs a harmless but noisy "Registration response error message:
-			// DEPRECATED_ENDPOINT" from the GCM registration request hitting a since-retired
-			// Google endpoint.
-			List<String> cefArgList = new ArrayList<>(config.getAppArgsAsList());
-			cefArgList.add("--no-sandbox");
-			cefArgList.add("--disable-background-networking");
-			cefArgList.add("--disable-client-side-phishing-detection");
-			String[] cefArgs = cefArgList.toArray(new String[0]);
-
-			CefApp.addAppHandler(new CefAppHandlerAdapter(cefArgs)
+			@Override
+			public void onRegisterCustomSchemes(CefSchemeRegistrar registrar)
 			{
-				@Override
-				public void onRegisterCustomSchemes(CefSchemeRegistrar registrar)
-				{
-					// Register app:// as standard + secure so Chromium treats it like https:
-					// fetch(), CORS, and secure-context APIs all work (Rule J-4).
-					registrar.addCustomScheme("app", true, false, false, true, true, false, true);
-					LOGGER.debug("Custom scheme 'app' registered");
-				}
-
-				@Override
-				public void stateHasChanged(CefApp.CefAppState state)
-				{
-					LOGGER.info("CefApp state → {}", state);
-				}
-			});
-
-			CefApp cefApp;
-			try
-			{
-				CefApp.startup(cefArgs);
-				// getInstance(CefSettings) is @Deprecated(forRemoval=true) in JBR's jcef fork —
-				// use the (args, settings, serverExe) overload it delegates to instead.
-				cefApp = CefApp.getInstance(cefArgs, settings, null);
+				// Register app:// as standard + secure so Chromium treats it like https:
+				// fetch(), CORS, and secure-context APIs all work (Rule J-4).
+				registrar.addCustomScheme("app", true, false, false, true, true, false, true);
+				LOGGER.debug("Custom scheme 'app' registered");
 			}
-			catch (Exception e)
-			{
-				throw new RuntimeException(e);
-			}
-			LOGGER.info("CefApp startup complete");
 
-			new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
-				beanScope.get(MaterialLibraryManager.class),
-				beanScope.get(ModelLibraryManager.class),
-				beanScope.get(ModelLibraryRegistryStore.class),
-				beanScope.get(PrinterPanelCoordinator.class),
-				beanScope.get(PrinterDiscoveryCoordinator.class),
-				beanScope.get(ProjectCoordinator.class),
-				beanScope.get(MonitorCoordinator.class)).show();
+			@Override
+			public void stateHasChanged(CefApp.CefAppState state)
+			{
+				LOGGER.info("CefApp state → {}", state);
+			}
 		});
+
+		CefApp cefApp;
+		try
+		{
+			CefApp.startup(cefArgs);
+			// getInstance(CefSettings) is @Deprecated(forRemoval=true) in JBR's jcef fork —
+			// use the (args, settings, serverExe) overload it delegates to instead.
+			cefApp = CefApp.getInstance(cefArgs, settings, null);
+		}
+		catch (Exception e)
+		{
+			throw new RuntimeException(e);
+		}
+		LOGGER.info("CefApp startup complete");
+		return cefApp;
+	}
+
+	private static void createWindow(CefApp cefApp, String loadUrl, BeanScope beanScope)
+	{
+		new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
+			beanScope.get(MaterialLibraryManager.class),
+			beanScope.get(ModelLibraryManager.class),
+			beanScope.get(ModelLibraryRegistryStore.class),
+			beanScope.get(PrinterPanelCoordinator.class),
+			beanScope.get(PrinterDiscoveryCoordinator.class),
+			beanScope.get(ProjectCoordinator.class),
+			beanScope.get(MonitorCoordinator.class)).show();
 	}
 
 	/**

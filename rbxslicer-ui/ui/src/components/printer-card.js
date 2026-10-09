@@ -51,12 +51,6 @@ const DETAIL_LABEL = {
   'printerStatus.nozzleHeating': 'Heating nozzle',
 };
 
-/** @param {?{present: boolean, name: string, materialName: ?string}} reel */
-function reelLabel(reel) {
-  if (reel.name && reel.materialName) return `${reel.name} · ${reel.materialName}`;
-  return reel.name || reel.materialName || 'Unknown material';
-}
-
 /**
  * `<printer-card name=… model=… status=… detail-token=… job-line=… meta=… colour-hex=… active>` —
  * one printer in the Workspace printers panel. Ported from `components/data/PrinterCard.jsx`.
@@ -76,7 +70,8 @@ function reelLabel(reel) {
  * design's nested per-printer `ProjectList`) is ported via the default slot — `workspace-mode.js`
  * renders a `<project-list>` into it, but only for the active card (`PrinterCard.prompt.md`: "Only
  * the active card renders children"). `colourHex` becomes the header dot's colour (the design's
- * `colorTag`); `reels` renders one small material chip per loaded reel.
+ * `colorTag`). Loaded materials are not shown on the card — they live in
+ * `printer-materials-section.js`.
  *
  * Click and the header-action slot follow `model-card.js`'s precedent: a composed `card-click`
  * event on the whole card, and a named slot for content the caller composes itself (here, the
@@ -93,7 +88,6 @@ class PrinterCard extends LitElement {
     colourHex: { type: String, attribute: 'colour-hex' },
     connection: { type: String },
     link: { type: String },
-    reels: { type: Array },
     active: { type: Boolean, reflect: true },
   };
 
@@ -176,25 +170,6 @@ class PrinterCard extends LitElement {
       margin-top: 2px;
     }
 
-    .reels {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      padding-left: 16px;
-      margin-top: 6px;
-    }
-
-    .reel-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: var(--fs-10);
-      color: var(--text-2);
-      background: var(--surface-2);
-      border-radius: var(--r-pill);
-      padding: 2px 7px 2px 4px;
-    }
-
     .swatch {
       width: 8px;
       height: 8px;
@@ -214,7 +189,6 @@ class PrinterCard extends LitElement {
     this.colourHex = null;
     this.connection = 'stable';
     this.link = 'network';
-    this.reels = [];
     this.active = false;
   }
 
@@ -231,7 +205,6 @@ class PrinterCard extends LitElement {
     const unstable = this.connection === 'unstable' && this.status !== 'offline';
     const networked = this.link === 'network' && this.status !== 'offline';
     const signalLabel = unstable ? 'Connection unstable' : 'Connection stable';
-    const loadedReels = (this.reels || []).filter((r) => r.present);
 
     return html`
       <div class="card" @click=${this.#onClick}>
@@ -252,16 +225,6 @@ class PrinterCard extends LitElement {
         </div>
         ${unstable ? html`<div class="unstable-note">Connection unstable</div>` : ''}
         ${metaLine ? html`<div class="meta">${metaLine}</div>` : ''}
-        ${loadedReels.length
-          ? html`<div class="reels">
-              ${loadedReels.map((r) => html`
-                <span class="reel-chip">
-                  <span class="swatch" style=${styleMap({ background: cssColour(r.colourHex, 'var(--text-4)') })}></span>
-                  ${reelLabel(r)}
-                </span>
-              `)}
-            </div>`
-          : ''}
         <slot></slot>
       </div>
     `;
