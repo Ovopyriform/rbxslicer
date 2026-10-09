@@ -27,6 +27,9 @@ public enum MacroId
 {
 	CANCEL_PRINT("abort_print", "M1"),
 	HOME_ALL("home_all", "M2"),
+	// New in rbxslicer, no legacy counterpart. M24 because job numbers are never reused and the
+	// highest legacy number ever issued was M23 (MOTE_INITIATED_PURGE, dropped above).
+	HOME_ALL_AXIS_IN_SEQUENCE("home_all_axis_in_sequence", "M24"),
 	LEVEL_GANTRY("level_gantry", "M4"),
 	LEVEL_GANTRY_TWO_POINTS("level_gantry_2-points", "M5"),
 	SPEED_TEST("speed_test", "M6"),

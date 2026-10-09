@@ -228,6 +228,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
 				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
+				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -1488,6 +1489,18 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "setHeadLight", () ->
 		{
 			monitorCoordinator.setHeadLight(on.asBoolean());
+			return "{}";
+		});
+	}
+
+	/**
+	 * Homes all axes of the active printer. See {@link BridgeContract#CMD_HOME_ALL}.
+	 */
+	public void handleHomeAll(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "homeAll", () ->
+		{
+			monitorCoordinator.homeAll();
 			return "{}";
 		});
 	}

@@ -1,5 +1,6 @@
 package org.rbxslicer.browser;
 
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -12,7 +13,10 @@ import org.apache.logging.log4j.Logger;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.macro.MacroExpander;
+import org.rbxslicer.macro.MacroId;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.state.LightState;
@@ -59,6 +63,7 @@ public class MonitorCoordinator extends APushCoordinator
 	private final PrinterPanelCoordinator panelCoordinator;
 	private final PrinterSubsystem subsystem;
 	private final MaterialLibraryManager materials;
+	private final MacroExpander macros;
 
 	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterStateTick = this::pushIfActive;
 	private final Runnable onActivePrinterChanged = this::pushActivePrinterDetail;
@@ -69,9 +74,10 @@ public class MonitorCoordinator extends APushCoordinator
 
 	@Inject
 	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator, PrinterSubsystem subsystem,
-			MaterialLibraryManager materials)
+			MaterialLibraryManager materials, MacroExpander macros)
 	{
 		this.materials = materials;
+		this.macros = macros;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
 	}
@@ -145,6 +151,39 @@ public class MonitorCoordinator extends APushCoordinator
 		pushIfActive(printer, printer.getState());
 	}
 
+	/**
+	 * Homes all axes on the active printer by running the {@code home_all_axis_in_sequence} macro
+	 * as an SD-card job — see {@code BridgeContract#CMD_HOME_ALL}. Blocks (on the caller's
+	 * {@code printer-io} thread) until the printer acknowledged the job start; the homing itself
+	 * keeps running afterwards, visible as the printer's running job id (see
+	 * {@code PrinterJson#connectedStatusToken}).
+	 *
+	 * <p>The macro is expanded for the printer's own model and attached head, so a head with its
+	 * own variant (e.g. {@code RBXDV-S1}, which has no {@code T0}) gets that variant. A printer
+	 * whose model hasn't been read yet, or with no head fitted, expands with the library's
+	 * defaults. Flags match the legacy {@code homeAllAxes}: no nozzle or safety requirement.
+	 *
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if the printer isn't connected, isn't idle, rejected the job,
+	 *         or didn't answer in time
+	 */
+	public void homeAll() throws Exception
+	{
+		RegisteredPrinter printer = commandTarget();
+		MacroId macro = MacroId.HOME_ALL_AXIS_IN_SEQUENCE;
+
+		DiscoveredPrinter discovered = printer.getDiscoveredPrinter();
+		String model = discovered.getModel();
+		String headTypeCode = printer.getState().getHead().getTypeCode();
+		List<String> lines = macros.expand(macro.getMacroBaseName(),
+				model == null || model.isBlank() ? null : model,
+				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
+				false, false, false);
+
+		await(subsystem.runMacroJob(printer, macro.getMacroJobId(), lines));
+		pushIfActive(printer, printer.getState());
+	}
+
 	private RegisteredPrinter commandTarget()
 	{
 		return panelCoordinator.activePrinter()
@@ -156,7 +195,7 @@ public class MonitorCoordinator extends APushCoordinator
 	 * real exception (an {@link IllegalStateException} is a 409) rather than an
 	 * {@link ExecutionException} wrapper.
 	 */
-	private static void await(java.util.concurrent.CompletableFuture<LightState> command) throws Exception
+	private static void await(java.util.concurrent.CompletableFuture<?> command) throws Exception
 	{
 		try
 		{

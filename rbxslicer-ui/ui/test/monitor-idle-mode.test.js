@@ -4,7 +4,7 @@
  * Focused on the printer-detail push lifecycle (start on mount, stop on unmount, no restart on a
  * printer-prop change — it always follows the panel's own active-printer selection server-side —
  * the bridge is mocked via window.javaCall, Rule TE-2), the centre stage (machine scene, jog dial,
- * lights, status chip — all inert), and the right-hand status panel's use of the shared
+ * lights, status chip; the dial's wedges are inert, its centre home button is live), and the right-hand status panel's use of the shared
  * head/temperature/materials sections, including the stale-identity guard against a push that
  * doesn't (yet) name the printer being displayed. The sections' own rendering is covered in
  * printer-sections.test.js.
@@ -33,6 +33,7 @@ function installMock(failure, activeIdentity = '0001') {
       case 'stopPrinterDetail':
       case 'setChamberLight':
       case 'setHeadLight':
+      case 'homeAll':
         onSuccess('{}');
         return;
       default:
@@ -218,15 +219,81 @@ describe('monitor-idle-mode', () => {
 
   });
 
-  it('sends nothing when the still-inert jog dial is clicked', async () => {
-    const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}></monitor-idle-mode>`);
-    await new Promise((r) => setTimeout(r, 0));
-    calls = [];
+  describe('jog dial', () => {
 
-    el.shadowRoot.querySelector('axis-gizmo').shadowRoot.querySelectorAll('g').forEach((g) => g.dispatchEvent(new Event('click', { bubbles: true })));
-    await new Promise((r) => setTimeout(r, 0));
+    const gizmoOf = (el) => el.shadowRoot.querySelector('axis-gizmo');
+    const homeOf = (el) => gizmoOf(el).shadowRoot.querySelector('.home');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
 
-    expect(calls).to.deep.equal([]);
+    async function mounted(printer = PRINTER_1) {
+      const el = await fixture(html`<monitor-idle-mode .printer=${printer}></monitor-idle-mode>`);
+      await settle();
+      calls = [];
+      return el;
+    }
+
+    it('sends nothing when an axis wedge is clicked — per-axis jog has no command yet', async () => {
+      const el = await mounted();
+
+      gizmoOf(el).shadowRoot.querySelectorAll('g[aria-label^="Jog"]')
+        .forEach((g) => g.dispatchEvent(new Event('click', { bubbles: true })));
+      await settle();
+
+      expect(calls).to.deep.equal([]);
+    });
+
+    it('sends homeAll when the centre home button is clicked on an idle printer', async () => {
+      const el = await mounted();
+
+      homeOf(el).dispatchEvent(new Event('click', { bubbles: true }));
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'homeAll', payload: {} }]);
+    });
+
+    it('sends homeAll on Enter and Space too — the home button is keyboard reachable', async () => {
+      const el = await mounted();
+
+      for (const key of ['Enter', ' ']) {
+        homeOf(el).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        await settle();
+      }
+
+      expect(calls.map((c) => c.command)).to.deep.equal(['homeAll', 'homeAll']);
+    });
+
+    it('is disabled, and sends nothing, while the printer is not idle', async () => {
+      for (const status of ['busy', 'printing', 'heating', 'paused']) {
+        const el = await mounted({ ...PRINTER_1, status });
+        await gizmoOf(el).updateComplete;
+
+        expect(gizmoOf(el).disabled, status).to.equal(true);
+        homeOf(el).dispatchEvent(new Event('click', { bubbles: true }));
+        await settle();
+        expect(calls, status).to.deep.equal([]);
+      }
+    });
+
+    it('is disabled with a reason while the printer is offline', async () => {
+      const el = await mounted({ ...PRINTER_1, status: 'offline' });
+      await gizmoOf(el).updateComplete;
+
+      expect(gizmoOf(el).disabled).to.equal(true);
+      expect(homeOf(el).querySelector('title').textContent).to.include('not connected');
+    });
+
+    it('surfaces a failed homeAll instead of swallowing it', async () => {
+      installMock({ code: 409, message: 'Printer is not idle: 0001' });
+      const el = await mounted();
+
+      homeOf(el).dispatchEvent(new Event('click', { bubbles: true }));
+      await settle();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.home-error').textContent).to.include('not idle');
+    });
+
   });
 
   it('uses the shared head, temperatures and materials sections, in the design order', async () => {

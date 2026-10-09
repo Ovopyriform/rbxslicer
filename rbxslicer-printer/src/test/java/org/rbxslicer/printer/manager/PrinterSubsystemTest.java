@@ -44,6 +44,7 @@ import org.rbxslicer.printer.protocol.packet.rx.FirmwareError;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.LightState;
+import org.rbxslicer.printer.state.PrinterState;
 
 /**
  * Unit tests for {@link PrinterSubsystem}. Every collaborator is a Mockito mock — this class
@@ -897,5 +898,109 @@ class PrinterSubsystemTest
 		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
 
 		assertThat(rig.printer.getLights()).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// Macro jobs
+	// -------------------------------------------------------------------------
+
+	private static final String JOB_ID = "M24-------------";
+
+	@Test
+	void runMacroJob_sendsStartChunkEndThenInitiate_inOrder() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.runMacroJob(rig.printer, JOB_ID, List.of(";Home", "G90 ;absolute", "", "G28 Y")).join();
+
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType).containsExactly(
+				TxPacketTypeEnum.START_OF_DATA_FILE,
+				TxPacketTypeEnum.END_OF_DATA_FILE,
+				TxPacketTypeEnum.INITIATE_PRINT);
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo(JOB_ID);
+		assertThat(rig.sent.get(1).getMessagePayload()).isEqualTo("G90\rG28 Y\r");
+		assertThat(rig.sent.get(1).getSequenceNumber()).isZero();
+		assertThat(rig.sent.get(2).getMessagePayload()).isEqualTo(JOB_ID);
+	}
+
+	@Test
+	void runMacroJob_splitsLongGcodeIntoNumberedChunks_withTheRemainderInTheEnd() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		// 100 x "G1 X10 Y10\r" (10 chars + CR = 11) = 1100 chars -> 512 + 512 + 76
+		List<String> lines = java.util.Collections.nCopies(100, "G1 X10 Y10");
+
+		subsystem.runMacroJob(rig.printer, JOB_ID, lines).join();
+
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType).containsExactly(
+				TxPacketTypeEnum.START_OF_DATA_FILE,
+				TxPacketTypeEnum.DATA_FILE_CHUNK,
+				TxPacketTypeEnum.DATA_FILE_CHUNK,
+				TxPacketTypeEnum.END_OF_DATA_FILE,
+				TxPacketTypeEnum.INITIATE_PRINT);
+		assertThat(rig.sent.subList(1, 4)).extracting(RoboxTxPacket::getSequenceNumber).containsExactly(0, 1, 2);
+		assertThat(rig.sent.subList(1, 4)).extracting(p -> p.getMessagePayload().length())
+				.containsExactly(512, 512, 76);
+		String reassembled = rig.sent.subList(1, 4).stream().map(RoboxTxPacket::getMessagePayload)
+				.collect(java.util.stream.Collectors.joining());
+		assertThat(reassembled).isEqualTo("G1 X10 Y10\r".repeat(100));
+	}
+
+	@Test
+	void runMacroJob_aFirmwareErrorAckMidSequence_failsAndNeverInitiatesTheJob() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		// start acked cleanly, the first chunk answered with an error
+		doAnswer(inv ->
+		{
+			RoboxTxPacket packet = inv.getArgument(0);
+			rig.sent.add(packet);
+			return packet.getPacketType() == TxPacketTypeEnum.START_OF_DATA_FILE ? new AckResponse() : error;
+		}).when(rig.connection).send(any());
+
+		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of("G28 Y")).join())
+				.isInstanceOf(CompletionException.class)
+				.hasRootCauseInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType)
+				.doesNotContain(TxPacketTypeEnum.INITIATE_PRINT);
+	}
+
+	@Test
+	void runMacroJob_onAPrinterThatIsNotConnected_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of("G28 Y")))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void runMacroJob_onAPrinterThatIsAlreadyRunningAJob_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		PrinterState u = PrinterState.UNKNOWN;
+		rig.printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), false, false, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"M13-------------", 0, false, false, false), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of("G28 Y")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("not idle");
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void runMacroJob_withNoExecutableGcode_isRejectedBeforeAnythingIsSent() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of(";only a comment", "  ")))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
 	}
 }

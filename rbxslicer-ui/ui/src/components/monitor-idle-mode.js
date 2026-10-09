@@ -21,7 +21,9 @@ import { cssColour } from '../design-system/css-colour.js';
  * The centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
  * (`axis-gizmo.js`), the lights strip (`printer-lights.js`) and a status chip laid over it. The
  * lights are live — their commands go through the bridge from here and their state comes back by
- * push — while the dial is drawn but inert (no motion command exists yet).
+ * push — and so is the dial's centre home-all button (`CMD_HOME_ALL`, only while the printer is
+ * idle: it runs as a macro job, after which the printer reports `busy`/"Homing" by push). The
+ * three axis wedges are drawn but inert (no per-axis motion command exists yet).
  *
  * The right-hand status panel is the same head / materials sections Prepare uses
  * (`printer-head-section.js`, `printer-materials-section.js`, fed from the printers push's
@@ -41,6 +43,8 @@ class MonitorIdleMode extends LitElement {
     offline: { type: Boolean, reflect: true },
     _lightsBusy: { state: true },
     _lightsError: { state: true },
+    _homeBusy: { state: true },
+    _homeError: { state: true },
   };
 
   static styles = css`
@@ -95,6 +99,15 @@ class MonitorIdleMode extends LitElement {
       animation: none;
     }
 
+    .home-error {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      max-width: 260px;
+      font-size: var(--fs-11);
+      color: var(--danger);
+    }
+
     @keyframes rbx-pulse {
       0%, 100% { opacity: 1; }
       50% { opacity: 0.35; }
@@ -112,6 +125,8 @@ class MonitorIdleMode extends LitElement {
     this.printer = null;
     this._lightsBusy = false;
     this._lightsError = '';
+    this._homeBusy = false;
+    this._homeError = '';
   }
 
   connectedCallback() {
@@ -181,6 +196,31 @@ class MonitorIdleMode extends LitElement {
     return this.#sendLight('setHeadLight', () => bridge.setHeadLight(e.detail.on));
   }
 
+  /** @returns {string} why the home button can't be used right now, or '' if it can. Homing runs
+   *  as a printer job, so (unlike the lights) it needs the printer idle, not just connected. */
+  #homeDisabledReason() {
+    if (!this.#commandable()) return 'Printer is not connected';
+    if (this._homeBusy) return 'Homing…';
+    if (this.printer?.status !== 'idle') return 'Printer is busy';
+    return '';
+  }
+
+  /** Starts homing. The new state is never applied here — the printer reports the job by push
+   *  (`busy`/"Homing"), so the button only ever re-enables once the printer is idle again. */
+  async #onHomeAll() {
+    if (this.#homeDisabledReason()) return;
+    this._homeBusy = true;
+    this._homeError = '';
+    try {
+      await bridge.homeAll();
+    } catch (err) {
+      console.error('homeAll failed:', err);
+      this._homeError = err.message;
+    } finally {
+      this._homeBusy = false;
+    }
+  }
+
   #chipLabel() {
     const status = this.printer.status;
     if (status === 'offline') return 'No connection';
@@ -191,6 +231,7 @@ class MonitorIdleMode extends LitElement {
   render() {
     if (!this.printer) return html``;
     const live = this.#liveState();
+    const homeDisabled = this.#homeDisabledReason();
 
     return html`
       <div class="centre">
@@ -201,7 +242,9 @@ class MonitorIdleMode extends LitElement {
             ?disabled=${!this.#commandable()} ?busy=${this._lightsBusy} .error=${this._lightsError}
             @chamber-light-change=${this.#onChamberLight}
             @head-light-change=${this.#onHeadLight}></printer-lights>
-          <axis-gizmo></axis-gizmo>
+          <axis-gizmo ?disabled=${!!homeDisabled} .disabledReason=${homeDisabled}
+            @home-all=${this.#onHomeAll}></axis-gizmo>
+          ${this._homeError ? html`<div class="home-error" role="alert">${this._homeError}</div>` : ''}
           <div class="chip">
             <span class="dot"></span>${this.printer.model} · ${this.#chipLabel()}
           </div>

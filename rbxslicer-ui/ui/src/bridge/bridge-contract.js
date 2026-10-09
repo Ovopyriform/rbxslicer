@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 23;
+export const BRIDGE_VERSION = 24;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -475,6 +475,17 @@ export const CMD_SET_CHAMBER_LIGHT = 'setChamberLight';
  */
 export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
 
+/**
+ * Homes all axes of the *active* printer by running the `home_all_axis_in_sequence` macro as an
+ * SD-card job (job id `M24`). Payload: `{}`. Fails with 404 if no printer is active, 409 if the
+ * printer isn't connected, isn't idle, rejected the job or didn't answer in time. Responds with
+ * `{}` once the printer acknowledged the job start — the homing itself is still running at that
+ * point, and shows up in the `printers` push as `status: 'busy'` with a homing `detailToken`.
+ *
+ * @type {string}
+ */
+export const CMD_HOME_ALL = 'homeAll';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**
@@ -826,7 +837,8 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * Response to {@link CMD_START_PRINTER_DETAIL}, and the shape of every subsequent
  * `printerState` push — one printer's live telemetry for the Monitor idle status page's
  * right-hand panel. Telemetry is read-only; the only write paths are the light commands
- * ({@link CMD_SET_CHAMBER_LIGHT}/{@link CMD_SET_HEAD_LIGHT}, reflected in `lights`) — no jog,
+ * ({@link CMD_SET_CHAMBER_LIGHT}/{@link CMD_SET_HEAD_LIGHT}, reflected in `lights`) and
+ * {@link CMD_HOME_ALL} (whose effect arrives as a `busy` printer status) — no per-axis jog,
  * heater target or eject exists yet, and their controls render disabled.
  *
  * @typedef {Object} PrinterStateDetail

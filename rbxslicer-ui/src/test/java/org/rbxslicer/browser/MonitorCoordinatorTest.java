@@ -20,10 +20,16 @@ import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.rbxslicer.macro.MacroExpander;
+import org.rbxslicer.macro.MacroLibrary;
+import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 
@@ -47,6 +53,9 @@ class MonitorCoordinatorTest
 	@Mock private PrinterSubsystem subsystem;
 	@Mock private RegisteredPrinter printer;
 
+	/** The real bundled macro set — homeAll's whole point is which variant a given head resolves to. */
+	private final MacroExpander macroExpander = new MacroExpander(new MacroLibrary());
+
 	private MonitorCoordinator coordinator;
 	private final List<String> pushes = new ArrayList<>();
 
@@ -59,7 +68,7 @@ class MonitorCoordinatorTest
 		lenient().when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 		lenient().when(panelCoordinator.activePrinterId()).thenReturn("0001");
 
-		coordinator = new MonitorCoordinator(panelCoordinator, subsystem, null);
+		coordinator = new MonitorCoordinator(panelCoordinator, subsystem, null, macroExpander);
 		coordinator.setStateSink(pushes::add);
 	}
 
@@ -72,6 +81,81 @@ class MonitorCoordinatorTest
 		coordinator.setChamberLight(true, true);
 
 		verify(subsystem).setChamberLight(printer, true, true);
+	}
+
+	@Test
+	void homeAll_runsTheHomingMacroAsJobM24_expandedForTheFittedHead() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAll();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), eq("M24-------------"), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G28 Y")).anyMatch(l -> l.startsWith("G28 X"));
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("T0"));
+	}
+
+	@Test
+	void homeAll_withTheDualValveHead_getsItsOwnVariantWhichDoesNotSelectNozzle0() throws Exception
+	{
+		stubPrinter("RBX01", "RBXDV-S1");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAll();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G28 Y"));
+		assertThat(lines.getValue()).noneMatch(l -> l.startsWith("T0"));
+	}
+
+	@Test
+	void homeAll_withNoModelOrHeadYet_stillExpandsWithTheLibraryDefaults() throws Exception
+	{
+		stubPrinter("", "");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAll();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G28 Z"));
+	}
+
+	@Test
+	void homeAll_whenThePrinterRejectsIt_surfacesTheRealException() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.failedFuture(
+				new CompletionException(new IllegalStateException("Printer is not idle"))));
+
+		assertThatThrownBy(() -> coordinator.homeAll())
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not idle");
+	}
+
+	@Test
+	void homeAll_withNoActivePrinter_isNoSuchElement()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.homeAll()).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static ArgumentCaptor<List<String>> lines()
+	{
+		return ArgumentCaptor.forClass((Class<List<String>>) (Class<?>) List.class);
+	}
+
+	private void stubPrinter(String model, String headTypeCode)
+	{
+		when(printer.getDiscoveredPrinter()).thenReturn(
+				new DiscoveredPrinter("USB", "/dev/ttyACM0", "", model, "sm", "0001", "D768", "My Robox", "FF8800"));
+		HeadState head = headTypeCode.isEmpty() ? HeadState.ABSENT
+				: new HeadState(EEPROMState.PROGRAMMED, headTypeCode, "H1", true, null);
+		when(printer.getState()).thenReturn(PrinterState.UNKNOWN.withHead(head));
 	}
 
 	@Test

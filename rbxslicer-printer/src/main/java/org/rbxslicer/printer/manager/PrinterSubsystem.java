@@ -28,6 +28,7 @@ import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.network.discovery.ServerTarget;
 import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
+import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
 import org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour;
@@ -381,6 +382,104 @@ public class PrinterSubsystem
 		packet.setMessagePayload((on ? HEAD_LIGHT_ON_GCODE : HEAD_LIGHT_OFF_GCODE) + "\n");
 
 		return channel.send(packet).thenApply(response -> printer.updateLights(lights -> lights.withHead(on)));
+	}
+
+	// -------------------------------------------------------------------------
+	// Macro jobs
+	// -------------------------------------------------------------------------
+
+	/** Characters per {@code DATA_FILE_CHUNK} payload — the firmware's receive buffer size. */
+	static final int DATA_FILE_CHUNK_SIZE = 512;
+
+	/**
+	 * Runs a macro on the printer as an SD-card job: {@code START_OF_DATA_FILE}, the gcode in
+	 * {@link #DATA_FILE_CHUNK_SIZE}-character {@code DATA_FILE_CHUNK}s, an {@code END_OF_DATA_FILE}
+	 * carrying the remainder, then {@code INITIATE_PRINT}. The printer then reports {@code jobId}
+	 * as its running print job until it finishes, which is how a host recognises a macro in flight
+	 * (see {@code MacroId#forPrintJobId}). The same sequence works over USB and via a Root, so
+	 * network printers need no separate file transfer (the legacy SFTP upload was only ever for
+	 * full print jobs, never macros).
+	 *
+	 * <p>Unlike a print job this deliberately does <em>not</em> call
+	 * {@link FilamentScalarNeutraliser}: macro gcode is not pre-scaled by the reel's filament
+	 * multipliers, so the firmware applying its own once is correct.
+	 *
+	 * <p>Differences from the legacy {@code TransferGCodeToPrinterTask} path: any acknowledgement
+	 * carrying a firmware error aborts the sequence and fails the returned future (legacy only
+	 * failed the start on an SD card error, and its chunk check required every error flag at
+	 * once, so it never fired), and {@code INITIATE_PRINT} is sent after the last chunk rather than
+	 * once the first full chunk is out (identical for a macro that fits one or two chunks).
+	 *
+	 * <p>The future completes once the printer acknowledged {@code INITIATE_PRINT} — the job
+	 * itself is still running at that point. Fails synchronously with
+	 * {@link IllegalStateException} if the printer isn't {@code CONNECTED} or isn't idle, and with
+	 * {@link IllegalArgumentException} if {@code lines} holds no executable gcode.
+	 *
+	 * @param printer the printer to command
+	 * @param jobId   the 16-character job id, e.g. {@code MacroId#getMacroJobId()}
+	 * @param lines   the expanded macro; comments and blank lines are stripped
+	 */
+	public CompletableFuture<Void> runMacroJob(RegisteredPrinter printer, String jobId, List<String> lines)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		if (!printer.getState().isIdle())
+			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
+
+		List<String> chunks = dataFileChunks(lines);
+		if (chunks.isEmpty())
+			throw new IllegalArgumentException("Macro job " + jobId + " has no executable gcode");
+
+		RoboxTxPacket start = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.START_OF_DATA_FILE);
+		start.setMessagePayload(jobId);
+		CompletableFuture<Void> sequence = sendAcked(channel, start, "start macro job " + jobId);
+
+		// Every chunk but the last is a DATA_FILE_CHUNK; the last is the END_OF_DATA_FILE.
+		for (int seq = 0; seq < chunks.size(); seq++)
+		{
+			boolean last = seq == chunks.size() - 1;
+			RoboxTxPacket packet = RoboxTxPacketFactory
+					.createPacket(last ? TxPacketTypeEnum.END_OF_DATA_FILE : TxPacketTypeEnum.DATA_FILE_CHUNK);
+			packet.setMessagePayload(chunks.get(seq));
+			packet.setSequenceNumber(seq);
+			String what = "send macro job " + jobId + " chunk " + seq;
+			sequence = sequence.thenCompose(ignored -> sendAcked(channel, packet, what));
+		}
+
+		RoboxTxPacket initiate = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.INITIATE_PRINT);
+		initiate.setMessagePayload(jobId);
+		return sequence.thenCompose(ignored -> sendAcked(channel, initiate, "initiate macro job " + jobId));
+	}
+
+	/** Sends one packet; the returned future fails if the printer's ack carries a firmware error. */
+	private static CompletableFuture<Void> sendAcked(PrinterCommsChannel channel, RoboxTxPacket packet, String what)
+	{
+		return channel.send(packet).thenAccept(response ->
+		{
+			if (response instanceof AckResponse ack && ack.isError())
+				throw new CompletionException(new IllegalStateException(
+						"Printer rejected " + what + ": " + ack.getFirmwareErrors()));
+		});
+	}
+
+	/**
+	 * Cleans each line for transmission (trim, drop {@code ;} comments, skip blanks), terminates it
+	 * with {@code \r}, and splits the concatenation into {@link #DATA_FILE_CHUNK_SIZE}-character
+	 * payloads. Empty if nothing executable remains. Package-private for testing.
+	 */
+	static List<String> dataFileChunks(List<String> lines)
+	{
+		StringBuilder data = new StringBuilder();
+		for (String line : lines)
+		{
+			String cleaned = line.replaceFirst(";.*$", "").strip();
+			if (!cleaned.isEmpty())
+				data.append(cleaned).append('\r');
+		}
+
+		List<String> chunks = new ArrayList<>();
+		for (int i = 0; i < data.length(); i += DATA_FILE_CHUNK_SIZE)
+			chunks.add(data.substring(i, Math.min(i + DATA_FILE_CHUNK_SIZE, data.length())));
+		return chunks;
 	}
 
 	/**

@@ -32,13 +32,25 @@ function wedge(deg, half) {
  * from `Monitor.jsx`'s `AxisGizmo`: X/Y/Z wedges around a home-all button, scaled down to fit a
  * small canvas.
  *
- * Drawn but **inert**: the design's click-to-home, drag-out-to-jog and arrow-key stepping are not
- * ported because no motion command exists yet, so it renders in the design's own disabled look
- * (dim glyphs, no hover) with an explanatory title, rather than pretending to respond. When jog
- * lands, the pointer/keyboard handlers from the design source go on the `<g>` elements below and
- * fire `jog`/`home`/`home-all` events.
+ * The centre home-all button is **live**: click, Enter or Space fires a bubbling, composed
+ * `home-all` event (the host makes the bridge round trip — this component never calls the bridge,
+ * Rule B-5/L-7). `disabled` renders it in the design's offline look (dim glyph, no pointer cursor)
+ * and swallows activation; `disabledReason` becomes its title so the control says why.
+ *
+ * The three axis wedges are still **inert**: the design's click-to-home-one-axis, drag-out-to-jog
+ * and arrow-key stepping are not ported because no per-axis motion command exists yet, so they
+ * render in the design's disabled look (dim glyphs, no hover) with an explanatory title, rather
+ * than pretending to respond. When jog lands, the pointer/keyboard handlers from the design
+ * source go on the wedge `<g>` elements below and fire `jog`/`home` events.
  */
 class AxisGizmo extends LitElement {
+  static properties = {
+    /** Whether the home button can be activated right now. */
+    disabled: { type: Boolean, reflect: true },
+    /** Shown as the home button's title while `disabled`. */
+    disabledReason: { type: String, attribute: 'disabled-reason' },
+  };
+
   static styles = css`
     :host {
       position: absolute;
@@ -80,16 +92,48 @@ class AxisGizmo extends LitElement {
       dominant-baseline: central;
       user-select: none;
     }
+    .home {
+      cursor: pointer;
+      outline: none;
+    }
+    :host([disabled]) .home {
+      cursor: default;
+    }
+    .home:focus-visible .home-disc {
+      stroke: var(--info);
+      stroke-width: 1.5;
+    }
     .home-icon {
       fill: none;
-      stroke: var(--text-4);
+      stroke: var(--brand);
       stroke-width: 2.2;
       stroke-linecap: round;
       stroke-linejoin: round;
+      pointer-events: none;
+    }
+    :host([disabled]) .home-icon {
+      stroke: var(--text-4);
     }
   `;
 
   #resize = new ResizeObserver(() => this.#fit());
+
+  constructor() {
+    super();
+    this.disabled = false;
+    this.disabledReason = '';
+  }
+
+  #homeAll() {
+    if (this.disabled) return;
+    this.dispatchEvent(new CustomEvent('home-all', { bubbles: true, composed: true }));
+  }
+
+  #onHomeKey(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    this.#homeAll();
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -128,8 +172,10 @@ class AxisGizmo extends LitElement {
                 <text x=${lx} y=${ly}>${arm.axis.toUpperCase()}</text>
               </g>`;
           })}
-          <g role="img" aria-disabled="true" aria-label="Home all axes (not available yet)">
-            <title>Homing isn't wired up yet</title>
+          <g class="home" role="button" tabindex=${this.disabled ? -1 : 0}
+            aria-label="Home all axes" aria-disabled=${this.disabled ? 'true' : 'false'}
+            @click=${this.#homeAll} @keydown=${this.#onHomeKey}>
+            <title>${this.disabled && this.disabledReason ? this.disabledReason : 'Home all axes'}</title>
             <circle class="home-disc" cx=${DIAL.c} cy=${DIAL.c} r=${DIAL.r0 - 3.2}></circle>
             <g class="home-icon" transform="translate(${DIAL.c - 7},${DIAL.c - 7}) scale(0.5833)">
               <path d="M3 10.5 12 3l9 7.5"></path>

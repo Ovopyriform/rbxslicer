@@ -55,6 +55,7 @@ import {
   CMD_STOP_PRINTER_DETAIL,
   CMD_SET_CHAMBER_LIGHT,
   CMD_SET_HEAD_LIGHT,
+  CMD_HOME_ALL,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -485,4 +486,13 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   setHeadLight: (on) => call(CMD_SET_HEAD_LIGHT, { on }),
+
+  /**
+   * Homes all axes of the active printer (runs the home-all-axis-in-sequence macro job). Resolves
+   * once the printer acknowledged the job start; the homing is still running then, and arrives
+   * as a `busy` status by push.
+   *
+   * @returns {Promise<void>}
+   */
+  homeAll: () => call(CMD_HOME_ALL, {}),
 };

@@ -139,9 +139,12 @@ EEPROM appears, whenever the host writes a reel EEPROM, and at job end/abort —
 `FilamentScalarNeutraliser`'s javadoc for the exact firmware citations. **Whatever streams a job to
 a printer must call `FilamentScalarNeutraliser.neutralise(...)` immediately before streaming, after
 any reel/head EEPROM interaction**, or the multiplier applies twice (firmware's own reel-loaded
-value on top of the value already baked into the gcode). No print-submission path exists in this
+value on top of the value already baked into the gcode). No *print* submission path exists in this
 module yet, so nothing calls it today — this is the contract such a path must follow when it lands,
-not something enforced automatically.
+not something enforced automatically. `PrinterSubsystem#runMacroJob` is the one data-file send path
+that exists (START_OF_DATA_FILE → DATA_FILE_CHUNKs → END_OF_DATA_FILE → INITIATE_PRINT, identical
+over USB and via a Root — legacy's SFTP upload was only ever for full print jobs, never macros); it
+deliberately does **not** neutralise, since macro gcode isn't pre-scaled.
 
 ## Testing
 

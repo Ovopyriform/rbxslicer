@@ -21,6 +21,7 @@ module org.rbxslicer.ui
 	requires org.apache.logging.log4j;
 	requires jcef;
 	requires jetbrains.runtime.api;
+	requires org.rbxslicer.macro;
 	requires org.rbxslicer.material;
 	requires org.rbxslicer.model;
 	requires org.rbxslicer.mesh;

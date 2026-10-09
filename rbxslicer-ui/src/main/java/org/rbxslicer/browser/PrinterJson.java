@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.macro.MacroId;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.ConnectionStatus;
@@ -205,6 +206,10 @@ final class PrinterJson
 			return "idle";
 		if (state.getPauseStatus() != PauseStatus.NOT_PAUSED)
 			return "paused";
+		// A macro (e.g. homing) runs as an SD-card job, so it reports a running job id like a real
+		// print does - but it's the printer doing housekeeping, not a print, so it reads as busy.
+		if (runningMacro(state).isPresent())
+			return "busy";
 		if (state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank())
 			return "printing";
 		if (state.getWhyAreWeWaitingState() != WhyAreWeWaitingState.NOT_WAITING)
@@ -230,7 +235,27 @@ final class PrinterJson
 		{
 			case "paused" -> state.getPauseStatus().getI18nString();
 			case "heating" -> waitingToken(state.getWhyAreWeWaitingState());
-			case "busy" -> state.getBusyStatus().getI18nString();
+			case "busy" -> runningMacro(state).map(PrinterJson::macroToken)
+					.orElseGet(() -> state.getBusyStatus().getI18nString());
+			default -> null;
+		};
+	}
+
+	private static Optional<MacroId> runningMacro(PrinterState state)
+	{
+		return MacroId.forPrintJobId(state.getRunningPrintJobID());
+	}
+
+	/**
+	 * The legacy {@code printerStatus.macro.*} key for a running macro job, or {@code null} for one
+	 * with no dedicated label (the page then shows plain "busy"). Lives here rather than on
+	 * {@link MacroId} because that library deliberately carries no UI strings or keys.
+	 */
+	private static String macroToken(MacroId macro)
+	{
+		return switch (macro)
+		{
+			case HOME_ALL, HOME_ALL_AXIS_IN_SEQUENCE -> "printerStatus.macro.homing";
 			default -> null;
 		};
 	}

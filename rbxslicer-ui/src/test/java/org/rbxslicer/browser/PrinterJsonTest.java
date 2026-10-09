@@ -118,6 +118,27 @@ class PrinterJsonTest
 	}
 
 	@Test
+	void aRunningMacroJobIsBusyWithItsOwnLabel_notPrinting()
+	{
+		// Homing runs as an SD-card job, so the printer reports a job id - but it isn't a print.
+		PrinterState homing = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "M24-------------");
+
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, homing)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, homing))
+				.isEqualTo("printerStatus.macro.homing");
+	}
+
+	@Test
+	void aRunningMacroWithNoDedicatedLabel_isBusyAndFallsBackToTheFirmwareBusyStatus()
+	{
+		PrinterState purging = state(BusyStatus.LOADING_FILAMENT_E, PauseStatus.NOT_PAUSED, "M13-------------");
+
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, purging)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, purging))
+				.isEqualTo(BusyStatus.LOADING_FILAMENT_E.getI18nString());
+	}
+
+	@Test
 	void printingOutranksHeatingAndBusy()
 	{
 		PrinterState printingWhileWaiting = state(BusyStatus.BUSY, PauseStatus.NOT_PAUSED,

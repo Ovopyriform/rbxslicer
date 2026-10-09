@@ -41,6 +41,14 @@ class MacroIdTest
 	}
 
 	@Test
+	void homeAllAxisInSequenceUsesTheNextNeverIssuedJobNumber()
+	{
+		// Job numbers are wire identifiers and are never reused; M23 was the highest legacy number.
+		assertThat(MacroId.HOME_ALL_AXIS_IN_SEQUENCE.getMacroJobId()).isEqualTo("M24-------------");
+		assertThat(MacroId.forPrintJobId("M24-------------")).contains(MacroId.HOME_ALL_AXIS_IN_SEQUENCE);
+	}
+
+	@Test
 	void jobNumbersAreUnique()
 	{
 		long distinctNumbers = java.util.Arrays.stream(MacroId.values()).map(MacroId::getPrintJobNumber).distinct().count();

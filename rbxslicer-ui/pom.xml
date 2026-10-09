@@ -83,6 +83,13 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
+		<!-- Macro library — MonitorCoordinator#homeAll expands the bundled home_all_axis_in_sequence
+		     macro for the active printer's model/head before sending it as an SD-card job. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-macro</artifactId>
+		</dependency>
+
 		<!-- Print head library — already reachable transitively through rbxslicer-printer (which
 		     requires it to resolve HeadState's attached-head identity), but declared directly since
 		     PrinterJson#headStateJson now imports RbxPrintHead itself (Monitor idle status page's
