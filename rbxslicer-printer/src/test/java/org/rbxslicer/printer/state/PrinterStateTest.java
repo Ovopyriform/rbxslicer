@@ -80,4 +80,32 @@ class PrinterStateTest
 		assertThat(state(true, true, true, true).isFilamentLoaded(2)).isFalse();
 		assertThat(state(true, true, true, true).isFilamentLoaded(-1)).isFalse();
 	}
+
+	@Test
+	void fromStatusResponse_carriesTheReportedHeadPosition_andItSurvivesTheWithCopies()
+	{
+		StatusResponse status = new StatusResponse();
+		status.setHeadXPosition(12.5f);
+		status.setHeadYPosition(3f);
+		status.setHeadZPosition(40f);
+
+		PrinterState state = PrinterState.fromStatusResponse(status, HeadState.ABSENT,
+				org.rbxslicer.printer.state.ReelState.absent(0), org.rbxslicer.printer.state.ReelState.absent(1));
+
+		assertThat(state.getHeadPosition()).isEqualTo(new HeadPosition(12.5f, 3f, 40f));
+		assertThat(state.withHead(HeadState.ABSENT).getHeadPosition()).isEqualTo(state.getHeadPosition());
+	}
+
+	@Test
+	void stateJsonWrittenBeforePositionsExisted_loadsWithTheHeadAtTheOrigin() throws Exception
+	{
+		var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+		var json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(PrinterState.UNKNOWN);
+		json.remove("headPosition");
+		json.remove("idle"); // derived getter, not a creator property
+
+		PrinterState loaded = mapper.treeToValue(json, PrinterState.class);
+
+		assertThat(loaded.getHeadPosition()).isEqualTo(HeadPosition.ORIGIN);
+	}
 }

@@ -8,6 +8,7 @@ import org.rbxslicer.printer.manager.IPrinterConnection;
 import org.rbxslicer.printer.manager.IStatePushSource;
 import org.rbxslicer.printer.manager.PrinterConnectionException;
 import org.rbxslicer.printer.manager.PrinterStateSnapshot;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.protocol.domain.PrinterIDDataStructure;
 import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
 import org.rbxslicer.printer.protocol.packet.rx.FirmwareResponse;
@@ -38,6 +39,8 @@ public class VirtualPrinterConnection implements IPrinterConnection, IStatePushS
 	private final VirtualPrinterState state;
 	private final String serialNumber;
 	private boolean open = false;
+	/** Macro-job data sent since {@code START_OF_DATA_FILE}, run through the motion model on {@code INITIATE_PRINT}. */
+	private final StringBuilder dataFile = new StringBuilder();
 	private volatile Consumer<PrinterStateSnapshot> stateListener;
 
 	/**
@@ -45,7 +48,17 @@ public class VirtualPrinterConnection implements IPrinterConnection, IStatePushS
 	 */
 	public VirtualPrinterConnection(VirtualPrinterConfig config)
 	{
-		this.state = new VirtualPrinterState(config);
+		this(config, null);
+	}
+
+	/**
+	 * @param config     the printer model and reel materials to present as
+	 * @param definition the model's hardware definition, whose print volume bounds the simulated
+	 *                   head; {@code null} falls back to the largest Robox travel
+	 */
+	public VirtualPrinterConnection(VirtualPrinterConfig config, RbxPrinter definition)
+	{
+		this.state = new VirtualPrinterState(config, definition);
 		this.serialNumber = config.getSerialNumber();
 	}
 
@@ -108,8 +121,31 @@ public class VirtualPrinterConnection implements IPrinterConnection, IStatePushS
 			case READ_HEAD_EEPROM -> readHead();
 			case QUERY_FIRMWARE_VERSION -> firmwareResponse();
 			case READ_PRINTER_ID -> printerIDResponse();
+			case EXECUTE_GCODE -> ack(state.applyGCode(command.getMessagePayload()));
+			case START_OF_DATA_FILE -> { dataFile.setLength(0); yield new AckResponse(); }
+			case DATA_FILE_CHUNK, END_OF_DATA_FILE ->
+			{
+				if (command.getMessagePayload() != null)
+					dataFile.append(command.getMessagePayload());
+				yield new AckResponse();
+			}
+			case INITIATE_PRINT ->
+			{
+				boolean moved = state.applyGCode(dataFile.toString());
+				dataFile.setLength(0);
+				yield ack(moved);
+			}
 			default -> new AckResponse();
 		};
+	}
+
+	/** Acks a command, first pushing the new state when it moved the head. */
+	private RoboxRxPacket ack(boolean moved)
+	{
+		Consumer<PrinterStateSnapshot> listener = stateListener;
+		if (moved && listener != null)
+			listener.accept(state.snapshot());
+		return new AckResponse();
 	}
 
 	@Override

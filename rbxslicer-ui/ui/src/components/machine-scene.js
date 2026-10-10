@@ -10,14 +10,14 @@ import { isProModel } from './printer-hardware.js';
  * `RBX_MACHINES`. `art` is the printer's own silhouette (drawn over the canvas, so the frame
  * occludes the bed where it passes in front); `scene` fits a small projective 3D frame to that
  * drawing — origin at the bed's front-left corner, X and Y along its front and left edges, Z
- * straight up. `limits` sizes the drawn scene, `travel` is the real print area.
+ * straight up. `limits` sizes the drawn scene; the real print area (travel) comes from the printer's own
+ * definition (`PrinterSummary.printVolume`), not from here.
  */
 const MACHINES = {
   Robox: {
     label: 'Robox', vb: '0 0 120 92.39',
     art: `<path d="M17,65.63S6.11,61.35,5.69,61.08,3,59.65,2.15,55.31c0,0-.16-.92-.22-1.61L0,29.4A23,23,0,0,1,2.84,18c3.16-5.63,6.35-6.49,9.49-7.64L39.58.39A5.32,5.32,0,0,1,42.46.08l7.93,1.41L53.27,2a3,3,0,0,0-1.56.22L22.86,14.11s-10,3.1-10.05,19.82L14.07,57.8C14.41,63.78,17,65.63,17,65.63Z"></path><path d="M55,2.24l52.5,9.48a3.6,3.6,0,0,0-.94.49L102.46,15,48.07,4.65l5.07-2.16A4.2,4.2,0,0,1,55,2.24Z"></path><path d="M16.16,62.66a8.51,8.51,0,0,0,2.29,3.52l55.36,22s-.93-.89-1.3-3.63Z"></path><path d="M119.95,17.47a3.87,3.87,0,0,0-1.73-3.54l-8.37-1.61a1.46,1.46,0,0,0-1.23.26c-.76.46-6.56,4.78-6.56,4.78L85.76,29.54s-3.85,2.57-7.16,11.93a55.29,55.29,0,0,0-2.74,13.78L74,80.1s-.38,7.55,1.94,8.62c3.08,1.42,9.55,3.63,9.51,3.59a5.66,5.66,0,0,0,.66.08,4.1,4.1,0,0,0,2.64-1.17c.2-.26,20.44-26.11,21.57-27.57A19,19,0,0,1,113.95,60l.15-.1,0-.18c.28-2.32.71-5.41.71-5.41,0-.23,3.51-22.61,4.76-30.08A30.61,30.61,0,0,0,119.95,17.47Zm-1.16,6.63C117.53,31.56,114.06,54,114,54.19c0,0-.41,3-.69,5.26a20.25,20.25,0,0,0-3.67,3.71c-1.13,1.46-21.36,27.31-21.54,27.53a3.19,3.19,0,0,1-2.1.9,2.48,2.48,0,0,1-1.77-.94,7.2,7.2,0,0,1-.38-3.29c.44-5,3-29.47,3-29.47s.85-15,8.44-25l21.93-18.35.63.1a3.19,3.19,0,0,1,1.26,2.83A30.58,30.58,0,0,1,118.79,24.09Z"></path>`,
     limits: { x: 210, y: 150, z: 100 },
-    travel: { x: 210, y: 150, z: 100 },
     scene: {
       o: [28.6, 55.4], x: [52.7, 19.9], y: [16.5, -10.8], z: 30,
       vp: { x: [-528.6, -154.9], y: [213.4, -65.5], z: null },
@@ -27,7 +27,6 @@ const MACHINES = {
     label: 'RoboxPro', vb: '0 0 105.35 120',
     art: `<path d="M32.85,0h-.22l-.28,0-.29.09-.29.14L30.53.89,4.52,15.8,4.2,16l-.31.24-.3.28-.3.32-.3.37-.29.4-.28.44-.27.47-.26.5-.25.53-.23.56-.22.59-.2.61L.81,22l-.17.64-.15.66-.13.67-.11.68-.09.68L.09,26,0,26.66l0,.68v1.34L.1,31,2.53,98.31v0l.08,2.11,0,.67.06.63.09.6.11.57.14.53.16.49.18.45.2.41.22.36.24.31.26.26.27.2.28.15.3.1.07,0,10.33,1.94L15,107.8l-.27-.2-.26-.26-.24-.31-.22-.36-.2-.41-.18-.45-.16-.49-.14-.53-.11-.57-.09-.6-.06-.63,0-.67-.08-2.11L12.74,93v-.54l7.75-38.11v-.57L20.1,33.71,20,30.84v-1l0-.49,0-.5,0-.5.06-.5.07-.5.07-.49.08-.49.09-.49.1-.48.11-.48.12-.47L21,24l.14-.45.14-.44.15-.43.16-.41.16-.4.17-.39.18-.37.18-.35.19-.34.19-.32.2-.3.2-.28.2-.26.2-.24L37.61,3.76,42.17,1ZM9.63,95.22l0,.18,0,.17-.07.16-.09.15L9.29,96l-.09.08,0,0-.14.1-.15.08-.16.05-.17,0H8.18l-.19,0-.18-.05-.18-.08-.18-.1L7.28,96l-.16-.13L7,95.72l-.13-.16-.11-.17-.1-.18L6.55,95l-.06-.19,0-.19,0-.19v-.19l0-.18,0-.17.07-.16.09-.15.11-.13.1-.09,0,0,.14-.1.15-.08.16-.05.17,0h.36l.19,0,.18.05.18.08.18.1.17.11.16.13.15.15.13.16.12.17.1.18.08.19.06.19,0,.19,0,.2ZM8.15,51.93,7.65,34.84l10,1.36L18,53.4Z"></path><g id="LINE"><polygon points="94.91 7.92 96.19 6.86 43.2 1.13 41.58 2.1 94.91 7.92"></polygon></g><path d="M105.33,12.84l0-.62,0-.6-.06-.56-.08-.53L105,10l-.11-.45-.12-.41-.13-.37-.15-.32-.16-.27L104.18,8,104,7.84l-.19-.11-.2-.06h0L97.17,7,75.46,24.47l-.25.22L75,25l-.24.31-.24.35-.24.39-.24.43-.23.47-.23.51-.22.54-.21.57-.2.6-.19.62-.18.64-.17.67-.15.68-.14.7-.13.71-.11.71-.1.72-.08.72-.07.72,0,.71,0,.7,0,.7-.07,2.66-.91,69.92,0,2.31v.69l0,.66,0,.62.06.59.08.55.09.5.11.46.13.41.15.36.16.31.18.25.19.2.2.14.22.08h.05L78.43,120h0l.17,0,.23,0,.24-.09.25-.14.25-.2.25-.25.26-.31,22.5-28.79,2.74-75.37,0-.69v-.66Zm-.76,1.3,0,.67-2.73,75.11L79.47,118.51l-.22.26-.2.2-.17.13-.14.08-.1,0h-.06l-.06,0-.07,0-.09-.1-.12-.17-.12-.23-.12-.29L77.9,118l-.11-.43-.09-.46-.07-.52-.05-.56,0-.59,0-.63v-.67l0-2.32,1.23-70.16.1-3.36,0-.69.05-.69.07-.7.08-.71.1-.71.11-.7.12-.7.14-.68.15-.67.16-.65.17-.63.18-.61.19-.58.2-.55.21-.52L81,28l.21-.45.22-.4.22-.36.2-.3.21-.27.2-.22.22-.2L102.33,9.27l.9-.67.15-.11.08,0h0l0,0,.07.07.1.13.11.19.12.25.12.31.11.38.1.41.09.46.07.5.06.53,0,.57,0,.6v1.26Z"></path><g id="LINE-2" data-name="LINE"><polygon points="70.88 118.6 16.66 108.16 16.1 107.83 15.72 107.58 15.32 107.27 15 106.91 14.73 106.51 14.52 106.06 14.35 105.57 14.2 105.03 14.07 104.47 13.96 103.87 13.91 103.24 13.86 102.57 13.79 100.46 69.66 110.57 69.68 112.88 69.68 113.58 69.69 114.23 69.74 114.86 69.79 115.44 69.86 115.99 69.95 116.5 70.03 116.96 70.15 117.37 70.28 117.73 70.44 118.04 70.62 118.33 70.88 118.6"></polygon></g>`,
     limits: { x: 210, y: 150, z: 300 },
-    travel: { x: 300, y: 210, z: 400 },
     scene: {
       o: [23.5, 82.1], x: [53.9, 8.8], y: [11.9, -10.1], z: 50,
       vp: { x: [-625.1, -24.3], y: [241.2, -103.8], z: null },
@@ -37,9 +36,14 @@ const MACHINES = {
   },
 };
 
-/** The head's idle pose, in mm along the real travel — the design's own default. The scene is a
- *  static picture until a jog command exists, so this is not state. */
+/** The head's pose, in mm along the real travel, until the printer has reported one — the
+ *  design's own default. */
 const IDLE_POS = { x: 105, y: 75, z: 20 };
+
+/** Keeps a reported position inside the travel, so a stray reading can't draw the head off the bed. */
+function clamp(v, max) {
+  return Math.max(0, Math.min(max, v));
+}
 
 /** @returns {number} how far the whole scene is lowered by one head height ('head') or a fixed amount. */
 function sceneDrop(scene) {
@@ -51,7 +55,7 @@ function sceneDrop(scene) {
  * (the optional vanishing-point/guides/geometry overrides the design uses for tuning aren't
  * carried). Colours are read off the canvas's computed style so light/dark follow the theme.
  */
-function drawMachineScene(canvas, machine, offline) {
+function drawMachineScene(canvas, machine, offline, position, travel) {
   const sc = machine.scene;
   const box = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -66,10 +70,15 @@ function drawMachineScene(canvas, machine, offline) {
   const ox = (box.width - vb[2] * k) / 2;
   const oy = (box.height - vb[3] * k) / 2;
   const L = machine.limits;
-  const T = machine.travel || L;
+  const T = travel || L;
   // limits sizes the drawn scene; travel is the real print area. Map the position across the same
   // drawn span so nothing is resized.
-  const pos = { x: IDLE_POS.x * L.x / T.x, y: IDLE_POS.y * L.y / T.y, z: IDLE_POS.z * L.z / T.z };
+  const at = position ?? IDLE_POS;
+  const pos = {
+    x: clamp(at.x, T.x) * L.x / T.x,
+    y: clamp(at.y, T.y) * L.y / T.y,
+    z: clamp(at.z, T.z) * L.z / T.z,
+  };
   // Head block half-width/depth, height and nozzle length — fixed mm, the same head on every printer.
   const w = 9, d = 9, h = 18, nz = 6;
   const dy = sceneDrop(sc);
@@ -176,8 +185,9 @@ function drawMachineScene(canvas, machine, offline) {
  * line drawing, centred and as large as the canvas allows, with a canvas-drawn bed and print head
  * behind it. Ported from `Monitor.jsx`'s `MachineArt`.
  *
- * The scene is a still of the machine at its idle pose — no jog position exists in the product, so
- * it never animates. It repaints on resize and when the light/dark theme flips. RoboxPRO gets its
+ * The head is drawn at `position` (mm, the printer's last reported head position — see
+ * `PrinterStateDetail`), or at the design's idle pose while none is known. It repaints on resize,
+ * on a new position and when the light/dark theme flips. RoboxPRO gets its
  * own drawing and rotated head; every other model uses the Robox drawing.
  */
 class MachineScene extends LitElement {
@@ -185,6 +195,8 @@ class MachineScene extends LitElement {
     /** @type {?PrinterSummary} */
     printer: { type: Object },
     offline: { type: Boolean, reflect: true },
+    /** @type {?{x: number, y: number, z: number}} */
+    position: { type: Object },
   };
 
   static styles = css`
@@ -228,6 +240,7 @@ class MachineScene extends LitElement {
     super();
     this.printer = null;
     this.offline = false;
+    this.position = null;
   }
 
   connectedCallback() {
@@ -258,7 +271,7 @@ class MachineScene extends LitElement {
   #draw() {
     const canvas = this.shadowRoot?.querySelector('canvas');
     if (!canvas || !canvas.getBoundingClientRect().width) return;
-    drawMachineScene(canvas, this.#machine(), this.offline);
+    drawMachineScene(canvas, this.#machine(), this.offline, this.position, this.printer?.printVolume);
   }
 
   render() {

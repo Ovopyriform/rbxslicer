@@ -54,6 +54,24 @@ public final class PrinterState
 	private final boolean headPowerOn;
 	private final boolean filament1Loaded;
 	private final boolean filament2Loaded;
+	private final HeadPosition headPosition;
+
+	/** As the full constructor, with the head position unknown ({@link HeadPosition#ORIGIN}). */
+	public PrinterState(
+			HeaterState nozzle0, HeaterState nozzle1, HeaterState bed,
+			int ambientTemperature, int ambientTargetTemperature, boolean ambientFanOn,
+			HeadState head, ReelState reel0, ReelState reel1,
+			boolean extruderEPresent, boolean extruderDPresent, int nozzleInUse,
+			BusyStatus busyStatus, PauseStatus pauseStatus, WhyAreWeWaitingState whyAreWeWaitingState,
+			String runningPrintJobID, int printJobLineNumber,
+			boolean doorOpen, boolean sdCardPresent, boolean headPowerOn,
+			boolean filament1Loaded, boolean filament2Loaded)
+	{
+		this(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature, ambientFanOn,
+				head, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
+				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, HeadPosition.ORIGIN);
+	}
 
 	@JsonCreator
 	public PrinterState(
@@ -78,7 +96,8 @@ public final class PrinterState
 			@JsonProperty("sdCardPresent") boolean sdCardPresent,
 			@JsonProperty("headPowerOn") boolean headPowerOn,
 			@JsonProperty("filament1Loaded") boolean filament1Loaded,
-			@JsonProperty("filament2Loaded") boolean filament2Loaded)
+			@JsonProperty("filament2Loaded") boolean filament2Loaded,
+			@JsonProperty("headPosition") HeadPosition headPosition)
 	{
 		this.nozzle0 = nozzle0;
 		this.nozzle1 = nozzle1;
@@ -102,6 +121,7 @@ public final class PrinterState
 		this.headPowerOn = headPowerOn;
 		this.filament1Loaded = filament1Loaded;
 		this.filament2Loaded = filament2Loaded;
+		this.headPosition = headPosition != null ? headPosition : HeadPosition.ORIGIN;
 	}
 
 	/**
@@ -130,7 +150,8 @@ public final class PrinterState
 				status.getBusyStatus(), status.getPauseStatus(), status.getWhyAreWeWaitingState(),
 				status.getRunningPrintJobID(), status.getPrintJobLineNumber(),
 				status.isDoorOpen(), status.issdCardPresent(), status.isHeadPowerOn(),
-				status.isFilament1SwitchStatus(), status.isFilament2SwitchStatus());
+				status.isFilament1SwitchStatus(), status.isFilament2SwitchStatus(),
+				new HeadPosition(status.getHeadXPosition(), status.getHeadYPosition(), status.getHeadZPosition()));
 	}
 
 	/**
@@ -169,6 +190,7 @@ public final class PrinterState
 	public boolean isHeadPowerOn() { return headPowerOn; }
 	public boolean isFilament1Loaded() { return filament1Loaded; }
 	public boolean isFilament2Loaded() { return filament2Loaded; }
+	public HeadPosition getHeadPosition() { return headPosition; }
 
 	/**
 	 * Whether {@code extruder} (0 = {@code E}, 1 = {@code D}) can eject filament: the extruder is
@@ -193,7 +215,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, newHead, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
 	}
 
 	public PrinterState withReel0(ReelState newReel0)
@@ -201,7 +223,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, newReel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
 	}
 
 	public PrinterState withReel1(ReelState newReel1)
@@ -209,7 +231,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, reel0, newReel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
 	}
 
 	@Override

@@ -3,6 +3,7 @@ package org.rbxslicer.browser;
 import java.util.List;
 import java.util.Optional;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -145,7 +146,19 @@ final class PrinterJson
 		// Which heads the virtual-printer head picker may offer — empty until a definition resolves.
 		json.set("compatibleHeads", p.getDefinition().map(PrinterJson::compatibleHeadsArray)
 				.orElseGet(MAPPER::createArrayNode));
+		// The head's travel, for the Monitor scene — null until a definition resolves.
+		json.set("printVolume", p.getDefinition().<JsonNode>map(PrinterJson::printVolumeJson)
+				.orElseGet(MAPPER::nullNode));
 		return json;
+	}
+
+	/** The definition's print volume as {@code {x, y, z}} in mm. */
+	static ObjectNode printVolumeJson(RbxPrinter definition)
+	{
+		return MAPPER.createObjectNode()
+				.put("x", definition.getPrintVolumeWidthMm())
+				.put("y", definition.getPrintVolumeDepthMm())
+				.put("z", definition.getPrintVolumeHeightMm());
 	}
 
 	/**
@@ -371,6 +384,10 @@ final class PrinterJson
 		json.set("reel0", reelStateJson(state.getReel0(), materials));
 		json.set("reel1", reelStateJson(state.getReel1(), materials));
 		json.put("doorOpen", state.isDoorOpen());
+		json.set("position", MAPPER.createObjectNode()
+				.put("x", state.getHeadPosition().x())
+				.put("y", state.getHeadPosition().y())
+				.put("z", state.getHeadPosition().z()));
 		if (lights == null)
 			json.putNull("lights");
 		else

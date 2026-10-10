@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 28;
+export const BRIDGE_VERSION = 29;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -509,6 +509,18 @@ export const CMD_HOME_ALL = 'homeAll';
 export const CMD_HOME_AXIS = 'homeAxis';
 
 /**
+ * Jogs one axis of the *active* printer by a relative distance (`G91`, `G0`, `G90`). Payload:
+ * `{ axis: 'x'|'y'|'z', distance: number }` — signed millimetres, non-zero, at most 50 in
+ * magnitude (the dial's top step). Fails with 400 if either is invalid, 404 if no printer is
+ * active, 409 if the printer isn't connected, isn't idle, rejected the move or didn't answer in
+ * time. Responds with `{}` once the printer acknowledged; the new head position arrives by push as
+ * `printerState.position` (see {@link PrinterStateDetail}).
+ *
+ * @type {string}
+ */
+export const CMD_JOG_AXIS = 'jogAxis';
+
+/**
  * Ejects the filament on one reel of the *active* printer (`M121 E` for reel 0, `M121 D` for
  * reel 1). Payload: `{ reel: 0 | 1 }`. Fails with 400 if `reel` isn't 0 or 1, 404 if no printer is
  * active, 409 if the printer isn't connected, isn't idle, has no filament loaded on that reel's
@@ -877,6 +889,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   `null` if the model isn't in the definition library and nothing was discovered either
  * @property {string[]} compatibleHeads — print head ids this printer's model accepts (the virtual
  *   head picker's filter); empty if no hardware definition resolves
+ * @property {?{x: number, y: number, z: number}} printVolume — the model's print volume (the
+ *   head's travel) in mm, from its hardware definition; `null` if no definition resolves
  * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
  * @property {'offline'|'error'|'connecting'|'idle'|'busy'|'heating'|'printing'|'paused'} status —
  *   precedence within a connected printer is paused > printing > heating > busy > idle (the most
@@ -958,8 +972,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * right-hand panel. Telemetry is read-only; the only write paths are the light commands
  * ({@link CMD_SET_CHAMBER_LIGHT}/{@link CMD_SET_HEAD_LIGHT}, reflected in `lights`) and
  * {@link CMD_HOME_ALL}/{@link CMD_EJECT_FILAMENT}/{@link CMD_REMOVE_HEAD} (whose effects arrive as
- * a `busy` printer status) — no per-axis jog or heater target exists yet, and their controls
- * render disabled.
+ * a `busy` printer status) and {@link CMD_JOG_AXIS} (whose effect arrives as `position`) — no
+ * heater target exists yet, and its controls render disabled.
  *
  * @typedef {Object} PrinterStateDetail
  * @property {string} identity
@@ -972,6 +986,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {ReelStateSummary} reel0
  * @property {ReelStateSummary} reel1
  * @property {boolean} doorOpen
+ * @property {{x: number, y: number, z: number}} position — where the printer last reported its
+ *   print head, in mm from the machine origin (a reading, not a commanded target)
  * @property {?LightStateSummary} lights — what the host last commanded the lights to; `null`
  *   means *unknown* (no light command since the printer connected), not off — the printer never
  *   reports light state back

@@ -1,6 +1,7 @@
 package org.rbxslicer.printer.manager;
 
 import org.rbxslicer.printer.DiscoveredPrinter;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.direct.SerialPortManager;
 import org.rbxslicer.printer.direct.UsbPrinterConnection;
 import org.rbxslicer.printer.network.NetworkPrinterConnection;
@@ -95,12 +96,13 @@ public class PrinterConnectionFactory
 	/**
 	 * Create a connection for a virtual (in-process, no hardware) printer.
 	 *
-	 * @param config the printer model and reel materials the virtual printer presents as
+	 * @param config     the printer model and reel materials the virtual printer presents as
+	 * @param definition the model's hardware definition (its print volume bounds simulated motion), or {@code null}
 	 * @return a new, not-yet-opened {@link IPrinterConnection}
 	 */
-	public IPrinterConnection createVirtual(VirtualPrinterConfig config)
+	public IPrinterConnection createVirtual(VirtualPrinterConfig config, RbxPrinter definition)
 	{
-		return new VirtualPrinterConnection(config);
+		return new VirtualPrinterConnection(config, definition);
 	}
 
 	// -------------------------------------------------------------------------

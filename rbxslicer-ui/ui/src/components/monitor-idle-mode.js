@@ -21,9 +21,11 @@ import { cssColour } from '../design-system/css-colour.js';
  * The centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
  * (`axis-gizmo.js`), the lights strip (`printer-lights.js`) and a status chip laid over it. The
  * lights are live — their commands go through the bridge from here and their state comes back by
- * push — and so is the dial's centre home-all button (`CMD_HOME_ALL`, only while the printer is
- * idle: it runs as a macro job, after which the printer reports `busy`/"Homing" by push). The
- * three axis wedges are drawn but inert (no per-axis motion command exists yet).
+ * push — and so is the dial: the centre home-all button (`CMD_HOME_ALL`, only while the printer is
+ * idle: it runs as a macro job, after which the printer reports `busy`/"Homing" by push), each
+ * axis wedge's click-to-home (`CMD_HOME_AXIS`) and drag/arrow-key jog (`CMD_JOG_AXIS`). Motion
+ * commands share one in-flight lock and one error slot under the stage. The machine drawing's
+ * head follows the pushed `printerState.position` — never a locally-assumed one.
  *
  * The right-hand status panel is the same head / materials sections Prepare uses
  * (`printer-head-section.js`, `printer-materials-section.js`, fed from the printers push's
@@ -43,8 +45,8 @@ class MonitorIdleMode extends LitElement {
     offline: { type: Boolean, reflect: true },
     _lightsBusy: { state: true },
     _lightsError: { state: true },
-    _homeBusy: { state: true },
-    _homeError: { state: true },
+    _motionBusy: { state: true },
+    _motionError: { state: true },
   };
 
   static styles = css`
@@ -99,7 +101,7 @@ class MonitorIdleMode extends LitElement {
       animation: none;
     }
 
-    .home-error {
+    .motion-error {
       position: absolute;
       left: 12px;
       bottom: 12px;
@@ -125,8 +127,8 @@ class MonitorIdleMode extends LitElement {
     this.printer = null;
     this._lightsBusy = false;
     this._lightsError = '';
-    this._homeBusy = false;
-    this._homeError = '';
+    this._motionBusy = false;
+    this._motionError = '';
   }
 
   connectedCallback() {
@@ -200,7 +202,7 @@ class MonitorIdleMode extends LitElement {
    *  as a printer job, so (unlike the lights) it needs the printer idle, not just connected. */
   #homeDisabledReason() {
     if (!this.#commandable()) return 'Printer is not connected';
-    if (this._homeBusy) return 'Homing…';
+    if (this._motionBusy) return 'Homing…';
     if (this.printer?.status !== 'idle') return 'Printer is busy';
     return '';
   }
@@ -209,30 +211,47 @@ class MonitorIdleMode extends LitElement {
    *  (`busy`/"Homing"), so the button only ever re-enables once the printer is idle again. */
   async #onHomeAll() {
     if (this.#homeDisabledReason()) return;
-    this._homeBusy = true;
-    this._homeError = '';
+    this._motionBusy = true;
+    this._motionError = '';
     try {
       await bridge.homeAll();
     } catch (err) {
       console.error('homeAll failed:', err);
-      this._homeError = err.message;
+      this._motionError = err.message;
     } finally {
-      this._homeBusy = false;
+      this._motionBusy = false;
+    }
+  }
+
+  /** Jogs one axis by the dial's drag/arrow-key step — same gating, busy and error handling as
+   *  {@link #onHomeAll}, and the same one in-flight lock, so a jog and a home can never overlap.
+   *  The head's new position is never applied here: it arrives by push as `printerState.position`. */
+  async #onJog(e) {
+    if (this.#homeDisabledReason()) return;
+    this._motionBusy = true;
+    this._motionError = '';
+    try {
+      await bridge.jogAxis(e.detail.axis, e.detail.distance);
+    } catch (err) {
+      console.error('jogAxis failed:', err);
+      this._motionError = err.message;
+    } finally {
+      this._motionBusy = false;
     }
   }
 
   /** Homes one axis — same gating, busy and error handling as {@link #onHomeAll}. */
   async #onHome(e) {
     if (this.#homeDisabledReason()) return;
-    this._homeBusy = true;
-    this._homeError = '';
+    this._motionBusy = true;
+    this._motionError = '';
     try {
       await bridge.homeAxis(e.detail.axis);
     } catch (err) {
       console.error('homeAxis failed:', err);
-      this._homeError = err.message;
+      this._motionError = err.message;
     } finally {
-      this._homeBusy = false;
+      this._motionBusy = false;
     }
   }
 
@@ -251,15 +270,16 @@ class MonitorIdleMode extends LitElement {
     return html`
       <div class="centre">
         <div class="stage">
-          <machine-scene .printer=${this.printer} ?offline=${this.offline}></machine-scene>
+          <machine-scene .printer=${this.printer} .position=${live?.position ?? null}
+            ?offline=${this.offline}></machine-scene>
           <printer-lights .lights=${live?.lights ?? null}
             .colour=${cssColour(this.printer.colourHex)}
             ?disabled=${!this.#commandable()} ?busy=${this._lightsBusy} .error=${this._lightsError}
             @chamber-light-change=${this.#onChamberLight}
             @head-light-change=${this.#onHeadLight}></printer-lights>
           <axis-gizmo ?disabled=${!!homeDisabled} .disabledReason=${homeDisabled}
-            @home-all=${this.#onHomeAll} @home=${this.#onHome}></axis-gizmo>
-          ${this._homeError ? html`<div class="home-error" role="alert">${this._homeError}</div>` : ''}
+            @home-all=${this.#onHomeAll} @home=${this.#onHome} @jog=${this.#onJog}></axis-gizmo>
+          ${this._motionError ? html`<div class="motion-error" role="alert">${this._motionError}</div>` : ''}
           <div class="chip">
             <span class="dot"></span>${this.printer.model} · ${this.#chipLabel()}
           </div>

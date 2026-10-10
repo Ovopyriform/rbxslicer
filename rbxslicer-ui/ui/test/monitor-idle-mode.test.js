@@ -4,7 +4,7 @@
  * Focused on the printer-detail push lifecycle (start on mount, stop on unmount, no restart on a
  * printer-prop change — it always follows the panel's own active-printer selection server-side —
  * the bridge is mocked via window.javaCall, Rule TE-2), the centre stage (machine scene, jog dial,
- * lights, status chip; the dial's wedges are inert, its centre home button is live), and the right-hand status panel's use of the shared
+ * lights, status chip; the dial's wedges jog/home and its centre home button homes all), and the right-hand status panel's use of the shared
  * head/temperature/materials sections, including the stale-identity guard against a push that
  * doesn't (yet) name the printer being displayed. The sections' own rendering is covered in
  * printer-sections.test.js.
@@ -35,6 +35,7 @@ function installMock(failure, activeIdentity = '0001') {
       case 'setHeadLight':
       case 'homeAll':
       case 'homeAxis':
+      case 'jogAxis':
         onSuccess('{}');
         return;
       default:
@@ -55,9 +56,13 @@ const EMPTY_STATE = {
   reel0: { present: false, name: '', materialName: null, colourHex: '' },
   reel1: { present: false, name: '', materialName: null, colourHex: '' },
   doorOpen: false,
+  position: { x: 0, y: 0, z: 0 },
 };
 
-const PRINTER_1 = { identity: '0001', name: 'RBX01', model: 'Robox', status: 'idle', reels: [], head: EMPTY_STATE.head };
+const PRINTER_1 = {
+  identity: '0001', name: 'RBX01', model: 'Robox', status: 'idle', reels: [], head: EMPTY_STATE.head,
+  printVolume: { x: 210, y: 150, z: 100 },
+};
 const PRINTER_2 = { identity: '0002', name: 'RBX02', model: 'Robox', status: 'idle', reels: [], head: EMPTY_STATE.head };
 
 /** Resets the shared AppStateController state before every test — see workspace-mode.test.js's
@@ -235,11 +240,27 @@ describe('monitor-idle-mode', () => {
 
     const armOf = (el, axis) => gizmoOf(el).shadowRoot.querySelector(`.arm[data-axis="${axis}"]`);
 
+    const RAY_DEG = { x: 30, y: 150, z: -90 };
+
+    /** Presses a wedge and drags `dialPx` (dial px, signed) along its own ray, then releases — or
+     *  cancels the pointer instead when `cancel` is set. */
+    function drag(el, axis, dialPx, { cancel = false } = {}) {
+      const svg = gizmoOf(el).shadowRoot.querySelector('svg');
+      const sc = svg.getBoundingClientRect().width / 240 || 1;
+      const t = (RAY_DEG[axis] * Math.PI) / 180;
+      const init = (x, y) => ({ clientX: x, clientY: y, button: 0, bubbles: true, composed: true });
+      armOf(el, axis).dispatchEvent(new PointerEvent('pointerdown', init(200, 200)));
+      const x = 200 + Math.cos(t) * dialPx * sc;
+      const y = 200 + Math.sin(t) * dialPx * sc;
+      window.dispatchEvent(new PointerEvent('pointermove', init(x, y)));
+      window.dispatchEvent(new PointerEvent(cancel ? 'pointercancel' : 'pointerup', init(x, y)));
+    }
+
     it('homes just that axis when an axis wedge is clicked on an idle printer', async () => {
       const el = await mounted();
 
       for (const axis of ['x', 'y', 'z']) {
-        armOf(el, axis).dispatchEvent(new Event('click', { bubbles: true }));
+        drag(el, axis, 0);
         await settle();
       }
 
@@ -260,14 +281,16 @@ describe('monitor-idle-mode', () => {
       armOf(el, 'z').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
       await settle();
 
-      expect(calls.map((c) => c.command)).to.deep.equal(['homeAxis', 'homeAxis']);
+      // Enter/Space home; ArrowUp is a jog, not a home
+      expect(calls.map((c) => c.command)).to.deep.equal(['homeAxis', 'homeAxis', 'jogAxis']);
     });
 
     it('ignores a second axis click while the first home is still in flight', async () => {
       const el = await mounted();
 
-      armOf(el, 'x').dispatchEvent(new Event('click', { bubbles: true }));
-      armOf(el, 'z').dispatchEvent(new Event('click', { bubbles: true }));
+      drag(el, 'x', 0);
+      drag(el, 'z', 30);
+      armOf(el, 'y').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
       await settle();
 
       expect(calls).to.deep.equal([{ command: 'homeAxis', payload: { axis: 'x' } }]);
@@ -279,7 +302,9 @@ describe('monitor-idle-mode', () => {
         await gizmoOf(el).updateComplete;
 
         expect(armOf(el, 'x').getAttribute('aria-disabled'), status).to.equal('true');
-        armOf(el, 'x').dispatchEvent(new Event('click', { bubbles: true }));
+        drag(el, 'x', 0);
+        drag(el, 'x', 40);
+        armOf(el, 'x').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
         await settle();
         expect(calls, status).to.deep.equal([]);
       }
@@ -289,12 +314,125 @@ describe('monitor-idle-mode', () => {
       installMock({ code: 409, message: 'Printer is not idle: 0001' });
       const el = await mounted();
 
-      armOf(el, 'y').dispatchEvent(new Event('click', { bubbles: true }));
+      drag(el, 'y', 0);
       await settle();
       await settle();
       await el.updateComplete;
 
-      expect(el.shadowRoot.querySelector('.home-error').textContent).to.include('not idle');
+      expect(el.shadowRoot.querySelector('.motion-error').textContent).to.include('not idle');
+    });
+
+    describe('jogging', () => {
+      it('jogs by the band the drag reaches — 10 mm per band, up to 50', async () => {
+        const el = await mounted();
+
+        for (const [px, mm] of [[20, 10], [40, 20], [60, 30], [80, 40], [100, 50], [400, 50]]) {
+          drag(el, 'x', px);
+          await settle();
+          expect(calls.pop(), `${px}px`).to.deep.equal({ command: 'jogAxis', payload: { axis: 'x', distance: mm } });
+        }
+      });
+
+      it('jogs negative when dragged back through the centre', async () => {
+        const el = await mounted();
+
+        drag(el, 'z', -40);
+        await settle();
+
+        expect(calls).to.deep.equal([{ command: 'jogAxis', payload: { axis: 'z', distance: -20 } }]);
+      });
+
+      it('homes instead of jogging when released inside the grab zone', async () => {
+        const el = await mounted();
+
+        drag(el, 'y', 10);
+        drag(el, 'y', -10);
+        await settle();
+
+        expect(calls).to.deep.equal([{ command: 'homeAxis', payload: { axis: 'y' } }]);
+      });
+
+      it('sends nothing when the pointer is cancelled mid-drag', async () => {
+        const el = await mounted();
+
+        drag(el, 'x', 60, { cancel: true });
+        await settle();
+
+        expect(calls).to.deep.equal([]);
+        expect(gizmoOf(el).shadowRoot.querySelector('.guide')).to.equal(null);
+      });
+
+      it('shows the guide and the step while dragging, and clears them on release', async () => {
+        const el = await mounted();
+        const gizmo = gizmoOf(el);
+        const svg = gizmo.shadowRoot.querySelector('svg');
+        const sc = svg.getBoundingClientRect().width / 240 || 1;
+        const init = (x, y) => ({ clientX: x, clientY: y, button: 0, bubbles: true, composed: true });
+
+        armOf(el, 'z').dispatchEvent(new PointerEvent('pointerdown', init(200, 200)));
+        window.dispatchEvent(new PointerEvent('pointermove', init(200, 200 - 40 * sc)));
+        await gizmo.updateComplete;
+
+        expect(gizmo.shadowRoot.querySelector('.guide')).to.not.equal(null);
+        expect(gizmo.shadowRoot.querySelector('.readout').textContent).to.equal('20 mm');
+
+        window.dispatchEvent(new PointerEvent('pointerup', init(200, 200 - 40 * sc)));
+        await gizmo.updateComplete;
+        expect(gizmo.shadowRoot.querySelector('.guide')).to.equal(null);
+        expect(gizmo.shadowRoot.querySelector('.readout')).to.equal(null);
+      });
+
+      it('steps 10 mm with the arrow keys, either direction', async () => {
+        const el = await mounted();
+
+        for (const key of ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) {
+          armOf(el, 'x').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          await settle();
+        }
+
+        expect(calls.map((c) => c.payload.distance)).to.deep.equal([10, 10, -10, -10]);
+      });
+
+      it('ignores a second jog while the first is still in flight', async () => {
+        const el = await mounted();
+
+        drag(el, 'x', 20);
+        drag(el, 'y', 20);
+        await settle();
+
+        expect(calls).to.deep.equal([{ command: 'jogAxis', payload: { axis: 'x', distance: 10 } }]);
+      });
+
+      it('surfaces a failed jog under the stage instead of swallowing it', async () => {
+        installMock({ code: 409, message: 'Printer is not idle: 0001' });
+        const el = await mounted();
+
+        drag(el, 'x', 20);
+        await settle();
+        await settle();
+        await el.updateComplete;
+
+        expect(el.shadowRoot.querySelector('.motion-error').textContent).to.include('not idle');
+      });
+
+      it("hands the printer's print volume to the machine scene, which sizes the head's travel", async () => {
+        const el = await mounted();
+
+        expect(el.shadowRoot.querySelector('machine-scene').printer.printVolume).to.deep.equal({ x: 210, y: 150, z: 100 });
+      });
+
+      it('hands the pushed head position to the machine scene, and follows each new push', async () => {
+        const el = await mounted();
+        // the detail startPrinterDetail answered with already carries one
+        expect(el.shadowRoot.querySelector('machine-scene').position).to.deep.equal({ x: 0, y: 0, z: 0 });
+
+        new AppStateController({ addController() {}, requestUpdate() {} }).update({
+          printerState: { identity: '0001', ...EMPTY_STATE, position: { x: 42, y: 7, z: 12 } },
+        });
+        await el.updateComplete;
+
+        expect(el.shadowRoot.querySelector('machine-scene').position).to.deep.equal({ x: 42, y: 7, z: 12 });
+      });
     });
 
     it('sends homeAll when the centre home button is clicked on an idle printer', async () => {
@@ -346,7 +484,7 @@ describe('monitor-idle-mode', () => {
       await settle();
       await el.updateComplete;
 
-      expect(el.shadowRoot.querySelector('.home-error').textContent).to.include('not idle');
+      expect(el.shadowRoot.querySelector('.motion-error').textContent).to.include('not idle');
     });
 
   });

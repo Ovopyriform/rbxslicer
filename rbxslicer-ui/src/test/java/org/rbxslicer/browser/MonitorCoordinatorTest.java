@@ -3,6 +3,8 @@ package org.rbxslicer.browser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyChar;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -142,6 +144,36 @@ class MonitorCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> coordinator.homeAll()).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void jogAxis_jogsTheActivePrinterByTheSignedDistance() throws Exception
+	{
+		when(subsystem.jogAxis(any(), anyChar(), anyDouble())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.jogAxis("X", -20);
+
+		verify(subsystem).jogAxis(printer, 'X', -20.0);
+	}
+
+	@Test
+	void jogAxis_whenThePrinterRejectsIt_surfacesTheRealException() throws Exception
+	{
+		when(subsystem.jogAxis(any(), anyChar(), anyDouble())).thenReturn(CompletableFuture.failedFuture(
+				new java.util.concurrent.CompletionException(new IllegalStateException("Printer rejected jog"))));
+
+		assertThatThrownBy(() -> coordinator.jogAxis("y", 10))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("rejected");
+	}
+
+	@Test
+	void jogAxis_withABadAxis_isIllegalArgument_andWithNoActivePrinter_isNoSuchElement()
+	{
+		assertThatThrownBy(() -> coordinator.jogAxis("xy", 10)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.jogAxis(null, 10)).isInstanceOf(IllegalArgumentException.class);
+
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+		assertThatThrownBy(() -> coordinator.jogAxis("x", 10)).isInstanceOf(NoSuchElementException.class);
 	}
 
 	/** The macro's gcode with {@code ;} comments and blank lines stripped, as the printer receives it. */

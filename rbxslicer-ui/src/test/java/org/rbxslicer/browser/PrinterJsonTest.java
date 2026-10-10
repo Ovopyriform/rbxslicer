@@ -367,6 +367,18 @@ class PrinterJsonTest
 		assertThat(heads.get(1).asText()).isEqualTo("RBX01-DM");
 	}
 
+	@Test
+	void printVolumeJsonCarriesTheDefinitionsWidthDepthAndHeight()
+	{
+		RbxPrinter pro = new RbxPrinter("RBX10", "RoboxPRO", List.of(), List.of(), 300, 210, 400);
+
+		var volume = PrinterJson.printVolumeJson(pro);
+
+		assertThat(volume.get("x").asInt()).isEqualTo(300);
+		assertThat(volume.get("y").asInt()).isEqualTo(210);
+		assertThat(volume.get("z").asInt()).isEqualTo(400);
+	}
+
 	// ── printerStateJson / heaterStateJson / headStateJson / reelStateJson ────
 
 	@Test
@@ -509,7 +521,8 @@ class PrinterJsonTest
 				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1),
 				true, false, 0,
 				BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, WhyAreWeWaitingState.NOT_WAITING,
-				"", 0, true, false, true, false, false);
+				"", 0, true, false, true, false, false,
+				new org.rbxslicer.printer.state.HeadPosition(12.5f, 3f, 40f));
 
 		ObjectNode json = PrinterJson.printerStateJson("0001", state);
 
@@ -518,6 +531,9 @@ class PrinterJsonTest
 		assertThat(json.get("ambient").get("current").asInt()).isEqualTo(24);
 		assertThat(json.get("ambient").get("fanOn").asBoolean()).isTrue();
 		assertThat(json.get("doorOpen").asBoolean()).isTrue();
+		assertThat(json.get("position").get("x").asDouble()).isEqualTo(12.5);
+		assertThat(json.get("position").get("y").asDouble()).isEqualTo(3.0);
+		assertThat(json.get("position").get("z").asDouble()).isEqualTo(40.0);
 		assertThat(json.has("head")).isTrue();
 		assertThat(json.has("reel0")).isTrue();
 		assertThat(json.has("reel1")).isTrue();

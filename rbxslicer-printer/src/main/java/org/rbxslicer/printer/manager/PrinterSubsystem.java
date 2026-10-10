@@ -467,6 +467,67 @@ public class PrinterSubsystem
 	}
 
 	// -------------------------------------------------------------------------
+	// Axis jog
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Moves one axis of the print head by a relative distance: {@code G91}, {@code G0 <axis><mm>},
+	 * {@code G90}, each as its own {@code EXECUTE_GCODE} packet (legacy {@code HardwarePrinter#jogAxis}
+	 * sent the first two and never switched back).
+	 *
+	 * <p>{@code G90} is sent <em>even if</em> the move was rejected, so a failed jog can never leave
+	 * the firmware in relative mode; the returned future then fails with the move's own error (or
+	 * {@code G90}'s, if the move succeeded). It completes once the printer acknowledged {@code G90} —
+	 * the move itself is queued in the firmware and may still be running.
+	 *
+	 * <p>Fails synchronously with {@link IllegalStateException} if the printer isn't
+	 * {@code CONNECTED} or isn't idle (a jog mid-job would corrupt the print), and with
+	 * {@link IllegalArgumentException} for an axis other than X/Y/Z or a zero/non-finite distance.
+	 * No travel limit is applied here — the firmware clamps to its own soft limits (untested on real
+	 * hardware).
+	 *
+	 * @param printer the printer to command
+	 * @param axis    {@code 'X'}, {@code 'Y'} or {@code 'Z'}, case-insensitive
+	 * @param mm      the signed distance in millimetres
+	 */
+	public CompletableFuture<Void> jogAxis(RegisteredPrinter printer, char axis, double mm)
+	{
+		char letter = Character.toUpperCase(axis);
+		if (letter != 'X' && letter != 'Y' && letter != 'Z')
+			throw new IllegalArgumentException("No such axis: " + axis);
+		if (!Double.isFinite(mm) || mm == 0)
+			throw new IllegalArgumentException("Jog distance must be finite and non-zero: " + mm);
+
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		if (!printer.getState().isIdle())
+			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
+
+		String distance = java.math.BigDecimal.valueOf(mm).setScale(2, java.math.RoundingMode.HALF_UP)
+				.stripTrailingZeros().toPlainString();
+		String what = "jog " + letter + distance;
+
+		CompletableFuture<Void> move = sendGCode(channel, "G91", what)
+				.thenCompose(ignored -> sendGCode(channel, "G0 " + letter + distance, what));
+		return move.handle((ok, moveError) -> moveError).thenCompose(moveError ->
+				sendGCode(channel, "G90", what).handle((ok, restoreError) ->
+				{
+					Throwable failure = moveError != null ? moveError : restoreError;
+					if (failure != null)
+						throw failure instanceof CompletionException ce ? ce : new CompletionException(failure);
+					return null;
+				}));
+	}
+
+	/** Sends one gcode line as an {@code EXECUTE_GCODE} packet; fails if the ack carries a firmware error. */
+	private static CompletableFuture<Void> sendGCode(PrinterCommsChannel channel, String gcode, String what)
+	{
+		SendGCodeRequest packet = (SendGCodeRequest) RoboxTxPacketFactory
+				.createPacket(TxPacketTypeEnum.EXECUTE_GCODE);
+		packet.setMessagePayload(gcode + "\n");
+		return sendAcked(channel, packet, what + " (" + gcode + ")");
+	}
+
+	// -------------------------------------------------------------------------
 	// Macro jobs
 	// -------------------------------------------------------------------------
 

@@ -63,6 +63,61 @@ class VirtualPrinterConnectionTest
 				.isEqualTo(ConnectionType.VIRTUAL);
 	}
 
+	private static void sendGCode(VirtualPrinterConnection conn, TxPacketTypeEnum type, String payload) throws Exception
+	{
+		var packet = RoboxTxPacketFactory.createPacket(type);
+		packet.setMessagePayload(payload);
+		conn.send(packet);
+	}
+
+	private static org.rbxslicer.printer.state.HeadPosition reportedPosition(VirtualPrinterConnection conn) throws Exception
+	{
+		var status = (StatusResponse) conn.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST));
+		return new org.rbxslicer.printer.state.HeadPosition(status.getHeadXPosition(),
+				status.getHeadYPosition(), status.getHeadZPosition());
+	}
+
+	@Test
+	void aJog_movesTheReportedHeadPosition_andPushesTheNewState() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+		var pushes = new java.util.ArrayList<org.rbxslicer.printer.manager.PrinterStateSnapshot>();
+		conn.setStateListener(pushes::add);
+
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G91\n");
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G0 X10\n");
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G90\n");
+
+		assertThat(reportedPosition(conn)).isEqualTo(new org.rbxslicer.printer.state.HeadPosition(10, 0, 0));
+		assertThat(pushes).hasSize(1);
+	}
+
+	@Test
+	void aMacroJob_movesTheHeadOnInitiatePrint() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G0 X40 Y30 Z20\n");
+
+		sendGCode(conn, TxPacketTypeEnum.START_OF_DATA_FILE, "M2--------------");
+		sendGCode(conn, TxPacketTypeEnum.END_OF_DATA_FILE, "G28 Z\rG28 X\r");
+		assertThat(reportedPosition(conn).x()).as("nothing runs before INITIATE_PRINT").isEqualTo(40f);
+		sendGCode(conn, TxPacketTypeEnum.INITIATE_PRINT, "M2--------------");
+
+		assertThat(reportedPosition(conn)).isEqualTo(new org.rbxslicer.printer.state.HeadPosition(0, 30, 0));
+	}
+
+	@Test
+	void theHeadStopsAtTheModelsPrintVolume() throws Exception
+	{
+		var robox = new org.rbxslicer.printer.definition.PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
+		VirtualPrinterConnection conn = new VirtualPrinterConnection(configWith(pla(), null), robox);
+		conn.open();
+
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G0 X250 Y250 Z250\n");
+
+		assertThat(reportedPosition(conn)).isEqualTo(new org.rbxslicer.printer.state.HeadPosition(210, 150, 100));
+	}
+
 	@Test
 	void send_beforeOpen_throws()
 	{

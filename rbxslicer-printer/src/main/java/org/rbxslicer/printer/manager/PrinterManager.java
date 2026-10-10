@@ -800,8 +800,9 @@ public class PrinterManager
 
 		if (tracked == null)
 		{
-			tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.createVirtual(config)),
-					resolveDefinition(dp));
+			RbxPrinter definition = resolveDefinition(dp);
+			tracked = new RegisteredPrinter(id, dp, channelFactory.apply(id, factory.createVirtual(config, definition)),
+					definition);
 			tracked.setVirtualConfig(config);
 			tracked.setStatus(ConnectionStatus.CONNECTING);
 			byIdentity.put(id, tracked);

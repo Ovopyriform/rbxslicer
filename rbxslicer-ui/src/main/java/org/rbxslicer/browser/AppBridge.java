@@ -236,6 +236,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
 				case BridgeContract.CMD_HOME_AXIS -> handleHomeAxis(msg, callback);
+				case BridgeContract.CMD_JOG_AXIS -> handleJogAxis(msg, callback);
 				case BridgeContract.CMD_EJECT_FILAMENT -> handleEjectFilament(msg, callback);
 				case BridgeContract.CMD_REMOVE_HEAD -> handleRemoveHead(callback);
 				case BridgeContract.CMD_SET_VIRTUAL_HEAD -> handleSetVirtualHead(msg, callback);
@@ -1537,6 +1538,34 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "homeAll", () ->
 		{
 			monitorCoordinator.homeAll();
+			return "{}";
+		});
+	}
+
+	/** Largest jog the dial offers, mm — a bigger request is a client bug, not a long move. */
+	private static final double MAX_JOG_MM = 50;
+
+	/**
+	 * Jogs one axis of the active printer. See {@link BridgeContract#CMD_JOG_AXIS}.
+	 */
+	public void handleJogAxis(JsonNode msg, CefQueryCallback callback)
+	{
+		String axis = msg.path("axis").asText("");
+		if (!axis.matches("[xyzXYZ]"))
+		{
+			callback.failure(400, "'axis' must be x, y or z");
+			return;
+		}
+		JsonNode distanceNode = msg.path("distance");
+		double distance = distanceNode.asDouble(0);
+		if (!distanceNode.isNumber() || !Double.isFinite(distance) || distance == 0 || Math.abs(distance) > MAX_JOG_MM)
+		{
+			callback.failure(400, "'distance' must be a non-zero number of at most " + (int) MAX_JOG_MM + " mm");
+			return;
+		}
+		submitPrinterIo(callback, "jogAxis", () ->
+		{
+			monitorCoordinator.jogAxis(axis, distance);
 			return "{}";
 		});
 	}

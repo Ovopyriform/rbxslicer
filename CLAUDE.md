@@ -235,7 +235,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - Tests: JUnit 5 + AssertJ
 
 **`rbxslicer-printhead` internals:**
-- `org.rbxslicer.printhead` — `RbxPrintHead` (`.rbxprinthead` JSON model), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec`, `PrintHeadLibraryManager` (loads bundled defaults + user print heads)
+- `org.rbxslicer.printhead` — `RbxPrintHead` (`.rbxprinthead` JSON model; includes an optional `description` and a `hardened` flag, both hand-added to the bundled set — only `RBXDV-S1` is hardened — and surfaced by `rbxslicer-ui`'s Print heads screen), `Nozzle`, `NozzleHeater`, `HeadType`, `ValveType`, `LegacyRoboxHeadReader` (legacy `.roboxhead` parser), `RbxPrintHeadCodec`, `PrintHeadLibraryManager` (loads bundled defaults + user print heads)
 - `org.rbxslicer.printhead.migrate.LegacyHeadMigrator` — one-time tool that produced the committed bundled set under `src/main/resources/printheads` from the legacy `.roboxhead` catalog; not run at build time
 - `org.rbxslicer.printhead.debug.PrintHeadLibraryTestApp` — Swing debug harness (`mvn exec:exec`)
 - Tests: JUnit 5 + AssertJ

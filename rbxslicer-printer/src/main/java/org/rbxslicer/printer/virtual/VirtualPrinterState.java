@@ -3,6 +3,7 @@ package org.rbxslicer.printer.virtual;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.manager.PrinterStateSnapshot;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.domain.HeaterMode;
@@ -13,6 +14,7 @@ import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROM0DataResponse;
 import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROM1DataResponse;
 import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
 import org.rbxslicer.printer.protocol.packet.rx.StatusResponse;
+import org.rbxslicer.printer.state.HeadPosition;
 import org.rbxslicer.printhead.NozzleHeater;
 import org.rbxslicer.printhead.RbxPrintHead;
 
@@ -30,10 +32,15 @@ final class VirtualPrinterState
 	private static final float DEFAULT_REMAINING_FILAMENT_MM = 200_000f;
 
 	private volatile VirtualPrinterConfig config;
+	private final VirtualMotion motion;
 
-	VirtualPrinterState(VirtualPrinterConfig config)
+	/** @param definition the model's hardware definition, whose print volume bounds the head; may be {@code null} */
+	VirtualPrinterState(VirtualPrinterConfig config, RbxPrinter definition)
 	{
 		this.config = config;
+		this.motion = definition == null ? new VirtualMotion()
+				: new VirtualMotion(definition.getPrintVolumeWidthMm(), definition.getPrintVolumeDepthMm(),
+						definition.getPrintVolumeHeightMm());
 	}
 
 	/** Builds a {@code STATUS_RESPONSE} reflecting current head/reel presence. */
@@ -65,6 +72,11 @@ final class VirtualPrinterState
 		status.setWhyAreWeWaitingState(WhyAreWeWaitingState.NOT_WAITING);
 		status.setRunningPrintJobID("");
 		status.setPrintJobLineNumber(0);
+
+		HeadPosition position = motion.position();
+		status.setHeadXPosition(position.x());
+		status.setHeadYPosition(position.y());
+		status.setHeadZPosition(position.z());
 
 		return status;
 	}
@@ -152,6 +164,12 @@ final class VirtualPrinterState
 				current.getHead() != null ? head() : null,
 				current.getReel0() != null ? reel(0) : null,
 				current.getReel1() != null ? reel(1) : null);
+	}
+
+	/** Feeds gcode to the motion model; @return whether the head position changed. */
+	boolean applyGCode(String gcode)
+	{
+		return motion.apply(gcode);
 	}
 
 	/** Replaces the held config — the next read/query command answers from it. */

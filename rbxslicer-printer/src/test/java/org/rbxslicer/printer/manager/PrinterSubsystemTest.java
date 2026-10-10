@@ -1022,6 +1022,94 @@ class PrinterSubsystemTest
 	}
 
 	// -------------------------------------------------------------------------
+	// Axis jog
+	// -------------------------------------------------------------------------
+
+	private List<String> sentGCode()
+	{
+		return rig.sent.stream().map(p -> p.getMessagePayload().trim()).toList();
+	}
+
+	@Test
+	void jogAxis_switchesToRelative_moves_thenBackToAbsolute() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.jogAxis(rig.printer, 'x', 10).join();
+
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType)
+				.containsOnly(TxPacketTypeEnum.EXECUTE_GCODE);
+		assertThat(sentGCode()).containsExactly("G91", "G0 X10", "G90");
+	}
+
+	@Test
+	void jogAxis_formatsNegativeAndFractionalDistances() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.jogAxis(rig.printer, 'Z', -2.5).join();
+
+		assertThat(sentGCode()).containsExactly("G91", "G0 Z-2.5", "G90");
+	}
+
+	@Test
+	void jogAxis_aRejectedMove_stillRestoresAbsoluteMode_andFailsTheFuture() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		doAnswer(inv ->
+		{
+			RoboxTxPacket packet = inv.getArgument(0);
+			rig.sent.add(packet);
+			return packet.getMessagePayload().startsWith("G0 ") ? error : new AckResponse();
+		}).when(rig.connection).send(any());
+
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'y', 10).join())
+				.isInstanceOf(CompletionException.class)
+				.hasRootCauseInstanceOf(IllegalStateException.class);
+		assertThat(sentGCode()).containsExactly("G91", "G0 Y10", "G90");
+	}
+
+	@Test
+	void jogAxis_onAPrinterThatIsNotIdle_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		PrinterState u = PrinterState.UNKNOWN;
+		rig.printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), false, false, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"M13-------------", 0, false, false, false, false, false), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'x', 10))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("not idle");
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void jogAxis_onAPrinterThatIsNotConnected_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'x', 10))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void jogAxis_withABadAxisOrDistance_isRejectedBeforeAnythingIsSent() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'e', 10)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'x', 0)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'x', Double.NaN)).isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
 	// Macro jobs
 	// -------------------------------------------------------------------------
 

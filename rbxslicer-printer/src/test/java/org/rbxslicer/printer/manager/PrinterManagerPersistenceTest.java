@@ -139,7 +139,7 @@ class PrinterManagerPersistenceTest
 	@Test
 	void connectVirtual_persists_withConfigFields()
 	{
-		when(factory.createVirtual(any())).thenReturn(virtualConn);
+		when(factory.createVirtual(any(), any())).thenReturn(virtualConn);
 		VirtualPrinterConfig config = new VirtualPrinterConfig("RBX01", "VP0001", "My Virtual", "FF8800",
 				null, null, null);
 
@@ -441,7 +441,7 @@ class PrinterManagerPersistenceTest
 	@Test
 	void restore_virtual_reconnectsImmediately()
 	{
-		when(factory.createVirtual(any())).thenReturn(virtualConn);
+		when(factory.createVirtual(any(), any())).thenReturn(virtualConn);
 
 		manager.restore(List.of(PersistedPrinter.forVirtual(
 				new VirtualPrinterConfig("RBX01", "VP0001", "My Virtual", "FF8800", null, null, null))));

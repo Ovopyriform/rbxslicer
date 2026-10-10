@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 28;
+	public static final int VERSION = 29;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -509,6 +509,16 @@ public final class BridgeContract
 	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} as {@link #CMD_HOME_ALL}'s does.
 	 */
 	public static final String CMD_HOME_AXIS = "homeAxis";
+
+	/**
+	 * Jogs one axis of the <b>active</b> printer by a relative distance ({@code G91}, {@code G0},
+	 * {@code G90}). Payload: {@code { axis: "x"|"y"|"z", distance: number } } — {@code distance} is
+	 * signed millimetres, non-zero, at most 50 in magnitude (the dial's top step). Fails with 400 if
+	 * either is invalid, 404 if no printer is active, 409 if the printer isn't connected, isn't idle,
+	 * rejected the move or didn't answer in time. Responds with {@code {} } once the printer
+	 * acknowledged; the new head position arrives by push as {@code printerState.position}.
+	 */
+	public static final String CMD_JOG_AXIS = "jogAxis";
 
 	/**
 	 * Ejects the filament on one reel of the <b>active</b> printer ({@code M121 E} for reel 0,

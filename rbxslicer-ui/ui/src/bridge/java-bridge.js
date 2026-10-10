@@ -58,6 +58,7 @@ import {
   CMD_SET_HEAD_LIGHT,
   CMD_HOME_ALL,
   CMD_HOME_AXIS,
+  CMD_JOG_AXIS,
   CMD_EJECT_FILAMENT,
   CMD_REMOVE_HEAD,
   CMD_SET_VIRTUAL_HEAD,
@@ -520,6 +521,16 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   homeAxis: (axis) => call(CMD_HOME_AXIS, { axis }),
+
+  /**
+   * Jogs one axis of the active printer by a relative distance. Resolves once the printer
+   * acknowledged; the new head position arrives by push as `printerState.position`.
+   *
+   * @param {'x'|'y'|'z'} axis
+   * @param {number} distance signed mm, non-zero, |distance| <= 50
+   * @returns {Promise<void>}
+   */
+  jogAxis: (axis, distance) => call(CMD_JOG_AXIS, { axis, distance }),
 
   /**
    * Ejects the filament on one reel of the active printer (`M121 E|D`). Resolves once the printer

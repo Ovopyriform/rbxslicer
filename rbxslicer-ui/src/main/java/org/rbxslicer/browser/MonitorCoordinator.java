@@ -198,6 +198,27 @@ public class MonitorCoordinator extends APushCoordinator
 		runHomeMacro(macro);
 	}
 
+	/**
+	 * Jogs one axis of the active printer by a relative distance — see
+	 * {@code BridgeContract#CMD_JOG_AXIS}. Blocks (on the caller's {@code printer-io} thread) until
+	 * the printer acknowledged the move and the switch back to absolute mode, then pushes state.
+	 *
+	 * @param axis     {@code "x"}, {@code "y"} or {@code "z"}, case-insensitive
+	 * @param distance signed millimetres
+	 * @throws IllegalArgumentException if {@code axis} or {@code distance} is invalid
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if the printer isn't connected, isn't idle, rejected the move,
+	 *         or didn't answer in time
+	 */
+	public void jogAxis(String axis, double distance) throws Exception
+	{
+		if (axis == null || axis.length() != 1)
+			throw new IllegalArgumentException("'axis' must be x, y or z: " + axis);
+		RegisteredPrinter printer = commandTarget();
+		await(subsystem.jogAxis(printer, axis.charAt(0), distance));
+		pushIfActive(printer, printer.getState());
+	}
+
 	private void runHomeMacro(MacroId macro) throws Exception
 	{
 		RegisteredPrinter printer = commandTarget();
