@@ -912,6 +912,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   0.4mm"; `null` if the type code doesn't resolve
  * @property {?number} heaterCount — nozzle heaters on the head (1 or 2); `null` if `typeCode`
  *   doesn't resolve. A single-heater head leaves the second reel unused.
+ * @property {?number} nozzleCount — orifices on the head (can exceed `heaterCount`: a single-material
+ *   head may carry two nozzles on one heater); `null` if `typeCode` doesn't resolve. Picks the
+ *   head card's single- vs. double-nozzle glyph, as in the print head library.
  * @property {boolean} compatible — whether `typeCode` is compatible with this printer model
  */
 

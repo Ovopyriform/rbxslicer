@@ -5,7 +5,7 @@ import '../design-system/slot-empty-card.js';
 import '../design-system/eject-confirm.js';
 import './library-picker-modal.js';
 import { bridge } from '../bridge/java-bridge.js';
-import { ejectBlockedReason, headPickerOptions, isVirtual } from './printer-hardware.js';
+import { ejectBlockedReason, headPickerOptions, headStateIcon, isVirtual } from './printer-hardware.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 
@@ -114,6 +114,7 @@ class PrinterHeadSection extends LitElement {
       <side-panel-section title="Print head" ?last=${this.last}>
         ${head?.present
           ? html`<head-card .name=${head.name || head.typeCode} .model=${head.typeCode} swappable
+              .icon=${headStateIcon(head)}
               detail="From library" @swap=${this.#openPicker}></head-card>`
           : html`<slot-empty-card shape="square" icon="printHead" heading="No head loaded" clickable
               swappable swapLabel="Change head" hint="Choose a head from the library to slice"
@@ -136,6 +137,7 @@ class PrinterHeadSection extends LitElement {
       <side-panel-section title="Print head" ?last=${this.last}>
         ${head?.present
           ? html`<head-card .name=${head.name || head.typeCode} .model=${head.typeCode} ejectable
+              .icon=${headStateIcon(head)}
               .ejectDisabledReason=${this.#ejectDisabledReason()} @eject=${this.#onEject}
               .detail=${head.compatible ? '' : 'Not compatible with this printer'}>
               ${typeof this.fanOn === 'boolean' && head.compatible

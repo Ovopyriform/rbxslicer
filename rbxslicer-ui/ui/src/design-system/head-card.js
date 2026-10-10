@@ -22,6 +22,7 @@ class HeadCard extends LitElement {
     name: { type: String },
     model: { type: String },
     detail: { type: String },
+    icon: { type: String },
     ejectable: { type: Boolean },
     ejectDisabledReason: { type: String },
     swappable: { type: Boolean },
@@ -78,6 +79,7 @@ class HeadCard extends LitElement {
     this.name = '';
     this.model = '';
     this.detail = '';
+    this.icon = 'printHead';
     this.ejectable = false;
     this.ejectDisabledReason = '';
     this.swappable = false;
@@ -85,7 +87,7 @@ class HeadCard extends LitElement {
 
   render() {
     return html`
-      <div class="icon"><rbx-icon name="printHead" size="20"></rbx-icon></div>
+      <div class="icon"><rbx-icon name=${this.icon} size="20"></rbx-icon></div>
       <div class="body">
         <div class="title">${this.name || this.model}</div>
         ${this.name && this.model ? html`<div class="model">${this.model}</div>` : ''}

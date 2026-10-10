@@ -407,6 +407,7 @@ final class PrinterJson
 				.put("typeCode", head.getTypeCode())
 				.put("name", head.getHead().map(RbxPrintHead::getName).orElse(null))
 				.put("heaterCount", head.getHead().map(h -> h.getNozzleHeaters().size()).orElse(null))
+				.put("nozzleCount", head.getHead().map(h -> h.getNozzles().size()).orElse(null))
 				.put("compatible", head.isCompatible());
 	}
 

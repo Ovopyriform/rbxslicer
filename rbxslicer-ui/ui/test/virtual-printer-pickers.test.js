@@ -158,6 +158,18 @@ describe('printer-head-section — virtual printer', () => {
     expect(card.shadowRoot.querySelector('eject-button')).to.equal(null);
   });
 
+  it('uses the single-nozzle glyph for a one-nozzle head and the double otherwise', async () => {
+    const icon = async (head) => {
+      const el = await fixture(html`<printer-head-section .printer=${VIRTUAL({ head })}></printer-head-section>`);
+      return el.shadowRoot.querySelector('head-card').icon;
+    };
+    const base = { present: true, typeCode: 'X', name: 'X', compatible: true };
+
+    expect(await icon({ ...base, nozzleCount: 1 })).to.equal('printHeadSingle');
+    expect(await icon({ ...base, nozzleCount: 2 })).to.equal('printHead');
+    expect(await icon({ ...base, nozzleCount: null })).to.equal('printHead');
+  });
+
   it('opens the picker over the compatible heads only, then sets the chosen head', async () => {
     const calls = installMock({ getPrintHeads: HEADS, setVirtualHead: {} });
     const el = await fixture(html`<printer-head-section .printer=${VIRTUAL()}></printer-head-section>`);

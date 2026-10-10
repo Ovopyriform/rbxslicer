@@ -39,6 +39,13 @@ export function reelSlotCount(printer) {
 }
 
 /** @param {?HeadStateSummary} head
+ *  @returns {string} the print head library's glyph: the single-nozzle one for a one-orifice head,
+ *  else the double (also when the nozzle count is unknown) — `print-head-format.js#headIcon`'s rule. */
+export function headStateIcon(head) {
+  return head?.nozzleCount === 1 ? 'printHeadSingle' : 'printHead';
+}
+
+/** @param {?HeadStateSummary} head
  *  @returns {?number} nozzle heaters on the attached head; `null` when no head is attached or its
  *  type code doesn't resolve against the print head library. */
 export function nozzleHeaterCount(head) {

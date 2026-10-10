@@ -390,6 +390,22 @@ class PrinterJsonTest
 		assertThat(json.get("typeCode").asText()).isEmpty();
 		assertThat(json.get("name").isNull()).isTrue();
 		assertThat(json.get("heaterCount").isNull()).isTrue();
+		assertThat(json.get("nozzleCount").isNull()).isTrue();
+	}
+
+	@Test
+	void headStateJsonReportsTheResolvedHeadsNozzleCountForTheCardsGlyph()
+	{
+		var library = new org.rbxslicer.printhead.PrintHeadLibraryManager(null);
+		RbxPrintHead lite = library.findById("RBXDV-S1").orElseThrow();
+		RbxPrintHead dual = library.findById("RBX01-DM").orElseThrow();
+
+		assertThat(PrinterJson.headStateJson(
+				new HeadState(EEPROMState.PROGRAMMED, "RBXDV-S1", "u1", true, lite)).get("nozzleCount").asInt())
+			.isEqualTo(lite.getNozzles().size()).isEqualTo(1);
+		assertThat(PrinterJson.headStateJson(
+				new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "u2", true, dual)).get("nozzleCount").asInt())
+			.isEqualTo(dual.getNozzles().size()).isGreaterThan(1);
 	}
 
 	@Test
