@@ -54,4 +54,4 @@ bin/
 
 # Graphify local
 graphify-out/cost.json
-graphify-out/cache/last_query_stamp
+graphify-out/cache/
