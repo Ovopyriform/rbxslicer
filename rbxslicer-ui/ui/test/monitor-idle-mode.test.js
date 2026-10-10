@@ -511,7 +511,7 @@ describe('monitor-idle-mode', () => {
         expect(el.shadowRoot.querySelector('machine-scene').position).to.deep.equal({ x: 42, y: 7, z: 12 });
       });
 
-      it('holds the drawn head still while the printer is busy, and moves it once idle again', async () => {
+      it('follows each position report while the printer is busy, so a move is drawn as it happens', async () => {
         const el = await mounted();
         const scene = () => el.shadowRoot.querySelector('machine-scene');
         const push = (position) => new AppStateController({ addController() {}, requestUpdate() {} }).update({
@@ -519,13 +519,13 @@ describe('monitor-idle-mode', () => {
         });
 
         el.printer = { ...PRINTER_1, status: 'busy' };
-        push({ x: 10, y: 0, z: 0 }); // mid-move report
-        await el.updateComplete;
-        expect(scene().position).to.deep.equal({ x: 0, y: 0, z: 0 });
-
-        el.printer = { ...PRINTER_1, status: 'idle' };
+        push({ x: 10, y: 0, z: 0 });
         await el.updateComplete;
         expect(scene().position).to.deep.equal({ x: 10, y: 0, z: 0 });
+
+        push({ x: 25, y: 0, z: 0 });
+        await el.updateComplete;
+        expect(scene().position).to.deep.equal({ x: 25, y: 0, z: 0 });
       });
     });
 

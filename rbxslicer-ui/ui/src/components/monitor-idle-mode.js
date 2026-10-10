@@ -170,23 +170,7 @@ class MonitorIdleMode extends LitElement {
 
   willUpdate() {
     this.offline = this.printer?.status === 'offline';
-    this.#refreshShownPosition();
   }
-
-  /** The head position the scene draws. Follows the pushed `printerState.position` only while the
-   *  printer is idle, so a jog/home — which reports busy until the move has finished — shows the
-   *  head where it really ended up after the busy → idle cycle, not on the way. Cleared while the
-   *  push doesn't yet name this printer; seeded from whatever is pushed if nothing is shown yet. */
-  #refreshShownPosition() {
-    const live = this.#liveState();
-    if (!live) {
-      this.#shownPosition = null;
-      return;
-    }
-    if (this.printer?.status === 'idle' || !this.#shownPosition) this.#shownPosition = live.position ?? null;
-  }
-
-  #shownPosition = null;
 
   /** Whether the printer can take a command right now — only a connected printer can. */
   #commandable() {
@@ -325,7 +309,7 @@ class MonitorIdleMode extends LitElement {
     return html`
       <div class="centre">
         <div class="stage">
-          <machine-scene .printer=${this.printer} .position=${this.#shownPosition}
+          <machine-scene .printer=${this.printer} .position=${live?.position ?? null}
             ?offline=${this.offline}></machine-scene>
           <printer-lights .lights=${live?.lights ?? null}
             .colour=${cssColour(this.printer.colourHex)}
