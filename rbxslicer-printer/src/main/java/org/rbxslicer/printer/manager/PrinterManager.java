@@ -129,6 +129,9 @@ public class PrinterManager
 	 */
 	private volatile String activePrinterId;
 
+	/** {@code true} only inside {@link #restore}; suppresses {@link #fireChange()} until the whole set is tracked. */
+	private volatile boolean restoring;
+
 	/**
 	 * Printers keyed by identity for O(1) dedup. Mutated only from public/package methods, which
 	 * are all {@code synchronized} on {@code this}; background-thread reads (poll-tick
@@ -453,6 +456,9 @@ public class PrinterManager
 
 	private void fireChange()
 	{
+		if (restoring)
+			return;
+
 		for (Runnable listener : changeListeners)
 		{
 			try
@@ -507,15 +513,26 @@ public class PrinterManager
 	 */
 	public synchronized void restore(List<PersistedPrinter> persisted)
 	{
-		for (PersistedPrinter pp : persisted)
+		// Listeners fire once, after the whole set is tracked. Per-printer events would let a host
+		// reconcile its selection against a half-restored set and drop a not-yet-restored active printer.
+		restoring = true;
+		try
 		{
-			switch (pp.getType())
+			for (PersistedPrinter pp : persisted)
 			{
-				case USB -> restoreUsb(pp);
-				case NETWORK -> restoreNetwork(pp);
-				case VIRTUAL -> restoreVirtual(pp);
+				switch (pp.getType())
+				{
+					case USB -> restoreUsb(pp);
+					case NETWORK -> restoreNetwork(pp);
+					case VIRTUAL -> restoreVirtual(pp);
+				}
 			}
 		}
+		finally
+		{
+			restoring = false;
+		}
+		fireChange();
 	}
 
 	private void restoreUsb(PersistedPrinter pp)

@@ -257,6 +257,21 @@ class PrinterManagerPersistenceTest
 	}
 
 	@Test
+	void restore_notifiesChangeListenersOnlyOnce_afterEveryPrinterIsTracked()
+	{
+		DiscoveredPrinter a = usbPrinter("0001");
+		DiscoveredPrinter b = usbPrinter("0002");
+		when(factory.create(a)).thenReturn(usbConn);
+		when(factory.create(b)).thenReturn(usbConn);
+		List<Integer> trackedAtNotify = new ArrayList<>();
+		manager.addChangeListener(() -> trackedAtNotify.add(manager.getRegisteredPrinters().size()));
+
+		manager.restore(List.of(PersistedPrinter.forUsb(a), PersistedPrinter.forUsb(b)));
+
+		assertThat(trackedAtNotify).containsExactly(2);
+	}
+
+	@Test
 	void restore_usb_withRememberedHeadAndReels_exposesThemWhileOffline_butUnverified()
 	{
 		DiscoveredPrinter dp = usbPrinter("0001");
