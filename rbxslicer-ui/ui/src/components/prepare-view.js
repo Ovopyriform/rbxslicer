@@ -2,8 +2,10 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/side-panel-section.js';
 import './printer-head-section.js';
 import './printer-materials-section.js';
+import './print-quality-section.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
+/** @typedef {import('../bridge/bridge-contract.js').PrintProfileState} PrintProfileState */
 
 /**
  * `<prepare-view>` — the Prepare screen's shell: a viewport stage on the left, a 320px settings
@@ -16,8 +18,9 @@ import './printer-materials-section.js';
  * `PrinterSummary`). Deliberately absent, because the pieces they'd show don't exist yet:
  * - No viewport toolbar, orient gizmo, bed, or `ViewportInfo` overlay — `Viewport.jsx` is itself a
  *   static SVG mock in the design source, not a real renderer to port.
- * - No `Slider`/`Toggle`/`Select` in Quality/Strength/Build — there is no write path behind any
- *   of them (no active project, no resolved profile).
+ * - Quality is the real `print-quality-section` (the print profile picker for the fitted head,
+ *   fed by `printProfiles`) — but only the picker; the layer-height `Slider` isn't built.
+ * - No `Slider`/`Toggle`/`Select` in Strength/Build — there is no write path behind any of them.
  *
  * Those halves instead name themselves honestly rather than hiding — "the app never hides an
  * unavailable action" (Rule L-9's source guidance), extended here to an unavailable screen.
@@ -26,6 +29,8 @@ class PrepareView extends LitElement {
   static properties = {
     /** @type {?PrinterSummary} the active printer, for the Print head / Materials sections */
     printer: { type: Object },
+    /** @type {?PrintProfileState} the Quality picker's state, from `AppState#printProfiles` */
+    printProfiles: { type: Object },
   };
 
   static styles = css`
@@ -76,7 +81,7 @@ class PrepareView extends LitElement {
       <div class="side">
         <printer-head-section .printer=${this.printer}></printer-head-section>
         <printer-materials-section .printer=${this.printer}></printer-materials-section>
-        <side-panel-section title="Quality"><div class="note">Not built yet.</div></side-panel-section>
+        <print-quality-section .state=${this.printProfiles}></print-quality-section>
         <side-panel-section title="Strength"><div class="note">Not built yet.</div></side-panel-section>
         <side-panel-section title="Build" last><div class="note">Not built yet.</div></side-panel-section>
       </div>

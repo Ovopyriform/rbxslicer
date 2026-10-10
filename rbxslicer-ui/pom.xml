@@ -99,6 +99,14 @@
 			<artifactId>rbxslicer-printhead</artifactId>
 		</dependency>
 
+		<!-- Print profile library — ProjectCoordinator offers the fitted head's profiles in the
+		     Prepare view's Quality picker (see CMD_SET_PRINT_PROFILE). Already reachable through
+		     rbxslicer-project; declared directly since it is used directly. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-printprofile</artifactId>
+		</dependency>
+
 		<!-- Project-file library — ProjectCoordinator marshals ProjectManager's per-printer
 		     project list to the printers panel's projects section (see AppBridge's
 		     CMD_CLOSE_PROJECT/CMD_CREATE_PROJECT/CMD_OPEN_PROJECT). Metadata-only here:

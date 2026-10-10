@@ -511,7 +511,8 @@ class WorkspaceMode extends LitElement {
           ${monitorActive
             ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
             : this._view === 'prepare'
-              ? html`<prepare-view .printer=${activePrinter}></prepare-view>`
+              ? html`<prepare-view .printer=${activePrinter}
+                .printProfiles=${this.appState.state.printProfiles}></prepare-view>`
               : html`<empty-mode icon="layers" heading="Preview"
                   description="The sliced-layer preview isn't built yet."></empty-mode>`}
         </div>

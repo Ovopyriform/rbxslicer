@@ -52,6 +52,7 @@ import {
   CMD_CREATE_PROJECT,
   CMD_OPEN_PROJECT,
   CMD_SET_ACTIVE_PROJECT,
+  CMD_SET_PRINT_PROFILE,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
   CMD_SET_CHAMBER_LIGHT,
@@ -469,6 +470,7 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
+  setPrintProfile: (id) => call(CMD_SET_PRINT_PROFILE, { id }),
 
   /**
    * Starts pushing the active printer's live temperature/head/reel/door detail — see

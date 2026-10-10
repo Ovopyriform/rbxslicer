@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 31;
+export const BRIDGE_VERSION = 32;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -435,6 +435,41 @@ export const CMD_OPEN_PROJECT = 'openProject';
 export const CMD_SET_ACTIVE_PROJECT = 'setActiveProject';
 
 /**
+ * Selects the print profile (the Prepare view's Quality picker) on the *active* printer's active
+ * project and saves it. Payload: { id } — one of `printProfiles.options[].id`, i.e. a profile for
+ * the printer's fitted head. Fails with 404 if no printer is active or it has no active project,
+ * 409 if no head is fitted, 400 if `id` is blank or isn't one of that head's profiles. Responds
+ * with {}; the refreshed `printProfiles` reaches the panel via `window.__appBridge.onStateUpdate`.
+ * Java also re-evaluates the selection itself when the fitted head or active project changes
+ * (same id if the new head has it, else `normal`).
+ *
+ * @type {string}
+ */
+export const CMD_SET_PRINT_PROFILE = 'setPrintProfile';
+
+/**
+ * One selectable print profile for the fitted head — flattened by ProjectCoordinator.
+ *
+ * @typedef {Object} PrintProfileOption
+ * @property {string} id
+ * @property {string} name
+ * @property {'DEFAULT'|'OVERRIDDEN'|'USER'|'PROJECT'} origin
+ */
+
+/**
+ * The Prepare view's Quality picker state, for the active printer's active project.
+ *
+ * @typedef {Object} PrintProfileState
+ * @property {?string} headType — fitted head type code the options belong to; absent when
+ *   `unavailable` is `noPrinter`/`noProject`/`noHead`
+ * @property {?string} selectedId — the project's selected profile id (Java keeps it valid for
+ *   `headType`, so it is among `options` whenever the picker is usable)
+ * @property {PrintProfileOption[]} options
+ * @property {?('noPrinter'|'noProject'|'noHead'|'noProfiles')} unavailable — why the picker is
+ *   unusable; `null` when it is usable
+ */
+
+/**
  * Starts pushing the *active* printer's live `PrinterStateDetail` — nozzle/bed/chamber
  * temperatures, attached head, loaded reels, door — for as long as the Monitor idle status page
  * is open. No payload — there is no separate "watched printer" identity, it always follows
@@ -668,6 +703,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {ProjectSummary[]} projects — {@link activePrinterId}'s own project list (`[]` when
  *   nothing is selected or it has none); rides along in the same push as `activePrinterId`, so the
  *   UI never fetches it separately (Rule B-6)
+ * @property {?PrintProfileState} printProfiles — the Prepare view's Quality picker for the active
+ *   printer's active project; rides along with `projects` (Java re-evaluates it on head/project
+ *   changes). `null` before hydration
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor

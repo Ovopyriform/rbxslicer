@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 31;
+	public static final int VERSION = 32;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -440,6 +440,18 @@ public final class BridgeContract
 	 * field, same convention as every other project command.
 	 */
 	public static final String CMD_SET_ACTIVE_PROJECT = "setActiveProject";
+
+	/**
+	 * Selects the print profile (the Prepare view's Quality picker) on the <b>active</b> printer's
+	 * active project and saves it. Payload: {@code { id } } — one of the {@code options} ids in
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printProfiles}, i.e. a profile for the printer's fitted
+	 * head. Fails with 404 if no printer is active or it has no active project, 409 if no head is
+	 * fitted, 400 if {@code id} is blank or isn't one of that head's profiles. Responds with
+	 * {@code {} }; the refreshed {@code printProfiles} reaches the panel by push. The selection is
+	 * also re-evaluated host-side whenever the fitted head or active project changes (same id if
+	 * the new head has it, else {@code normal}).
+	 */
+	public static final String CMD_SET_PRINT_PROFILE = "setPrintProfile";
 
 	/**
 	 * Starts pushing the <b>active</b> printer's live {@code PrinterState} detail —

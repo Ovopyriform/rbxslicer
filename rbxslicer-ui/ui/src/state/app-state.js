@@ -32,6 +32,7 @@ const defaultState = {
   printers: [],
   activePrinterId: null,
   projects: [],
+  printProfiles: null,
   discovery: { scanning: false, roots: [], discoveredPrinters: [] },
   printerModels: [],
 };

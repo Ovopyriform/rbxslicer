@@ -18,10 +18,19 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('.canvas')).to.not.equal(null);
   });
 
-  it('renders Quality, Strength and Build placeholders, titled to match the design source', async () => {
+  it('renders Strength and Build placeholders, titled to match the design source', async () => {
     const el = await fixture(html`<prepare-view></prepare-view>`);
     const sections = [...el.shadowRoot.querySelectorAll('side-panel-section')];
-    expect(sections.map((s) => s.title)).to.deep.equal(['Quality', 'Strength', 'Build']);
+    expect(sections.map((s) => s.title)).to.deep.equal(['Strength', 'Build']);
+  });
+
+  it('renders the Quality section between Materials and Strength', async () => {
+    const el = await fixture(html`<prepare-view></prepare-view>`);
+    const tags = [...el.shadowRoot.querySelector('.side').children].map((c) => c.localName);
+    expect(tags).to.deep.equal([
+      'printer-head-section', 'printer-materials-section', 'print-quality-section',
+      'side-panel-section', 'side-panel-section',
+    ]);
   });
 
   it('shows the shared Print head and Materials sections first once a printer is active', async () => {

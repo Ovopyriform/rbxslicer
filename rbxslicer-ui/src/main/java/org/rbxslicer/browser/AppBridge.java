@@ -230,6 +230,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_CREATE_PROJECT -> handleCreateProject(msg, callback);
 				case BridgeContract.CMD_OPEN_PROJECT -> handleOpenProject(msg, callback);
 				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
+				case BridgeContract.CMD_SET_PRINT_PROFILE -> handleSetPrintProfile(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
@@ -329,6 +330,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("printers", printerPanelCoordinator.printersArrayJson());
 			state.put("activePrinterId", printerPanelCoordinator.activePrinterId());
 			state.set("projects", projectCoordinator.projectsArrayJson());
+			state.set("printProfiles", projectCoordinator.printProfilesJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			callback.success(state.toString());
@@ -1403,6 +1405,23 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "setActiveProject for '" + path + "'", () ->
 		{
 			projectCoordinator.setActiveProject(path);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Selects a print profile on the active project. See
+	 * {@link BridgeContract#CMD_SET_PRINT_PROFILE}. The refreshed picker state reaches the UI via
+	 * {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetPrintProfile(JsonNode msg, CefQueryCallback callback)
+	{
+		String id = textOrNull(msg, "id");
+		submitPrinterIo(callback, "setPrintProfile for '" + id + "'", () ->
+		{
+			if (id == null || id.isBlank())
+				throw new IllegalArgumentException("id is required");
+			projectCoordinator.setPrintProfile(id);
 			return "{}";
 		});
 	}

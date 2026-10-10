@@ -6,11 +6,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
@@ -23,7 +27,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printprofile.PrintProfileEntry;
+import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSummary;
 
@@ -55,7 +67,17 @@ import jakarta.inject.Singleton;
  * subscribes {@link #onPrinterSetChanged} directly to {@link PrinterSubsystem}'s own printer-set
  * change (the same source {@link PrinterPanelCoordinator} itself listens to) to catch that case.
  *
- * <p><b>Threading.</b> {@link ProjectManager} documents itself as not thread-safe ("call from a
+ * <p><b>Print profile.</b> The Prepare view's Quality picker edits the active project's
+ * {@link IProject#getSelectedProfile()}, offering the profiles for the active printer's fitted
+ * head ({@link ProjectProfileCatalog#forHead}). Every {@link #pushProjects} first reconciles that
+ * selection against the fitted head ({@link #reconcileSelectedProfile}: keep the same id if the
+ * head has it, else {@code normal}, else the first option) and saves the project if it changed;
+ * a head swap is detected from the active printer's state ticks and pushes the same way.
+ *
+ * <p><b>Threading.</b> Code on {@link #projectIo} must never call back into
+ * {@link PrinterPanelCoordinator}: its {@code synchronized} {@code selectPrinter} runs the
+ * active-printer listeners (→ {@link #pushProjects}) while holding its monitor, so the active
+ * printer is resolved on the calling thread and passed in. {@link ProjectManager} documents itself as not thread-safe ("call from a
  * single thread"). This class serialises every call into it onto its own dedicated
  * {@code project-io} thread (see {@link #projectIo}) — the same pattern {@code AppBridge} uses
  * for {@code MaterialLibraryManager}/{@code ModelLibraryManager} — rather than relying on every
@@ -75,9 +97,15 @@ public class ProjectCoordinator extends APushCoordinator
 	private final ProjectManager projectManager;
 	private final PrinterPanelCoordinator panelCoordinator;
 	private final PrinterSubsystem subsystem;
+	private final PrintProfileLibraryManager profileLibrary;
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
+	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterState = this::onPrinterState;
+
+	/** The active printer's fitted head type as of the last reconcile ({@code null} = none), so a
+	 *  state tick only triggers work when the head actually changed. */
+	private volatile String lastHeadType;
 
 	/** Serialises all {@link ProjectManager} reads and writes onto one thread (see class Javadoc's
 	 *  "Threading" section). Daemon, so a missed {@link #stop()} can never wedge JVM exit. */
@@ -90,11 +118,12 @@ public class ProjectCoordinator extends APushCoordinator
 
 	@Inject
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
-			PrinterSubsystem subsystem)
+			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
+		this.profileLibrary = profileLibrary;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -103,6 +132,7 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		panelCoordinator.addActivePrinterListener(onActivePrinterChanged);
 		subsystem.addPrinterChangeListener(onPrinterSetChanged);
+		panelCoordinator.addPrinterStateListener(onPrinterState);
 		LOGGER.info("ProjectCoordinator started");
 	}
 
@@ -111,6 +141,7 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		panelCoordinator.removeActivePrinterListener(onActivePrinterChanged);
 		subsystem.removePrinterChangeListener(onPrinterSetChanged);
+		panelCoordinator.removePrinterStateListener(onPrinterState);
 		projectIo.shutdown();
 		LOGGER.info("ProjectCoordinator stopped");
 	}
@@ -122,6 +153,50 @@ public class ProjectCoordinator extends APushCoordinator
 		return panelCoordinator.activePrinter()
 				.map(printer -> ProjectJson.projectsArray(projectsForPrinter(printer), activeSummaryFor(printer)))
 				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null));
+	}
+
+	/** The Quality picker's state for the active printer/project — see
+	 *  {@link #printProfilesJsonOnIo}. */
+	public ObjectNode printProfilesJson()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> printProfilesJsonOnIo(active));
+	}
+
+	/**
+	 * Selects a print profile on the active project and saves it. See
+	 * {@link BridgeContract#CMD_SET_PRINT_PROFILE}.
+	 *
+	 * @throws NoSuchElementException   if no printer is active, or it has no active project
+	 * @throws IllegalStateException    if no head is fitted
+	 * @throws IllegalArgumentException if {@code id} isn't one of the fitted head's profiles
+	 */
+	public void setPrintProfile(String id)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		runOnProjectIo(() -> {
+			IProject project = projectManager.getActiveProject(printer);
+			if (project == null)
+				throw new NoSuchElementException("No active project");
+			String headType = headTypeOf(printer);
+			if (headType == null)
+				throw new IllegalStateException("No print head fitted");
+			boolean offered = ProjectProfileCatalog.forHead(profileLibrary, project, headType).stream()
+					.anyMatch(e -> e.getProfile().getId().equals(id));
+			if (!offered)
+				throw new IllegalArgumentException("Profile '" + id + "' is not available for head " + headType);
+			project.setSelectedProfile(new ProfileRef(headType, id));
+			try
+			{
+				saveIfPersisted(project);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+		});
+		pushProjects();
 	}
 
 	/**
@@ -289,13 +364,148 @@ public class ProjectCoordinator extends APushCoordinator
 
 	/** Fires whenever the active printer changes (selection, or an ejected selection's fallback —
 	 *  see {@link PrinterDiscoveryCoordinator#addActivePrinterListener}), after
-	 *  {@link #closeProject}/{@link #setActiveProject}/{@link #createProject}/{@link #openProject},
-	 *  and after {@link #reconcileEjectedPrinters} — the only ways this section's data can change,
-	 *  since {@link ProjectManager} has no change-listener of its own to subscribe to instead. */
+	 *  {@link #closeProject}/{@link #setActiveProject}/{@link #createProject}/{@link #openProject}/
+	 *  {@link #setPrintProfile}, and after {@link #reconcileEjectedPrinters} — the only ways this
+	 *  section's data can change, since {@link ProjectManager} has no change-listener of its own to
+	 *  subscribe to instead. Reconciles the selected print profile against the fitted head first. */
 	private void pushProjects()
 	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		push(callOnProjectIo(() -> reconcileAndBuildPatch(active)));
+	}
+
+	/** Active printer's state tick: re-evaluates only when its fitted head type changed. Never
+	 *  blocks the poll thread — the work is queued onto {@link #projectIo}. */
+	private void onPrinterState(RegisteredPrinter printer, PrinterState state)
+	{
+		if (!Objects.equals(printer.getIdentity(), panelCoordinator.activePrinterId()))
+			return;
+		if (Objects.equals(headTypeOf(printer), lastHeadType))
+			return;
+		try
+		{
+			projectIo.execute(() -> push(reconcileAndBuildPatch(Optional.of(printer))));
+		}
+		catch (RejectedExecutionException e)
+		{
+			LOGGER.debug("project-io already shut down; ignoring head change");
+		}
+	}
+
+	/** Must run on {@link #projectIo}. */
+	private String reconcileAndBuildPatch(Optional<RegisteredPrinter> active)
+	{
+		lastHeadType = active.map(this::headTypeOf).orElse(null);
+		active.ifPresent(this::reconcileSelectedProfile);
+
 		ObjectNode patch = MAPPER.createObjectNode();
-		patch.set("projects", projectsArrayJson());
-		push(patch.toString());
+		patch.set("projects", active
+				.map(p -> ProjectJson.projectsArray(projectManager.getProjectsForPrinter(p),
+						projectManager.getActiveProjectSummary(p)))
+				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null)));
+		patch.set("printProfiles", printProfilesJsonOnIo(active));
+		return patch.toString();
+	}
+
+	/**
+	 * Keeps the active project's selected profile valid for the fitted head: the same id if the
+	 * head has it, else {@code normal}, else its first profile. A no-op without an active project,
+	 * a programmed head, or any profiles for it. Must run on {@link #projectIo}.
+	 */
+	private void reconcileSelectedProfile(RegisteredPrinter printer)
+	{
+		IProject project = projectManager.getActiveProject(printer);
+		String headType = headTypeOf(printer);
+		if (project == null || headType == null)
+			return;
+
+		List<PrintProfileEntry> options = ProjectProfileCatalog.forHead(profileLibrary, project, headType);
+		if (options.isEmpty())
+			return;
+
+		ProfileRef current = project.getSelectedProfile();
+		String chosen = pickProfileId(options, current == null ? null : current.id());
+		if (current != null && headType.equals(current.headType()) && chosen.equals(current.id()))
+			return;
+
+		project.setSelectedProfile(new ProfileRef(headType, chosen));
+		try
+		{
+			saveIfPersisted(project);
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Could not save project after re-evaluating its print profile", e);
+		}
+	}
+
+	private static String pickProfileId(List<PrintProfileEntry> options, String preferredId)
+	{
+		for (String wanted : new String[] { preferredId, "normal" })
+			for (PrintProfileEntry option : options)
+				if (option.getProfile().getId().equals(wanted))
+					return wanted;
+		return options.get(0).getProfile().getId();
+	}
+
+	/** Saves in place; a project that has never been saved (no path yet) has nothing to save to. */
+	private void saveIfPersisted(IProject project) throws IOException
+	{
+		if (project.getProjectPath() != null)
+			projectManager.saveProject(project);
+	}
+
+	/**
+	 * {@code { headType, selectedId, options: [{id, name, origin}], unavailable }} where
+	 * {@code unavailable} is {@code null} when the picker is usable, else {@code "noPrinter"},
+	 * {@code "noProject"}, {@code "noHead"} or {@code "noProfiles"}. Must run on
+	 * {@link #projectIo}.
+	 */
+	private ObjectNode printProfilesJsonOnIo(Optional<RegisteredPrinter> active)
+	{
+		ObjectNode json = MAPPER.createObjectNode();
+		ArrayNode options = json.putArray("options");
+		String unavailable;
+		if (active.isEmpty())
+			unavailable = "noPrinter";
+		else
+		{
+			RegisteredPrinter printer = active.get();
+			IProject project = projectManager.getActiveProject(printer);
+			String headType = headTypeOf(printer);
+			if (project == null)
+				unavailable = "noProject";
+			else if (headType == null)
+				unavailable = "noHead";
+			else
+			{
+				json.put("headType", headType);
+				for (PrintProfileEntry entry : ProjectProfileCatalog.forHead(profileLibrary, project, headType))
+				{
+					RbxPrintProfile profile = entry.getProfile();
+					options.addObject()
+							.put("id", profile.getId())
+							.put("name", profile.getName())
+							.put("origin", entry.getOrigin().name());
+				}
+				ProfileRef selected = project.getSelectedProfile();
+				if (selected != null && headType.equals(selected.headType()))
+					json.put("selectedId", selected.id());
+				unavailable = options.isEmpty() ? "noProfiles" : null;
+			}
+		}
+		json.put("unavailable", unavailable);
+		return json;
+	}
+
+	/** The fitted head's type code, or {@code null} unless a head's EEPROM is programmed. */
+	private String headTypeOf(RegisteredPrinter printer)
+	{
+		PrinterState state = printer.getState();
+		HeadState head = state == null ? null : state.getHead();
+		if (head == null || head.getEepromState() != EEPROMState.PROGRAMMED)
+			return null;
+		String code = head.getTypeCode();
+		return code == null || code.isBlank() ? null : code;
 	}
 }
