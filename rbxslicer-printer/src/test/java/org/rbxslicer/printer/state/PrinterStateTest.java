@@ -38,4 +38,46 @@ class PrinterStateTest
 
 		assertThat(state.isIdle()).isTrue();
 	}
+
+	@Test
+	void fromStatusResponse_carriesTheFilamentSwitchesThrough() throws Exception
+	{
+		StatusResponse status = decodeIdleStatus();
+
+		PrinterState state = PrinterState.fromStatusResponse(
+				status, HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1));
+
+		assertThat(state.isFilament1Loaded()).isEqualTo(status.isFilament1SwitchStatus());
+		assertThat(state.isFilament2Loaded()).isEqualTo(status.isFilament2SwitchStatus());
+	}
+
+	private static PrinterState state(boolean e, boolean d, boolean switch1, boolean switch2)
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		return new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), e, d, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"", 0, false, false, false, switch1, switch2);
+	}
+
+	@Test
+	void isFilamentLoaded_needsTheExtruderFittedAndItsOwnSwitchClosed()
+	{
+		// extruder 0 (E) reads switch 1, extruder 1 (D) reads switch 2 — not each other's
+		assertThat(state(true, true, true, false).isFilamentLoaded(0)).isTrue();
+		assertThat(state(true, true, true, false).isFilamentLoaded(1)).isFalse();
+		assertThat(state(true, true, false, true).isFilamentLoaded(0)).isFalse();
+		assertThat(state(true, true, false, true).isFilamentLoaded(1)).isTrue();
+
+		// a closed switch with no extruder fitted is not loaded
+		assertThat(state(false, true, true, true).isFilamentLoaded(0)).isFalse();
+		assertThat(state(true, false, true, true).isFilamentLoaded(1)).isFalse();
+	}
+
+	@Test
+	void isFilamentLoaded_forAnUnknownExtruder_isFalse()
+	{
+		assertThat(state(true, true, true, true).isFilamentLoaded(2)).isFalse();
+		assertThat(state(true, true, true, true).isFilamentLoaded(-1)).isFalse();
+	}
 }

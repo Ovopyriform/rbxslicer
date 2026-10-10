@@ -9,7 +9,7 @@
  * Run: cd ui && npm test
  */
 
-import { html, fixture, expect } from '@open-wc/testing';
+import { html, fixture, expect, aTimeout } from '@open-wc/testing';
 import '../src/components/printer-head-section.js';
 import '../src/components/printer-materials-section.js';
 import '../src/components/printer-temperatures-section.js';
@@ -17,21 +17,39 @@ import '../src/components/printer-temperatures-section.js';
 const DM_HEAD = { present: true, typeCode: 'RBX01-DM', name: 'Dual Material 0.3mm 0.8mm', heaterCount: 2, compatible: true };
 const SM_HEAD = { present: true, typeCode: 'RBX01-SM', name: 'Single Material 0.3mm', heaterCount: 1, compatible: true };
 const NO_HEAD = { present: false, typeCode: '', name: null, heaterCount: null, compatible: false };
-const REEL = (reel, name = 'Atomic Grey') => ({ reel, present: true, name, materialName: 'PLA', colourHex: '888780' });
-const GONE = (reel) => ({ reel, present: false, name: '', materialName: null, colourHex: '' });
+const REEL = (reel, name = 'Atomic Grey') => ({ reel, present: true, loaded: true, name, materialName: 'PLA', colourHex: '888780' });
+const GONE = (reel) => ({ reel, present: false, loaded: false, name: '', materialName: null, colourHex: '' });
+
+const ejectBtn = (card) => card.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button');
+const reelEject = (card) => card.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button');
+const dialogOf = (el) => el.shadowRoot.querySelector('eject-confirm');
+const dialogText = (el) => dialogOf(el).textContent.replace(/\s+/g, ' ').trim();
+const clickIn = (host, sel) => host.shadowRoot.querySelector(sel).shadowRoot.querySelector('button').click();
+
+/** Records every bridge call; `fail` makes each one reject with a 409 message instead of resolving. */
+function installMock(fail) {
+  const calls = [];
+  window.javaCall = ({ request, onSuccess, onFailure }) => {
+    const msg = JSON.parse(request);
+    calls.push(msg);
+    if (fail) onFailure(409, fail);
+    else onSuccess('{}');
+  };
+  return calls;
+}
 
 const printer = (over) => ({ identity: '0001', model: 'Robox', status: 'idle', reels: [REEL(0), GONE(1)], head: DM_HEAD, ...over });
 
 describe('printer-head-section', () => {
 
-  it('shows a head card with the head name, mono model and a disabled eject', async () => {
+  it('shows a head card with the head name, mono model and an eject', async () => {
     const el = await fixture(html`<printer-head-section .printer=${printer()}></printer-head-section>`);
     const card = el.shadowRoot.querySelector('head-card');
 
     expect(card.name).to.equal('Dual Material 0.3mm 0.8mm');
     expect(card.model).to.equal('RBX01-DM');
     expect(card.ejectable).to.equal(true);
-    expect(card.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button').disabled).to.equal(true);
+    expect(ejectBtn(card).disabled).to.equal(false);
   });
 
   it('shows the dashed empty bay when no head is attached', async () => {
@@ -58,6 +76,72 @@ describe('printer-head-section', () => {
   it('renders nothing without a printer', async () => {
     const el = await fixture(html`<printer-head-section></printer-head-section>`);
     expect(el.shadowRoot.querySelector('side-panel-section')).to.equal(null);
+  });
+
+  describe('eject', () => {
+    let calls;
+    beforeEach(() => { calls = installMock(); });
+    afterEach(() => { delete window.javaCall; });
+
+    const open = async (over) => {
+      const el = await fixture(html`<printer-head-section .printer=${printer(over)}></printer-head-section>`);
+      ejectBtn(el.shadowRoot.querySelector('head-card')).click();
+      await el.updateComplete;
+      return el;
+    };
+
+    it('asks before ejecting, naming the head and the printer, and sends nothing yet', async () => {
+      const el = await open({ name: 'Bench Robox' });
+
+      expect(dialogOf(el).open).to.equal(true);
+      expect(dialogOf(el).heading).to.equal('Eject print head?');
+      expect(dialogText(el)).to.contain('Remove Dual Material 0.3mm 0.8mm from Bench Robox.');
+      expect(dialogText(el)).to.contain("can't print until a head is fitted");
+      expect(calls).to.have.length(0);
+    });
+
+    it('Cancel closes the confirm and sends nothing', async () => {
+      const el = await open();
+      clickIn(dialogOf(el), '.js-cancel');
+      await el.updateComplete;
+
+      expect(dialogOf(el).open).to.equal(false);
+      expect(calls).to.have.length(0);
+    });
+
+    it('Eject sends removeHead, then closes the confirm', async () => {
+      const el = await open();
+      clickIn(dialogOf(el), '.js-eject');
+      await aTimeout(0);
+      await el.updateComplete;
+
+      expect(calls.map((c) => c.command)).to.deep.equal(['removeHead']);
+      expect(dialogOf(el).open).to.equal(false);
+    });
+
+    it('is disabled, with the reason as its title, unless the printer is idle', async () => {
+      for (const [status, reason] of [['printing', 'Printer is busy'], ['busy', 'Printer is busy'], ['offline', 'Printer is not connected']]) {
+        const el = await fixture(html`<printer-head-section .printer=${printer({ status })}></printer-head-section>`);
+        const btn = ejectBtn(el.shadowRoot.querySelector('head-card'));
+        expect(btn.disabled, status).to.equal(true);
+        expect(btn.title, status).to.equal(reason);
+
+        btn.click();
+        await el.updateComplete;
+        expect(dialogOf(el).open, status).to.equal(false);
+      }
+    });
+
+    it('a refused eject closes the confirm and shows why under the card', async () => {
+      installMock('Printer is not idle');
+      const el = await open();
+      clickIn(dialogOf(el), '.js-eject');
+      await aTimeout(0);
+      await el.updateComplete;
+
+      expect(dialogOf(el).open).to.equal(false);
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.equal('Printer is not idle');
+    });
   });
 
 });
@@ -112,6 +196,93 @@ describe('printer-materials-section', () => {
   it('does not dim the second reel on a dual-heater head', async () => {
     const el = await fixture(html`<printer-materials-section .printer=${printer({ reels: [REEL(0), REEL(1)] })}></printer-materials-section>`);
     expect(cards(el)[1].dimmed).to.equal(false);
+  });
+
+  it('dims a reel whose filament is not loaded, marks it "Not loaded", and disables its eject', async () => {
+    const el = await fixture(html`<printer-materials-section .printer=${printer({ reels: [{ ...REEL(0), loaded: false }, GONE(1)] })}></printer-materials-section>`);
+    const card = cards(el)[0];
+
+    expect(card.dimmed).to.equal(true);
+    expect(card.status).to.equal('Not loaded');
+    expect(reelEject(card).disabled).to.equal(true);
+    expect(reelEject(card).title).to.equal('Filament not loaded');
+  });
+
+  describe('eject', () => {
+    let calls;
+    beforeEach(() => { calls = installMock(); });
+    afterEach(() => { delete window.javaCall; });
+
+    const twoReels = (over) => printer({ name: 'Bench Robox', reels: [REEL(0), REEL(1, 'Cosmic Purple')], ...over });
+    const open = async (slot, over) => {
+      const el = await fixture(html`<printer-materials-section .printer=${twoReels(over)}></printer-materials-section>`);
+      reelEject(cards(el)[slot]).click();
+      await el.updateComplete;
+      return el;
+    };
+
+    it('asks before ejecting, naming the reel, its 1-based number and the printer, and sends nothing yet', async () => {
+      const el = await open(1);
+
+      expect(dialogOf(el).open).to.equal(true);
+      expect(dialogOf(el).heading).to.equal('Eject material?');
+      expect(dialogText(el)).to.contain('Unload Cosmic Purple from reel 2 on Bench Robox. Filament will be retracted.');
+      expect(calls).to.have.length(0);
+    });
+
+    it('does not also open the material dialog (the eject click is not the card click)', async () => {
+      // a reel with a library id: clicking its card would fetch the materials list to open the dialog
+      const el = await open(0, { reels: [{ ...REEL(0), materialId: 'RBX-PLA-GR001' }, GONE(1)] });
+
+      expect(calls.map((c) => c.command)).to.not.include('getMaterials');
+    });
+
+    it('Cancel closes the confirm and sends nothing', async () => {
+      const el = await open(0);
+      clickIn(dialogOf(el), '.js-cancel');
+      await el.updateComplete;
+
+      expect(dialogOf(el).open).to.equal(false);
+      expect(calls).to.have.length(0);
+    });
+
+    it('Eject sends ejectFilament for the reel that was clicked, not another', async () => {
+      const el = await open(1);
+      clickIn(dialogOf(el), '.js-eject');
+      await aTimeout(0);
+      await el.updateComplete;
+
+      expect(calls).to.deep.equal([{ command: 'ejectFilament', reel: 1 }]);
+      expect(dialogOf(el).open).to.equal(false);
+    });
+
+    it('is disabled, with the reason as its title, unless the printer is idle', async () => {
+      for (const [status, reason] of [['printing', 'Printer is busy'], ['offline', 'Printer is not connected']]) {
+        const el = await fixture(html`<printer-materials-section .printer=${twoReels({ status })}></printer-materials-section>`);
+        const btn = reelEject(cards(el)[0]);
+        expect(btn.disabled, status).to.equal(true);
+        expect(btn.title, status).to.equal(reason);
+      }
+    });
+
+    it('only the loaded reel can be ejected when the other has no filament', async () => {
+      const el = await fixture(html`<printer-materials-section .printer=${twoReels({ reels: [REEL(0), { ...REEL(1), loaded: false }] })}></printer-materials-section>`);
+      const [first, second] = cards(el);
+
+      expect(reelEject(first).disabled).to.equal(false);
+      expect(reelEject(second).disabled).to.equal(true);
+    });
+
+    it('a refused eject closes the confirm and shows why under the reels', async () => {
+      installMock('No filament loaded on extruder 0');
+      const el = await open(0);
+      clickIn(dialogOf(el), '.js-eject');
+      await aTimeout(0);
+      await el.updateComplete;
+
+      expect(dialogOf(el).open).to.equal(false);
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.equal('No filament loaded on extruder 0');
+    });
   });
 
   it('never invents a remaining-filament bar — the bridge carries no figure', async () => {

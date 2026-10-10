@@ -5,7 +5,7 @@
  * Run: cd ui && npm test
  */
 
-import { html, fixture, expect } from '@open-wc/testing';
+import { html, fixture, expect, oneEvent, aTimeout } from '@open-wc/testing';
 import '../src/design-system/head-card.js';
 import '../src/design-system/reel-card.js';
 import '../src/design-system/temp-card.js';
@@ -27,14 +27,36 @@ describe('head-card', () => {
     expect(el.shadowRoot.querySelector('.model')).to.equal(null);
   });
 
-  it('has no eject button unless asked, and the eject it renders is disabled', async () => {
+  it('has no eject button unless asked, and the eject it renders is enabled', async () => {
     const plain = await fixture(html`<head-card model="X"></head-card>`);
     expect(plain.shadowRoot.querySelector('eject-button')).to.equal(null);
 
     const withEject = await fixture(html`<head-card model="X" ejectable></head-card>`);
     const btn = withEject.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button');
+    expect(btn.disabled).to.equal(false);
+    expect(btn.title).to.equal('Eject head');
+  });
+
+  it('disables its eject with the given reason as the title', async () => {
+    const el = await fixture(html`<head-card model="X" ejectable ejectDisabledReason="Printer is busy"></head-card>`);
+    const btn = el.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button');
     expect(btn.disabled).to.equal(true);
-    expect(btn.title).to.include("isn't wired up");
+    expect(btn.title).to.equal('Printer is busy');
+  });
+
+  it('fires a bubbling eject event from its eject button', async () => {
+    const el = await fixture(html`<head-card model="X" ejectable></head-card>`);
+    setTimeout(() => el.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button').click());
+    await oneEvent(el, 'eject');
+  });
+
+  it('fires no eject while disabled', async () => {
+    const el = await fixture(html`<head-card model="X" ejectable ejectDisabledReason="Printer is busy"></head-card>`);
+    let fired = false;
+    el.addEventListener('eject', () => { fired = true; });
+    el.shadowRoot.querySelector('eject-button').shadowRoot.querySelector('button').click();
+    await aTimeout(0);
+    expect(fired).to.equal(false);
   });
 
 });

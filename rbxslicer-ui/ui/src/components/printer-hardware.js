@@ -31,3 +31,17 @@ export function reelSlotCount(printer) {
 export function nozzleHeaterCount(head) {
   return head?.present && typeof head.heaterCount === 'number' ? head.heaterCount : null;
 }
+
+/**
+ * Why an eject (head or reel) can't run on `printer` right now, or `''` if it can. Both ejects run
+ * as printer jobs, so — unlike the lights — they need the printer idle, not just connected.
+ * Callers add their own reasons (a reel with no filament loaded, an eject already in flight).
+ *
+ * @param {?PrinterSummary} printer
+ * @returns {string}
+ */
+export function ejectBlockedReason(printer) {
+  if (!printer || ['offline', 'error', 'connecting'].includes(printer.status)) return 'Printer is not connected';
+  if (printer.status !== 'idle') return 'Printer is busy';
+  return '';
+}

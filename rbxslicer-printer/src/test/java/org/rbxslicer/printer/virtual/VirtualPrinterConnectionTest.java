@@ -101,6 +101,9 @@ class VirtualPrinterConnectionTest
 		assertThat(status.getReelEEPROMState(1)).isEqualTo(EEPROMState.NOT_PRESENT);
 		assertThat(status.isExtruderEPresent()).isTrue();
 		assertThat(status.isExtruderDPresent()).isFalse();
+		// a virtual reel is always fed, so its filament switch follows its presence
+		assertThat(status.isFilament1SwitchStatus()).isTrue();
+		assertThat(status.isFilament2SwitchStatus()).isFalse();
 	}
 
 	@Test

@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 24;
+export const BRIDGE_VERSION = 25;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -486,6 +486,31 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  */
 export const CMD_HOME_ALL = 'homeAll';
 
+/**
+ * Ejects the filament on one reel of the *active* printer (`M121 E` for reel 0, `M121 D` for
+ * reel 1). Payload: `{ reel: 0 | 1 }`. Fails with 400 if `reel` isn't 0 or 1, 404 if no printer is
+ * active, 409 if the printer isn't connected, isn't idle, has no filament loaded on that reel's
+ * extruder (see {@link ReelStateSummary}'s `loaded`), rejected the command or didn't answer in
+ * time. Responds with `{}` once the printer acknowledged — the eject itself is still running at
+ * that point, and shows up in the `printers` push as `status: 'busy'` with an ejecting-filament
+ * `detailToken`.
+ *
+ * @type {string}
+ */
+export const CMD_EJECT_FILAMENT = 'ejectFilament';
+
+/**
+ * Ejects the *active* printer's print head by running the `remove_head` macro as an SD-card job
+ * (job id `M20`). Payload: `{}`. Fails with 404 if no printer is active, 409 if no head is fitted,
+ * or the printer isn't connected, isn't idle, rejected the job or didn't answer in time.
+ * Responds with `{}` once the printer acknowledged the job start — the removal is still running
+ * at that point, and shows up in the `printers` push as `status: 'busy'` with a remove-head
+ * `detailToken`.
+ *
+ * @type {string}
+ */
+export const CMD_REMOVE_HEAD = 'removeHead';
+
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
 /**
@@ -824,6 +849,10 @@ export const CMD_HOME_ALL = 'homeAll';
  *   PrinterSummary}'s `reels` array, where the two entries aren't otherwise distinguishable —
  *   {@link PrinterStateDetail} keys its own `reel0`/`reel1` fields by name instead
  * @property {boolean} present — the reel's EEPROM is physically there
+ * @property {boolean} [loaded] — filament is fed on this reel's extruder (the extruder is fitted
+ *   and its filament switch is closed) — what gates a reel eject. Independent of `present`: a reel
+ *   can be inserted with no filament loaded. Only present in {@link PrinterSummary}'s `reels`
+ *   array, not in {@link PrinterStateDetail}'s `reel0`/`reel1`.
  * @property {string} name — the reel's own product/colour name from its EEPROM, e.g. "Atomic Grey"
  * @property {?string} materialId — the reel's library material id (the EEPROM's filament id); may be
  *   empty or absent from the library
@@ -838,8 +867,9 @@ export const CMD_HOME_ALL = 'homeAll';
  * `printerState` push — one printer's live telemetry for the Monitor idle status page's
  * right-hand panel. Telemetry is read-only; the only write paths are the light commands
  * ({@link CMD_SET_CHAMBER_LIGHT}/{@link CMD_SET_HEAD_LIGHT}, reflected in `lights`) and
- * {@link CMD_HOME_ALL} (whose effect arrives as a `busy` printer status) — no per-axis jog,
- * heater target or eject exists yet, and their controls render disabled.
+ * {@link CMD_HOME_ALL}/{@link CMD_EJECT_FILAMENT}/{@link CMD_REMOVE_HEAD} (whose effects arrive as
+ * a `busy` printer status) — no per-axis jog or heater target exists yet, and their controls
+ * render disabled.
  *
  * @typedef {Object} PrinterStateDetail
  * @property {string} identity

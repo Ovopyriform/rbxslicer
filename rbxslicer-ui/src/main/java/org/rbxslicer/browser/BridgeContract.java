@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 24;
+	public static final int VERSION = 25;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -488,6 +488,29 @@ public final class BridgeContract
 	 * {@code printers} as the printer's {@code busy} status with a homing {@code detailToken}.
 	 */
 	public static final String CMD_HOME_ALL = "homeAll";
+
+	/**
+	 * Ejects the filament on one reel of the <b>active</b> printer ({@code M121 E} for reel 0,
+	 * {@code M121 D} for reel 1). Payload: {@code { reel: 0 | 1 } }. Fails with 400 if {@code reel}
+	 * isn't 0 or 1, 404 if no printer is active, 409 if the printer isn't connected, isn't idle,
+	 * has no filament loaded on that reel's extruder (see {@code ReelStateSummary#loaded}),
+	 * rejected the command or didn't answer in time. Responds with {@code {} } once the printer
+	 * acknowledged — the eject itself is still running at that point, and shows up in
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} as the printer's {@code busy} status with an
+	 * ejecting-filament {@code detailToken}.
+	 */
+	public static final String CMD_EJECT_FILAMENT = "ejectFilament";
+
+	/**
+	 * Ejects the <b>active</b> printer's print head by running the {@code remove_head} macro as an
+	 * SD-card job (job id {@code M20}). Payload: {@code {} }. Fails with 404 if no printer is
+	 * active, 409 if no head is fitted, or the printer isn't connected, isn't idle, rejected the
+	 * job or didn't answer in time. Responds with {@code {} } once the printer acknowledged the job
+	 * start — the removal itself is still running at that point, and shows up in
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} as the printer's {@code busy} status with a
+	 * remove-head {@code detailToken}.
+	 */
+	public static final String CMD_REMOVE_HEAD = "removeHead";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

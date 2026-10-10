@@ -901,6 +901,127 @@ class PrinterSubsystemTest
 	}
 
 	// -------------------------------------------------------------------------
+	// Filament eject
+	// -------------------------------------------------------------------------
+
+	/** An otherwise-idle state with both extruders fitted and the given filament switches. */
+	private static PrinterState stateWithFilament(boolean e, boolean d, boolean switch1, boolean switch2)
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		return new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), e, d, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"", 0, false, false, false, switch1, switch2);
+	}
+
+	@Test
+	void ejectFilament_extruder0_sendsM121E() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithFilament(true, true, true, true), System.currentTimeMillis());
+
+		subsystem.ejectFilament(rig.printer, 0).join();
+
+		assertThat(rig.sent).extracting(RoboxTxPacket::getPacketType).containsExactly(TxPacketTypeEnum.EXECUTE_GCODE);
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo("M121 E\n");
+	}
+
+	@Test
+	void ejectFilament_extruder1_sendsM121D() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithFilament(true, true, true, true), System.currentTimeMillis());
+
+		subsystem.ejectFilament(rig.printer, 1).join();
+
+		assertThat(rig.sent.get(0).getMessagePayload()).isEqualTo("M121 D\n");
+	}
+
+	@Test
+	void ejectFilament_onTheExtruderWhoseSwitchIsOpen_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		// extruder D has filament, extruder E's switch is open
+		rig.printer.updateState(stateWithFilament(true, true, false, true), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 0))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("No filament");
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void ejectFilament_onAnExtruderThatIsNotFitted_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		// the switch reads closed but the extruder isn't present
+		rig.printer.updateState(stateWithFilament(true, false, true, true), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 1))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void ejectFilament_onAPrinterThatIsNotIdle_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		PrinterState u = stateWithFilament(true, true, true, true);
+		rig.printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), true, true, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"M13-------------", 0, false, false, false, true, true), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 0))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("not idle");
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void ejectFilament_onAPrinterThatIsNotConnected_failsFastAndSendsNothing() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithFilament(true, true, true, true), System.currentTimeMillis());
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 0))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void ejectFilament_withAnExtruderOtherThan0Or1_isRejectedBeforeAnythingIsSent() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithFilament(true, true, true, true), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 2))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, -1))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void ejectFilament_aFirmwareErrorAck_failsTheFuture() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithFilament(true, true, true, true), System.currentTimeMillis());
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		doAnswer(inv ->
+		{
+			rig.sent.add(inv.getArgument(0));
+			return error;
+		}).when(rig.connection).send(any());
+
+		assertThatThrownBy(() -> subsystem.ejectFilament(rig.printer, 0).join())
+				.isInstanceOf(CompletionException.class)
+				.hasRootCauseInstanceOf(IllegalStateException.class);
+	}
+
+	// -------------------------------------------------------------------------
 	// Macro jobs
 	// -------------------------------------------------------------------------
 
@@ -986,7 +1107,7 @@ class PrinterSubsystemTest
 		rig.printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
 				u.getHead(), u.getReel0(), u.getReel1(), false, false, 0,
 				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
-				"M13-------------", 0, false, false, false), System.currentTimeMillis());
+				"M13-------------", 0, false, false, false, false, false), System.currentTimeMillis());
 
 		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of("G28 Y")))
 				.isInstanceOf(IllegalStateException.class)

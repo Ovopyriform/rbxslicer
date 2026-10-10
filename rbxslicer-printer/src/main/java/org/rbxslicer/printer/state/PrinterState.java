@@ -29,7 +29,8 @@ public final class PrinterState
 			false, false, 0,
 			BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, WhyAreWeWaitingState.NOT_WAITING,
 			"", 0,
-			false, false, false);
+			false, false, false,
+			false, false);
 
 	private final HeaterState nozzle0;
 	private final HeaterState nozzle1;
@@ -51,6 +52,8 @@ public final class PrinterState
 	private final boolean doorOpen;
 	private final boolean sdCardPresent;
 	private final boolean headPowerOn;
+	private final boolean filament1Loaded;
+	private final boolean filament2Loaded;
 
 	@JsonCreator
 	public PrinterState(
@@ -73,7 +76,9 @@ public final class PrinterState
 			@JsonProperty("printJobLineNumber") int printJobLineNumber,
 			@JsonProperty("doorOpen") boolean doorOpen,
 			@JsonProperty("sdCardPresent") boolean sdCardPresent,
-			@JsonProperty("headPowerOn") boolean headPowerOn)
+			@JsonProperty("headPowerOn") boolean headPowerOn,
+			@JsonProperty("filament1Loaded") boolean filament1Loaded,
+			@JsonProperty("filament2Loaded") boolean filament2Loaded)
 	{
 		this.nozzle0 = nozzle0;
 		this.nozzle1 = nozzle1;
@@ -95,6 +100,8 @@ public final class PrinterState
 		this.doorOpen = doorOpen;
 		this.sdCardPresent = sdCardPresent;
 		this.headPowerOn = headPowerOn;
+		this.filament1Loaded = filament1Loaded;
+		this.filament2Loaded = filament2Loaded;
 	}
 
 	/**
@@ -122,7 +129,8 @@ public final class PrinterState
 				status.isExtruderEPresent(), status.isExtruderDPresent(), status.getNozzleInUse(),
 				status.getBusyStatus(), status.getPauseStatus(), status.getWhyAreWeWaitingState(),
 				status.getRunningPrintJobID(), status.getPrintJobLineNumber(),
-				status.isDoorOpen(), status.issdCardPresent(), status.isHeadPowerOn());
+				status.isDoorOpen(), status.issdCardPresent(), status.isHeadPowerOn(),
+				status.isFilament1SwitchStatus(), status.isFilament2SwitchStatus());
 	}
 
 	/**
@@ -159,13 +167,33 @@ public final class PrinterState
 	public boolean isDoorOpen() { return doorOpen; }
 	public boolean isSdCardPresent() { return sdCardPresent; }
 	public boolean isHeadPowerOn() { return headPowerOn; }
+	public boolean isFilament1Loaded() { return filament1Loaded; }
+	public boolean isFilament2Loaded() { return filament2Loaded; }
+
+	/**
+	 * Whether {@code extruder} (0 = {@code E}, 1 = {@code D}) can eject filament: the extruder is
+	 * fitted <em>and</em> its filament switch is closed. Mirrors legacy {@code HardwarePrinter}'s
+	 * {@code canEject} (fitted &amp;&amp; filamentLoaded); the idle half of that rule is {@link #isIdle()}.
+	 *
+	 * @param extruder 0 for the {@code E} extruder (filament switch 1), 1 for {@code D} (switch 2)
+	 * @return false for any other index
+	 */
+	public boolean isFilamentLoaded(int extruder)
+	{
+		return switch (extruder)
+		{
+			case 0 -> extruderEPresent && filament1Loaded;
+			case 1 -> extruderDPresent && filament2Loaded;
+			default -> false;
+		};
+	}
 
 	public PrinterState withHead(HeadState newHead)
 	{
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, newHead, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
 	}
 
 	public PrinterState withReel0(ReelState newReel0)
@@ -173,7 +201,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, newReel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
 	}
 
 	public PrinterState withReel1(ReelState newReel1)
@@ -181,7 +209,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, reel0, newReel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded);
 	}
 
 	@Override

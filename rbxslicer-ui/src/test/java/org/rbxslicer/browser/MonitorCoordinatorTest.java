@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -141,6 +142,88 @@ class MonitorCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> coordinator.homeAll()).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void ejectFilament_commandsTheActivePrintersChosenReel() throws Exception
+	{
+		when(subsystem.ejectFilament(any(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.ejectFilament(1);
+
+		verify(subsystem).ejectFilament(printer, 1);
+	}
+
+	@Test
+	void ejectFilament_whenThePrinterRefuses_surfacesTheRealException() throws Exception
+	{
+		when(subsystem.ejectFilament(any(), anyInt())).thenThrow(new IllegalStateException("No filament loaded"));
+
+		assertThatThrownBy(() -> coordinator.ejectFilament(0))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("No filament");
+	}
+
+	@Test
+	void ejectFilament_withNoActivePrinter_isNoSuchElement()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.ejectFilament(0)).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void removeHead_runsTheRemoveHeadMacroAsJobM20_expandedForTheFittedHead() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-DM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.removeHead();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), eq("M20-------------"), lines.capture());
+		// the dual-material variant ejects both extruders; the generic one only E
+		assertThat(lines.getValue()).anyMatch(l -> l.contains("E-1500") && l.contains("D-1500"));
+	}
+
+	@Test
+	void removeHead_withASingleMaterialHead_getsTheGenericVariantThatEjectsOnlyE() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.removeHead();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.contains("E-1500"));
+		assertThat(lines.getValue()).noneMatch(l -> l.contains("D-1500"));
+	}
+
+	@Test
+	void removeHead_withNoHeadFitted_isRejectedBeforeAnythingIsRun()
+	{
+		assertThatThrownBy(() -> coordinator.removeHead())
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("No print head");
+		verify(subsystem, never()).runMacroJob(any(), any(), any());
+	}
+
+	@Test
+	void removeHead_whenThePrinterRejectsIt_surfacesTheRealException() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-DM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.failedFuture(
+				new CompletionException(new IllegalStateException("Printer is not idle"))));
+
+		assertThatThrownBy(() -> coordinator.removeHead())
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not idle");
+	}
+
+	@Test
+	void removeHead_withNoActivePrinter_isNoSuchElement()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.removeHead()).isInstanceOf(NoSuchElementException.class);
 	}
 
 	@SuppressWarnings("unchecked")

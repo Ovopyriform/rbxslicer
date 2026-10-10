@@ -2,6 +2,9 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/side-panel-section.js';
 import '../design-system/head-card.js';
 import '../design-system/slot-empty-card.js';
+import '../design-system/eject-confirm.js';
+import { bridge } from '../bridge/java-bridge.js';
+import { ejectBlockedReason } from './printer-hardware.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 
@@ -14,7 +17,11 @@ import '../design-system/slot-empty-card.js';
  * needed, so it works in any view. `fanOn` is optional extra detail only the Monitor page has (it
  * comes from the detail push's `ambient.fanOn`); omit it and the line is simply absent.
  *
- * The eject button is shown (disabled) whenever a head is attached; see eject-button.js.
+ * The eject button is shown whenever a head is attached, enabled only while the printer is idle
+ * (`ejectBlockedReason` — otherwise disabled with the reason as its title). Clicking it asks first
+ * (`eject-confirm`, the design's `EjectConfirm` copy); confirming calls `bridge.removeHead()`.
+ * Nothing flips locally — the removal reports itself by push as a busy printer — and a failure
+ * shows under the card.
  */
 class PrinterHeadSection extends LitElement {
   static properties = {
@@ -23,7 +30,42 @@ class PrinterHeadSection extends LitElement {
     /** @type {boolean|undefined} */
     fanOn: { type: Boolean },
     last: { type: Boolean },
+    _confirming: { state: true },
+    _ejecting: { state: true },
+    _ejectError: { state: true },
   };
+
+  constructor() {
+    super();
+    this._confirming = false;
+    this._ejecting = false;
+    this._ejectError = '';
+  }
+
+  /** @returns {string} why the eject can't be used right now, or '' if it can. */
+  #ejectDisabledReason() {
+    if (this._ejecting) return 'Ejecting…';
+    return ejectBlockedReason(this.printer);
+  }
+
+  #onEject() {
+    if (this.#ejectDisabledReason()) return;
+    this._ejectError = '';
+    this._confirming = true;
+  }
+
+  async #onConfirm() {
+    this._ejecting = true;
+    try {
+      await bridge.removeHead();
+    } catch (err) {
+      console.error('removeHead failed:', err);
+      this._ejectError = err.message;
+    } finally {
+      this._ejecting = false;
+      this._confirming = false;
+    }
+  }
 
   render() {
     if (!this.printer) return html``;
@@ -32,6 +74,7 @@ class PrinterHeadSection extends LitElement {
       <side-panel-section title="Print head" ?last=${this.last}>
         ${head?.present
           ? html`<head-card .name=${head.name || head.typeCode} .model=${head.typeCode} ejectable
+              .ejectDisabledReason=${this.#ejectDisabledReason()} @eject=${this.#onEject}
               .detail=${head.compatible ? '' : 'Not compatible with this printer'}>
               ${typeof this.fanOn === 'boolean' && head.compatible
                 ? html`<span slot="detail">Fan <strong>${this.fanOn ? 'On' : 'Off'}</strong></span>`
@@ -39,7 +82,13 @@ class PrinterHeadSection extends LitElement {
             </head-card>`
           : html`<slot-empty-card shape="square" icon="printHead" heading="No head loaded"
               hint="Fit a print head to heat, jog and print"></slot-empty-card>`}
+        ${this._ejectError ? html`<div class="eject-error" role="alert">${this._ejectError}</div>` : ''}
       </side-panel-section>
+      <eject-confirm ?open=${this._confirming} ?busy=${this._ejecting} heading="Eject print head?"
+        @cancel=${() => { this._confirming = false; }} @confirm=${this.#onConfirm}>
+        Remove <strong>${head?.name || head?.typeCode}</strong> from ${this.printer.name}. The printer
+        can't print until a head is fitted.
+      </eject-confirm>
     `;
   }
 
@@ -48,6 +97,12 @@ class PrinterHeadSection extends LitElement {
     strong {
       color: var(--text);
       font-weight: var(--fw-medium);
+    }
+
+    .eject-error {
+      margin-top: var(--sp-3);
+      font-size: var(--fs-11);
+      color: var(--danger);
     }
   `;
 }

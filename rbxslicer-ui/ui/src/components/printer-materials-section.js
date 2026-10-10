@@ -1,11 +1,12 @@
-import { LitElement, html } from 'lit';
+import { LitElement, html, css } from 'lit';
 import '../design-system/side-panel-section.js';
 import '../design-system/reel-card.js';
 import '../design-system/slot-empty-card.js';
+import '../design-system/eject-confirm.js';
 import './material-detail-dialog.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { cssColour } from '../design-system/css-colour.js';
-import { nozzleHeaterCount, reelSlotCount } from './printer-hardware.js';
+import { ejectBlockedReason, nozzleHeaterCount, reelSlotCount } from './printer-hardware.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 
@@ -15,9 +16,15 @@ import { nozzleHeaterCount, reelSlotCount } from './printer-hardware.js';
  *
  * One row per reel bay the printer has (`reelSlotCount`): a filled `reel-card` when a reel's
  * EEPROM is present, otherwise a dashed empty-bay card. On a single-heater head the second reel
- * is dimmed and marked "Not used" — it has no nozzle to feed. "Not loaded" (extruder not indexed
- * / filament switch open) isn't reported by the bridge, so it isn't shown. Reads only
- * `PrinterSummary#reels`/`#head`, which ride on every printers push.
+ * is dimmed and marked "Not used" — it has no nozzle to feed. A reel whose filament isn't fed
+ * (`ReelStateSummary#loaded` false — extruder not fitted / filament switch open) is dimmed and
+ * marked "Not loaded". Reads only `PrinterSummary#reels`/`#head`, which ride on every printers push.
+ *
+ * Each reel's eject button is enabled only while the printer is idle *and* that reel is loaded
+ * (otherwise disabled, the reason as its title). Clicking it asks first (`eject-confirm`, the
+ * design's `EjectConfirm` copy); confirming calls `bridge.ejectFilament(slot)`. Nothing flips
+ * locally — the eject reports itself by push as a busy printer — and a failure shows under the
+ * reels.
  *
  * Clicking a filled reel opens the Materials library's `material-detail-dialog` for the reel's
  * library material (`ReelStateSummary#materialId`), fetched on demand; writes go through the
@@ -32,7 +39,49 @@ class PrinterMaterialsSection extends LitElement {
     _selected: { state: true },
     _saving: { state: true },
     _writeError: { state: true },
+    /** @type {?{slot: number, name: string}} the reel awaiting eject confirmation */
+    _ejectAsk: { state: true },
+    _ejecting: { state: true },
+    _ejectError: { state: true },
   };
+
+  static styles = css`
+    .eject-error {
+      font-size: var(--fs-11);
+      color: var(--danger);
+    }
+  `;
+
+  constructor() {
+    super();
+    this._ejecting = false;
+    this._ejectError = '';
+  }
+
+  /** @returns {string} why `reel`'s eject can't be used right now, or '' if it can. */
+  #ejectDisabledReason(reel) {
+    if (this._ejecting) return 'Ejecting…';
+    return ejectBlockedReason(this.printer) || (reel.loaded ? '' : 'Filament not loaded');
+  }
+
+  #onEject(reel) {
+    if (this.#ejectDisabledReason(reel)) return;
+    this._ejectError = '';
+    this._ejectAsk = { slot: reel.reel, name: reel.name || reel.materialName || 'Unknown material' };
+  }
+
+  async #onEjectConfirm() {
+    this._ejecting = true;
+    try {
+      await bridge.ejectFilament(this._ejectAsk.slot);
+    } catch (err) {
+      console.error('ejectFilament failed:', err);
+      this._ejectError = err.message;
+    } finally {
+      this._ejecting = false;
+      this._ejectAsk = null;
+    }
+  }
 
   async #open(reel) {
     if (!reel.materialId) return;
@@ -68,14 +117,16 @@ class PrinterMaterialsSection extends LitElement {
         hint="Insert a SmartReel to load filament"></slot-empty-card>`;
     }
     const unused = slot > 0 && heaters === 1;
+    const notLoaded = !r.loaded;
     const headName = this.printer?.head?.typeCode;
     return html`
       <reel-card .color=${cssColour(r.colourHex, '#888780')}
         .name=${r.name || r.materialName || 'Unknown material'}
         .material=${r.materialName || ''}
         .remainingPct=${r.remainingPct ?? undefined}
-        .status=${unused ? 'Not used' : ''}
-        ?dimmed=${unused} ejectable
+        .status=${unused ? 'Not used' : notLoaded ? 'Not loaded' : ''}
+        ?dimmed=${unused || notLoaded} ejectable
+        .ejectDisabledReason=${this.#ejectDisabledReason(r)} @eject=${() => this.#onEject(r)}
         style="cursor: pointer" @click=${() => this.#open(r)}
         title=${unused ? `${headName} has one nozzle heater — this reel is not used` : ''}></reel-card>
     `;
@@ -88,7 +139,13 @@ class PrinterMaterialsSection extends LitElement {
     return html`
       <side-panel-section title="Materials" ?last=${this.last}>
         ${slots.map((slot) => this.#renderReel(slot, heaters))}
+        ${this._ejectError ? html`<div class="eject-error" role="alert">${this._ejectError}</div>` : ''}
       </side-panel-section>
+      <eject-confirm ?open=${!!this._ejectAsk} ?busy=${this._ejecting} heading="Eject material?"
+        @cancel=${() => { this._ejectAsk = null; }} @confirm=${this.#onEjectConfirm}>
+        Unload <strong>${this._ejectAsk?.name}</strong> from reel ${(this._ejectAsk?.slot ?? 0) + 1} on
+        ${this.printer.name}. Filament will be retracted.
+      </eject-confirm>
       <material-detail-dialog
         .material=${this._selected}
         ?saving=${this._saving}

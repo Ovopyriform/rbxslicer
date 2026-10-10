@@ -56,6 +56,8 @@ import {
   CMD_SET_CHAMBER_LIGHT,
   CMD_SET_HEAD_LIGHT,
   CMD_HOME_ALL,
+  CMD_EJECT_FILAMENT,
+  CMD_REMOVE_HEAD,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -495,4 +497,23 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   homeAll: () => call(CMD_HOME_ALL, {}),
+
+  /**
+   * Ejects the filament on one reel of the active printer (`M121 E|D`). Resolves once the printer
+   * acknowledged the command; the eject is still running then, and arrives as a `busy` status by
+   * push. Rejects with a 409 unless the printer is idle with filament loaded on that reel.
+   *
+   * @param {0|1} reel
+   * @returns {Promise<void>}
+   */
+  ejectFilament: (reel) => call(CMD_EJECT_FILAMENT, { reel }),
+
+  /**
+   * Ejects the active printer's print head (runs the `remove_head` macro job). Resolves once the
+   * printer acknowledged the job start; the removal is still running then, and arrives as a
+   * `busy` status by push. Rejects with a 409 unless the printer is idle with a head fitted.
+   *
+   * @returns {Promise<void>}
+   */
+  removeHead: () => call(CMD_REMOVE_HEAD, {}),
 };

@@ -8,9 +8,10 @@ import './eject-button.js';
  * `model` drops to a mono subtitle; with no `name`, `model` is the title. `detail` (string) or
  * the `detail` slot (nodes — e.g. Monitor's "Fan On") is the optional third line.
  *
- * `ejectable` renders the design's eject button, **disabled** — no eject command exists yet
- * (CLAUDE.md Rule L-9: the app never hides an unavailable action). The design source's own
- * `onEject` prop becomes a real `eject` event once a command lands; today nothing fires it.
+ * `ejectable` renders the design's eject button; the design source's `onEject` prop is the
+ * bubbling `eject` event it fires (see eject-button.js). `ejectDisabledReason`, when non-empty,
+ * disables it and becomes its title (CLAUDE.md Rule L-9: the app never hides an unavailable
+ * action).
  */
 class HeadCard extends LitElement {
   static properties = {
@@ -18,6 +19,7 @@ class HeadCard extends LitElement {
     model: { type: String },
     detail: { type: String },
     ejectable: { type: Boolean },
+    ejectDisabledReason: { type: String },
   };
 
   static styles = css`
@@ -72,6 +74,7 @@ class HeadCard extends LitElement {
     this.model = '';
     this.detail = '';
     this.ejectable = false;
+    this.ejectDisabledReason = '';
   }
 
   render() {
@@ -83,7 +86,7 @@ class HeadCard extends LitElement {
         <div class="detail">${this.detail}<slot name="detail"></slot></div>
       </div>
       ${this.ejectable
-        ? html`<eject-button label="Eject head"></eject-button>`
+        ? html`<eject-button label="Eject head" .disabledReason=${this.ejectDisabledReason}></eject-button>`
         : ''}
     `;
   }

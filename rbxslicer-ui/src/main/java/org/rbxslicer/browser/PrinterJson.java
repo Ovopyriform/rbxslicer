@@ -128,12 +128,23 @@ final class PrinterJson
 				.put("removable", p.getType() != ConnectionType.USB)
 				.put("connection", connectionToken(p));
 
-		ArrayNode reels = MAPPER.createArrayNode();
-		reels.add(reelStateJson(state.getReel0(), materials).put("reel", 0));
-		reels.add(reelStateJson(state.getReel1(), materials).put("reel", 1));
-		json.set("reels", reels);
+		json.set("reels", reelsJson(state, materials));
 		json.set("head", headStateJson(state.getHead()));
 		return json;
+	}
+
+	/**
+	 * Both reels, each tagged with its {@code reel} slot and {@code loaded} — whether its extruder
+	 * is fitted with the filament switch closed ({@link PrinterState#isFilamentLoaded}), which is
+	 * what gates a reel eject. Separate from {@code present} (the reel's EEPROM): a reel can be
+	 * inserted with no filament fed.
+	 */
+	static ArrayNode reelsJson(PrinterState state, MaterialLibraryManager materials)
+	{
+		ArrayNode reels = MAPPER.createArrayNode();
+		reels.add(reelStateJson(state.getReel0(), materials).put("reel", 0).put("loaded", state.isFilamentLoaded(0)));
+		reels.add(reelStateJson(state.getReel1(), materials).put("reel", 1).put("loaded", state.isFilamentLoaded(1)));
+		return reels;
 	}
 
 	/**
@@ -256,6 +267,7 @@ final class PrinterJson
 		return switch (macro)
 		{
 			case HOME_ALL, HOME_ALL_AXIS_IN_SEQUENCE -> "printerStatus.macro.homing";
+			case REMOVE_HEAD -> "printerStatus.macro.removeHead";
 			default -> null;
 		};
 	}

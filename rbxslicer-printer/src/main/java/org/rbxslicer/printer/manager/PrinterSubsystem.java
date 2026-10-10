@@ -34,6 +34,7 @@ import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
 import org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.LightState;
+import org.rbxslicer.printer.state.PrinterState;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -382,6 +383,48 @@ public class PrinterSubsystem
 		packet.setMessagePayload((on ? HEAD_LIGHT_ON_GCODE : HEAD_LIGHT_OFF_GCODE) + "\n");
 
 		return channel.send(packet).thenApply(response -> printer.updateLights(lights -> lights.withHead(on)));
+	}
+
+	// -------------------------------------------------------------------------
+	// Filament eject
+	// -------------------------------------------------------------------------
+
+	/** {@code M121 <axis>} ejects the filament on one extruder — legacy {@code GCodeConstants.ejectFilament}. */
+	private static final String EJECT_FILAMENT_GCODE = "M121";
+
+	/** Extruder 0 is axis {@code E}, extruder 1 is axis {@code D} — legacy {@code HardwarePrinter}'s extruder list. */
+	private static final String[] EXTRUDER_AXIS_LETTERS = { "E", "D" };
+
+	/**
+	 * Ejects the filament on one extruder ({@code M121 E} / {@code M121 D}). The firmware then
+	 * reports {@code UNLOADING_FILAMENT_E}/{@code _D} as its busy status until it's done, which is
+	 * how a host sees the eject in flight.
+	 *
+	 * <p>The returned future completes once the printer acknowledged the command — the eject itself
+	 * is still running at that point — and fails if the ack carries a firmware error. Fails
+	 * synchronously with {@link IllegalStateException} if the printer isn't {@code CONNECTED}, isn't
+	 * idle, or that extruder has no filament loaded ({@link PrinterState#isFilamentLoaded}, legacy's
+	 * {@code canEject}), and with {@link IllegalArgumentException} for an extruder other than 0/1.
+	 *
+	 * @param printer  the printer to command
+	 * @param extruder 0 for the {@code E} extruder (reel 0), 1 for {@code D} (reel 1)
+	 */
+	public CompletableFuture<Void> ejectFilament(RegisteredPrinter printer, int extruder)
+	{
+		if (extruder < 0 || extruder >= EXTRUDER_AXIS_LETTERS.length)
+			throw new IllegalArgumentException("No such extruder: " + extruder);
+
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		PrinterState state = printer.getState();
+		if (!state.isIdle())
+			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
+		if (!state.isFilamentLoaded(extruder))
+			throw new IllegalStateException("No filament loaded on extruder " + extruder + ": " + printer.getIdentity());
+
+		SendGCodeRequest packet = (SendGCodeRequest) RoboxTxPacketFactory
+				.createPacket(TxPacketTypeEnum.EXECUTE_GCODE);
+		packet.setMessagePayload(EJECT_FILAMENT_GCODE + " " + EXTRUDER_AXIS_LETTERS[extruder] + "\n");
+		return sendAcked(channel, packet, "eject filament on extruder " + extruder);
 	}
 
 	// -------------------------------------------------------------------------

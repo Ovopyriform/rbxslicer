@@ -54,6 +54,9 @@ final class VirtualPrinterState
 		status.setReel1EEPROMState(config.getReel1() != null ? EEPROMState.PROGRAMMED : EEPROMState.NOT_PRESENT);
 		status.setExtruderEPresent(config.getReel0() != null);
 		status.setExtruderDPresent(config.getReel1() != null);
+		// a virtual reel is always fed: its filament switch is closed whenever the reel is there
+		status.setFilament1SwitchStatus(config.getReel0() != null);
+		status.setFilament2SwitchStatus(config.getReel1() != null);
 
 		status.setsdCardPresent(true);
 		status.setBusyStatus(BusyStatus.NOT_BUSY);

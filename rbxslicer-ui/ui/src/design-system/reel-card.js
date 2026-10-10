@@ -16,7 +16,8 @@ import './eject-button.js';
  * - `remainingPct` draws the depletion bar; fed from `ReelStateSummary#remainingPct`; absent
  *   (no bar) when the caller leaves it undefined.
  * - `dimmed` is the design's 0.6-opacity treatment for an unused or unloaded reel.
- * - `ejectable` renders eject-button.js, disabled — see its own note.
+ * - `ejectable` renders eject-button.js, which fires a bubbling `eject` event; a non-empty
+ *   `ejectDisabledReason` disables it and becomes its title.
  * - `status` is plain text only — the design's "Not used" also carries a small print-head glyph;
  *   dropped here, its explanation moves to the card's `title` in printer-materials-section.js.
  * - `eprom` (the chip) stays unported: the EPROM chip's component isn't built and the design's own
@@ -33,6 +34,7 @@ class ReelCard extends LitElement {
     remainingPct: { type: Number },
     dimmed: { type: Boolean, reflect: true },
     ejectable: { type: Boolean },
+    ejectDisabledReason: { type: String },
   };
 
   static styles = css`
@@ -122,6 +124,7 @@ class ReelCard extends LitElement {
     this.remainingPct = undefined;
     this.dimmed = false;
     this.ejectable = false;
+    this.ejectDisabledReason = '';
   }
 
   render() {
@@ -142,7 +145,7 @@ class ReelCard extends LitElement {
         </div>
         ${hasPct ? html`<progress-bar .value=${this.remainingPct} .height=${3} tone=${tone}></progress-bar>` : ''}
       </div>
-      ${this.ejectable ? html`<eject-button label="Eject reel"></eject-button>` : ''}
+      ${this.ejectable ? html`<eject-button label="Eject reel" .disabledReason=${this.ejectDisabledReason}></eject-button>` : ''}
     `;
   }
 }

@@ -64,7 +64,7 @@ class PrinterJsonTest
 		return new PrinterState(HeaterState.OFF, HeaterState.OFF, HeaterState.OFF, 0, 0, false,
 				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1), false, false, 0,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, 0,
-				false, false, false);
+				false, false, false, false, false);
 	}
 
 	private static PrinterState state(BusyStatus busyStatus, PauseStatus pauseStatus, String runningPrintJobID)
@@ -126,6 +126,45 @@ class PrinterJsonTest
 		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, homing)).isEqualTo("busy");
 		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, homing))
 				.isEqualTo("printerStatus.macro.homing");
+	}
+
+	@Test
+	void aRunningRemoveHeadMacro_isBusyWithItsOwnLabel()
+	{
+		PrinterState removing = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, "M20-------------");
+
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, removing)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, removing))
+				.isEqualTo("printerStatus.macro.removeHead");
+	}
+
+	@Test
+	void aFilamentEject_isBusyAndReportsTheFirmwaresEjectingStatus()
+	{
+		// M121 isn't a job, so there's no running job id — the firmware busy flag is the only signal
+		PrinterState ejecting = state(BusyStatus.UNLOADING_FILAMENT_D, PauseStatus.NOT_PAUSED, "");
+
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, ejecting)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, ejecting))
+				.isEqualTo("printerStatus.ejectingFilamentD");
+	}
+
+	@Test
+	void reelsJson_tagsEachReelLoadedFromItsOwnExtruderAndSwitch()
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		// E fitted + switch 1 closed (reel 0 loaded); D fitted but switch 2 open (reel 1 not loaded)
+		PrinterState state = new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), true, true, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"", 0, false, false, false, true, false);
+
+		var reels = PrinterJson.reelsJson(state, null);
+
+		assertThat(reels.get(0).get("reel").asInt()).isZero();
+		assertThat(reels.get(0).get("loaded").asBoolean()).isTrue();
+		assertThat(reels.get(1).get("reel").asInt()).isEqualTo(1);
+		assertThat(reels.get(1).get("loaded").asBoolean()).isFalse();
 	}
 
 	@Test
@@ -442,7 +481,7 @@ class PrinterJsonTest
 				HeadState.ABSENT, ReelState.absent(0), ReelState.absent(1),
 				true, false, 0,
 				BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED, WhyAreWeWaitingState.NOT_WAITING,
-				"", 0, true, false, true);
+				"", 0, true, false, true, false, false);
 
 		ObjectNode json = PrinterJson.printerStateJson("0001", state);
 

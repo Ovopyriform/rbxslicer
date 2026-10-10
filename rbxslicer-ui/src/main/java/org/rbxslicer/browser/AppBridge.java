@@ -229,6 +229,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
 				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
+				case BridgeContract.CMD_EJECT_FILAMENT -> handleEjectFilament(msg, callback);
+				case BridgeContract.CMD_REMOVE_HEAD -> handleRemoveHead(callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -1501,6 +1503,36 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "homeAll", () ->
 		{
 			monitorCoordinator.homeAll();
+			return "{}";
+		});
+	}
+
+	/**
+	 * Ejects the filament on one reel of the active printer. See {@link BridgeContract#CMD_EJECT_FILAMENT}.
+	 */
+	public void handleEjectFilament(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode reel = msg.path("reel");
+		if (!reel.isInt() || reel.asInt() < 0 || reel.asInt() > 1)
+		{
+			callback.failure(400, "'reel' must be 0 or 1");
+			return;
+		}
+		submitPrinterIo(callback, "ejectFilament", () ->
+		{
+			monitorCoordinator.ejectFilament(reel.asInt());
+			return "{}";
+		});
+	}
+
+	/**
+	 * Ejects the active printer's print head. See {@link BridgeContract#CMD_REMOVE_HEAD}.
+	 */
+	public void handleRemoveHead(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "removeHead", () ->
+		{
+			monitorCoordinator.removeHead();
 			return "{}";
 		});
 	}

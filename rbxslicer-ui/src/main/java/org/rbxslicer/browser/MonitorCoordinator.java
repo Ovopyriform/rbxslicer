@@ -19,6 +19,8 @@ import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 
@@ -179,6 +181,57 @@ public class MonitorCoordinator extends APushCoordinator
 				model == null || model.isBlank() ? null : model,
 				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
 				false, false, false);
+
+		await(subsystem.runMacroJob(printer, macro.getMacroJobId(), lines));
+		pushIfActive(printer, printer.getState());
+	}
+
+	/**
+	 * Ejects the filament on one extruder of the active printer ({@code M121 E|D}) — see
+	 * {@code BridgeContract#CMD_EJECT_FILAMENT}. Blocks (on the caller's {@code printer-io} thread)
+	 * until the printer acknowledged the command; the eject itself keeps running afterwards,
+	 * visible as the printer's busy status.
+	 *
+	 * @param reel 0 for reel 0 (extruder {@code E}), 1 for reel 1 (extruder {@code D})
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalArgumentException if {@code reel} isn't 0 or 1
+	 * @throws IllegalStateException if the printer isn't connected, isn't idle, has no filament
+	 *         loaded on that extruder, rejected the command, or didn't answer in time
+	 */
+	public void ejectFilament(int reel) throws Exception
+	{
+		RegisteredPrinter printer = commandTarget();
+		await(subsystem.ejectFilament(printer, reel));
+		pushIfActive(printer, printer.getState());
+	}
+
+	/**
+	 * Ejects the active printer's print head by running the {@code remove_head} macro as an
+	 * SD-card job — see {@code BridgeContract#CMD_REMOVE_HEAD}. Same contract as {@link #homeAll}:
+	 * blocks until the printer acknowledged the job start, and the removal keeps running
+	 * afterwards, visible as the printer's running job id.
+	 *
+	 * <p>Flags match the legacy {@code removeHead}: nozzle 0 in use, no safety-features
+	 * requirement (rbxslicer has no safety preference yet, as for {@link #homeAll}).
+	 *
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if no head is fitted, or the printer isn't connected, isn't
+	 *         idle, rejected the job, or didn't answer in time
+	 */
+	public void removeHead() throws Exception
+	{
+		RegisteredPrinter printer = commandTarget();
+		HeadState head = printer.getState().getHead();
+		if (head.getEepromState() == EEPROMState.NOT_PRESENT)
+			throw new IllegalStateException("No print head is fitted: " + printer.getIdentity());
+
+		MacroId macro = MacroId.REMOVE_HEAD;
+		String model = printer.getDiscoveredPrinter().getModel();
+		String headTypeCode = head.getTypeCode();
+		List<String> lines = macros.expand(macro.getMacroBaseName(),
+				model == null || model.isBlank() ? null : model,
+				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
+				true, false, false);
 
 		await(subsystem.runMacroJob(printer, macro.getMacroJobId(), lines));
 		pushIfActive(printer, printer.getState());
