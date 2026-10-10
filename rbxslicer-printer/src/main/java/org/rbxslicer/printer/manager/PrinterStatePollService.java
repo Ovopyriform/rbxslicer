@@ -38,6 +38,9 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
  * (see {@code tick()}'s own {@code justBecameActive}) rather than riding out a due time computed
  * under its previous, possibly much slower, interval.
  *
+ * <p>A printer whose connection is an {@link IStatePushSource} is skipped entirely — it pushes its
+ * own state to {@link PrinterManager}, so it is neither polled nor liveness-checked here.
+ *
  * <h3>Liveness</h3>
  * There is no separate heartbeat service — a successful {@code STATUS_REQUEST} round trip already
  * proves a printer is alive, so {@link PrinterStatePoll} records each poll's outcome directly on
@@ -230,6 +233,10 @@ public class PrinterStatePollService
 					break;
 
 				if (p.getStatus() != ConnectionStatus.CONNECTED)
+					continue;
+
+				// Pushes its own state, and its liveness is the connection being open — nothing to poll.
+				if (p.getChannel().getConnection() instanceof IStatePushSource)
 					continue;
 
 				boolean isActive = p.getIdentity().equals(active);

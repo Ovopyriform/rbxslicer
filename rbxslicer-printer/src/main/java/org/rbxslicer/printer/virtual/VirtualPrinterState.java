@@ -2,6 +2,7 @@ package org.rbxslicer.printer.virtual;
 
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
+import org.rbxslicer.printer.manager.PrinterStateSnapshot;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.protocol.domain.HeaterMode;
@@ -141,6 +142,16 @@ final class VirtualPrinterState
 				nozzle1 != null ? nozzle1.getDefaultZOffsetMm() : 0f,
 				nozzle1 != null ? nozzle1.getDefaultBOffsetMm() : 0f);
 		return head;
+	}
+
+	/** @return the current status plus the head/reel EEPROMs that are present */
+	PrinterStateSnapshot snapshot()
+	{
+		VirtualPrinterConfig current = config;
+		return new PrinterStateSnapshot(status(),
+				current.getHead() != null ? head() : null,
+				current.getReel0() != null ? reel(0) : null,
+				current.getReel1() != null ? reel(1) : null);
 	}
 
 	/** Replaces the held config — the next read/query command answers from it. */

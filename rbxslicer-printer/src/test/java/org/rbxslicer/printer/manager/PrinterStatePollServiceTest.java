@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -178,6 +179,27 @@ class PrinterStatePollServiceTest
 
 		// RegisteredPrinter's/PrinterCommsChannel's own construction already called getType() —
 		// this asserts specifically that no exchange was attempted, not that the mock is untouched.
+		verify(conn, never()).send(any());
+		assertThat(results).isEmpty();
+	}
+
+	@Test
+	void statePushingPrinter_isNeverPolledOrDeclaredDead() throws Exception
+	{
+		IPrinterConnection conn = mock(IPrinterConnection.class, withSettings().extraInterfaces(IStatePushSource.class));
+		RegisteredPrinter printer = connectedPrinter("0007", conn);
+		for (int i = 0; i < 5; i++)
+			printer.recordPollFailure(); // would exceed the dead-after-failures limit for a polled printer
+
+		AtomicLong clock = new AtomicLong(0);
+		List<List<String>> results = new ArrayList<>();
+		PrinterStatePollService service = new PrinterStatePollService(
+				() -> List.of(printer), Runnable::run, PRINT_HEADS, () -> "0007", clock::get, 1);
+		service.markRunningForTest();
+		service.setOnResult(results::add);
+
+		service.tick();
+
 		verify(conn, never()).send(any());
 		assertThat(results).isEmpty();
 	}

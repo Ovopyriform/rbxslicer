@@ -220,32 +220,16 @@ class PrinterManagerVirtualTest
 		return manager.getRegisteredPrinters().get(0);
 	}
 
-	/** Polls until {@code done} holds for the printer's state, or fails after 2s. */
-	private static void pollUntil(RegisteredPrinter printer,
-			java.util.function.Predicate<org.rbxslicer.printer.state.PrinterState> done) throws Exception
-	{
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-		do
-		{
-			PrinterStatePoll.poll(printer, INLINE_DISPATCHER, PRINT_HEADS, System::currentTimeMillis);
-			if (done.test(printer.getState()))
-				return;
-			Thread.sleep(5);
-		}
-		while (System.nanoTime() < deadline);
-		throw new AssertionError("state never satisfied the condition: " + printer.getState());
-	}
-
 	@Test
-	void setVirtualHead_swapsHeadOnNextPoll_evenThoughOneWasAlreadyKnown() throws Exception
+	void setVirtualHead_isVisibleImmediately_withoutAPoll()
 	{
 		PrinterManager manager = newManagerWithMaterials();
 		RegisteredPrinter printer = addVirtual(manager);
-		pollUntil(printer, st -> st.getHead().getTypeCode().equals("RBX01-SM"));
+		assertThat(printer.getState().getHead().getTypeCode()).isEqualTo("RBX01-SM");
 
 		manager.setVirtualHead(printer, "RBX01-DM");
 
-		pollUntil(printer, st -> st.getHead().getTypeCode().equals("RBX01-DM"));
+		assertThat(printer.getState().getHead().getTypeCode()).isEqualTo("RBX01-DM");
 	}
 
 	@Test
@@ -260,17 +244,17 @@ class PrinterManagerVirtualTest
 	}
 
 	@Test
-	void setVirtualReel_loadsAndEmptiesReel() throws Exception
+	void setVirtualReel_loadsAndEmptiesReel_visibleImmediatelyWithoutAPoll()
 	{
 		PrinterManager manager = newManagerWithMaterials();
 		RegisteredPrinter printer = addVirtual(manager);
-		pollUntil(printer, st -> st.getReel0().getFilamentId().isEmpty());
+		assertThat(printer.getState().getReel0().getFilamentId()).isEmpty();
 
 		manager.setVirtualReel(printer, 0, "RBX-PLA-NT001", true);
-		pollUntil(printer, st -> st.getReel0().getFilamentId().equals("RBX-PLA-NT001"));
+		assertThat(printer.getState().getReel0().getFilamentId()).isEqualTo("RBX-PLA-NT001");
 
 		manager.setVirtualReel(printer, 0, null, true);
-		pollUntil(printer, st -> st.getReel0().getFilamentId().isEmpty());
+		assertThat(printer.getState().getReel0().getFilamentId()).isEmpty();
 	}
 
 	@Test

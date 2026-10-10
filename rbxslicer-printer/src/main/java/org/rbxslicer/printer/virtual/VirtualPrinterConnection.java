@@ -1,10 +1,13 @@
 package org.rbxslicer.printer.virtual;
 
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.manager.IPrinterConnection;
+import org.rbxslicer.printer.manager.IStatePushSource;
 import org.rbxslicer.printer.manager.PrinterConnectionException;
+import org.rbxslicer.printer.manager.PrinterStateSnapshot;
 import org.rbxslicer.printer.protocol.domain.PrinterIDDataStructure;
 import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
 import org.rbxslicer.printer.protocol.packet.rx.FirmwareResponse;
@@ -27,7 +30,7 @@ import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
  * which already serializes all I/O to one dedicated thread per printer — no internal locking needed
  * here.
  */
-public class VirtualPrinterConnection implements IPrinterConnection
+public class VirtualPrinterConnection implements IPrinterConnection, IStatePushSource
 {
 	/** Reported firmware revision — high enough to take the latest {@code StatusResponse} layout. */
 	private static final String FIRMWARE_REVISION = "D999";
@@ -35,6 +38,7 @@ public class VirtualPrinterConnection implements IPrinterConnection
 	private final VirtualPrinterState state;
 	private final String serialNumber;
 	private boolean open = false;
+	private volatile Consumer<PrinterStateSnapshot> stateListener;
 
 	/**
 	 * @param config the printer model and reel materials to present as
@@ -46,12 +50,28 @@ public class VirtualPrinterConnection implements IPrinterConnection
 	}
 
 	/**
-	 * Swaps the config this printer presents as (its head and reels). Safe to call from any
-	 * thread; the next command answered sees the new config.
+	 * Swaps the config this printer presents as (its head and reels) and pushes the resulting
+	 * state to the {@linkplain #setStateListener listener}. Safe to call from any thread; the next
+	 * command answered sees the new config.
 	 */
 	public void updateConfig(VirtualPrinterConfig config)
 	{
 		state.setConfig(config);
+		Consumer<PrinterStateSnapshot> listener = stateListener;
+		if (listener != null)
+			listener.accept(state.snapshot());
+	}
+
+	@Override
+	public PrinterStateSnapshot snapshot()
+	{
+		return state.snapshot();
+	}
+
+	@Override
+	public void setStateListener(Consumer<PrinterStateSnapshot> listener)
+	{
+		this.stateListener = listener;
 	}
 
 	@Override

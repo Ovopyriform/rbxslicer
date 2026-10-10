@@ -144,6 +144,37 @@ final class PrinterStatePoll
 
 	private record HeadAndReel0(HeadState head, ReelState reel0) {}
 
+	/**
+	 * Builds the state a pushed {@code snapshot} describes — the same result a poll would have
+	 * assembled from the same packets, without the channel round trips.
+	 */
+	static PrinterState fromSnapshot(RegisteredPrinter printer, PrinterStateSnapshot snapshot,
+			PrintHeadLibraryManager printHeads)
+	{
+		HeadState head = snapshot.head() == null ? HeadState.ABSENT : headStateFrom(printer, snapshot.head(), printHeads);
+		ReelState reel0 = snapshot.reel0() == null ? ReelState.absent(0) : reelStateFrom(0, snapshot.reel0());
+		ReelState reel1 = snapshot.reel1() == null ? ReelState.absent(1) : reelStateFrom(1, snapshot.reel1());
+		return PrinterState.fromStatusResponse(snapshot.status(), head, reel0, reel1);
+	}
+
+	private static HeadState headStateFrom(RegisteredPrinter printer, HeadEEPROMDataResponse head,
+			PrintHeadLibraryManager printHeads)
+	{
+		String typeCode = head.getHeadTypeCode();
+		boolean compatible = printer.getDefinition()
+				.map(def -> def.getCompatibleHeads().contains(typeCode))
+				.orElse(false);
+		RbxPrintHead resolved = printHeads.findById(typeCode).orElse(null);
+		return new HeadState(EEPROMState.PROGRAMMED, typeCode, head.getUniqueID(), compatible, resolved);
+	}
+
+	private static ReelState reelStateFrom(int reelNumber, ReelEEPROMDataResponse reel)
+	{
+		return new ReelState(reelNumber, EEPROMState.PROGRAMMED, reel.getFilamentID(),
+				reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourHex(),
+				reel.getRemainingFilament());
+	}
+
 	private static CompletableFuture<HeadState> resolveHead(RegisteredPrinter printer, StatusResponse status,
 			HeadState previous, PrintHeadLibraryManager printHeads)
 	{
@@ -159,13 +190,7 @@ final class PrinterStatePoll
 				{
 					if (!(headRx instanceof HeadEEPROMDataResponse head))
 						return HeadState.ABSENT;
-
-					String typeCode = head.getHeadTypeCode();
-					boolean compatible = printer.getDefinition()
-							.map(def -> def.getCompatibleHeads().contains(typeCode))
-							.orElse(false);
-					RbxPrintHead resolved = printHeads.findById(typeCode).orElse(null);
-					return new HeadState(EEPROMState.PROGRAMMED, typeCode, head.getUniqueID(), compatible, resolved);
+					return headStateFrom(printer, head, printHeads);
 				})
 				.exceptionally(ex ->
 				{
@@ -196,9 +221,7 @@ final class PrinterStatePoll
 						return ReelState.absent(reelNumber);
 
 					fxDispatcher.accept(() -> onReelRead.onReelRead(printer, reelNumber, reel));
-					return new ReelState(reelNumber, EEPROMState.PROGRAMMED, reel.getFilamentID(),
-							reel.getMaterialType(), reel.getFriendlyName(), reel.getDisplayColourHex(),
-							reel.getRemainingFilament());
+					return reelStateFrom(reelNumber, reel);
 				})
 				.exceptionally(ex ->
 				{

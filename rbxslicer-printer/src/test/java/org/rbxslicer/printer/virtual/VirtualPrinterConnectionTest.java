@@ -161,4 +161,33 @@ class VirtualPrinterConnectionTest
 		assertThat(rx).isInstanceOf(AckResponse.class);
 		assertThat(((AckResponse) rx).isError()).isFalse();
 	}
+
+	@Test
+	void updateConfig_pushesSnapshotOfTheNewHeadAndReels() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(null, null));
+		java.util.List<org.rbxslicer.printer.manager.PrinterStateSnapshot> pushed = new java.util.ArrayList<>();
+		conn.setStateListener(pushed::add);
+
+		conn.updateConfig(configWith(pla(), null));
+
+		assertThat(pushed).hasSize(1);
+		assertThat(pushed.get(0).head()).isNotNull();
+		assertThat(pushed.get(0).reel0().getFilamentID()).isEqualTo("RBX-PLA-NT001");
+		assertThat(pushed.get(0).reel1()).isNull();
+		assertThat(pushed.get(0).status().getReelEEPROMState(0)).isEqualTo(EEPROMState.PROGRAMMED);
+	}
+
+	@Test
+	void updateConfig_afterListenerCleared_pushesNothing() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(null, null));
+		java.util.List<org.rbxslicer.printer.manager.PrinterStateSnapshot> pushed = new java.util.ArrayList<>();
+		conn.setStateListener(pushed::add);
+		conn.setStateListener(null);
+
+		conn.updateConfig(configWith(pla(), null));
+
+		assertThat(pushed).isEmpty();
+	}
 }

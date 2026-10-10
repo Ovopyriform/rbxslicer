@@ -32,6 +32,7 @@ import org.rbxslicer.printer.protocol.packet.rx.PrinterIDResponse;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
 import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
@@ -968,9 +969,9 @@ public class PrinterManager
 	private void applyVirtualConfig(RegisteredPrinter printer, VirtualPrinterConfig config)
 	{
 		printer.setVirtualConfig(config);
+		// pushes the new state to attachStatePush's listener, so it reaches getState() immediately
 		if (printer.getChannel().getConnection() instanceof VirtualPrinterConnection connection)
 			connection.updateConfig(config);
-		printer.markLoadedUnverified();
 		persistPrinters();
 		fireChange();
 	}
@@ -1424,6 +1425,7 @@ public class PrinterManager
 						if (survivor == p && isProvisionalNetwork(p))
 							survivor = absorbProvisional(p);
 						survivor.setStatus(ConnectionStatus.CONNECTED);
+						attachStatePush(survivor);
 					}
 					else
 					{
@@ -1631,12 +1633,46 @@ public class PrinterManager
 		if (channel == null)
 			return;
 
+		if (channel.getConnection() instanceof IStatePushSource source)
+			source.setStateListener(null);
+
 		channel.closeAsync()
 				.exceptionally(ex ->
 				{
 					LOGGER.debug("close for {}: {}", p.getIdentity(), PrinterCommsChannel.unwrap(ex).getMessage());
 					return null;
 				});
+	}
+
+	/**
+	 * If {@code p}'s connection pushes its own state, takes its current state now and applies every
+	 * later change as it arrives — such a printer is never polled (see {@link IStatePushSource}).
+	 */
+	private void attachStatePush(RegisteredPrinter p)
+	{
+		if (!(p.getChannel().getConnection() instanceof IStatePushSource source))
+			return;
+
+		source.setStateListener(snapshot -> fxExecutor.execute(() -> applyPushedState(p, snapshot)));
+		applyPushedState(p, source.snapshot());
+	}
+
+	/**
+	 * Applies a pushed snapshot as a poll result would be, then offers each newly seen reel to
+	 * {@link #onReelRead} — which is idempotent for an already-synced material.
+	 */
+	private void applyPushedState(RegisteredPrinter p, PrinterStateSnapshot snapshot)
+	{
+		if (p.getStatus() != ConnectionStatus.CONNECTED)
+			return;
+
+		PrinterState previous = p.getState();
+		p.updateState(PrinterStatePoll.fromSnapshot(p, snapshot, printHeads), System.currentTimeMillis());
+
+		if (snapshot.reel0() != null && !snapshot.reel0().getFilamentID().equals(previous.getReel0().getFilamentId()))
+			onReelRead(p, 0, snapshot.reel0());
+		if (snapshot.reel1() != null && !snapshot.reel1().getFilamentID().equals(previous.getReel1().getFilamentId()))
+			onReelRead(p, 1, snapshot.reel1());
 	}
 
 	// -------------------------------------------------------------------------

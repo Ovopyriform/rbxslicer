@@ -527,8 +527,8 @@ public final class BridgeContract
 	 * {@code { head } } — a print head id from {@link #CMD_GET_PRINT_HEADS}. Fails with 404 if no
 	 * printer is active, 400 if the active printer isn't virtual or the head is unknown or not
 	 * compatible with its model. Responds with {@code {} }; the change reaches the printers panel
-	 * via {@link #PUSH_STATE_UPDATE}'s {@code printers} field once the next poll re-reads the
-	 * (virtual) head EEPROM.
+	 * via {@link #PUSH_STATE_UPDATE}'s {@code printers} field straight away — a virtual printer
+	 * pushes its own state change, it isn't polled for it.
 	 */
 	public static final String CMD_SET_VIRTUAL_HEAD = "setVirtualHead";
 
