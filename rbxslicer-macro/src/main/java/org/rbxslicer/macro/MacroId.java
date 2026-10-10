@@ -30,6 +30,11 @@ public enum MacroId
 	// New in rbxslicer, no legacy counterpart. M24 because job numbers are never reused and the
 	// highest legacy number ever issued was M23 (MOTE_INITIATED_PURGE, dropped above).
 	HOME_ALL_AXIS_IN_SEQUENCE("home_all_axis_in_sequence", "M24"),
+	// New in rbxslicer, no legacy counterpart: single-axis homes for the Monitor page's axis dial
+	// (legacy sent a bare direct G28). Numbered after M24 — job numbers are never reused.
+	HOME_X("home_x", "M25"),
+	HOME_Y("home_y", "M26"),
+	HOME_Z("home_z", "M27"),
 	LEVEL_GANTRY("level_gantry", "M4"),
 	LEVEL_GANTRY_TWO_POINTS("level_gantry_2-points", "M5"),
 	SPEED_TEST("speed_test", "M6"),

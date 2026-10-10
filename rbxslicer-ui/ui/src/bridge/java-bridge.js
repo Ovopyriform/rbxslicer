@@ -57,6 +57,7 @@ import {
   CMD_SET_CHAMBER_LIGHT,
   CMD_SET_HEAD_LIGHT,
   CMD_HOME_ALL,
+  CMD_HOME_AXIS,
   CMD_EJECT_FILAMENT,
   CMD_REMOVE_HEAD,
   CMD_SET_VIRTUAL_HEAD,
@@ -510,6 +511,15 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   homeAll: () => call(CMD_HOME_ALL, {}),
+
+  /**
+   * Homes one axis of the active printer (runs that axis's macro job). Same resolve/push contract
+   * as {@link homeAll}.
+   *
+   * @param {'x'|'y'|'z'} axis
+   * @returns {Promise<void>}
+   */
+  homeAxis: (axis) => call(CMD_HOME_AXIS, { axis }),
 
   /**
    * Ejects the filament on one reel of the active printer (`M121 E|D`). Resolves once the printer

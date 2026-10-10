@@ -80,7 +80,7 @@ and classified by value (a token matching `NozzleUse.forToken` is the nozzle, a 
 ## Bundled Macro Set
 
 `src/main/resources/macros/*.gcode` (+ `RBX10/*.gcode`) and `index.json` are the default macro
-set — 125 files, migrated once from the legacy catalog at
+set — 131 files, migrated once from the legacy catalog at
 `openautomaker-test-environment/src/main/resources/common/openautomaker/macros` via
 `BundledMacroMigrator.main(sourceDir, outputDir)`. **These files are committed to source control**
 — they are not regenerated at build or run time. `index.json` exists because classpath resources
@@ -100,7 +100,7 @@ never in place; after committing, verify the recorded names with
 
 ## Testing
 
-JUnit 5 + AssertJ. `MacroLibraryTest` pins the bundled count (125) and that every `MacroId` base
+JUnit 5 + AssertJ. `MacroLibraryTest` pins the bundled count (131) and that every `MacroId` base
 name resolves. `CanonicalMacroNamesTest` enforces the naming convention on every bundled file and
 directive target. `MacroResolverTest` covers each ladder behaviour, including the deliberate
 all-or-nothing printer-subdirectory selection (`PORTING_LEDGER.md` lists the five files this makes

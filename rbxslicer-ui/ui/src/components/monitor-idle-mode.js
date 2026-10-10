@@ -221,6 +221,21 @@ class MonitorIdleMode extends LitElement {
     }
   }
 
+  /** Homes one axis — same gating, busy and error handling as {@link #onHomeAll}. */
+  async #onHome(e) {
+    if (this.#homeDisabledReason()) return;
+    this._homeBusy = true;
+    this._homeError = '';
+    try {
+      await bridge.homeAxis(e.detail.axis);
+    } catch (err) {
+      console.error('homeAxis failed:', err);
+      this._homeError = err.message;
+    } finally {
+      this._homeBusy = false;
+    }
+  }
+
   #chipLabel() {
     const status = this.printer.status;
     if (status === 'offline') return 'No connection';
@@ -243,7 +258,7 @@ class MonitorIdleMode extends LitElement {
             @chamber-light-change=${this.#onChamberLight}
             @head-light-change=${this.#onHeadLight}></printer-lights>
           <axis-gizmo ?disabled=${!!homeDisabled} .disabledReason=${homeDisabled}
-            @home-all=${this.#onHomeAll}></axis-gizmo>
+            @home-all=${this.#onHomeAll} @home=${this.#onHome}></axis-gizmo>
           ${this._homeError ? html`<div class="home-error" role="alert">${this._homeError}</div>` : ''}
           <div class="chip">
             <span class="dot"></span>${this.printer.model} · ${this.#chipLabel()}

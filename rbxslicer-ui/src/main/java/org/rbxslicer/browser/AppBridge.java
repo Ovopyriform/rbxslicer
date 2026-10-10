@@ -235,6 +235,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
 				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
+				case BridgeContract.CMD_HOME_AXIS -> handleHomeAxis(msg, callback);
 				case BridgeContract.CMD_EJECT_FILAMENT -> handleEjectFilament(msg, callback);
 				case BridgeContract.CMD_REMOVE_HEAD -> handleRemoveHead(callback);
 				case BridgeContract.CMD_SET_VIRTUAL_HEAD -> handleSetVirtualHead(msg, callback);
@@ -1536,6 +1537,24 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "homeAll", () ->
 		{
 			monitorCoordinator.homeAll();
+			return "{}";
+		});
+	}
+
+	/**
+	 * Homes one axis of the active printer. See {@link BridgeContract#CMD_HOME_AXIS}.
+	 */
+	public void handleHomeAxis(JsonNode msg, CefQueryCallback callback)
+	{
+		String axis = msg.path("axis").asText("");
+		if (!axis.matches("[xyzXYZ]"))
+		{
+			callback.failure(400, "'axis' must be x, y or z");
+			return;
+		}
+		submitPrinterIo(callback, "homeAxis", () ->
+		{
+			monitorCoordinator.homeAxis(axis);
 			return "{}";
 		});
 	}

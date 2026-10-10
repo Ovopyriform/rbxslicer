@@ -171,8 +171,36 @@ public class MonitorCoordinator extends APushCoordinator
 	 */
 	public void homeAll() throws Exception
 	{
+		runHomeMacro(MacroId.HOME_ALL);
+	}
+
+	/**
+	 * Homes one axis of the active printer by running that axis's macro ({@code home_x},
+	 * {@code home_y} or {@code home_z}) as an SD-card job — see {@code BridgeContract#CMD_HOME_AXIS}.
+	 * Same contract as {@link #homeAll}. Unlike a bare {@code G28 Z}, {@code home_z} first homes and
+	 * centres Y so the bed probe lands on the bed, and the expansion is per printer model and head.
+	 *
+	 * @param axis {@code "x"}, {@code "y"} or {@code "z"}, case-insensitive
+	 * @throws IllegalArgumentException if {@code axis} is none of those
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if the printer isn't connected, isn't idle, rejected the job,
+	 *         or didn't answer in time
+	 */
+	public void homeAxis(String axis) throws Exception
+	{
+		MacroId macro = switch (axis == null ? "" : axis.toLowerCase(java.util.Locale.ROOT))
+		{
+			case "x" -> MacroId.HOME_X;
+			case "y" -> MacroId.HOME_Y;
+			case "z" -> MacroId.HOME_Z;
+			default -> throw new IllegalArgumentException("'axis' must be x, y or z: " + axis);
+		};
+		runHomeMacro(macro);
+	}
+
+	private void runHomeMacro(MacroId macro) throws Exception
+	{
 		RegisteredPrinter printer = commandTarget();
-		MacroId macro = MacroId.HOME_ALL;
 
 		DiscoveredPrinter discovered = printer.getDiscoveredPrinter();
 		String model = discovered.getModel();

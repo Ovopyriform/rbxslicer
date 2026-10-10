@@ -49,6 +49,17 @@ class MacroIdTest
 	}
 
 	@Test
+	void singleAxisHomesUseTheNextNeverIssuedJobNumbers()
+	{
+		assertThat(MacroId.HOME_X.getMacroJobId()).isEqualTo("M25-------------");
+		assertThat(MacroId.HOME_Y.getMacroJobId()).isEqualTo("M26-------------");
+		assertThat(MacroId.HOME_Z.getMacroJobId()).isEqualTo("M27-------------");
+		assertThat(MacroId.forPrintJobId("M25-------------")).contains(MacroId.HOME_X);
+		assertThat(MacroId.forPrintJobId("M26-------------")).contains(MacroId.HOME_Y);
+		assertThat(MacroId.forPrintJobId("M27-------------")).contains(MacroId.HOME_Z);
+	}
+
+	@Test
 	void jobNumbersAreUnique()
 	{
 		long distinctNumbers = java.util.Arrays.stream(MacroId.values()).map(MacroId::getPrintJobNumber).distinct().count();

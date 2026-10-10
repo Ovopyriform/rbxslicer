@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 27;
+	public static final int VERSION = 28;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -498,6 +498,17 @@ public final class BridgeContract
 	 * {@code printers} as the printer's {@code busy} status with a homing {@code detailToken}.
 	 */
 	public static final String CMD_HOME_ALL = "homeAll";
+
+	/**
+	 * Homes one axis of the <b>active</b> printer by running that axis's macro ({@code home_x},
+	 * {@code home_y} or {@code home_z}; job ids {@code M25}–{@code M27}) as an SD-card job. Payload:
+	 * {@code { axis: "x"|"y"|"z" } }. {@code home_z} homes and centres Y first so the bed probe is
+	 * safe. Fails with 400 if {@code axis} isn't one of those, 404 if no printer is active, 409 if the
+	 * printer isn't connected, isn't idle, rejected the job or didn't answer in time. Responds with
+	 * {@code {} } once the printer acknowledged the job start; the homing itself shows up in
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} as {@link #CMD_HOME_ALL}'s does.
+	 */
+	public static final String CMD_HOME_AXIS = "homeAxis";
 
 	/**
 	 * Ejects the filament on one reel of the <b>active</b> printer ({@code M121 E} for reel 0,

@@ -37,11 +37,12 @@ function wedge(deg, half) {
  * Rule B-5/L-7). `disabled` renders it in the design's offline look (dim glyph, no pointer cursor)
  * and swallows activation; `disabledReason` becomes its title so the control says why.
  *
- * The three axis wedges are still **inert**: the design's click-to-home-one-axis, drag-out-to-jog
- * and arrow-key stepping are not ported because no per-axis motion command exists yet, so they
- * render in the design's disabled look (dim glyphs, no hover) with an explanatory title, rather
- * than pretending to respond. When jog lands, the pointer/keyboard handlers from the design
- * source go on the wedge `<g>` elements below and fire `jog`/`home` events.
+ * The three axis wedges are **live for homing**: click, Enter or Space fires a bubbling, composed
+ * `home` event with `detail: { axis: 'x'|'y'|'z' }` (the host makes the bridge round trip), and
+ * they share the centre button's `disabled`/`disabledReason`. The design's drag-out-to-jog and
+ * arrow-key stepping are **not** ported — no jog command exists yet — and the wedge titles say
+ * so rather than pretending to respond. When jog lands, its pointer/arrow-key handlers go on the
+ * same wedge `<g>` elements and fire `jog` events.
  */
 class AxisGizmo extends LitElement {
   static properties = {
@@ -79,6 +80,21 @@ class AxisGizmo extends LitElement {
       stroke: var(--border-2);
       stroke-width: 0.5;
     }
+    .arm {
+      cursor: pointer;
+      outline: none;
+    }
+    :host([disabled]) .arm {
+      cursor: default;
+    }
+    :host(:not([disabled])) .arm:hover .wedge,
+    :host(:not([disabled])) .arm:focus-visible .wedge {
+      fill: var(--surface-3);
+    }
+    .arm:focus-visible .wedge {
+      stroke: var(--info);
+      stroke-width: 1.5;
+    }
     .home-disc {
       fill: var(--surface);
       stroke: var(--border-2);
@@ -91,6 +107,13 @@ class AxisGizmo extends LitElement {
       text-anchor: middle;
       dominant-baseline: central;
       user-select: none;
+      pointer-events: none;
+    }
+    .arm text {
+      fill: var(--text);
+    }
+    :host([disabled]) .arm text {
+      fill: var(--text-4);
     }
     .home {
       cursor: pointer;
@@ -135,6 +158,17 @@ class AxisGizmo extends LitElement {
     this.#homeAll();
   }
 
+  #homeAxis(axis) {
+    if (this.disabled) return;
+    this.dispatchEvent(new CustomEvent('home', { detail: { axis }, bubbles: true, composed: true }));
+  }
+
+  #onArmKey(e, axis) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    this.#homeAxis(axis);
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.#resize.observe(this);
@@ -166,8 +200,11 @@ class AxisGizmo extends LitElement {
           ${ARMS.map((arm) => {
             const [lx, ly] = point(arm.deg, (DIAL.r0 + DIAL.r1) / 2);
             return svg`
-              <g role="img" aria-disabled="true" aria-label="Jog ${arm.axis.toUpperCase()} (not available yet)">
-                <title>Jog ${arm.axis.toUpperCase()} isn't wired up yet</title>
+              <g class="arm" role="button" tabindex=${this.disabled ? -1 : 0} data-axis=${arm.axis}
+                aria-label="Home ${arm.axis.toUpperCase()} (jog not available yet)"
+                aria-disabled=${this.disabled ? 'true' : 'false'}
+                @click=${() => this.#homeAxis(arm.axis)} @keydown=${(e) => this.#onArmKey(e, arm.axis)}>
+                <title>${this.disabled && this.disabledReason ? this.disabledReason : `Home ${arm.axis.toUpperCase()} — jog isn't wired up yet`}</title>
                 <path class="wedge" d=${wedge(arm.deg, 57.2)}></path>
                 <text x=${lx} y=${ly}>${arm.axis.toUpperCase()}</text>
               </g>`;

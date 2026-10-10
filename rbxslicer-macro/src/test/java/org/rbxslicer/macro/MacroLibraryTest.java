@@ -12,7 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 class MacroLibraryTest
 {
-	private static final int BUNDLED_COUNT = 125;
+	private static final int BUNDLED_COUNT = 131;
 
 	@Test
 	void loadsExactlyTheIndexedFiles() throws IOException

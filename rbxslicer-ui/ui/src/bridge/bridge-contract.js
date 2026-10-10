@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 27;
+export const BRIDGE_VERSION = 28;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -495,6 +495,18 @@ export const CMD_SET_HEAD_LIGHT = 'setHeadLight';
  * @type {string}
  */
 export const CMD_HOME_ALL = 'homeAll';
+
+/**
+ * Homes one axis of the *active* printer by running that axis's macro (`home_x`/`home_y`/`home_z`,
+ * job ids `M25`-`M27`) as an SD-card job. Payload: `{ axis: 'x'|'y'|'z' }`. `home_z` homes and
+ * centres Y first so the bed probe is safe. Fails with 400 for any other axis, 404 if no printer is
+ * active, 409 if the printer isn't connected, isn't idle, rejected the job or didn't answer in
+ * time. Responds with `{}` once the printer acknowledged the job start; the homing itself arrives
+ * by push as `status: 'busy'` with a homing `detailToken`, exactly like {@link CMD_HOME_ALL}.
+ *
+ * @type {string}
+ */
+export const CMD_HOME_AXIS = 'homeAxis';
 
 /**
  * Ejects the filament on one reel of the *active* printer (`M121 E` for reel 0, `M121 D` for

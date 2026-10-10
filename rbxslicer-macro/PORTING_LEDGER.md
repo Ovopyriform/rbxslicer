@@ -37,6 +37,7 @@ verified it isn't).
 | C-3 | `LEVEL_GANTRY_TWO_POINTS` | same base name as `LEVEL_GANTRY` (`"level_gantry"`) in legacy, leaving `Level_Gantry_(2-points).gcode` unreferenced by the catalogue entirely | FIXED → now points at `"level_gantry_2-points"` |
 | C-4 | i18n key field | dropped — `rbxslicer-ui` owns its own `i18n.Messages`; no library module carries UI strings | DROPPED |
 | C-5 | (none — new entry) `HOME_ALL_AXIS_IN_SEQUENCE` | `"home_all_axis_in_sequence"`, job number `M24`. Lets the Monitor page's home button run just the homing sequence, without `home_all`'s trailing `M84` (motors off). **No longer used by the UI:** the Monitor page's home button now runs `home_all` (`M2`), so the printer's motors are switched off after homing; `HOME_ALL_AXIS_IN_SEQUENCE` remains in the catalogue and is still expanded inside `home_all`, `before_print` etc. `M24` because job numbers are never reused and `M23` was the highest legacy number issued | ADDED |
+| C-6 | (none — new entry) `HOME_X`, `HOME_Y`, `HOME_Z` | `"home_x"`/`"home_y"`/`"home_z"`, job numbers `M25`/`M26`/`M27` (never reused; `M24` was the highest). Replace legacy `HardwarePrinter#homeX/Y/Z`'s bare direct `G28 <axis>` so the Monitor page's axis dial gets the safe-probe positioning for Z, per-printer/per-head variant resolution and a visible "Homing" busy state. `home_z` re-homes and centres Y before `G28 Z` (as `home_all_axis_in_sequence`); no `M84` | ADDED |
 
 Pinned by `MacroIdTest`, `MacroLibraryTest.everyMacroIdBaseNameResolvesToABundledVariant`.
 

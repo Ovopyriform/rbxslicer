@@ -34,6 +34,7 @@ function installMock(failure, activeIdentity = '0001') {
       case 'setChamberLight':
       case 'setHeadLight':
       case 'homeAll':
+      case 'homeAxis':
         onSuccess('{}');
         return;
       default:
@@ -232,14 +233,68 @@ describe('monitor-idle-mode', () => {
       return el;
     }
 
-    it('sends nothing when an axis wedge is clicked — per-axis jog has no command yet', async () => {
+    const armOf = (el, axis) => gizmoOf(el).shadowRoot.querySelector(`.arm[data-axis="${axis}"]`);
+
+    it('homes just that axis when an axis wedge is clicked on an idle printer', async () => {
       const el = await mounted();
 
-      gizmoOf(el).shadowRoot.querySelectorAll('g[aria-label^="Jog"]')
-        .forEach((g) => g.dispatchEvent(new Event('click', { bubbles: true })));
+      for (const axis of ['x', 'y', 'z']) {
+        armOf(el, axis).dispatchEvent(new Event('click', { bubbles: true }));
+        await settle();
+      }
+
+      expect(calls).to.deep.equal([
+        { command: 'homeAxis', payload: { axis: 'x' } },
+        { command: 'homeAxis', payload: { axis: 'y' } },
+        { command: 'homeAxis', payload: { axis: 'z' } },
+      ]);
+    });
+
+    it('homes an axis on Enter and Space too — the wedges are keyboard reachable', async () => {
+      const el = await mounted();
+
+      for (const key of ['Enter', ' ']) {
+        armOf(el, 'z').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        await settle();
+      }
+      armOf(el, 'z').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
       await settle();
 
-      expect(calls).to.deep.equal([]);
+      expect(calls.map((c) => c.command)).to.deep.equal(['homeAxis', 'homeAxis']);
+    });
+
+    it('ignores a second axis click while the first home is still in flight', async () => {
+      const el = await mounted();
+
+      armOf(el, 'x').dispatchEvent(new Event('click', { bubbles: true }));
+      armOf(el, 'z').dispatchEvent(new Event('click', { bubbles: true }));
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'homeAxis', payload: { axis: 'x' } }]);
+    });
+
+    it('does not home an axis while the printer is not idle', async () => {
+      for (const status of ['busy', 'printing', 'heating', 'paused', 'offline']) {
+        const el = await mounted({ ...PRINTER_1, status });
+        await gizmoOf(el).updateComplete;
+
+        expect(armOf(el, 'x').getAttribute('aria-disabled'), status).to.equal('true');
+        armOf(el, 'x').dispatchEvent(new Event('click', { bubbles: true }));
+        await settle();
+        expect(calls, status).to.deep.equal([]);
+      }
+    });
+
+    it('surfaces a failed axis home instead of swallowing it', async () => {
+      installMock({ code: 409, message: 'Printer is not idle: 0001' });
+      const el = await mounted();
+
+      armOf(el, 'y').dispatchEvent(new Event('click', { bubbles: true }));
+      await settle();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.home-error').textContent).to.include('not idle');
     });
 
     it('sends homeAll when the centre home button is clicked on an idle printer', async () => {

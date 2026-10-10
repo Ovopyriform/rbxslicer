@@ -2,8 +2,8 @@
 
 What each macro in `src/main/resources/macros` does, and how the near-identical variants of
 the same macro differ. Companion to `CLAUDE.md` (module overview) and `PORTING_LEDGER.md`
-(fidelity record). Everything here is read off the committed `.gcode` files — 125 files:
-79 under the base directory, 46 under `RBX10/` (`index.json` lists all 125; `index.json` itself is not counted).
+(fidelity record). Everything here is read off the committed `.gcode` files — 131 files:
+83 under the base directory, 48 under `RBX10/` (`index.json` lists all 131; `index.json` itself is not counted).
 
 ## How to read a filename
 
@@ -49,6 +49,7 @@ From `MacroId`. Job numbers are wire IDs, never reused.
 | `abort_print` | M1 | Cancel — just `Macro:finish-abort_print` |
 | `home_all` | M2 | Home + motors off |
 | `home_all_axis_in_sequence` | M24 | Safe homing sequence (new in rbxslicer). Building block inside `home_all`/`before_print`/etc.; the UI's Monitor home button runs `home_all` (M2), not this |
+| `home_x` / `home_y` / `home_z` | M25–M27 | Single-axis home (new in rbxslicer). The Monitor page's axis dial runs these; no `M84`, so motors stay on |
 | `level_gantry` | M4 | Full gantry level job (light, clear points, home, level, unlock door, motors off) |
 | `level_gantry_2-points` | M5 | Two-point gantry level only |
 | `speed_test` / `x_test` / `y_test` / `z_test` | M6–M9 | Motion stress tests |
@@ -130,6 +131,13 @@ Close nozzle (`G0 B0`) → Z+5 → home Y → Y to centre → **`T0`** → clear
 - `RBX10/`: `G0 Y175` instead of `Y105` (bed centre).
 
 `home_all` = `home_all_axis_in_sequence` + `M84`. This is what the UI's Monitor home button runs, so motors are switched off after homing. (`M24` was added so the button could home without `M84`; it no longer does.)
+
+### `home_x` / `home_y` / `home_z`
+New in rbxslicer; legacy homed one axis by sending a bare direct `G28 <axis>`. Each closes the nozzle (`G0 B0`), then lifts Z by 5mm *relative* (`G91` … `G90` — unlike `home_all_axis_in_sequence`'s absolute `G0 Z5`, it never moves the head down), then homes.
+- `home_x` / `home_y`: `G28 X` / `G28 Y` only.
+- `home_z`: Z homes by probing the bed, so Y is homed and centred first, exactly as in `home_all_axis_in_sequence` (`G28 Y` → `G0 Y105` → `T0` → `G39` → `G28 Z` → `G0 Z10`). `#RBXDV-S1` drops `T0`; `RBX10/` uses `Y175`.
+- `RBX10/home_z#RBXDV-S1` exists on purpose: with only `RBX10/home_z`, the subdirectory rule (`PORTING_LEDGER.md` R-4) would make the `RBXDV-S1` variant unreachable on RBX10, as it is for `home_all_axis_in_sequence`.
+- No `M84`: motors stay energised so the homed position is held.
 
 ### `level_gantry_2-points` / `level_gantry`
 Two-point levelling: probe left/right at `Y75`, `G38`. `#RBXDV-S1` drops the leading `T0`.

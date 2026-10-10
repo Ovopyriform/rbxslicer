@@ -281,7 +281,7 @@ final class PrinterJson
 	{
 		return switch (macro)
 		{
-			case HOME_ALL, HOME_ALL_AXIS_IN_SEQUENCE -> "printerStatus.macro.homing";
+			case HOME_ALL, HOME_ALL_AXIS_IN_SEQUENCE, HOME_X, HOME_Y, HOME_Z -> "printerStatus.macro.homing";
 			case REMOVE_HEAD -> "printerStatus.macro.removeHead";
 			default -> null;
 		};

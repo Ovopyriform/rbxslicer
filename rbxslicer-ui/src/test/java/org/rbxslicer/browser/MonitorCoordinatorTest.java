@@ -144,6 +144,113 @@ class MonitorCoordinatorTest
 		assertThatThrownBy(() -> coordinator.homeAll()).isInstanceOf(NoSuchElementException.class);
 	}
 
+	/** The macro's gcode with {@code ;} comments and blank lines stripped, as the printer receives it. */
+	private static List<String> executable(List<String> macroLines)
+	{
+		return macroLines.stream().map(l -> l.replaceFirst(";.*$", "").strip()).filter(l -> !l.isEmpty()).toList();
+	}
+
+	@Test
+	void homeAxis_runsEachAxissOwnMacroUnderItsOwnJobId() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAxis("x");
+		coordinator.homeAxis("Y");
+		coordinator.homeAxis("z");
+
+		verify(subsystem).runMacroJob(eq(printer), eq("M25-------------"), any());
+		verify(subsystem).runMacroJob(eq(printer), eq("M26-------------"), any());
+		verify(subsystem).runMacroJob(eq(printer), eq("M27-------------"), any());
+	}
+
+	@Test
+	void homeAxis_xAndY_homeOnlyThatAxis() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAxis("x");
+		coordinator.homeAxis("y");
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), eq("M25-------------"), lines.capture());
+		assertThat(executable(lines.getValue())).filteredOn(l -> l.startsWith("G28")).containsExactly("G28 X");
+		lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), eq("M26-------------"), lines.capture());
+		assertThat(executable(lines.getValue())).filteredOn(l -> l.startsWith("G28")).containsExactly("G28 Y");
+	}
+
+	@Test
+	void homeAxis_z_homesAndCentresYFirstSoTheBedProbeLandsOnTheBed() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAxis("z");
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		List<String> gcode = executable(lines.getValue());
+		assertThat(gcode).containsSubsequence("G28 Y", "G0 Y105", "T0", "G39", "G28 Z");
+		assertThat(gcode).doesNotContain("G28 X");
+	}
+
+	@Test
+	void homeAxis_z_onTheProGetsItsOwnBedCentreAndTheDualValveHeadSkipsT0() throws Exception
+	{
+		stubPrinter("RBX10", "RBXDV-S1");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAxis("z");
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G0 Y175"));
+		assertThat(lines.getValue()).noneMatch(l -> l.startsWith("T0"));
+	}
+
+	@Test
+	void homeAxis_neverSwitchesMotorsOffSoTheHomedPositionIsHeld() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		for (String axis : List.of("x", "y", "z"))
+			coordinator.homeAxis(axis);
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem, org.mockito.Mockito.times(3)).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getAllValues()).allSatisfy(l -> assertThat(l).noneMatch(g -> g.startsWith("M84")));
+	}
+
+	@Test
+	void homeAxis_withAnUnknownAxis_isIllegalArgument()
+	{
+		assertThatThrownBy(() -> coordinator.homeAxis("e")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.homeAxis(null)).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void homeAxis_whenThePrinterRejectsIt_surfacesTheRealException() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.failedFuture(
+				new CompletionException(new IllegalStateException("Printer is not idle"))));
+
+		assertThatThrownBy(() -> coordinator.homeAxis("x"))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not idle");
+	}
+
+	@Test
+	void homeAxis_withNoActivePrinter_isNoSuchElement()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.homeAxis("x")).isInstanceOf(NoSuchElementException.class);
+	}
+
 	@Test
 	void ejectFilament_commandsTheActivePrintersChosenReel() throws Exception
 	{
