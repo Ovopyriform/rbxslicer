@@ -19,6 +19,7 @@ import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 
@@ -63,8 +64,8 @@ public class MainWindow
 	private final MonitorCoordinator monitorCoordinator;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
-		MaterialLibraryManager materialLibraryManager, ModelLibraryManager modelLibraryManager,
-		ModelLibraryRegistryStore modelLibraryRegistryStore,
+		MaterialLibraryManager materialLibraryManager, PrintHeadLibraryManager printHeadLibraryManager,
+		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
 	{
@@ -111,7 +112,8 @@ public class MainWindow
 		monitorCoordinator.start();
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
-			this::showAbout, materialLibraryManager, modelLibraryManager, modelLibraryRegistryStore,
+			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
+			modelLibraryRegistryStore,
 			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator);
 		frame.getContentPane().add(browserPanel);
 

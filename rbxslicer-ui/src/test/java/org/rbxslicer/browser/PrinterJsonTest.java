@@ -383,8 +383,8 @@ class PrinterJsonTest
 	@Test
 	void headStateJsonReportsTheResolvedHeadsNozzleHeaterCount()
 	{
-		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm",
-				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, 0f,
+		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm", null,
+				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, false, 0f,
 				List.of(new NozzleHeater(300, 0f, 0f), new NozzleHeater(300, 0f, 0f)), List.of());
 		HeadState head = new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "unique-id-1", true, dualMaterial);
 
@@ -394,8 +394,8 @@ class PrinterJsonTest
 	@Test
 	void headStateJsonReportsPresentAndResolvedNameWhenProgrammed()
 	{
-		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm",
-				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, 0f, List.of(), List.of());
+		RbxPrintHead dualMaterial = new RbxPrintHead("RBX01-DM", "Dual Material 0.3mm 0.8mm", null,
+				HeadType.DUAL_MATERIAL_HEAD, ValveType.FITTED, false, 0f, List.of(), List.of());
 		HeadState head = new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "unique-id-1", true, dualMaterial);
 
 		ObjectNode json = PrinterJson.headStateJson(head);

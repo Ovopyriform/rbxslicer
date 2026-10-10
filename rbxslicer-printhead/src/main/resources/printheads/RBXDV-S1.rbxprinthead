@@ -1,8 +1,10 @@
 {
   "id" : "RBXDV-S1",
   "name" : "SingleX Experimental 0.6mm",
+  "description" : "Experimental single 0.6 mm hardened nozzle with no valve. For carbon-fibre and glass-filled filaments.",
   "type" : "SINGLE_MATERIAL_HEAD",
   "valves" : "NOT_FITTED",
+  "hardened" : true,
   "zReductionMm" : 4.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 300,

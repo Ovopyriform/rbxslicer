@@ -36,6 +36,17 @@ describe('nav-rail', () => {
     expect(fired).to.equal(false);
   });
 
+  it('offers a Print heads item that dispatches mode-change heads', async () => {
+    const el = await fixture(html`<nav-rail value="workspace"></nav-rail>`);
+    const heads = [...el.shadowRoot.querySelectorAll('.item')].find((i) => i.title === 'Print heads');
+
+    let detail = null;
+    el.addEventListener('mode-change', (e) => { detail = e.detail; });
+    heads.click();
+
+    expect(detail).to.deep.equal({ id: 'heads' });
+  });
+
   it('marks the item matching `value` as active and moves it on change', async () => {
     const el = await fixture(html`<nav-rail value="workspace"></nav-rail>`);
     const activeItem = () => el.shadowRoot.querySelector('.item.active');

@@ -5,7 +5,7 @@ import '../design-system/rbx-icon.js';
 /**
  * The five-mode rail, ported from `components/navigation/NavRail.jsx`.
  *
- * Items match what `App.jsx` actually wires (workspace/library/materials +
+ * Items match what `App.jsx` actually wires (workspace/library/materials/heads +
  * a Settings footer item) rather than the aspirational 5-item list in
  * `NavRail.prompt.md` — that file's own History entry has no backing
  * screen in the design project's `Library.jsx` yet, so it isn't ported here.
@@ -62,6 +62,7 @@ class NavRail extends LitElement {
     { id: 'workspace', label: 'Workspace', icon: 'layers' },
     { id: 'library', label: 'Library', icon: 'grid' },
     { id: 'materials', label: 'Materials', icon: 'reelSpokes' },
+    { id: 'heads', label: 'Print heads', icon: 'printHead' },
   ];
 
   #footerItems = [

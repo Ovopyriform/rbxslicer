@@ -20,7 +20,7 @@ class PrintHeadLibraryManagerTest
 		NozzleHeater heater = new NozzleHeater(260, 4380.0f, 19193.0f);
 		Nozzle nozzle = new Nozzle(0.3f, 14f, 13f, 16f, 4f, 3.5f, 5.5f, -0.4f, -3f, 3f,
 				1.1f, 0.7f, 2.0f, 0f, 0f, 0f, "E");
-		return new RbxPrintHead(id, name, HeadType.SINGLE_MATERIAL_HEAD, ValveType.FITTED, 0.0f,
+		return new RbxPrintHead(id, name, null, HeadType.SINGLE_MATERIAL_HEAD, ValveType.FITTED, false, 0.0f,
 				List.of(heater), List.of(nozzle));
 	}
 
@@ -30,6 +30,23 @@ class PrintHeadLibraryManagerTest
 		PrintHeadLibraryManager manager = new PrintHeadLibraryManager(null);
 
 		assertThat(manager.getPrintHeads()).hasSize(BUNDLED_COUNT);
+	}
+
+	@Test
+	void everyBundledHeadHasADescription()
+	{
+		PrintHeadLibraryManager manager = new PrintHeadLibraryManager(null);
+
+		assertThat(manager.getPrintHeads()).allSatisfy(h -> assertThat(h.getDescription()).isNotBlank());
+	}
+
+	@Test
+	void onlyRbxdvS1IsHardenedInTheBundledSet()
+	{
+		PrintHeadLibraryManager manager = new PrintHeadLibraryManager(null);
+
+		assertThat(manager.getPrintHeads()).filteredOn(RbxPrintHead::isHardened)
+				.extracting(RbxPrintHead::getId).containsExactly("RBXDV-S1");
 	}
 
 	@Test

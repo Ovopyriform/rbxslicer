@@ -36,6 +36,7 @@ import org.cef.network.CefRequest;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 
@@ -78,6 +79,7 @@ public class BrowserPanel extends JPanel
 	private final AppBridge appBridge;
 	private final boolean isDev;
 	private final MaterialLibraryManager materialLibraryManager;
+	private final PrintHeadLibraryManager printHeadLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 	private final PrinterPanelCoordinator printerPanelCoordinator;
@@ -100,6 +102,7 @@ public class BrowserPanel extends JPanel
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
 	 * @param showAboutAction shows the native About dialog (win/linux's {@code CMD_SHOW_ABOUT})
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
+	 * @param printHeadLibraryManager backs {@code CMD_GET_PRINT_HEADS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
 	 * @param modelLibraryRegistryStore backs {@code CMD_GET_LIBRARY_PREFERENCES} (Rule B-5)
 	 * @param printerPanelCoordinator backs the printers-panel commands and pushes
@@ -113,13 +116,15 @@ public class BrowserPanel extends JPanel
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
-		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
+		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
+		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
 		this.materialLibraryManager = materialLibraryManager;
+		this.printHeadLibraryManager = printHeadLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 		this.printerPanelCoordinator = printerPanelCoordinator;
@@ -397,7 +402,7 @@ public class BrowserPanel extends JPanel
 		config.jsCancelFunction = "javaCallCancel";
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
-			modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
+			printHeadLibraryManager, modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
 			projectCoordinator, monitorCoordinator);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);

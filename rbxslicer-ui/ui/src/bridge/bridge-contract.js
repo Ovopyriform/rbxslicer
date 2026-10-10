@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 25;
+export const BRIDGE_VERSION = 26;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -61,6 +61,14 @@ export const EDIT_OPS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];
 
 /** @type {string} */
 export const CMD_GET_TITLE_BAR = 'getTitleBar';
+
+/**
+ * Returns the print head library as a flat array of {@link PrintHeadSummary}. Read-only — head
+ * definitions ship with the app. Search, faceting and "fitted on" are the UI's job (Rule B-5).
+ *
+ * @type {string}
+ */
+export const CMD_GET_PRINT_HEADS = 'getPrintHeads';
 
 /** @type {string} */
 export const CMD_GET_MATERIALS = 'getMaterials';
@@ -581,6 +589,23 @@ export const CMD_REMOVE_HEAD = 'removeHead';
  * @property {number}  [height]     — client-area height reserved for the strip, in px
  * @property {number}  [leftInset]  — space occupied by title bar controls on the left, in px
  * @property {number}  [rightInset] — space occupied by title bar controls on the right, in px
+ */
+
+/**
+ * One print head, as flattened by `PrintHeadJson#printHeadSummaryJson`. `type` is the bare
+ * `HeadType` constant name — display labels live in `print-heads-mode.js`.
+ *
+ * @typedef {Object} PrintHeadSummary
+ * @property {string}  id                  — head type code, e.g. "RBX01-DM"; also what a
+ *   printer's `head.typeCode` reports
+ * @property {string}  name
+ * @property {string|null} description
+ * @property {'STYLUS_HEAD'|'SINGLE_MATERIAL_HEAD'|'DUAL_MATERIAL_HEAD'} type
+ * @property {boolean} hardened             — hardened-steel nozzles
+ * @property {number[]} nozzleDiametersMm   — one per orifice, nozzle order (can exceed the
+ *   extruder count: a single-material head may carry two nozzles on one extruder)
+ * @property {number}  heaterCount
+ * @property {number|null} maxTemperatureC  — hottest heater cutoff; null with no heaters
  */
 
 /**

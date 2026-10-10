@@ -38,6 +38,8 @@ const PATHS = {
   chevronRight: '<path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   printer: '<rect x="2" y="4" width="12" height="9" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="5" y="6" width="6" height="4" stroke="currentColor" stroke-width="1.2"/><circle cx="6" cy="11.5" r="0.5" fill="currentColor"/><path d="M6 4V3h4v1" stroke="currentColor" stroke-width="1.3"/>',
   printHead: '<path d="M4 2.5h8v4.8l-1.6 3.2H5.6L4 7.3V2.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.4 10.5v2.4M9.6 10.5v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  printHeadSingle: '<path d="M4 2.5h8v4.8l-1.6 3.2H5.6L4 7.3V2.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 10.5v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  lock: '<rect x="2" y="6" width="12" height="8" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M5 6V4a3 3 0 016 0v2" stroke="currentColor" stroke-width="1.3"/>',
   move: '<path d="M8 2v12M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3M5 5l3-3 3 3M5 11l3 3 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
   arrange: '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>',
   play: '<path d="M4 2.5l8 5.5-8 5.5V2.5z" fill="currentColor"/>',

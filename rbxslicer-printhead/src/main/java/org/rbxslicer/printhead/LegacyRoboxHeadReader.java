@@ -74,7 +74,7 @@ public final class LegacyRoboxHeadReader
 						n.associatedExtruder))
 				.toList();
 
-		return new RbxPrintHead(legacy.typeCode, name, legacy.type, legacy.valves,
+		return new RbxPrintHead(legacy.typeCode, name, null, legacy.type, legacy.valves, false,
 				legacy.zReduction, nozzleHeaters, nozzles);
 	}
 

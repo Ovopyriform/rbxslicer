@@ -33,6 +33,8 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.model.ModelLibrary;
@@ -82,6 +84,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final Runnable showAboutAction;
 
 	private final MaterialLibraryManager materialLibraryManager;
+	private final PrintHeadLibraryManager printHeadLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
 	private final ModelLibraryRegistryStore modelLibraryRegistryStore;
 	private final PrinterPanelCoordinator printerPanelCoordinator;
@@ -126,7 +129,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
 		Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
-		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
+		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
+		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
 	{
@@ -135,6 +139,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.titleBar = titleBar;
 		this.showAboutAction = showAboutAction;
 		this.materialLibraryManager = materialLibraryManager;
+		this.printHeadLibraryManager = printHeadLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 		this.printerPanelCoordinator = printerPanelCoordinator;
@@ -193,6 +198,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
 				case BridgeContract.CMD_EDIT -> handleEdit(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
+				case BridgeContract.CMD_GET_PRINT_HEADS -> handleGetPrintHeads(msg, callback);
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
 				case BridgeContract.CMD_DELETE_MATERIAL -> handleDeleteMaterial(msg, callback);
@@ -429,6 +435,28 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				.put("rightInset", titleBar.getRightInset());
 		}
 		return state.toString();
+	}
+
+	/**
+	 * Returns the full effective print head library as a flat JSON array of summaries (Rule B-5).
+	 * Answered inline on the JCEF callback thread rather than an io executor: the UI never writes
+	 * to {@link PrintHeadLibraryManager}, and its reads come from a volatile immutable snapshot, so
+	 * there is no ordering to serialise and no I/O to move off the thread.
+	 */
+	public void handleGetPrintHeads(JsonNode msg, CefQueryCallback callback)
+	{
+		try
+		{
+			ArrayNode heads = MAPPER.createArrayNode();
+			for (RbxPrintHead head : printHeadLibraryManager.getPrintHeads())
+				heads.add(PrintHeadJson.printHeadSummaryJson(head));
+			callback.success(heads.toString());
+		}
+		catch (Exception e)
+		{
+			LOGGER.error("getPrintHeads failed", e);
+			callback.failure(500, String.valueOf(e.getMessage()));
+		}
 	}
 
 	/**

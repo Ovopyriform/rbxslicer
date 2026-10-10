@@ -57,7 +57,7 @@ migrated once from the legacy `.roboxhead` catalog in
 control** — they are not regenerated at build or run time. `index.json` exists because
 classpath resources inside a jar can't be directory-listed; `PrintHeadLibraryManager` reads it
 to know which `.rbxprinthead` files to load. If the legacy catalog changes, re-run the migrator
-and commit the new output; don't hand-edit the generated files unless fixing a one-off data bug.
+and commit the new output; don't hand-edit the generated files unless fixing a one-off data bug. **Exception:** `description` and `hardened` have no legacy source and were added to the committed files by hand — re-running the migrator drops them (see `RBXPRINTHEAD_FORMAT.md`), so re-apply after any re-migration.
 
 ## Testing
 

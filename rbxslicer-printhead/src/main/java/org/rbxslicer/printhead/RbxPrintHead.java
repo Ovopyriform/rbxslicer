@@ -22,8 +22,10 @@ public final class RbxPrintHead
 {
 	private final String id;
 	private final String name;
+	private final String description;
 	private final HeadType type;
 	private final ValveType valves;
+	private final boolean hardened;
 	private final float zReductionMm;
 	private final List<NozzleHeater> nozzleHeaters;
 	private final List<Nozzle> nozzles;
@@ -32,16 +34,20 @@ public final class RbxPrintHead
 	public RbxPrintHead(
 			@JsonProperty("id") String id,
 			@JsonProperty("name") String name,
+			@JsonProperty("description") String description,
 			@JsonProperty("type") HeadType type,
 			@JsonProperty("valves") ValveType valves,
+			@JsonProperty("hardened") boolean hardened,
 			@JsonProperty("zReductionMm") float zReductionMm,
 			@JsonProperty("nozzleHeaters") List<NozzleHeater> nozzleHeaters,
 			@JsonProperty("nozzles") List<Nozzle> nozzles)
 	{
 		this.id = id;
 		this.name = name;
+		this.description = description;
 		this.type = type;
 		this.valves = valves;
+		this.hardened = hardened;
 		this.zReductionMm = zReductionMm;
 		this.nozzleHeaters = nozzleHeaters == null ? List.of() : List.copyOf(nozzleHeaters);
 		this.nozzles = nozzles == null ? List.of() : List.copyOf(nozzles);
@@ -53,8 +59,14 @@ public final class RbxPrintHead
 	/** Human-friendly name, e.g. {@code "Single Material 0.3mm 0.8mm"}. */
 	public String getName() { return name; }
 
+	/** One-paragraph description shown in the print head library, or {@code null} if none. */
+	public String getDescription() { return description; }
+
 	public HeadType getType() { return type; }
 	public ValveType getValves() { return valves; }
+
+	/** Whether the nozzles are hardened steel, i.e. safe for abrasive (carbon/glass-filled) filaments. */
+	public boolean isHardened() { return hardened; }
 
 	/**
 	 * Explicit {@code @JsonProperty} because Jackson's legacy getter-name mangling collapses a
@@ -86,7 +98,7 @@ public final class RbxPrintHead
 	/** A copy of this print head with a new id and name, all other fields unchanged. */
 	public RbxPrintHead copy(String newId, String newName)
 	{
-		return new RbxPrintHead(newId, newName, type, valves, zReductionMm, nozzleHeaters, nozzles);
+		return new RbxPrintHead(newId, newName, description, type, valves, hardened, zReductionMm, nozzleHeaters, nozzles);
 	}
 
 	@Override
@@ -97,6 +109,7 @@ public final class RbxPrintHead
 				+ ", name='" + name + '\''
 				+ ", type=" + type
 				+ ", valves=" + valves
+				+ ", hardened=" + hardened
 				+ ", zReductionMm=" + zReductionMm
 				+ ", nozzles=" + nozzles.size()
 				+ '}';

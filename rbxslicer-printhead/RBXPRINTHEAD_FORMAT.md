@@ -17,8 +17,10 @@ only bundled head with a `"D"`-associated nozzle, so it exercises both two-eleme
 {
   "id" : "RBX01-DM",
   "name" : "Dual Material 0.4mm 0.4mm",
+  "description" : "Two independently heated nozzles, one per reel. Prints two materials or a model plus soluble support.",
   "type" : "DUAL_MATERIAL_HEAD",
   "valves" : "FITTED",
+  "hardened" : false,
   "zReductionMm" : 0.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 280,
@@ -71,14 +73,16 @@ only bundled head with a `"D"`-associated nozzle, so it exercises both two-eleme
 
 ## Field reference
 
-### Head — 7 fields, constructor order (`RbxPrintHead.java:32-39`)
+### Head — 9 fields, constructor order (`RbxPrintHead.java`)
 
 | Field | JSON type | Unit | Description |
 |---|---|---|---|
 | `id` | string | — | Head type code, e.g. `"RBX01-DM"`, or a `"U..."` user id. Doubles as the filename stem and the shadow key — see "Identity" below. |
 | `name` | string | — | Human-friendly name, e.g. `"Dual Material 0.4mm 0.4mm"`. |
+| `description` | string | — | One-paragraph description shown in the print head library UI. Optional — absent/`null` for a user head or a legacy import, which carry none. |
 | `type` | string | — | `HeadType` enum constant name (`STYLUS_HEAD`, `SINGLE_MATERIAL_HEAD`, `DUAL_MATERIAL_HEAD`). |
 | `valves` | string | — | `ValveType` enum constant name (`FITTED`, `NOT_FITTED`). |
+| `hardened` | boolean | — | Hardened-steel nozzles, safe for abrasive (carbon/glass-filled) filaments. Optional, defaults to `false` when absent. Only `RBXDV-S1` is `true` in the bundled set. Informational today — nothing in `rbxslicer-*` gates a material on it yet. |
 | `zReductionMm` | number | mm | Z-height allowance the head consumes (legacy `spiralOffset = 0.5 + zReduction`, model-too-high checks). See "The `zReductionMm` Jackson trap" below for why this field carries an explicit `@JsonProperty`. No reader in `rbxslicer-*` today — see Consumers. |
 | `nozzleHeaters` | array of objects | — | One entry per physical heater — see below. Not one per nozzle; see "Nozzles, heaters, and extruders". |
 | `nozzles` | array of objects | — | One entry per orifice — see below. |
@@ -151,13 +155,13 @@ capital run isn't at the start of the mangled name.
 
 ## The bundled set and distribution
 
-| id | name | type | valves | zReductionMm | heaters (maxTempC) | nozzles (diameterMm / extruder) |
-|---|---|---|---|---|---|---|
-| `RBX01-DM` | Dual Material 0.4mm 0.4mm | `DUAL_MATERIAL_HEAD` | `FITTED` | 0.0 | 2 × 280 | 0.4/`D`, 0.4/`E` |
-| `RBX01-SM` | Single Material 0.3mm 0.8mm | `SINGLE_MATERIAL_HEAD` | `FITTED` | 0.0 | 1 × 260 | 0.3/`E`, 0.8/`E` |
-| `RBX01-S2` | Single Material v2 0.3mm 0.8mm | `SINGLE_MATERIAL_HEAD` | `FITTED` | 0.0 | 1 × 280 | 0.3/`E`, 0.8/`E` |
-| `RBXDV-S1` | SingleX Experimental 0.6mm | `SINGLE_MATERIAL_HEAD` | `NOT_FITTED` | 4.0 | 1 × 300 | 0.6/`E` |
-| `RBXDV-S3` | SingleLite | `SINGLE_MATERIAL_HEAD` | `NOT_FITTED` | 4.0 | 1 × 280 | 0.4/`E` |
+| id | name | type | valves | hardened | zReductionMm | heaters (maxTempC) | nozzles (diameterMm / extruder) |
+|---|---|---|---|---|---|---|---|
+| `RBX01-DM` | Dual Material 0.4mm 0.4mm | `DUAL_MATERIAL_HEAD` | `FITTED` | no | 0.0 | 2 × 280 | 0.4/`D`, 0.4/`E` |
+| `RBX01-SM` | Single Material 0.3mm 0.8mm | `SINGLE_MATERIAL_HEAD` | `FITTED` | no | 0.0 | 1 × 260 | 0.3/`E`, 0.8/`E` |
+| `RBX01-S2` | Single Material v2 0.3mm 0.8mm | `SINGLE_MATERIAL_HEAD` | `FITTED` | no | 0.0 | 1 × 280 | 0.3/`E`, 0.8/`E` |
+| `RBXDV-S1` | SingleX Experimental 0.6mm | `SINGLE_MATERIAL_HEAD` | `NOT_FITTED` | **yes** | 4.0 | 1 × 300 | 0.6/`E` |
+| `RBXDV-S3` | SingleLite | `SINGLE_MATERIAL_HEAD` | `NOT_FITTED` | no | 4.0 | 1 × 280 | 0.4/`E` |
 
 `STYLUS_HEAD` is a declared `HeadType` constant with no bundled head of that type —
 `rbxslicer-workflow`'s `PostProcessorFactory` gates on the structural type regardless, since no id
@@ -191,7 +195,7 @@ of bare filenames, on one line (classpath resources inside a jar can't be direct
 produced once by `LegacyHeadMigrator` from the legacy `.roboxhead` catalog, and not regenerated at
 build or run time. The migrator names output files by **id**, while the legacy source *filename*
 supplied `name` — so migrated filenames differ from the legacy ones
-(`SingleLite.roboxhead` → `RBXDV-S3.rbxprinthead`). If the legacy catalog changes, re-run the
+(`SingleLite.roboxhead` → `RBXDV-S3.rbxprinthead`). `description`/`hardened` have no legacy source and were added to the committed files by hand afterwards — re-running the migrator would drop them (`LegacyRoboxHeadReader` emits `null`/`false`), so re-apply them. If the legacy catalog changes, re-run the
 migrator and commit the new output — don't hand-edit the generated files except to fix a one-off
 data bug.
 
@@ -207,8 +211,10 @@ rename, not a format translation.
 | `version` | *(dropped)* | Parsed then discarded. Both legacy fixtures carry `"version" : 2`. `.rbxprinthead` has no version field. |
 | `typeCode` | `id` | |
 | *(none)* | `name` | No legacy source key — caller-supplied, conventionally the source file's base name. |
+| *(none)* | `description` | No legacy source key — `null` on import. |
 | `type` | `type` | Same enum constant names. |
 | `valves` | `valves` | Same enum constant names. |
+| *(none)* | `hardened` | No legacy source key — `false` on import. |
 | `zReduction` | `zReductionMm` | Unit suffix added. |
 | `nozzleHeaters[]` | `nozzleHeaters[]` | Element-wise, see below. |
 | `nozzles[]` | `nozzles[]` | Element-wise, see below. |

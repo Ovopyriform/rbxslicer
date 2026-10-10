@@ -92,8 +92,8 @@ public class PrintHeadLibraryTestApp
 			return;
 
 		RbxPrintHead h = selected.getHead();
-		RbxPrintHead edited = new RbxPrintHead(h.getId(), h.getName() + " (edited)", h.getType(),
-				h.getValves(), h.getZReductionMm() + 0.1f, h.getNozzleHeaters(), h.getNozzles());
+		RbxPrintHead edited = new RbxPrintHead(h.getId(), h.getName() + " (edited)", h.getDescription(), h.getType(),
+				h.getValves(), h.isHardened(), h.getZReductionMm() + 0.1f, h.getNozzleHeaters(), h.getNozzles());
 
 		try
 		{

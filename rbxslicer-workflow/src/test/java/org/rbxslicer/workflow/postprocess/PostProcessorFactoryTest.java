@@ -63,8 +63,8 @@ class PostProcessorFactoryTest
 	{
 		// No STYLUS_HEAD-typed head exists in rbxslicer-printhead's current bundled default set
 		// (see buildFeatureSet's javadoc) — built synthetically to exercise the branch.
-		RbxPrintHead stylusHead = new RbxPrintHead("SYNTHETIC-STYLUS", "Synthetic Stylus", HeadType.STYLUS_HEAD,
-				ValveType.NOT_FITTED, 0f, java.util.List.of(), java.util.List.of());
+		RbxPrintHead stylusHead = new RbxPrintHead("SYNTHETIC-STYLUS", "Synthetic Stylus", null, HeadType.STYLUS_HEAD,
+				ValveType.NOT_FITTED, false, 0f, java.util.List.of(), java.util.List.of());
 
 		PostProcessorFeatureSet featureSet = PostProcessorFactory.buildFeatureSet(stylusHead);
 

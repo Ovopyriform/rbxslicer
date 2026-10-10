@@ -1,8 +1,10 @@
 {
   "id" : "RBX01-SM",
   "name" : "Single Material 0.3mm 0.8mm",
+  "description" : "The original QuickFill head. Fine 0.3 mm nozzle for perimeters, 0.8 mm for fast infill, one heater.",
   "type" : "SINGLE_MATERIAL_HEAD",
   "valves" : "FITTED",
+  "hardened" : false,
   "zReductionMm" : 0.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 260,

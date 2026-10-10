@@ -6,6 +6,7 @@ import './nav-rail.js';
 import './empty-mode.js';
 import './workspace-mode.js';
 import './materials-mode.js';
+import './print-heads-mode.js';
 import './model-library-mode.js';
 import './settings-mode.js';
 import './status-bar.js';
@@ -26,6 +27,11 @@ const MODES = {
     icon: 'reelSpokes',
     heading: 'Materials',
     description: 'Manage reels and filament profiles. Not built yet.', // unused — materials-mode has its own screen
+  },
+  heads: {
+    icon: 'printHead',
+    heading: 'Print heads',
+    description: 'Browse the print head library. Not built yet.', // unused — print-heads-mode has its own screen
   },
   settings: {
     icon: 'gear',
@@ -202,6 +208,7 @@ class AppShell extends LitElement {
   _renderMode(active) {
     if (this._mode === 'workspace') return html`<workspace-mode></workspace-mode>`;
     if (this._mode === 'materials') return html`<materials-mode></materials-mode>`;
+    if (this._mode === 'heads') return html`<print-heads-mode></print-heads-mode>`;
     if (this._mode === 'library') return html`<model-library-mode></model-library-mode>`;
     if (this._mode === 'settings') {
       return html`<settings-mode .initialPage=${this._settingsInitialPage}></settings-mode>`;

@@ -21,6 +21,7 @@ import {
   CMD_EDIT,
   CMD_GET_TITLE_BAR,
   CMD_GET_MATERIALS,
+  CMD_GET_PRINT_HEADS,
   CMD_SAVE_MATERIAL,
   CMD_DELETE_MATERIAL,
   CMD_GET_MATERIAL_TYPES,
@@ -163,6 +164,13 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').MaterialSummary[]>}
    */
   getMaterials: () => call(CMD_GET_MATERIALS),
+
+  /**
+   * Requests the print head library as a flat array. One call; search/faceting happens in the UI.
+   *
+   * @returns {Promise<import('./bridge-contract.js').PrintHeadSummary[]>}
+   */
+  getPrintHeads: () => call(CMD_GET_PRINT_HEADS),
 
   /**
    * Persists an edit to one material. Editing a bundled DEFAULT material writes a user

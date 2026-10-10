@@ -1,8 +1,10 @@
 {
   "id" : "RBX01-S2",
   "name" : "Single Material v2 0.3mm 0.8mm",
+  "description" : "Revised single-material head. Same 0.3 mm and 0.8 mm valved nozzles as the original, with a 280°C heater limit.",
   "type" : "SINGLE_MATERIAL_HEAD",
   "valves" : "FITTED",
+  "hardened" : false,
   "zReductionMm" : 0.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 280,

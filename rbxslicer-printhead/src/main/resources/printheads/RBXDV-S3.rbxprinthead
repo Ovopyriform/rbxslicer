@@ -1,8 +1,10 @@
 {
   "id" : "RBXDV-S3",
   "name" : "SingleLite",
+  "description" : "One 0.4 mm nozzle and no valve. Simple and predictable for everyday PLA.",
   "type" : "SINGLE_MATERIAL_HEAD",
   "valves" : "NOT_FITTED",
+  "hardened" : false,
   "zReductionMm" : 4.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 280,

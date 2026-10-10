@@ -1,8 +1,10 @@
 {
   "id" : "RBX01-DM",
   "name" : "Dual Material 0.4mm 0.4mm",
+  "description" : "Two independently heated nozzles, one per reel. Prints two materials or a model plus soluble support.",
   "type" : "DUAL_MATERIAL_HEAD",
   "valves" : "FITTED",
+  "hardened" : false,
   "zReductionMm" : 0.0,
   "nozzleHeaters" : [ {
     "maximumTemperatureC" : 280,

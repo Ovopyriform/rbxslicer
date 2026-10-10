@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 25;
+	public static final int VERSION = 26;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -76,6 +76,14 @@ public final class BridgeContract
 	 * native macOS traffic lights instead of painting under them (see {@code MainWindow}).
 	 */
 	public static final String CMD_GET_TITLE_BAR = "getTitleBar";
+
+	/**
+	 * Returns the print head library as a flat JSON array of print head summaries (id, name,
+	 * description, type, hardened, nozzle diameters, heater count, max temperature). Read-only —
+	 * head definitions ship with the app. Search, faceting and "fitted on" are the UI's
+	 * responsibility (Rule B-5).
+	 */
+	public static final String CMD_GET_PRINT_HEADS = "getPrintHeads";
 
 	/**
 	 * Returns the effective material library as a flat JSON array of material summaries

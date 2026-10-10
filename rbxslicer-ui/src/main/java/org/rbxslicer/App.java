@@ -20,6 +20,7 @@ import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
@@ -178,6 +179,7 @@ public class App
 	{
 		new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
 			beanScope.get(MaterialLibraryManager.class),
+			beanScope.get(PrintHeadLibraryManager.class),
 			beanScope.get(ModelLibraryManager.class),
 			beanScope.get(ModelLibraryRegistryStore.class),
 			beanScope.get(PrinterPanelCoordinator.class),

@@ -19,8 +19,8 @@ class RbxPrintHeadJsonTest
 		Nozzle nozzle = new Nozzle(0.3f, 14f, 13f, 16f, 4f, 3.5f, 5.5f, -0.4f, -3f, 3f,
 				1.1f, 0.7f, 2.0f, 0f, 0f, 0f, "E");
 
-		return new RbxPrintHead("RBX01-SM", "Single Material 0.3mm 0.8mm", HeadType.SINGLE_MATERIAL_HEAD,
-				ValveType.FITTED, 0.0f, List.of(heater), List.of(nozzle));
+		return new RbxPrintHead("RBX01-SM", "Single Material 0.3mm 0.8mm", "A test head.", HeadType.SINGLE_MATERIAL_HEAD,
+				ValveType.FITTED, true, 0.0f, List.of(heater), List.of(nozzle));
 	}
 
 	@Test
@@ -34,6 +34,8 @@ class RbxPrintHeadJsonTest
 		assertThat(parsed.getName()).isEqualTo(original.getName());
 		assertThat(parsed.getType()).isEqualTo(original.getType());
 		assertThat(parsed.getValves()).isEqualTo(original.getValves());
+		assertThat(parsed.getDescription()).isEqualTo("A test head.");
+		assertThat(parsed.isHardened()).isTrue();
 		assertThat(parsed.getZReductionMm()).isEqualTo(original.getZReductionMm());
 		assertThat(parsed.getNozzleHeaters()).hasSize(1);
 		assertThat(parsed.getNozzles()).hasSize(1);
@@ -49,6 +51,8 @@ class RbxPrintHeadJsonTest
 		assertThat(json).contains("\"name\"");
 		assertThat(json).contains("\"type\"");
 		assertThat(json).contains("\"valves\"");
+		assertThat(json).contains("\"description\"");
+		assertThat(json).contains("\"hardened\"");
 		assertThat(json).contains("\"zReductionMm\"");
 		assertThat(json).contains("\"nozzleHeaters\"");
 		assertThat(json).contains("\"nozzles\"");
@@ -65,5 +69,19 @@ class RbxPrintHeadJsonTest
 
 		assertThat(head.getNozzleIndexForExtruder("E")).contains(0);
 		assertThat(head.getNozzleIndexForExtruder("D")).isEmpty();
+	}
+
+	@Test
+	void descriptionAndHardenedDefaultWhenAbsentFromJson() throws Exception
+	{
+		String json = RbxPrintHeadCodec.toJson(sample())
+				.replaceAll("\\s*\"description\"\\s*:\\s*\"[^\"]*\",", "")
+				.replaceAll("\\s*\"hardened\"\\s*:\\s*\\w+,", "");
+		assertThat(json).doesNotContain("description").doesNotContain("hardened");
+
+		RbxPrintHead parsed = RbxPrintHeadCodec.read(new ByteArrayInputStream(json.getBytes()));
+
+		assertThat(parsed.getDescription()).isNull();
+		assertThat(parsed.isHardened()).isFalse();
 	}
 }
