@@ -50,6 +50,7 @@ const DETAIL_LABEL = {
   'printerStatus.bedHeating': 'Heating bed',
   'printerStatus.nozzleHeating': 'Heating nozzle',
   'printerStatus.macro.homing': 'Homing',
+  'printerStatus.moving': 'Moving',
   'printerStatus.macro.removeHead': 'Removing head',
 };
 

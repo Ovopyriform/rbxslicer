@@ -43,8 +43,15 @@ import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
 import org.rbxslicer.printer.protocol.packet.rx.FirmwareError;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.protocol.domain.HeaterMode;
+import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.Heater;
+import org.rbxslicer.printer.state.HeaterState;
 import org.rbxslicer.printer.state.LightState;
+import org.rbxslicer.printer.state.HeadPosition;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 /**
  * Unit tests for {@link PrinterSubsystem}. Every collaborator is a Mockito mock — this class
@@ -1113,6 +1120,124 @@ class PrinterSubsystemTest
 	// Macro jobs
 	// -------------------------------------------------------------------------
 
+	// -------------------------------------------------------------------------
+	// Commanded state — a command's result reaches getState() on the ack, not the next poll
+	// -------------------------------------------------------------------------
+
+	@Test
+	void setHeaterTarget_onAck_appearsInStateAndNotifiesListeners_withoutAPoll() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 200), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.OFF, 0));
+		List<PrinterState> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+		rig.printer.addStateListener(seen::add);
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+
+		assertThat(rig.printer.getState().getNozzle0().getTargetTemperature()).isEqualTo(215);
+		assertThat(rig.printer.getState().getNozzle0().getMode()).isEqualTo(HeaterMode.NORMAL);
+		assertThat(seen).hasSize(1);
+	}
+
+	@Test
+	void setHeaterTarget_inFirstLayerMode_changesTheFirstLayerTarget_andTheChamberItsOwn() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.FIRST_LAYER, 200), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.OFF, 0));
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.AMBIENT, 35).join();
+
+		assertThat(rig.printer.getState().getNozzle0().getFirstLayerTargetTemperature()).isEqualTo(215);
+		assertThat(rig.printer.getState().getNozzle0().getTargetTemperature()).isEqualTo(200);
+		assertThat(rig.printer.getState().getAmbientTargetTemperature()).isEqualTo(35);
+	}
+
+	@Test
+	void setHeaterOn_onAck_showsTheModeAndTarget_andOffClearsThem() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+
+		subsystem.setHeaterOn(rig.printer, Heater.BED, true, 80).join();
+		assertThat(rig.printer.getState().getBed().getMode()).isEqualTo(HeaterMode.NORMAL);
+		assertThat(rig.printer.getState().getBed().getTargetTemperature()).isEqualTo(80);
+
+		subsystem.setHeaterOn(rig.printer, Heater.BED, false, 0).join();
+		assertThat(rig.printer.getState().getBed().getMode()).isEqualTo(HeaterMode.OFF);
+		assertThat(rig.printer.getState().getBed().getTargetTemperature()).isZero();
+	}
+
+	@Test
+	void jogAxis_onAck_leavesThePositionAloneAndMarksThePrinterBusyUntilItSettles() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.jogAxis(rig.printer, 'x', 10).join();
+
+		// The head hasn't been seen to move yet — only the printer's own report moves it.
+		assertThat(rig.printer.getState().getHeadPosition()).isEqualTo(HeadPosition.ORIGIN);
+		assertThat(rig.printer.getState().isCommandPending()).isTrue();
+		assertThat(rig.printer.getState().isIdle()).isFalse();
+	}
+
+	@Test
+	void jogAxis_aRejectedMove_leavesThePositionAlone() throws Exception
+	{
+		rig = new LightRig("FF8800");
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		doAnswer(inv ->
+		{
+			RoboxTxPacket packet = inv.getArgument(0);
+			rig.sent.add(packet);
+			return packet.getMessagePayload().startsWith("G0 ") ? error : new AckResponse();
+		}).when(rig.connection).send(any());
+
+		assertThatThrownBy(() -> subsystem.jogAxis(rig.printer, 'y', 10).join())
+				.isInstanceOf(CompletionException.class);
+
+		assertThat(rig.printer.getState().getHeadPosition()).isEqualTo(HeadPosition.ORIGIN);
+	}
+
+	@Test
+	void runMacroJob_onAck_makesThePrinterNotIdleAtOnce() throws Exception
+	{
+		rig = new LightRig("FF8800");
+
+		subsystem.runMacroJob(rig.printer, "M2--------------", List.of("G28")).join();
+
+		assertThat(rig.printer.getState().getRunningPrintJobID()).isEqualTo("M2--------------");
+		assertThat(rig.printer.getState().isIdle()).isFalse();
+	}
+
+	@Test
+	void aPollThatBeganBeforeACommand_isDroppedRatherThanRollingTheCommandBack() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 200), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.OFF, 0));
+		long epochAtPollStart = rig.printer.commandEpoch();
+		PrinterState staleReading = rig.printer.getState();
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		rig.printer.updateState(staleReading, System.currentTimeMillis(), epochAtPollStart);
+
+		assertThat(rig.printer.getState().getNozzle0().getTargetTemperature()).isEqualTo(215);
+	}
+
+	@Test
+	void aPollThatBeganAfterACommand_isApplied() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 200), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.OFF, 0));
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		long epochAtPollStart = rig.printer.commandEpoch();
+
+		rig.printer.updateState(stateWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 214), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.OFF, 0), 0), System.currentTimeMillis(), epochAtPollStart);
+
+		assertThat(rig.printer.getState().getNozzle0().getTargetTemperature()).isEqualTo(214);
+	}
+
 	private static final String JOB_ID = "M24-------------";
 
 	@Test
@@ -1211,5 +1336,211 @@ class PrinterSubsystemTest
 		assertThatThrownBy(() -> subsystem.runMacroJob(rig.printer, JOB_ID, List.of(";only a comment", "  ")))
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThat(rig.sent).isEmpty();
+	}
+
+	// -------------------------------------------------------------------------
+	// Heaters
+	// -------------------------------------------------------------------------
+
+	private static final PrintHeadLibraryManager HEADS = new PrintHeadLibraryManager(null);
+
+	/** An otherwise-idle state with the given bundled head fitted and the given heater modes/targets. */
+	private static PrinterState stateWithHeaters(String headId, HeaterState nozzle0, HeaterState nozzle1,
+			HeaterState bed, int ambientTarget)
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		HeadState head = new HeadState(EEPROMState.PROGRAMMED, headId, "UID", true, HEADS.findById(headId).orElseThrow());
+		return new PrinterState(nozzle0, nozzle1, bed, 20, ambientTarget, false,
+				head, u.getReel0(), u.getReel1(), false, false, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"", 0, false, false, false, false, false);
+	}
+
+	private static HeaterState heater(HeaterMode mode, int target)
+	{
+		return new HeaterState(mode, 20, target, 0);
+	}
+
+	private void riggedWithHeaters(String headId, HeaterState nozzle0, HeaterState nozzle1, HeaterState bed)
+			throws Exception
+	{
+		rig = new LightRig("FF8800");
+		rig.printer.updateState(stateWithHeaters(headId, nozzle0, nozzle1, bed, 0), System.currentTimeMillis());
+	}
+
+	private void riggedWithOffHeaters(String headId) throws Exception
+	{
+		riggedWithHeaters(headId, heater(HeaterMode.OFF, 0), heater(HeaterMode.OFF, 0), heater(HeaterMode.OFF, 0));
+	}
+
+	@Test
+	void setHeaterTarget_eachHeater_sendsItsOwnGCode() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_1, 220).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.BED, 80).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.AMBIENT, 35).join();
+
+		assertThat(sentGCode()).containsExactly("M104 S215", "M104 T220", "M140 S80", "M170 S35");
+	}
+
+	@Test
+	void setHeaterTarget_whileAHeaterIsInFirstLayerMode_editsTheFirstLayerTarget() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.FIRST_LAYER, 200), heater(HeaterMode.FIRST_LAYER, 200),
+				heater(HeaterMode.FIRST_LAYER, 90));
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_1, 216).join();
+		subsystem.setHeaterTarget(rig.printer, Heater.BED, 85).join();
+
+		// legacy sent M140 for the bed even here, silently editing the wrong target
+		assertThat(sentGCode()).containsExactly("M103 S215", "M103 T216", "M139 S85");
+	}
+
+	@Test
+	void setHeaterOn_off_zeroesTheTarget() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 200), heater(HeaterMode.NORMAL, 200),
+				heater(HeaterMode.NORMAL, 80));
+
+		subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_0, false, 0).join();
+		subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_1, false, 0).join();
+		subsystem.setHeaterOn(rig.printer, Heater.BED, false, 0).join();
+
+		assertThat(sentGCode()).containsExactly("M104 S0", "M104 T0", "M140 S0");
+	}
+
+	@Test
+	void setHeaterOn_on_setsTheTargetBeforeTheBareOnCommand_soItNeverHeatsToZero() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+
+		subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_0, true, 215).join();
+		subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_1, true, 220).join();
+		subsystem.setHeaterOn(rig.printer, Heater.BED, true, 80).join();
+
+		assertThat(sentGCode()).containsExactly("M104 S215", "M104 S", "M104 T220", "M104 T", "M140 S80", "M140");
+	}
+
+	@Test
+	void aPositiveTarget_isRemembered_aZeroTarget_isNot() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+
+		subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 215).join();
+		subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_0, false, 0).join();
+
+		assertThat(rig.printer.getLastHeaterTarget(Heater.NOZZLE_0)).hasValue(215);
+		assertThat(rig.printer.getLastHeaterTarget(Heater.BED)).isEmpty();
+	}
+
+	@Test
+	void aTargetTheStatusReportsIsRemembered_andForgottenOnDisconnect() throws Exception
+	{
+		riggedWithHeaters("RBX01-DM", heater(HeaterMode.NORMAL, 200), heater(HeaterMode.OFF, 0),
+				heater(HeaterMode.NORMAL, 80));
+
+		assertThat(rig.printer.getLastHeaterTarget(Heater.NOZZLE_0)).hasValue(200);
+		assertThat(rig.printer.getLastHeaterTarget(Heater.NOZZLE_1)).isEmpty();
+		assertThat(rig.printer.getLastHeaterTarget(Heater.BED)).hasValue(80);
+
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThat(rig.printer.getLastHeaterTarget(Heater.NOZZLE_0)).isEmpty();
+	}
+
+	@Test
+	void aFailedSend_doesNotRecordTheTarget() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+		AckResponse error = new AckResponse();
+		error.setFirmwareErrors(List.of(FirmwareError.values()[0]));
+		when(rig.connection.send(any())).thenReturn(error);
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.BED, 80).join())
+				.isInstanceOf(CompletionException.class)
+				.hasRootCauseInstanceOf(IllegalStateException.class);
+		assertThat(rig.printer.getLastHeaterTarget(Heater.BED)).isEmpty();
+	}
+
+	@Test
+	void heaterCommands_onAPrinterThatIsNotIdle_failFastAndSendNothing() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+		PrinterState u = PrinterState.UNKNOWN;
+		rig.printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), false, false, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"M13-------------", 0, false, false, false, false, false), System.currentTimeMillis());
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.BED, 80))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not idle");
+		assertThatThrownBy(() -> subsystem.setHeaterOn(rig.printer, Heater.BED, false, 0))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not idle");
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void heaterCommands_onAPrinterThatIsNotConnected_failFastAndSendNothing() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-DM");
+		rig.printer.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.BED, 80))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void setHeaterTarget_aSecondNozzleOnASingleHeaterHead_isRejected() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-SM");
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_1, 200))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void setHeaterTarget_outOfRangeTargets_areRejectedBeforeAnythingIsSent() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-SM"); // nozzle maximum 260
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 261))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, -1))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.BED, 151))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.AMBIENT, 61))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void setHeaterOn_theChamberAndAZeroOnTarget_areRejected() throws Exception
+	{
+		riggedWithOffHeaters("RBX01-SM");
+
+		assertThatThrownBy(() -> subsystem.setHeaterOn(rig.printer, Heater.AMBIENT, true, 30))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> subsystem.setHeaterOn(rig.printer, Heater.NOZZLE_0, true, 0))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(rig.sent).isEmpty();
+	}
+
+	@Test
+	void setHeaterTarget_withNoKnownHead_isRejectedForNozzlesButNotTheBed() throws Exception
+	{
+		rig = new LightRig("FF8800"); // PrinterState.UNKNOWN: no head
+
+		assertThatThrownBy(() -> subsystem.setHeaterTarget(rig.printer, Heater.NOZZLE_0, 200))
+				.isInstanceOf(IllegalStateException.class);
+		subsystem.setHeaterTarget(rig.printer, Heater.BED, 80).join();
+
+		assertThat(sentGCode()).containsExactly("M140 S80");
 	}
 }

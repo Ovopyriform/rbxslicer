@@ -76,6 +76,7 @@ final class PrinterStatePoll
 		}
 
 		PrinterCommsChannel channel = printer.getChannel();
+		long epochAtStart = printer.commandEpoch();
 
 		channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST))
 				.thenCompose(rx -> composeState(printer, rx, printHeads, fxDispatcher, onReelRead))
@@ -99,7 +100,7 @@ final class PrinterStatePoll
 
 						long nowMillis = now.getAsLong();
 						printer.recordPollSuccess(nowMillis);
-						fxDispatcher.accept(() -> printer.updateState(newState, nowMillis));
+						fxDispatcher.accept(() -> printer.updateState(newState, nowMillis, epochAtStart));
 					}
 					finally
 					{

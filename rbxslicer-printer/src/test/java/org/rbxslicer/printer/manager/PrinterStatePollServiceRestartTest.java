@@ -19,11 +19,11 @@ import org.junit.jupiter.api.Test;
  * <p>{@link PrinterStatePollService} has no {@code setOnResult} — each tick is observed instead via
  * the printer-snapshot supplier, called once per tick regardless of its (here, always empty)
  * result. Uses a 1-second period (the package-visible test constructor) so each case runs quickly
- * rather than waiting out the real 1s {@link PrinterStatePollService#PERIOD_SECONDS}.
+ * rather than waiting out the real 250ms {@link PrinterStatePollService#PERIOD_MILLIS}.
  */
 class PrinterStatePollServiceRestartTest
 {
-	private static final int FAST_PERIOD_SECONDS = 1;
+	private static final int FAST_PERIOD_MILLIS = 1000;
 
 	@Test
 	void startCancelStart_ticksBothTimes() throws InterruptedException
@@ -36,7 +36,7 @@ class PrinterStatePollServiceRestartTest
 		{
 			(restarted.get() ? secondTick : firstTick).countDown();
 			return List.of();
-		}, Runnable::run, null, FAST_PERIOD_SECONDS);
+		}, Runnable::run, null, FAST_PERIOD_MILLIS);
 
 		service.start();
 		assertThat(firstTick.await(10, TimeUnit.SECONDS)).as("first start ticks").isTrue();
@@ -51,7 +51,7 @@ class PrinterStatePollServiceRestartTest
 	@Test
 	void cancelBeforeStart_isNoOp()
 	{
-		PrinterStatePollService service = new PrinterStatePollService(List::of, Runnable::run, null, FAST_PERIOD_SECONDS);
+		PrinterStatePollService service = new PrinterStatePollService(List::of, Runnable::run, null, FAST_PERIOD_MILLIS);
 		service.cancel(); // must not throw — never started
 	}
 
@@ -60,7 +60,7 @@ class PrinterStatePollServiceRestartTest
 	{
 		CountDownLatch firstTick = new CountDownLatch(1);
 		PrinterStatePollService service = new PrinterStatePollService(
-				() -> { firstTick.countDown(); return List.of(); }, Runnable::run, null, FAST_PERIOD_SECONDS);
+				() -> { firstTick.countDown(); return List.of(); }, Runnable::run, null, FAST_PERIOD_MILLIS);
 		service.start();
 		assertThat(firstTick.await(10, TimeUnit.SECONDS)).isTrue();
 

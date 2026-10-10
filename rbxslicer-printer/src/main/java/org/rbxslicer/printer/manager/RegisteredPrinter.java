@@ -2,10 +2,14 @@ package org.rbxslicer.printer.manager;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -16,6 +20,7 @@ import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.Heater;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
@@ -122,6 +127,17 @@ public class RegisteredPrinter
 	 */
 	private volatile LightState lights;
 
+	/**
+	 * The last non-zero target each heater was seen at — either reported by the printer's own
+	 * status or commanded by the host. A legacy-style off ({@code M104 S0}) zeroes the firmware's
+	 * stored target, so this is what a later "on" restores. Cleared whenever the printer leaves
+	 * {@code CONNECTED}. Guarded by itself.
+	 */
+	private final Map<Heater, Integer> lastHeaterTargets = new EnumMap<>(Heater.class);
+
+	/** Bumped by every {@link #applyCommanded}; lets {@link #updateState} spot a poll that predates one. */
+	private final AtomicLong commandEpoch = new AtomicLong();
+
 	/** Listeners notified (with the new value) each time {@link #updateState} changes it. */
 	private final List<Consumer<PrinterState>> stateListeners = new CopyOnWriteArrayList<>();
 
@@ -135,6 +151,14 @@ public class RegisteredPrinter
 	 * swapped head or reel while it was away. Cleared by the next {@link #updateState}.
 	 */
 	private volatile boolean loadedUnverified;
+
+	/** Idle polls, with no busy poll in between, after which a pending command is taken as settled. */
+	static final int SETTLE_IDLE_POLLS_WITHOUT_BUSY = 3;
+
+	/** Settle bookkeeping for {@link #beginCommand()} — guarded by {@code this}. */
+	private boolean pendingCommand;
+	private boolean pendingSawBusy;
+	private int pendingIdlePolls;
 
 	/**
 	 * Listeners notified when {@link #updateState} changes which head or reels are loaded (not on
@@ -368,6 +392,15 @@ public class RegisteredPrinter
 		if (newStatus != ConnectionStatus.CONNECTED)
 		{
 			lights = null;
+			synchronized (this)
+			{
+				pendingCommand = false;
+				stateValue = stateValue.withCommandPending(false);
+			}
+			synchronized (lastHeaterTargets)
+			{
+				lastHeaterTargets.clear();
+			}
 			loadedUnverified = true;
 		}
 		if (newStatus == ConnectionStatus.CONNECTED)
@@ -403,6 +436,30 @@ public class RegisteredPrinter
 		LightState next = change.apply(lights != null ? lights : new LightState(false, false, false));
 		lights = next;
 		return next;
+	}
+
+	/**
+	 * @return the last non-zero target the given heater was seen or commanded at since this
+	 *         printer last connected, or empty if it has never had one
+	 */
+	public OptionalInt getLastHeaterTarget(Heater heater)
+	{
+		synchronized (lastHeaterTargets)
+		{
+			Integer target = lastHeaterTargets.get(heater);
+			return target == null ? OptionalInt.empty() : OptionalInt.of(target);
+		}
+	}
+
+	/** Package-private — records a target (ignored unless positive; zero means "off", not a target). */
+	void recordHeaterTarget(Heater heater, int celsius)
+	{
+		if (celsius <= 0)
+			return;
+		synchronized (lastHeaterTargets)
+		{
+			lastHeaterTargets.put(heater, celsius);
+		}
 	}
 
 	/** Package-private — only {@link PrinterManager} refreshes discovery info between ticks. */
@@ -512,6 +569,28 @@ public class RegisteredPrinter
 	 */
 	void updateState(PrinterState newState, long nowMillis)
 	{
+		updateState(newState, nowMillis, commandEpoch.get());
+	}
+
+	/**
+	 * As {@link #updateState(PrinterState, long)}, for a poll that began when {@link #commandEpoch}
+	 * was {@code epochAtPollStart}. If a command has been applied since ({@link #applyCommanded}),
+	 * the polled snapshot predates it and would roll the applied change back, so it is dropped — the
+	 * next poll reads the printer's own view of it.
+	 */
+	void updateState(PrinterState polled, long nowMillis, long epochAtPollStart)
+	{
+		PrinterState newState;
+		synchronized (this)
+		{
+			if (epochAtPollStart != commandEpoch.get())
+			{
+				LOGGER.debug("{}: dropping a poll result that predates a commanded state change", identity);
+				return;
+			}
+			newState = settlePending(polled);
+		}
+
 		if (newState.isIdle())
 		{
 			if (idleSince == null)
@@ -525,11 +604,80 @@ public class RegisteredPrinter
 		PrinterState previous = this.stateValue;
 		this.stateValue = newState;
 		this.loadedUnverified = false;
+		recordHeaterTarget(Heater.NOZZLE_0, newState.getNozzle0().getTargetTemperature());
+		recordHeaterTarget(Heater.NOZZLE_1, newState.getNozzle1().getTargetTemperature());
+		recordHeaterTarget(Heater.BED, newState.getBed().getTargetTemperature());
+		recordHeaterTarget(Heater.AMBIENT, newState.getAmbientTargetTemperature());
 		for (Consumer<PrinterState> listener : stateListeners)
 			listener.accept(newState);
 		if (!sameLoaded(previous, newState))
 			for (Runnable listener : loadedListeners)
 				listener.run();
+	}
+
+	/**
+	 * Package-private — a successful command folds what it just did into the state, so listeners (and
+	 * so the UI) see it on the ack instead of on the next poll. The printer's own report replaces it
+	 * at the next poll. Not a poll: leaves the idle clock, loaded-unverified flag and poll bookkeeping
+	 * alone. Bumps {@link #commandEpoch} so a poll already in flight (which predates the command) is
+	 * discarded rather than rolling the change back.
+	 *
+	 * @param change applied to the current state
+	 */
+	void applyCommanded(UnaryOperator<PrinterState> change)
+	{
+		PrinterState next;
+		synchronized (this)
+		{
+			next = change.apply(stateValue);
+			stateValue = next;
+			commandEpoch.incrementAndGet();
+		}
+		for (Consumer<PrinterState> listener : stateListeners)
+			listener.accept(next);
+	}
+
+	/**
+	 * Package-private — marks a command that was just acked (a jog or macro job) as pending: the
+	 * printer reads as non-idle ({@link PrinterState#isCommandPending()}) until a poll has seen it go
+	 * busy and then idle again, or {@link #SETTLE_IDLE_POLLS_WITHOUT_BUSY} consecutive idle polls
+	 * passed without ever catching busy (a move shorter than the poll interval). Bumps
+	 * {@link #commandEpoch} so a poll already in flight, which predates the command, is discarded.
+	 */
+	void beginCommand()
+	{
+		PrinterState next;
+		synchronized (this)
+		{
+			pendingCommand = true;
+			pendingSawBusy = false;
+			pendingIdlePolls = 0;
+			next = stateValue.withCommandPending(true);
+			stateValue = next;
+			commandEpoch.incrementAndGet();
+		}
+		for (Consumer<PrinterState> listener : stateListeners)
+			listener.accept(next);
+	}
+
+	/** Applies the pending-command settle rule to a polled state — see {@link #beginCommand()}. Caller holds {@code this}. */
+	private PrinterState settlePending(PrinterState polled)
+	{
+		if (!pendingCommand)
+			return polled;
+
+		if (!polled.isIdle())
+			pendingSawBusy = true;
+		else if (pendingSawBusy || ++pendingIdlePolls >= SETTLE_IDLE_POLLS_WITHOUT_BUSY)
+			pendingCommand = false;
+
+		return polled.withCommandPending(pendingCommand);
+	}
+
+	/** @return the number of commanded state changes applied so far — see {@link #applyCommanded} */
+	long commandEpoch()
+	{
+		return commandEpoch.get();
 	}
 
 	/**

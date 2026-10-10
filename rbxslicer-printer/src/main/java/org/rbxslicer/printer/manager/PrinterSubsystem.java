@@ -27,12 +27,15 @@ import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
 import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.network.discovery.ServerTarget;
+import org.rbxslicer.printer.protocol.domain.HeaterMode;
 import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
 import org.rbxslicer.printer.protocol.packet.tx.SetAmbientLEDColour;
 import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
+import org.rbxslicer.printer.state.Heater;
+import org.rbxslicer.printer.state.HeaterState;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
 
@@ -425,6 +428,175 @@ public class PrinterSubsystem
 	}
 
 	// -------------------------------------------------------------------------
+	// Heater commands
+	// -------------------------------------------------------------------------
+
+	/** Highest bed target the host will command; the head library has no equivalent of a nozzle's maximum. */
+	private static final int MAX_BED_TARGET_C = 150;
+
+	/** Highest chamber target the host will command. */
+	private static final int MAX_AMBIENT_TARGET_C = 60;
+
+	/**
+	 * Sets one heater's target without changing whether it is on: {@code M104 S|T<t>} for a nozzle
+	 * ({@code M103} while that nozzle is in {@code FIRST_LAYER} mode, so the adjustment lands on the
+	 * target actually being held), {@code M140 S<t>} for the bed ({@code M139} in {@code FIRST_LAYER}
+	 * — legacy always sent {@code M140} and so edited the wrong target), {@code M170 S<t>} for the
+	 * chamber. A positive {@code celsius} is remembered as the heater's last target
+	 * ({@link RegisteredPrinter#getLastHeaterTarget}) once the printer acked.
+	 *
+	 * <p>Fails synchronously with {@link IllegalStateException} if the printer isn't
+	 * {@code CONNECTED} or isn't idle, and with {@link IllegalArgumentException} for a negative or
+	 * over-limit target (a nozzle's limit is its head's {@code maximumTemperatureC}) or a nozzle the
+	 * fitted head doesn't have.
+	 *
+	 * @param printer the printer to command
+	 * @param heater  which heater
+	 * @param celsius the target in degrees Celsius; 0 is accepted and leaves the heater with no target
+	 */
+	public CompletableFuture<Void> setHeaterTarget(RegisteredPrinter printer, Heater heater, int celsius)
+	{
+		PrinterCommsChannel channel = requireHeaterChannel(printer, heater, celsius);
+		return sendHeaterTarget(channel, printer, heater, celsius);
+	}
+
+	/**
+	 * Switches a nozzle or the bed on or off. Off is {@code M104 S0}/{@code T0}/{@code M140 S0}; on
+	 * first sets {@code onTarget} (a legacy-style off zeroes the firmware's stored target, so a bare
+	 * {@code M104 S} afterwards would "turn on" at 0°) and then sends the bare
+	 * {@code M104 S}/{@code T}/{@code M140} that puts the heater in its normal mode.
+	 *
+	 * <p>Same failure contract as {@link #setHeaterTarget}; additionally {@link Heater#AMBIENT} is
+	 * rejected with {@link IllegalArgumentException} (the chamber is automatic), and so is an
+	 * {@code onTarget} that isn't positive when turning on.
+	 *
+	 * @param printer  the printer to command
+	 * @param heater   a nozzle or the bed
+	 * @param on       whether the heater should be on
+	 * @param onTarget the target to heat to when turning on; ignored when turning off
+	 */
+	public CompletableFuture<Void> setHeaterOn(RegisteredPrinter printer, Heater heater, boolean on, int onTarget)
+	{
+		if (heater == Heater.AMBIENT)
+			throw new IllegalArgumentException("The chamber has no on/off: it is automatic");
+		if (on && onTarget <= 0)
+			throw new IllegalArgumentException("No target to heat to: " + onTarget);
+
+		PrinterCommsChannel channel = requireHeaterChannel(printer, heater, on ? onTarget : 0);
+		if (!on)
+			return sendGCode(channel, heaterGCode(heater, null, 0), "switch " + heater + " off")
+					.thenRun(() -> printer.applyCommanded(state -> withHeaterMode(state, heater, HeaterMode.OFF, 0)));
+
+		return sendHeaterTarget(channel, printer, heater, onTarget).thenCompose(ignored ->
+				sendGCode(channel, heater == Heater.BED ? "M140" : heaterGCode(heater, null, -1), "switch " + heater + " on"))
+				.thenRun(() -> printer.applyCommanded(state -> withHeaterMode(state, heater, HeaterMode.NORMAL, onTarget)));
+	}
+
+	private CompletableFuture<Void> sendHeaterTarget(PrinterCommsChannel channel, RegisteredPrinter printer,
+			Heater heater, int celsius)
+	{
+		HeaterMode mode = heaterMode(printer.getState(), heater);
+		return sendGCode(channel, heaterGCode(heater, mode, celsius), "set " + heater + " target")
+				.thenRun(() ->
+				{
+					printer.recordHeaterTarget(heater, celsius);
+					printer.applyCommanded(state -> withHeaterTarget(state, heater, mode, celsius));
+				});
+	}
+
+	/**
+	 * Validates a heater command and returns the channel to send it on. The argument checks that
+	 * need only the arguments run first, then the connection/idle state, then those that need the
+	 * fitted head.
+	 */
+	private static PrinterCommsChannel requireHeaterChannel(RegisteredPrinter printer, Heater heater, int celsius)
+	{
+		if (celsius < 0)
+			throw new IllegalArgumentException("Target must not be negative: " + celsius);
+		if (heater == Heater.BED && celsius > MAX_BED_TARGET_C)
+			throw new IllegalArgumentException("Bed target above " + MAX_BED_TARGET_C + "°C: " + celsius);
+		if (heater == Heater.AMBIENT && celsius > MAX_AMBIENT_TARGET_C)
+			throw new IllegalArgumentException("Chamber target above " + MAX_AMBIENT_TARGET_C + "°C: " + celsius);
+
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		PrinterState state = printer.getState();
+		if (!state.isIdle())
+			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
+
+		if (heater.isNozzle())
+		{
+			int index = heater == Heater.NOZZLE_0 ? 0 : 1;
+			var heaters = state.getHead().getHead()
+					.orElseThrow(() -> new IllegalStateException("No known print head fitted: " + printer.getIdentity()))
+					.getNozzleHeaters();
+			if (index >= heaters.size())
+				throw new IllegalArgumentException("The fitted head has no " + heater);
+			int max = heaters.get(index).getMaximumTemperatureC();
+			if (celsius > max)
+				throw new IllegalArgumentException(heater + " target above the head's " + max + "°C maximum: " + celsius);
+		}
+		return channel;
+	}
+
+	/** The state as the printer will report it once it has applied a new target — see {@link RegisteredPrinter#applyCommanded}. */
+	private static PrinterState withHeaterTarget(PrinterState state, Heater heater, HeaterMode mode, int celsius)
+	{
+		boolean firstLayer = mode == HeaterMode.FIRST_LAYER;
+		return switch (heater)
+		{
+			case NOZZLE_0 -> state.withNozzle0(retarget(state.getNozzle0(), firstLayer, celsius));
+			case NOZZLE_1 -> state.withNozzle1(retarget(state.getNozzle1(), firstLayer, celsius));
+			case BED -> state.withBed(retarget(state.getBed(), firstLayer, celsius));
+			case AMBIENT -> state.withAmbientTargetTemperature(celsius);
+		};
+	}
+
+	private static HeaterState retarget(HeaterState heater, boolean firstLayer, int celsius)
+	{
+		return firstLayer ? heater.withFirstLayerTarget(celsius) : heater.withTarget(celsius);
+	}
+
+	/** The state as the printer will report it once a nozzle or the bed is switched on or off. */
+	private static PrinterState withHeaterMode(PrinterState state, Heater heater, HeaterMode mode, int target)
+	{
+		return switch (heater)
+		{
+			case NOZZLE_0 -> state.withNozzle0(state.getNozzle0().withMode(mode).withTarget(target));
+			case NOZZLE_1 -> state.withNozzle1(state.getNozzle1().withMode(mode).withTarget(target));
+			case BED -> state.withBed(state.getBed().withMode(mode).withTarget(target));
+			case AMBIENT -> state;
+		};
+	}
+
+	private static HeaterMode heaterMode(PrinterState state, Heater heater)
+	{
+		return switch (heater)
+		{
+			case NOZZLE_0 -> state.getNozzle0().getMode();
+			case NOZZLE_1 -> state.getNozzle1().getMode();
+			case BED -> state.getBed().getMode();
+			case AMBIENT -> null;
+		};
+	}
+
+	/**
+	 * The gcode for one heater. A negative {@code celsius} means "no value" — the bare form that
+	 * turns a nozzle on at its stored target.
+	 */
+	private static String heaterGCode(Heater heater, HeaterMode mode, int celsius)
+	{
+		String value = celsius < 0 ? "" : Integer.toString(celsius);
+		boolean firstLayer = mode == HeaterMode.FIRST_LAYER;
+		return switch (heater)
+		{
+			case NOZZLE_0 -> (firstLayer ? "M103 S" : "M104 S") + value;
+			case NOZZLE_1 -> (firstLayer ? "M103 T" : "M104 T") + value;
+			case BED -> (firstLayer ? "M139 S" : "M140 S") + value;
+			case AMBIENT -> "M170 S" + value;
+		};
+	}
+
+	// -------------------------------------------------------------------------
 	// Filament eject
 	// -------------------------------------------------------------------------
 
@@ -507,7 +679,8 @@ public class PrinterSubsystem
 		String what = "jog " + letter + distance;
 
 		CompletableFuture<Void> move = sendGCode(channel, "G91", what)
-				.thenCompose(ignored -> sendGCode(channel, "G0 " + letter + distance, what));
+				.thenCompose(ignored -> sendGCode(channel, "G0 " + letter + distance, what))
+				.thenRun(() -> markCommandPending(printer));
 		return move.handle((ok, moveError) -> moveError).thenCompose(moveError ->
 				sendGCode(channel, "G90", what).handle((ok, restoreError) ->
 				{
@@ -516,6 +689,18 @@ public class PrinterSubsystem
 						throw failure instanceof CompletionException ce ? ce : new CompletionException(failure);
 					return null;
 				}));
+	}
+
+	/**
+	 * Marks a just-acked motion command as pending on {@code printer} — see
+	 * {@link RegisteredPrinter#beginCommand()}. Skipped for a state-push printer (virtual): its pushed
+	 * state is already authoritative and it is never polled, so a pending flag would never settle.
+	 */
+	private static void markCommandPending(RegisteredPrinter printer)
+	{
+		if (printer.getChannel().getConnection() instanceof IStatePushSource)
+			return;
+		printer.beginCommand();
 	}
 
 	/** Sends one gcode line as an {@code EXECUTE_GCODE} packet; fails if the ack carries a firmware error. */
@@ -590,7 +775,12 @@ public class PrinterSubsystem
 
 		RoboxTxPacket initiate = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.INITIATE_PRINT);
 		initiate.setMessagePayload(jobId);
-		return sequence.thenCompose(ignored -> sendAcked(channel, initiate, "initiate macro job " + jobId));
+		return sequence.thenCompose(ignored -> sendAcked(channel, initiate, "initiate macro job " + jobId))
+				.thenRun(() ->
+				{
+					printer.applyCommanded(state -> state.withRunningPrintJobID(jobId));
+					markCommandPending(printer);
+				});
 	}
 
 	/** Sends one packet; the returned future fails if the printer's ack carries a firmware error. */

@@ -275,9 +275,18 @@ final class PrinterJson
 			case "paused" -> state.getPauseStatus().getI18nString();
 			case "heating" -> waitingToken(state.getWhyAreWeWaitingState());
 			case "busy" -> runningMacro(state).map(PrinterJson::macroToken)
-					.orElseGet(() -> state.getBusyStatus().getI18nString());
+					.orElseGet(() -> busyToken(state));
 			default -> null;
 		};
+	}
+
+	/** The firmware's own busy sub-state, else "moving" for a just-acked jog still settling, else none. */
+	private static String busyToken(PrinterState state)
+	{
+		String firmware = state.getBusyStatus().getI18nString();
+		if (firmware != null)
+			return firmware;
+		return state.isCommandPending() ? "printerStatus.moving" : null;
 	}
 
 	private static Optional<MacroId> runningMacro(PrinterState state)
@@ -404,6 +413,7 @@ final class PrinterJson
 		return MAPPER.createObjectNode()
 				.put("current", heater.getCurrentTemperature())
 				.put("target", heater.getTargetTemperature())
+				.put("firstLayerTarget", heater.getFirstLayerTargetTemperature())
 				.put("mode", heater.getMode().name());
 	}
 
@@ -412,20 +422,33 @@ final class PrinterJson
 	 * not — {@code typeCode}/{@code name} are only meaningful once it's actually
 	 * {@link EEPROMState#PROGRAMMED}. {@code name} is the resolved {@code RbxPrintHead}'s
 	 * human-friendly name (e.g. {@code "Single Material 0.3mm 0.8mm"}), {@code null} if the type
-	 * code doesn't resolve against the print head library. {@code heaterCount} is that head's
-	 * nozzle-heater count (1 or 2 — a single-heater head leaves the second reel unused), likewise
-	 * {@code null} if the type code doesn't resolve. Package-private for the same reason as
+	 * code doesn't resolve against the print head library. {@code maxTemperatures} is each nozzle
+	 * heater's maximum target in °C, in heater order ({@code nozzle0} first) — the limit the host
+	 * enforces on a nozzle target — likewise {@code null} if it doesn't resolve. {@code heaterCount} is
+	 * that head's nozzle-heater count (1 or 2 — a single-heater head leaves the second reel unused),
+	 * likewise {@code null} if the type code doesn't resolve. Package-private for the same reason as
 	 * {@link #printerStateJson}.
 	 */
 	static ObjectNode headStateJson(HeadState head)
 	{
-		return MAPPER.createObjectNode()
+		ObjectNode json = MAPPER.createObjectNode()
 				.put("present", head.getEepromState() != EEPROMState.NOT_PRESENT)
 				.put("typeCode", head.getTypeCode())
 				.put("name", head.getHead().map(RbxPrintHead::getName).orElse(null))
 				.put("heaterCount", head.getHead().map(h -> h.getNozzleHeaters().size()).orElse(null))
 				.put("nozzleCount", head.getHead().map(h -> h.getNozzles().size()).orElse(null))
 				.put("compatible", head.isCompatible());
+		json.set("maxTemperatures", head.getHead().<JsonNode>map(PrinterJson::maxTemperaturesJson)
+				.orElse(MAPPER.nullNode()));
+		return json;
+	}
+
+	/** One entry per nozzle heater, in the head's heater order (index 0 is {@code nozzle0}). */
+	private static ArrayNode maxTemperaturesJson(RbxPrintHead head)
+	{
+		ArrayNode maxima = MAPPER.createArrayNode();
+		head.getNozzleHeaters().forEach(heater -> maxima.add(heater.getMaximumTemperatureC()));
+		return maxima;
 	}
 
 	/**

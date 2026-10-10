@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 29;
+export const BRIDGE_VERSION = 31;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -521,6 +521,29 @@ export const CMD_HOME_AXIS = 'homeAxis';
 export const CMD_JOG_AXIS = 'jogAxis';
 
 /**
+ * Sets one heater's target on the *active* printer without changing whether it is on. Payload:
+ * `{ heater: 'nozzle0'|'nozzle1'|'bed'|'ambient', target: integer }` — degrees C, 0 up to the
+ * heater's limit (a nozzle's is its head's maximum, the bed's 150, the chamber's 60). Fails with
+ * 400 if either is invalid, out of range, or names a nozzle the fitted head doesn't have, 404 if
+ * no printer is active, 409 if the printer isn't connected, isn't idle, rejected the command or
+ * didn't answer in time. Responds with `{}`; the new target arrives by push in `printerState`.
+ *
+ * @type {string}
+ */
+export const CMD_SET_HEATER_TARGET = 'setHeaterTarget';
+
+/**
+ * Switches a nozzle or the bed of the *active* printer on or off. Payload:
+ * `{ heater: 'nozzle0'|'nozzle1'|'bed', on: boolean }` — the chamber is automatic and has no
+ * on/off (400). Turning on heats to the heater's last known target, else the loaded reel's
+ * material temperature; with neither it fails with 409 "set a target first". Same failures,
+ * response and state-push contract as {@link CMD_SET_HEATER_TARGET}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_HEATER_ON = 'setHeaterOn';
+
+/**
  * Ejects the filament on one reel of the *active* printer (`M121 E` for reel 0, `M121 D` for
  * reel 1). Payload: `{ reel: 0 | 1 }`. Fails with 400 if `reel` isn't 0 or 1, 404 if no printer is
  * active, 409 if the printer isn't connected, isn't idle, has no filament loaded on that reel's
@@ -922,7 +945,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *
  * @typedef {Object} HeaterStateSummary
  * @property {number} current — degrees C
- * @property {number} target — degrees C
+ * @property {number} target — degrees C; 0 when the heater has no target
+ * @property {number} firstLayerTarget — degrees C, the target held while `mode` is `FIRST_LAYER`
  * @property {'OFF'|'NORMAL'|'FIRST_LAYER'|'FILAMENT_EJECT'} mode
  */
 
@@ -941,6 +965,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {?number} nozzleCount — orifices on the head (can exceed `heaterCount`: a single-material
  *   head may carry two nozzles on one heater); `null` if `typeCode` doesn't resolve. Picks the
  *   head card's single- vs. double-nozzle glyph, as in the print head library.
+ * @property {?number[]} maxTemperatures — each nozzle heater's maximum target in °C, in heater
+ *   order (index 0 is `nozzle0`); the limit the host enforces on a nozzle target. `null` if
+ *   `typeCode` doesn't resolve
  * @property {boolean} compatible — whether `typeCode` is compatible with this printer model
  */
 

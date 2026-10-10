@@ -14,9 +14,9 @@ import '../src/components/printer-head-section.js';
 import '../src/components/printer-materials-section.js';
 import '../src/components/printer-temperatures-section.js';
 
-const DM_HEAD = { present: true, typeCode: 'RBX01-DM', name: 'Dual Material 0.3mm 0.8mm', heaterCount: 2, compatible: true };
-const SM_HEAD = { present: true, typeCode: 'RBX01-SM', name: 'Single Material 0.3mm', heaterCount: 1, compatible: true };
-const NO_HEAD = { present: false, typeCode: '', name: null, heaterCount: null, compatible: false };
+const DM_HEAD = { present: true, typeCode: 'RBX01-DM', name: 'Dual Material 0.3mm 0.8mm', heaterCount: 2, maxTemperatures: [280, 280], compatible: true };
+const SM_HEAD = { present: true, typeCode: 'RBX01-SM', name: 'Single Material 0.3mm', heaterCount: 1, maxTemperatures: [260], compatible: true };
+const NO_HEAD = { present: false, typeCode: '', name: null, heaterCount: null, maxTemperatures: null, compatible: false };
 const REEL = (reel, name = 'Atomic Grey') => ({ reel, present: true, loaded: true, name, materialName: 'PLA', colourHex: '888780' });
 const GONE = (reel) => ({ reel, present: false, loaded: false, name: '', materialName: null, colourHex: '' });
 
@@ -333,6 +333,86 @@ describe('printer-temperatures-section', () => {
 
     expect(n2.dimmed).to.equal(true);
     expect(n2.value).to.equal('—');
+  });
+
+  it('re-emits a dial gesture keyed by heater id, and stops the card\'s own event', async () => {
+    const el = await fixture(html`<printer-temperatures-section .printer=${printer()} .live=${LIVE}></printer-temperatures-section>`);
+    const got = [];
+    el.addEventListener('heater-target-change', (e) => got.push(['target', e.detail]));
+    el.addEventListener('heater-power-change', (e) => got.push(['power', e.detail]));
+    el.addEventListener('target-change', () => got.push(['leaked']));
+    el.addEventListener('heater-toggle', () => got.push(['leaked']));
+    const fire = (card, type, detail) => card.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+
+    fire(named(el, 'Nozzle 1'), 'target-change', { target: 230 });
+    fire(named(el, 'Nozzle 2'), 'heater-toggle', { on: true });
+    fire(named(el, 'Bed'), 'target-change', { target: 70 });
+    fire(named(el, 'Chamber'), 'target-change', { target: 35 });
+
+    expect(got).to.deep.equal([
+      ['target', { heater: 'nozzle0', target: 230 }],
+      ['power', { heater: 'nozzle1', on: true }],
+      ['target', { heater: 'bed', target: 70 }],
+      ['target', { heater: 'ambient', target: 35 }],
+    ]);
+  });
+
+  it('makes the dials live only with detail and no disabledReason', async () => {
+    const live = await fixture(html`<printer-temperatures-section .printer=${printer()} .live=${LIVE}></printer-temperatures-section>`);
+    const adjustable = (el) => [...el.shadowRoot.querySelectorAll('temp-card')].map((c) => c.adjustable);
+    expect(adjustable(live)).to.deep.equal([true, true, true, true]);
+
+    live.disabledReason = 'Printer is busy';
+    await live.updateComplete;
+    expect(adjustable(live)).to.deep.equal([false, false, false, false]);
+    expect(named(live, 'Bed').disabledReason).to.equal('Printer is busy');
+
+    const noDetail = await fixture(html`<printer-temperatures-section .printer=${printer()}></printer-temperatures-section>`);
+    expect(adjustable(noDetail).every((a) => !a)).to.equal(true);
+  });
+
+  it('bounds each nozzle dial by its own heater\'s maximum from the head definition', async () => {
+    const head = { ...DM_HEAD, maxTemperatures: [280, 270] };
+    const el = await fixture(html`<printer-temperatures-section .printer=${printer({ head })} .live=${LIVE}></printer-temperatures-section>`);
+
+    expect(named(el, 'Nozzle 1').max).to.equal(280);
+    expect(named(el, 'Nozzle 2').max).to.equal(270);
+    expect(named(el, 'Bed').max).to.equal(150);
+    expect(named(el, 'Chamber').max).to.equal(60);
+
+    const single = await fixture(html`<printer-temperatures-section .printer=${printer({ head: SM_HEAD })} .live=${LIVE}></printer-temperatures-section>`);
+    expect(named(single, 'Nozzle 1').max).to.equal(260);
+  });
+
+  it('disables the nozzle dials, not bed or chamber, when the head does not resolve', async () => {
+    const head = { ...DM_HEAD, maxTemperatures: null };
+    const el = await fixture(html`<printer-temperatures-section .printer=${printer({ head })} .live=${LIVE}></printer-temperatures-section>`);
+
+    expect(named(el, 'Nozzle 1').adjustable).to.equal(false);
+    expect(named(el, 'Nozzle 1').disabledReason).to.equal('No known print head');
+    expect(named(el, 'Nozzle 2').adjustable).to.equal(false);
+    expect(named(el, 'Bed').adjustable).to.equal(true);
+    expect(named(el, 'Chamber').adjustable).to.equal(true);
+  });
+
+  it('shows the first-layer target while a heater holds it, and the chamber target once it has one', async () => {
+    const live = {
+      ...LIVE,
+      nozzle0: { current: 200, target: 215, firstLayerTarget: 225, mode: 'FIRST_LAYER' },
+      bed: { current: 60, target: 70, firstLayerTarget: 90, mode: 'NORMAL' },
+      ambient: { current: 32, target: 40, fanOn: false },
+    };
+    const el = await fixture(html`<printer-temperatures-section .printer=${printer()} .live=${live}></printer-temperatures-section>`);
+
+    expect(named(el, 'Nozzle 1').targetTemp).to.equal(225);
+    expect(named(el, 'Bed').targetTemp).to.equal(70);
+    expect(named(el, 'Chamber').targetTemp).to.equal(40);
+    expect(named(el, 'Chamber').toggleable).to.equal(false);
+  });
+
+  it('shows a failed command under the grid', async () => {
+    const el = await fixture(html`<printer-temperatures-section .printer=${printer()} .live=${LIVE} error="Printer is not idle"></printer-temperatures-section>`);
+    expect(el.shadowRoot.querySelector('.error').textContent).to.equal('Printer is not idle');
   });
 
   it('shows dashes for every reading before detail arrives', async () => {

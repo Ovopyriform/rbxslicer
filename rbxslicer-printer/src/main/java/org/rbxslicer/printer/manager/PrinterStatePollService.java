@@ -26,7 +26,7 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
  * idle — see {@link PrinterPollPolicy}.
  *
  * <h3>Scheduling</h3>
- * The scheduler itself always wakes at the fixed base rate ({@link #PERIOD_SECONDS}, the finest
+ * The scheduler itself always wakes at the fixed base rate ({@link #PERIOD_MILLIS}, the finest
  * interval {@link PrinterPollPolicy} produces); every other interval is a whole multiple of it.
  * Each tick walks the tracked snapshot and polls only the {@code CONNECTED} printers whose own
  * {@link RegisteredPrinter#getNextPollDueAt()} has arrived, then re-arms that printer's due time
@@ -67,7 +67,8 @@ public class PrinterStatePollService
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
-	static final int PERIOD_SECONDS = 1;
+	/** Base tick — the finest interval {@link PrinterPollPolicy} produces ({@code COMMAND_PENDING}). */
+	static final int PERIOD_MILLIS = 250;
 
 	/** A printer is declared dead once this many consecutive polls have failed. */
 	static final int DEAD_AFTER_CONSECUTIVE_FAILURES = 3;
@@ -95,7 +96,7 @@ public class PrinterStatePollService
 	/** Sampled once per tick for scheduling/liveness decisions, and passed to each poll for its own timestamp. */
 	private final LongSupplier clock;
 
-	private final int periodSeconds;
+	private final int periodMillis;
 
 	/** Non-null only while running — recreated by every {@link #start()}, shut down by {@link #cancel()}. */
 	private ScheduledExecutorService scheduler;
@@ -131,31 +132,31 @@ public class PrinterStatePollService
 	public PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot,
 			Consumer<Runnable> fxDispatcher, PrintHeadLibraryManager printHeads, Supplier<String> activeIdentity)
 	{
-		this(printerSnapshot, fxDispatcher, printHeads, activeIdentity, System::currentTimeMillis, PERIOD_SECONDS);
+		this(printerSnapshot, fxDispatcher, printHeads, activeIdentity, System::currentTimeMillis, PERIOD_MILLIS);
 	}
 
 	/**
-	 * @param periodSeconds overrides {@link #PERIOD_SECONDS} — test seam for fast restart tests.
+	 * @param periodMillis overrides {@link #PERIOD_MILLIS} — test seam for fast restart tests.
 	 *                      No active printer and the real wall clock — restart tests only care
 	 *                      that the scheduler itself ticks, not about per-printer scheduling.
 	 */
 	PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot, Consumer<Runnable> fxDispatcher,
-			PrintHeadLibraryManager printHeads, int periodSeconds)
+			PrintHeadLibraryManager printHeads, int periodMillis)
 	{
-		this(printerSnapshot, fxDispatcher, printHeads, () -> null, System::currentTimeMillis, periodSeconds);
+		this(printerSnapshot, fxDispatcher, printHeads, () -> null, System::currentTimeMillis, periodMillis);
 	}
 
 	/** Full test seam — a fake {@code activeIdentity}/{@code clock} for deterministic scheduling/liveness tests. */
 	PrinterStatePollService(Supplier<List<RegisteredPrinter>> printerSnapshot, Consumer<Runnable> fxDispatcher,
 			PrintHeadLibraryManager printHeads, Supplier<String> activeIdentity, LongSupplier clock,
-			int periodSeconds)
+			int periodMillis)
 	{
 		this.printerSnapshot = printerSnapshot;
 		this.fxDispatcher = fxDispatcher;
 		this.printHeads = printHeads;
 		this.activeIdentity = activeIdentity;
 		this.clock = clock;
-		this.periodSeconds = periodSeconds;
+		this.periodMillis = periodMillis;
 	}
 
 	/** Sets the callback invoked with each reel EEPROM a poll reads; replaces any previous one. */
@@ -191,7 +192,7 @@ public class PrinterStatePollService
 			t.setDaemon(true);
 			return t;
 		});
-		scheduler.scheduleWithFixedDelay(this::tick, periodSeconds, periodSeconds, TimeUnit.SECONDS);
+		scheduler.scheduleWithFixedDelay(this::tick, periodMillis, periodMillis, TimeUnit.MILLISECONDS);
 	}
 
 	/** Stops periodic state polling and shuts down the background scheduler. No-op if not started. */
@@ -246,7 +247,7 @@ public class PrinterStatePollService
 				// its first real result is in.
 				PrinterState state = p.getState();
 				boolean idle = state != PrinterState.UNKNOWN && !p.isLoadedUnverified() && state.isIdle();
-				Duration interval = PrinterPollPolicy.interval(isActive, idle, p.idleFor(now));
+				Duration interval = PrinterPollPolicy.interval(isActive, idle, p.idleFor(now), state.isCommandPending());
 
 				if (isDead(p, now, interval))
 				{

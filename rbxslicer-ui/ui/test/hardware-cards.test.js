@@ -131,6 +131,103 @@ describe('temp-card', () => {
 
 });
 
+describe('temp-card dial', () => {
+
+  const dialOf = (el) => el.shadowRoot.querySelector('.dial');
+  const key = (el, k, init = {}) => dialOf(el).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
+  /** Collects every event of one type fired by the card. */
+  const collect = (el, type) => {
+    const got = [];
+    el.addEventListener(type, (e) => got.push(e.detail));
+    return got;
+  };
+
+  it('toggles the heater off on a click that never leaves the dead zone', async () => {
+    const el = await fixture(html`<temp-card name="Bed" .value=${60} .targetTemp=${60} adjustable></temp-card>`);
+    const toggles = collect(el, 'heater-toggle');
+
+    dialOf(el).dispatchEvent(new PointerEvent('pointerdown', { clientX: 10, clientY: 10, pointerId: 1, bubbles: true }));
+    dialOf(el).dispatchEvent(new PointerEvent('pointerup', { clientX: 10, clientY: 10, pointerId: 1, bubbles: true }));
+
+    expect(toggles).to.deep.equal([{ on: false }]);
+  });
+
+  it('toggles an off heater on with Enter or Space, and changes nothing locally', async () => {
+    const el = await fixture(html`<temp-card name="Bed" .value=${23} .heaterOn=${false} adjustable></temp-card>`);
+    const toggles = collect(el, 'heater-toggle');
+
+    key(el, 'Enter');
+    key(el, ' ');
+
+    expect(toggles).to.deep.equal([{ on: true }, { on: true }]);
+    expect(el.heaterOn).to.equal(false); // the owner round-trips it; the card never flips itself
+  });
+
+  it('steps the target from the current one with the arrow keys and commits once, after a pause', async () => {
+    const el = await fixture(html`<temp-card name="Nozzle 1" .value=${200} .targetTemp=${215} adjustable></temp-card>`);
+    const targets = collect(el, 'target-change');
+
+    key(el, 'ArrowUp');
+    key(el, 'ArrowUp');
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('.value').textContent).to.include('217');
+    expect(el.shadowRoot.querySelector('.target').textContent).to.equal('target');
+    expect(targets).to.deep.equal([]); // still pending
+
+    await aTimeout(1000);
+
+    expect(targets).to.deep.equal([{ target: 217 }]);
+    expect(el.shadowRoot.querySelector('.value').textContent).to.include('200'); // back to the reading
+  });
+
+  it('steps by 10 with Shift, and stays inside min and max', async function () {
+    this.timeout(5000);
+    const el = await fixture(html`<temp-card name="Bed" .value=${60} .targetTemp=${145} .max=${150} adjustable></temp-card>`);
+    const targets = collect(el, 'target-change');
+
+    key(el, 'ArrowUp', { shiftKey: true });
+    await aTimeout(1000);
+    key(el, 'ArrowDown', { shiftKey: true });
+    key(el, 'ArrowDown', { shiftKey: true });
+    await aTimeout(1000);
+
+    // the card never applies a commit itself, so the second burst steps from the unchanged 145
+    expect(targets).to.deep.equal([{ target: 150 }, { target: 125 }]);
+  });
+
+  it('still sets a target on an automatic channel but never toggles it', async () => {
+    const el = await fixture(html`<temp-card name="Chamber" .value=${30} .toggleable=${false} adjustable></temp-card>`);
+    const toggles = collect(el, 'heater-toggle');
+    const targets = collect(el, 'target-change');
+
+    key(el, 'Enter');
+    key(el, 'ArrowUp'); // no target yet: steps from the reading
+    await aTimeout(1000);
+
+    expect(toggles).to.deep.equal([]);
+    expect(targets).to.deep.equal([{ target: 31 }]);
+  });
+
+  it('ignores every gesture while not adjustable, and explains why in its title', async () => {
+    const el = await fixture(html`<temp-card name="Bed" .value=${60} disabledReason="Printer is busy"></temp-card>`);
+    const events = [];
+    el.addEventListener('heater-toggle', () => events.push('toggle'));
+    el.addEventListener('target-change', () => events.push('target'));
+
+    key(el, 'Enter');
+    key(el, 'ArrowUp');
+    dialOf(el).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, bubbles: true }));
+    dialOf(el).dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true }));
+    await aTimeout(1000);
+
+    expect(events).to.deep.equal([]);
+    expect(dialOf(el).title).to.equal('Printer is busy');
+    expect(dialOf(el).getAttribute('aria-disabled')).to.equal('true');
+  });
+
+});
+
 describe('slot-empty-card', () => {
 
   it('renders its heading and hint', async () => {

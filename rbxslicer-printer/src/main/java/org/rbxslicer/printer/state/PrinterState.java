@@ -55,6 +55,7 @@ public final class PrinterState
 	private final boolean filament1Loaded;
 	private final boolean filament2Loaded;
 	private final HeadPosition headPosition;
+	private final boolean commandPending;
 
 	/** As the full constructor, with the head position unknown ({@link HeadPosition#ORIGIN}). */
 	public PrinterState(
@@ -71,6 +72,23 @@ public final class PrinterState
 				head, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
 				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, HeadPosition.ORIGIN);
+	}
+
+	/** As the full constructor, with no command pending. */
+	public PrinterState(
+			HeaterState nozzle0, HeaterState nozzle1, HeaterState bed,
+			int ambientTemperature, int ambientTargetTemperature, boolean ambientFanOn,
+			HeadState head, ReelState reel0, ReelState reel1,
+			boolean extruderEPresent, boolean extruderDPresent, int nozzleInUse,
+			BusyStatus busyStatus, PauseStatus pauseStatus, WhyAreWeWaitingState whyAreWeWaitingState,
+			String runningPrintJobID, int printJobLineNumber,
+			boolean doorOpen, boolean sdCardPresent, boolean headPowerOn,
+			boolean filament1Loaded, boolean filament2Loaded, HeadPosition headPosition)
+	{
+		this(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature, ambientFanOn,
+				head, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
+				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition, false);
 	}
 
 	@JsonCreator
@@ -97,7 +115,8 @@ public final class PrinterState
 			@JsonProperty("headPowerOn") boolean headPowerOn,
 			@JsonProperty("filament1Loaded") boolean filament1Loaded,
 			@JsonProperty("filament2Loaded") boolean filament2Loaded,
-			@JsonProperty("headPosition") HeadPosition headPosition)
+			@JsonProperty("headPosition") HeadPosition headPosition,
+			@JsonProperty("commandPending") boolean commandPending)
 	{
 		this.nozzle0 = nozzle0;
 		this.nozzle1 = nozzle1;
@@ -122,6 +141,7 @@ public final class PrinterState
 		this.filament1Loaded = filament1Loaded;
 		this.filament2Loaded = filament2Loaded;
 		this.headPosition = headPosition != null ? headPosition : HeadPosition.ORIGIN;
+		this.commandPending = commandPending;
 	}
 
 	/**
@@ -156,7 +176,8 @@ public final class PrinterState
 
 	/**
 	 * Whether the printer is doing nothing a human would call "busy" — not paused, no running
-	 * print job, not waiting on a heater, and no firmware-busy flag set. Single source of truth
+	 * print job, not waiting on a heater, no firmware-busy flag set, and no host command still
+	 * settling ({@link #isCommandPending()}). Single source of truth
 	 * for "idle" across this module and {@code rbxslicer-ui}'s own status ladder (see
 	 * {@code PrinterJson#connectedStatusToken}) — both must read this rather than re-deriving it.
 	 */
@@ -165,7 +186,8 @@ public final class PrinterState
 		return pauseStatus == PauseStatus.NOT_PAUSED
 				&& (runningPrintJobID == null || runningPrintJobID.isBlank())
 				&& whyAreWeWaitingState == WhyAreWeWaitingState.NOT_WAITING
-				&& busyStatus == BusyStatus.NOT_BUSY;
+				&& busyStatus == BusyStatus.NOT_BUSY
+				&& !commandPending;
 	}
 
 	public HeaterState getNozzle0() { return nozzle0; }
@@ -193,6 +215,13 @@ public final class PrinterState
 	public HeadPosition getHeadPosition() { return headPosition; }
 
 	/**
+	 * Whether a host command (a jog or macro job) was acked and the printer has not yet been seen to
+	 * complete its busy → idle cycle — see {@code RegisteredPrinter#beginCommand}. Host bookkeeping,
+	 * not a reading: never set by {@link #fromStatusResponse}.
+	 */
+	public boolean isCommandPending() { return commandPending; }
+
+	/**
 	 * Whether {@code extruder} (0 = {@code E}, 1 = {@code D}) can eject filament: the extruder is
 	 * fitted <em>and</em> its filament switch is closed. Mirrors legacy {@code HardwarePrinter}'s
 	 * {@code canEject} (fitted &amp;&amp; filamentLoaded); the idle half of that rule is {@link #isIdle()}.
@@ -215,7 +244,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, newHead, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition, commandPending);
 	}
 
 	public PrinterState withReel0(ReelState newReel0)
@@ -223,7 +252,7 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, newReel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition, commandPending);
 	}
 
 	public PrinterState withReel1(ReelState newReel1)
@@ -231,7 +260,56 @@ public final class PrinterState
 		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
 				ambientFanOn, head, reel0, newReel1, extruderEPresent, extruderDPresent, nozzleInUse,
 				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
-				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition);
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition, commandPending);
+	}
+
+	public PrinterState withNozzle0(HeaterState newNozzle0)
+	{
+		return copy(newNozzle0, nozzle1, bed, ambientTargetTemperature, headPosition, runningPrintJobID);
+	}
+
+	public PrinterState withNozzle1(HeaterState newNozzle1)
+	{
+		return copy(nozzle0, newNozzle1, bed, ambientTargetTemperature, headPosition, runningPrintJobID);
+	}
+
+	public PrinterState withBed(HeaterState newBed)
+	{
+		return copy(nozzle0, nozzle1, newBed, ambientTargetTemperature, headPosition, runningPrintJobID);
+	}
+
+	public PrinterState withAmbientTargetTemperature(int newTarget)
+	{
+		return copy(nozzle0, nozzle1, bed, newTarget, headPosition, runningPrintJobID);
+	}
+
+	public PrinterState withHeadPosition(HeadPosition newPosition)
+	{
+		return copy(nozzle0, nozzle1, bed, ambientTargetTemperature, newPosition, runningPrintJobID);
+	}
+
+	public PrinterState withRunningPrintJobID(String newJobId)
+	{
+		return copy(nozzle0, nozzle1, bed, ambientTargetTemperature, headPosition, newJobId);
+	}
+
+	public PrinterState withCommandPending(boolean pending)
+	{
+		if (pending == commandPending)
+			return this;
+		return new PrinterState(nozzle0, nozzle1, bed, ambientTemperature, ambientTargetTemperature,
+				ambientFanOn, head, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
+				busyStatus, pauseStatus, whyAreWeWaitingState, runningPrintJobID, printJobLineNumber,
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, headPosition, pending);
+	}
+
+	private PrinterState copy(HeaterState n0, HeaterState n1, HeaterState newBed, int ambientTarget,
+			HeadPosition position, String jobId)
+	{
+		return new PrinterState(n0, n1, newBed, ambientTemperature, ambientTarget, ambientFanOn,
+				head, reel0, reel1, extruderEPresent, extruderDPresent, nozzleInUse,
+				busyStatus, pauseStatus, whyAreWeWaitingState, jobId, printJobLineNumber,
+				doorOpen, sdCardPresent, headPowerOn, filament1Loaded, filament2Loaded, position, commandPending);
 	}
 
 	@Override

@@ -99,6 +99,15 @@ class PrinterJsonTest
 	}
 
 	@Test
+	void aJustAckedCommandStillSettlingReadsAsBusyMoving()
+	{
+		PrinterState pending = IDLE_STATE.withCommandPending(true);
+
+		assertThat(PrinterJson.statusToken(ConnectionStatus.CONNECTED, pending)).isEqualTo("busy");
+		assertThat(PrinterJson.detailToken(ConnectionStatus.CONNECTED, pending)).isEqualTo("printerStatus.moving");
+	}
+
+	@Test
 	void connectedIsHeatingWhenWaitingOnATemperature()
 	{
 		PrinterState heating = state(BusyStatus.NOT_BUSY, PauseStatus.NOT_PAUSED,
@@ -390,6 +399,7 @@ class PrinterJsonTest
 
 		assertThat(json.get("current").asInt()).isEqualTo(180);
 		assertThat(json.get("target").asInt()).isEqualTo(215);
+		assertThat(json.get("firstLayerTarget").asInt()).isEqualTo(210);
 		assertThat(json.get("mode").asText()).isEqualTo("NORMAL");
 	}
 
@@ -403,6 +413,25 @@ class PrinterJsonTest
 		assertThat(json.get("name").isNull()).isTrue();
 		assertThat(json.get("heaterCount").isNull()).isTrue();
 		assertThat(json.get("nozzleCount").isNull()).isTrue();
+		assertThat(json.get("maxTemperatures").isNull()).isTrue();
+	}
+
+	@Test
+	void headStateJsonReportsEachNozzleHeatersMaximumInHeaterOrder()
+	{
+		var library = new org.rbxslicer.printhead.PrintHeadLibraryManager(null);
+		RbxPrintHead single = library.findById("RBX01-SM").orElseThrow();
+		RbxPrintHead dual = library.findById("RBX01-DM").orElseThrow();
+
+		var singleMax = PrinterJson.headStateJson(new HeadState(EEPROMState.PROGRAMMED, "RBX01-SM", "u1", true, single))
+				.get("maxTemperatures");
+		var dualMax = PrinterJson.headStateJson(new HeadState(EEPROMState.PROGRAMMED, "RBX01-DM", "u2", true, dual))
+				.get("maxTemperatures");
+
+		assertThat(singleMax).hasSize(1);
+		assertThat(singleMax.get(0).asInt()).isEqualTo(single.getNozzleHeaters().get(0).getMaximumTemperatureC());
+		assertThat(dualMax).hasSize(2);
+		assertThat(dualMax.get(1).asInt()).isEqualTo(dual.getNozzleHeaters().get(1).getMaximumTemperatureC());
 	}
 
 	@Test

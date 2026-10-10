@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.OptionalInt;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -33,8 +34,12 @@ import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.Heater;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -174,6 +179,140 @@ class MonitorCoordinatorTest
 
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
 		assertThatThrownBy(() -> coordinator.jogAxis("x", 10)).isInstanceOf(NoSuchElementException.class);
+	}
+
+	// ── heaters ───────────────────────────────────────────────────────────
+
+	/** An idle state with a bundled head fitted and the given reels loaded. */
+	private static PrinterState stateWith(String headId, ReelState reel0, ReelState reel1)
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		HeadState head = new HeadState(EEPROMState.PROGRAMMED, headId, "UID", true,
+				new PrintHeadLibraryManager(null).findById(headId).orElseThrow());
+		return new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				head, reel0, reel1, false, false, 0,
+				u.getBusyStatus(), u.getPauseStatus(), u.getWhyAreWeWaitingState(),
+				"", 0, false, false, false, false, false);
+	}
+
+	private static ReelState reel(int number, String filamentId)
+	{
+		return new ReelState(number, EEPROMState.PROGRAMMED, filamentId, null, "", "FFFFFF", 100f);
+	}
+
+	private MonitorCoordinator coordinatorWithMaterials()
+	{
+		MonitorCoordinator c = new MonitorCoordinator(panelCoordinator, subsystem, new MaterialLibraryManager(null),
+				macroExpander);
+		c.setStateSink(pushes::add);
+		return c;
+	}
+
+	@Test
+	void setHeaterTarget_commandsTheActivePrinter_andPushesState() throws Exception
+	{
+		when(subsystem.setHeaterTarget(any(), any(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.setHeaterTarget("nozzle1", 215);
+		coordinator.setHeaterTarget("BED", 80);
+		coordinator.setHeaterTarget("ambient", 30);
+
+		verify(subsystem).setHeaterTarget(printer, Heater.NOZZLE_1, 215);
+		verify(subsystem).setHeaterTarget(printer, Heater.BED, 80);
+		verify(subsystem).setHeaterTarget(printer, Heater.AMBIENT, 30);
+	}
+
+	@Test
+	void setHeaterTarget_withAnUnknownHeater_isIllegalArgument_andWithNoActivePrinter_isNoSuchElement()
+	{
+		assertThatThrownBy(() -> coordinator.setHeaterTarget("nozzle2", 200)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setHeaterTarget(null, 200)).isInstanceOf(IllegalArgumentException.class);
+
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+		assertThatThrownBy(() -> coordinator.setHeaterTarget("bed", 80)).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void setHeaterTarget_whenThePrinterRejectsIt_surfacesTheRealException()
+	{
+		when(subsystem.setHeaterTarget(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(
+				new CompletionException(new IllegalArgumentException("above the head's maximum"))));
+
+		assertThatThrownBy(() -> coordinator.setHeaterTarget("nozzle0", 999))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maximum");
+	}
+
+	@Test
+	void setHeaterOff_needsNoTarget() throws Exception
+	{
+		when(subsystem.setHeaterOn(any(), any(), anyBoolean(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.setHeaterOn("bed", false);
+
+		verify(subsystem).setHeaterOn(printer, Heater.BED, false, 0);
+	}
+
+	@Test
+	void setHeaterOn_heatsToTheLastKnownTarget_beforeConsultingAnyMaterial() throws Exception
+	{
+		when(printer.getLastHeaterTarget(Heater.NOZZLE_0)).thenReturn(OptionalInt.of(205));
+		when(subsystem.setHeaterOn(any(), any(), anyBoolean(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.setHeaterOn("nozzle0", true);
+
+		verify(subsystem).setHeaterOn(printer, Heater.NOZZLE_0, true, 205);
+	}
+
+	@Test
+	void setHeaterOn_withNoLastTarget_fallsBackToTheLoadedReelsMaterial() throws Exception
+	{
+		when(printer.getLastHeaterTarget(any())).thenReturn(OptionalInt.empty());
+		when(printer.getState()).thenReturn(stateWith("RBX01-SM", reel(0, "RBX-ABS-BK091"), ReelState.absent(1)));
+		when(subsystem.setHeaterOn(any(), any(), anyBoolean(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+		MonitorCoordinator withMaterials = coordinatorWithMaterials();
+
+		withMaterials.setHeaterOn("nozzle0", true);
+		withMaterials.setHeaterOn("bed", true);
+
+		verify(subsystem).setHeaterOn(printer, Heater.NOZZLE_0, true, 235);
+		verify(subsystem).setHeaterOn(printer, Heater.BED, true, 115);
+	}
+
+	@Test
+	void setHeaterOn_onADualHead_eachNozzleUsesTheReelThatFeedsIt() throws Exception
+	{
+		when(printer.getLastHeaterTarget(any())).thenReturn(OptionalInt.empty());
+		// nozzle0 (S, left) is fed by reel 1; nozzle1 (T, right) by reel 0. Two distinct nozzle temperatures
+		// are needed to tell the mapping apart, so use two bundled materials with different ones.
+		MaterialLibraryManager library = new MaterialLibraryManager(null);
+		String reel0Id = "RBX-ABS-BK091";
+		String reel1Id = library.getMaterials().stream()
+				.filter(m -> m.getNozzleTemperatureC() != library.findById(reel0Id).orElseThrow().getNozzleTemperatureC())
+				.findFirst().orElseThrow().getId();
+		when(printer.getState()).thenReturn(stateWith("RBX01-DM", reel(0, reel0Id), reel(1, reel1Id)));
+		when(subsystem.setHeaterOn(any(), any(), anyBoolean(), anyInt())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinatorWithMaterials().setHeaterOn("nozzle0", true);
+		coordinatorWithMaterials().setHeaterOn("nozzle1", true);
+
+		verify(subsystem).setHeaterOn(printer, Heater.NOZZLE_0, true, library.findById(reel1Id).orElseThrow().getNozzleTemperatureC());
+		verify(subsystem).setHeaterOn(printer, Heater.NOZZLE_1, true, library.findById(reel0Id).orElseThrow().getNozzleTemperatureC());
+	}
+
+	@Test
+	void setHeaterOn_withNeitherALastTargetNorAReel_refusesRatherThanHeatingToZero()
+	{
+		when(printer.getLastHeaterTarget(any())).thenReturn(OptionalInt.empty());
+
+		assertThatThrownBy(() -> coordinatorWithMaterials().setHeaterOn("nozzle0", true))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("set a target first");
+		verify(subsystem, never()).setHeaterOn(any(), any(), anyBoolean(), anyInt());
+	}
+
+	@Test
+	void setHeaterOn_theChamber_isIllegalArgument()
+	{
+		assertThatThrownBy(() -> coordinator.setHeaterOn("ambient", true)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	/** The macro's gcode with {@code ;} comments and blank lines stripped, as the printer receives it. */

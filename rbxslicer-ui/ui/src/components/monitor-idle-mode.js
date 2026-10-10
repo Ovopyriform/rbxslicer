@@ -47,6 +47,8 @@ class MonitorIdleMode extends LitElement {
     _lightsError: { state: true },
     _motionBusy: { state: true },
     _motionError: { state: true },
+    _heaterBusy: { state: true },
+    _heaterError: { state: true },
   };
 
   static styles = css`
@@ -129,6 +131,8 @@ class MonitorIdleMode extends LitElement {
     this._lightsError = '';
     this._motionBusy = false;
     this._motionError = '';
+    this._heaterBusy = false;
+    this._heaterError = '';
   }
 
   connectedCallback() {
@@ -166,7 +170,23 @@ class MonitorIdleMode extends LitElement {
 
   willUpdate() {
     this.offline = this.printer?.status === 'offline';
+    this.#refreshShownPosition();
   }
+
+  /** The head position the scene draws. Follows the pushed `printerState.position` only while the
+   *  printer is idle, so a jog/home — which reports busy until the move has finished — shows the
+   *  head where it really ended up after the busy → idle cycle, not on the way. Cleared while the
+   *  push doesn't yet name this printer; seeded from whatever is pushed if nothing is shown yet. */
+  #refreshShownPosition() {
+    const live = this.#liveState();
+    if (!live) {
+      this.#shownPosition = null;
+      return;
+    }
+    if (this.printer?.status === 'idle' || !this.#shownPosition) this.#shownPosition = live.position ?? null;
+  }
+
+  #shownPosition = null;
 
   /** Whether the printer can take a command right now — only a connected printer can. */
   #commandable() {
@@ -198,17 +218,51 @@ class MonitorIdleMode extends LitElement {
     return this.#sendLight('setHeadLight', () => bridge.setHeadLight(e.detail.on));
   }
 
+  /** @returns {string} why the heater dials can't be used right now, or '' if they can. A heater
+   *  write needs the printer idle (the host refuses otherwise), not just connected. */
+  #heaterDisabledReason() {
+    if (!this.#commandable()) return 'Printer is not connected';
+    if (this._heaterBusy) return 'Working…';
+    if (this.printer?.status !== 'idle') return 'Printer is busy';
+    return '';
+  }
+
+  /** Runs one heater command under a single in-flight lock and surfaces a failure under the
+   *  section. Nothing is applied locally — the new target/mode arrives by push (Rule B-6). */
+  async #sendHeater(label, send) {
+    if (this.#heaterDisabledReason()) return;
+    this._heaterBusy = true;
+    this._heaterError = '';
+    try {
+      await send();
+    } catch (err) {
+      console.error(`${label} failed:`, err);
+      this._heaterError = err.message;
+    } finally {
+      this._heaterBusy = false;
+    }
+  }
+
+  #onHeaterTarget(e) {
+    return this.#sendHeater('setHeaterTarget', () => bridge.setHeaterTarget(e.detail.heater, e.detail.target));
+  }
+
+  #onHeaterPower(e) {
+    return this.#sendHeater('setHeaterOn', () => bridge.setHeaterOn(e.detail.heater, e.detail.on));
+  }
+
   /** @returns {string} why the home button can't be used right now, or '' if it can. Homing runs
    *  as a printer job, so (unlike the lights) it needs the printer idle, not just connected. */
   #homeDisabledReason() {
     if (!this.#commandable()) return 'Printer is not connected';
-    if (this._motionBusy) return 'Homing…';
+    if (this._motionBusy) return 'Working…';
     if (this.printer?.status !== 'idle') return 'Printer is busy';
     return '';
   }
 
   /** Starts homing. The new state is never applied here — the printer reports the job by push
-   *  (`busy`/"Homing"), so the button only ever re-enables once the printer is idle again. */
+   *  (`busy`/"Homing"), so the button only ever re-enables once the printer is idle again. A jog
+   *  likewise reports `busy`/"Moving" until the host has seen the move finish. */
   async #onHomeAll() {
     if (this.#homeDisabledReason()) return;
     this._motionBusy = true;
@@ -225,7 +279,8 @@ class MonitorIdleMode extends LitElement {
 
   /** Jogs one axis by the dial's drag/arrow-key step — same gating, busy and error handling as
    *  {@link #onHomeAll}, and the same one in-flight lock, so a jog and a home can never overlap.
-   *  The head's new position is never applied here: it arrives by push as `printerState.position`. */
+   *  The head's new position is never applied here: it arrives by push as `printerState.position`
+   *  and is only drawn once the printer is idle again. */
   async #onJog(e) {
     if (this.#homeDisabledReason()) return;
     this._motionBusy = true;
@@ -270,7 +325,7 @@ class MonitorIdleMode extends LitElement {
     return html`
       <div class="centre">
         <div class="stage">
-          <machine-scene .printer=${this.printer} .position=${live?.position ?? null}
+          <machine-scene .printer=${this.printer} .position=${this.#shownPosition}
             ?offline=${this.offline}></machine-scene>
           <printer-lights .lights=${live?.lights ?? null}
             .colour=${cssColour(this.printer.colourHex)}
@@ -288,7 +343,10 @@ class MonitorIdleMode extends LitElement {
       <div class="side-panel">
         <printer-head-section .printer=${this.printer}
           .fanOn=${live ? live.ambient.fanOn : undefined}></printer-head-section>
-        <printer-temperatures-section .printer=${this.printer} .live=${live}></printer-temperatures-section>
+        <printer-temperatures-section .printer=${this.printer} .live=${live}
+          .disabledReason=${this.#heaterDisabledReason()} .error=${this._heaterError}
+          @heater-target-change=${this.#onHeaterTarget}
+          @heater-power-change=${this.#onHeaterPower}></printer-temperatures-section>
         <printer-materials-section .printer=${this.printer} last></printer-materials-section>
       </div>
     `;

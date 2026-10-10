@@ -1,7 +1,9 @@
 package org.rbxslicer.browser;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.OptionalInt;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -16,13 +18,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.MacroId;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
+import org.rbxslicer.printer.state.Heater;
 import org.rbxslicer.printer.state.LightState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -217,6 +222,87 @@ public class MonitorCoordinator extends APushCoordinator
 		RegisteredPrinter printer = commandTarget();
 		await(subsystem.jogAxis(printer, axis.charAt(0), distance));
 		pushIfActive(printer, printer.getState());
+	}
+
+	/**
+	 * Sets one heater's target on the active printer — see {@code BridgeContract#CMD_SET_HEATER_TARGET}.
+	 * Blocks (on the caller's {@code printer-io} thread) until the printer acknowledged the command,
+	 * then pushes state.
+	 *
+	 * @param heater {@code "nozzle0"}, {@code "nozzle1"}, {@code "bed"} or {@code "ambient"}
+	 * @throws IllegalArgumentException if {@code heater} or {@code target} is invalid
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if the printer isn't connected, isn't idle, rejected the command,
+	 *         or didn't answer in time
+	 */
+	public void setHeaterTarget(String heater, int target) throws Exception
+	{
+		Heater which = parseHeater(heater);
+		RegisteredPrinter printer = commandTarget();
+		await(subsystem.setHeaterTarget(printer, which, target));
+		pushIfActive(printer, printer.getState());
+	}
+
+	/**
+	 * Switches a nozzle or the bed of the active printer on or off — see
+	 * {@code BridgeContract#CMD_SET_HEATER_ON}. Turning on heats to the heater's last known target
+	 * ({@link RegisteredPrinter#getLastHeaterTarget}), else to the loaded reel's material
+	 * temperature; with neither it fails rather than switching a heater on at 0°.
+	 *
+	 * @throws IllegalArgumentException if {@code heater} is invalid or is the chamber
+	 * @throws NoSuchElementException if no printer is currently active
+	 * @throws IllegalStateException if there is no target to heat to, or as {@link #setHeaterTarget}
+	 */
+	public void setHeaterOn(String heater, boolean on) throws Exception
+	{
+		Heater which = parseHeater(heater);
+		if (which == Heater.AMBIENT)
+			throw new IllegalArgumentException("The chamber has no on/off: it is automatic");
+		RegisteredPrinter printer = commandTarget();
+		int onTarget = on ? targetToHeatTo(printer, which) : 0;
+		await(subsystem.setHeaterOn(printer, which, on, onTarget));
+		pushIfActive(printer, printer.getState());
+	}
+
+	private static Heater parseHeater(String heater)
+	{
+		return switch (heater == null ? "" : heater.toLowerCase(Locale.ROOT))
+		{
+			case "nozzle0" -> Heater.NOZZLE_0;
+			case "nozzle1" -> Heater.NOZZLE_1;
+			case "bed" -> Heater.BED;
+			case "ambient" -> Heater.AMBIENT;
+			default -> throw new IllegalArgumentException("'heater' must be nozzle0, nozzle1, bed or ambient: " + heater);
+		};
+	}
+
+	/**
+	 * What a heater being switched on should heat to: its last known target, else the temperature of
+	 * the material in the reel that feeds it. A dual-material head's heater 0 (the {@code S}/left
+	 * nozzle) is fed by reel 1 and heater 1 by reel 0 (legacy {@code printProject}'s mapping); a
+	 * single-heater head's only nozzle, and the bed, use reel 0.
+	 */
+	private int targetToHeatTo(RegisteredPrinter printer, Heater heater)
+	{
+		OptionalInt last = printer.getLastHeaterTarget(heater);
+		if (last.isPresent())
+			return last.getAsInt();
+
+		PrinterState state = printer.getState();
+		int heaterCount = state.getHead().getHead().map(h -> h.getNozzleHeaters().size()).orElse(1);
+		ReelState reel = heater == Heater.NOZZLE_0 && heaterCount > 1 ? state.getReel1() : state.getReel0();
+		String filamentId = reel.getFilamentId();
+		if (materials != null && filamentId != null && !filamentId.isBlank())
+		{
+			RbxMaterial material = materials.findById(filamentId).orElse(null);
+			if (material != null)
+			{
+				int fromMaterial = heater == Heater.BED ? material.getBedTemperatureC() : material.getNozzleTemperatureC();
+				if (fromMaterial > 0)
+					return fromMaterial;
+			}
+		}
+		throw new IllegalStateException("No target to heat to — set a target first");
 	}
 
 	private void runHomeMacro(MacroId macro) throws Exception

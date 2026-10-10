@@ -16,12 +16,19 @@ import java.time.Duration;
  *   <tr><td>no</td><td>yes</td><td>{@link #BACKGROUND_IDLE}</td></tr>
  * </table>
  *
- * <p>Pure function of its three inputs — no clock, no state, no I/O — so the whole table is
+ * <p>A printer with a command pending polls every {@link #COMMAND_PENDING} regardless of the table
+ * above: a short move can start and finish inside one normal interval, so a slower poll would miss
+ * the busy window and only learn of completion late.
+ *
+ * <p>Pure function of its inputs — no clock, no state, no I/O — so the whole table is
  * unit-testable without a scheduler. {@code idleFor} is meaningless (and ignored) when
  * {@code idle} is {@code false}.
  */
 final class PrinterPollPolicy
 {
+	/** Any printer with a just-acked command still settling — see {@code RegisteredPrinter#beginCommand}. */
+	static final Duration COMMAND_PENDING = Duration.ofMillis(250);
+
 	/** Active printer, or active printer idle for less than {@link #ACTIVE_IDLE_GRACE}. */
 	static final Duration ACTIVE_BUSY = Duration.ofSeconds(1);
 
@@ -45,10 +52,14 @@ final class PrinterPollPolicy
 	 *                current state
 	 * @param idleFor how long the printer has continuously been idle; ignored when {@code idle}
 	 *                is {@code false}
+	 * @param commandPending whether a just-acked command is still settling
 	 * @return the poll interval this printer should use on its next tick
 	 */
-	static Duration interval(boolean active, boolean idle, Duration idleFor)
+	static Duration interval(boolean active, boolean idle, Duration idleFor, boolean commandPending)
 	{
+		if (commandPending)
+			return COMMAND_PENDING;
+
 		if (!active)
 			return idle ? BACKGROUND_IDLE : BACKGROUND_BUSY;
 

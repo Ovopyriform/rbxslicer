@@ -52,6 +52,14 @@ export function nozzleHeaterCount(head) {
   return head?.present && typeof head.heaterCount === 'number' ? head.heaterCount : null;
 }
 
+/** @param {?HeadStateSummary} head @param {number} index the heater (0 = `nozzle0`)
+ *  @returns {?number} that nozzle heater's maximum target in °C; `null` when no head is attached
+ *  or its type code doesn't resolve against the print head library. */
+export function nozzleMaxTemperature(head, index) {
+  const max = head?.present ? head.maxTemperatures?.[index] : undefined;
+  return typeof max === 'number' && max > 0 ? max : null;
+}
+
 /**
  * Why an eject (head or reel) can't run on `printer` right now, or `''` if it can. Both ejects run
  * as printer jobs, so — unlike the lights — they need the printer idle, not just connected.

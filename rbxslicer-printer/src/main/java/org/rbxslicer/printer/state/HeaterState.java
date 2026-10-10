@@ -39,6 +39,24 @@ public final class HeaterState
 	public int getTargetTemperature() { return targetTemperature; }
 	public int getFirstLayerTargetTemperature() { return firstLayerTargetTemperature; }
 
+	/** @return a copy with {@code target} as the target temperature (the first-layer target is unchanged) */
+	public HeaterState withTarget(int target)
+	{
+		return new HeaterState(mode, currentTemperature, target, firstLayerTargetTemperature);
+	}
+
+	/** @return a copy with {@code target} as the first-layer target temperature */
+	public HeaterState withFirstLayerTarget(int target)
+	{
+		return new HeaterState(mode, currentTemperature, targetTemperature, target);
+	}
+
+	/** @return a copy in {@code newMode} */
+	public HeaterState withMode(HeaterMode newMode)
+	{
+		return new HeaterState(newMode, currentTemperature, targetTemperature, firstLayerTargetTemperature);
+	}
+
 	@Override
 	public String toString()
 	{

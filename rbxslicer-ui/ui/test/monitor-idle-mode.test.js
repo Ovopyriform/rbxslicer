@@ -36,6 +36,8 @@ function installMock(failure, activeIdentity = '0001') {
       case 'homeAll':
       case 'homeAxis':
       case 'jogAxis':
+      case 'setHeaterTarget':
+      case 'setHeaterOn':
         onSuccess('{}');
         return;
       default:
@@ -136,6 +138,81 @@ describe('monitor-idle-mode', () => {
     await el.updateComplete;
     expect(el.shadowRoot.querySelector('.chip').textContent).to.include('No connection');
     expect(el.hasAttribute('offline')).to.equal(true);
+  });
+
+  describe('heaters', () => {
+
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const LIVE_HEATING = {
+      identity: '0001', ...EMPTY_STATE,
+      nozzle0: { current: 180, target: 215, firstLayerTarget: 0, mode: 'NORMAL' },
+    };
+
+    const RESOLVED_HEAD = { present: true, typeCode: 'RBX01-SM', name: 'Single Material', heaterCount: 1, maxTemperatures: [260], compatible: true };
+
+    async function mounted(printer = { ...PRINTER_1, head: RESOLVED_HEAD }) {
+      const el = await fixture(html`<monitor-idle-mode .printer=${printer}></monitor-idle-mode>`);
+      await settle();
+      el.appState.update({ printerState: LIVE_HEATING });
+      await el.updateComplete;
+      const temps = el.shadowRoot.querySelector('printer-temperatures-section');
+      await temps.updateComplete;
+      calls = [];
+      return { el, temps };
+    }
+    const card = (temps, name) => [...temps.shadowRoot.querySelectorAll('temp-card')].find((c) => c.name === name);
+    const fire = (c, type, detail) => c.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+
+    it('sends setHeaterOn off when a heating nozzle is toggled', async () => {
+      const { temps } = await mounted();
+      fire(card(temps, 'Nozzle 1'), 'heater-toggle', { on: false });
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'setHeaterOn', payload: { heater: 'nozzle0', on: false } }]);
+    });
+
+    it('sends setHeaterTarget when the dial commits a target', async () => {
+      const { temps } = await mounted();
+      fire(card(temps, 'Bed'), 'target-change', { target: 70 });
+      await settle();
+
+      expect(calls).to.deep.equal([{ command: 'setHeaterTarget', payload: { heater: 'bed', target: 70 } }]);
+    });
+
+    it('enables the dials only while the printer is idle', async () => {
+      const { temps } = await mounted();
+      expect(card(temps, 'Bed').adjustable).to.equal(true);
+      expect(card(temps, 'Nozzle 1').adjustable).to.equal(true);
+      expect(card(temps, 'Nozzle 1').max).to.equal(260);
+
+      const busy = await mounted({ ...PRINTER_1, status: 'busy' });
+      expect(card(busy.temps, 'Bed').adjustable).to.equal(false);
+      expect(card(busy.temps, 'Bed').disabledReason).to.equal('Printer is busy');
+
+      const offline = await mounted({ ...PRINTER_1, status: 'offline' });
+      expect(card(offline.temps, 'Bed').disabledReason).to.equal('Printer is not connected');
+    });
+
+    it('sends nothing while the printer is busy, even if an event slips through', async () => {
+      const { temps } = await mounted({ ...PRINTER_1, status: 'busy' });
+      fire(card(temps, 'Bed'), 'target-change', { target: 70 });
+      await settle();
+
+      expect(calls).to.deep.equal([]);
+    });
+
+    it('shows the host\'s refusal under the temperatures and applies nothing locally', async () => {
+      const { el, temps } = await mounted();
+      installMock({ code: 409, message: 'No target to heat to — set a target first' });
+      fire(card(temps, 'Nozzle 1'), 'heater-toggle', { on: false });
+      await settle();
+      await el.updateComplete;
+      await temps.updateComplete;
+
+      expect(temps.shadowRoot.querySelector('.error').textContent).to.include('set a target first');
+      expect(card(temps, 'Nozzle 1').heaterOn).to.equal(true); // still heating: the refusal changed nothing
+    });
+
   });
 
   describe('lights', () => {
@@ -432,6 +509,23 @@ describe('monitor-idle-mode', () => {
         await el.updateComplete;
 
         expect(el.shadowRoot.querySelector('machine-scene').position).to.deep.equal({ x: 42, y: 7, z: 12 });
+      });
+
+      it('holds the drawn head still while the printer is busy, and moves it once idle again', async () => {
+        const el = await mounted();
+        const scene = () => el.shadowRoot.querySelector('machine-scene');
+        const push = (position) => new AppStateController({ addController() {}, requestUpdate() {} }).update({
+          printerState: { identity: '0001', ...EMPTY_STATE, position },
+        });
+
+        el.printer = { ...PRINTER_1, status: 'busy' };
+        push({ x: 10, y: 0, z: 0 }); // mid-move report
+        await el.updateComplete;
+        expect(scene().position).to.deep.equal({ x: 0, y: 0, z: 0 });
+
+        el.printer = { ...PRINTER_1, status: 'idle' };
+        await el.updateComplete;
+        expect(scene().position).to.deep.equal({ x: 10, y: 0, z: 0 });
       });
     });
 

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 29;
+	public static final int VERSION = 31;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -519,6 +519,26 @@ public final class BridgeContract
 	 * acknowledged; the new head position arrives by push as {@code printerState.position}.
 	 */
 	public static final String CMD_JOG_AXIS = "jogAxis";
+
+	/**
+	 * Sets one heater's target on the <b>active</b> printer without changing whether it is on.
+	 * Payload: {@code { heater: "nozzle0"|"nozzle1"|"bed"|"ambient", target: integer } } — degrees
+	 * Celsius, 0 up to the heater's limit (a nozzle's is its head's maximum, the bed's 150, the
+	 * chamber's 60). Fails with 400 if either is invalid, out of range, or names a nozzle the fitted
+	 * head doesn't have, 404 if no printer is active, 409 if the printer isn't connected, isn't idle,
+	 * rejected the command or didn't answer in time. Responds with {@code {} }; the new target
+	 * arrives by push in {@code printerState}.
+	 */
+	public static final String CMD_SET_HEATER_TARGET = "setHeaterTarget";
+
+	/**
+	 * Switches a nozzle or the bed of the <b>active</b> printer on or off. Payload:
+	 * {@code { heater: "nozzle0"|"nozzle1"|"bed", on: boolean } } — the chamber is automatic and has
+	 * no on/off (400). Turning on heats to the heater's last known target, else the loaded reel's
+	 * material temperature; with neither, fails with 409 "set a target first". Same failures,
+	 * response and state-push contract as {@link #CMD_SET_HEATER_TARGET}.
+	 */
+	public static final String CMD_SET_HEATER_ON = "setHeaterOn";
 
 	/**
 	 * Ejects the filament on one reel of the <b>active</b> printer ({@code M121 E} for reel 0,

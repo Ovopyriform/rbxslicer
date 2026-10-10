@@ -218,6 +218,72 @@ class RegisteredPrinterTest
 		assertThat(id).isEqualTo("0001");
 	}
 
+	private static RegisteredPrinter connectedPrinter()
+	{
+		RegisteredPrinter p = new RegisteredPrinter("0001", usbPrinter("0001"), mockChannel(ConnectionType.USB), null);
+		p.setStatus(ConnectionStatus.CONNECTED);
+		return p;
+	}
+
+	private static final org.rbxslicer.printer.state.PrinterState IDLE = org.rbxslicer.printer.state.PrinterState.UNKNOWN;
+	private static final org.rbxslicer.printer.state.PrinterState BUSY = IDLE.withRunningPrintJobID("M25-------------");
+
+	@Test
+	void pendingCommand_staysNotIdleThroughBusyAndSettlesOnTheIdleThatFollows()
+	{
+		RegisteredPrinter p = connectedPrinter();
+		p.beginCommand();
+		assertThat(p.getState().isIdle()).isFalse();
+
+		p.updateState(IDLE, 1L); // the move hasn't shown as busy yet — still settling
+		assertThat(p.getState().isIdle()).isFalse();
+		p.updateState(BUSY, 2L);
+		assertThat(p.getState().isIdle()).isFalse();
+
+		p.updateState(IDLE, 3L); // busy -> idle completes the cycle
+		assertThat(p.getState().isCommandPending()).isFalse();
+		assertThat(p.getState().isIdle()).isTrue();
+	}
+
+	@Test
+	void pendingCommand_neverSeenBusy_settlesAfterAFewIdlePolls()
+	{
+		RegisteredPrinter p = connectedPrinter();
+		p.beginCommand();
+
+		for (int i = 1; i < RegisteredPrinter.SETTLE_IDLE_POLLS_WITHOUT_BUSY; i++)
+		{
+			p.updateState(IDLE, i);
+			assertThat(p.getState().isIdle()).as("idle poll %d", i).isFalse();
+		}
+		p.updateState(IDLE, 99L);
+
+		assertThat(p.getState().isIdle()).isTrue();
+	}
+
+	@Test
+	void pendingCommand_aPollThatPredatesTheCommandIsDropped()
+	{
+		RegisteredPrinter p = connectedPrinter();
+		long epochAtPollStart = p.commandEpoch();
+		p.beginCommand();
+
+		p.updateState(IDLE, 1L, epochAtPollStart);
+
+		assertThat(p.getState().isCommandPending()).isTrue();
+	}
+
+	@Test
+	void pendingCommand_isClearedWhenThePrinterLeavesConnected()
+	{
+		RegisteredPrinter p = connectedPrinter();
+		p.beginCommand();
+
+		p.setStatus(ConnectionStatus.DISCONNECTED);
+
+		assertThat(p.getState().isCommandPending()).isFalse();
+	}
+
 	/** Runs submitted tasks synchronously on the calling thread. */
 	private static final class InlineExecutor implements ExecutorService
 	{

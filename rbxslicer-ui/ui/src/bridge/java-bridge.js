@@ -59,6 +59,8 @@ import {
   CMD_HOME_ALL,
   CMD_HOME_AXIS,
   CMD_JOG_AXIS,
+  CMD_SET_HEATER_TARGET,
+  CMD_SET_HEATER_ON,
   CMD_EJECT_FILAMENT,
   CMD_REMOVE_HEAD,
   CMD_SET_VIRTUAL_HEAD,
@@ -531,6 +533,27 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   jogAxis: (axis, distance) => call(CMD_JOG_AXIS, { axis, distance }),
+
+  /**
+   * Sets one heater's target on the active printer without changing whether it is on. Resolves
+   * once the printer acknowledged; the new target arrives by push as `printerState`.
+   *
+   * @param {'nozzle0'|'nozzle1'|'bed'|'ambient'} heater
+   * @param {number} target integer degrees C
+   * @returns {Promise<void>}
+   */
+  setHeaterTarget: (heater, target) => call(CMD_SET_HEATER_TARGET, { heater, target }),
+
+  /**
+   * Switches a nozzle or the bed of the active printer on or off. Turning on heats to the heater's
+   * last known target or the loaded reel's material temperature; rejects with a 409 if there is
+   * neither. Resolves once the printer acknowledged; the new mode arrives by push.
+   *
+   * @param {'nozzle0'|'nozzle1'|'bed'} heater
+   * @param {boolean} on
+   * @returns {Promise<void>}
+   */
+  setHeaterOn: (heater, on) => call(CMD_SET_HEATER_ON, { heater, on }),
 
   /**
    * Ejects the filament on one reel of the active printer (`M121 E|D`). Resolves once the printer

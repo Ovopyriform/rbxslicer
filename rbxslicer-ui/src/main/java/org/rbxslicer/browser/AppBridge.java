@@ -237,6 +237,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
 				case BridgeContract.CMD_HOME_AXIS -> handleHomeAxis(msg, callback);
 				case BridgeContract.CMD_JOG_AXIS -> handleJogAxis(msg, callback);
+				case BridgeContract.CMD_SET_HEATER_TARGET -> handleSetHeaterTarget(msg, callback);
+				case BridgeContract.CMD_SET_HEATER_ON -> handleSetHeaterOn(msg, callback);
 				case BridgeContract.CMD_EJECT_FILAMENT -> handleEjectFilament(msg, callback);
 				case BridgeContract.CMD_REMOVE_HEAD -> handleRemoveHead(callback);
 				case BridgeContract.CMD_SET_VIRTUAL_HEAD -> handleSetVirtualHead(msg, callback);
@@ -1566,6 +1568,46 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "jogAxis", () ->
 		{
 			monitorCoordinator.jogAxis(axis, distance);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Sets one heater's target on the active printer. See {@link BridgeContract#CMD_SET_HEATER_TARGET}.
+	 */
+	public void handleSetHeaterTarget(JsonNode msg, CefQueryCallback callback)
+	{
+		String heater = msg.path("heater").asText("");
+		JsonNode targetNode = msg.path("target");
+		if (!targetNode.isIntegralNumber())
+		{
+			callback.failure(400, "'target' must be an integer");
+			return;
+		}
+		int target = targetNode.asInt();
+		submitPrinterIo(callback, "setHeaterTarget", () ->
+		{
+			monitorCoordinator.setHeaterTarget(heater, target);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Switches a nozzle or the bed of the active printer on or off. See
+	 * {@link BridgeContract#CMD_SET_HEATER_ON}.
+	 */
+	public void handleSetHeaterOn(JsonNode msg, CefQueryCallback callback)
+	{
+		String heater = msg.path("heater").asText("");
+		JsonNode on = msg.path("on");
+		if (!on.isBoolean())
+		{
+			callback.failure(400, "'on' must be a boolean");
+			return;
+		}
+		submitPrinterIo(callback, "setHeaterOn", () ->
+		{
+			monitorCoordinator.setHeaterOn(heater, on.asBoolean());
 			return "{}";
 		});
 	}
