@@ -603,7 +603,7 @@ describe('workspace-mode', () => {
     expect(monitor.label).to.equal('Bench is virtual — nothing to monitor');
   });
 
-  it('Monitor stays open and follows a newly-selected printer', async () => {
+  it('remembers each printer\'s view: switching back restores Monitor, a fresh printer starts on its project view', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
@@ -621,10 +621,13 @@ describe('workspace-mode', () => {
     await el.updateComplete;
     expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0001');
 
-    el.appState.update({ activePrinterId: '0002' }); // simulate selecting a different card's push
+    el.appState.update({ activePrinterId: '0002' }); // select a different card
     await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
 
-    expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0002');
+    el.appState.update({ activePrinterId: '0001' }); // back to the printer that was on Monitor
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode').printer.identity).to.equal('0001');
   });
 
   it('renders Prepare/Preview tabs, defaulting to Prepare, and switches on tab-change', async () => {

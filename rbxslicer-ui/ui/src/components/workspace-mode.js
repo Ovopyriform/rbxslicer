@@ -65,6 +65,14 @@ class WorkspaceMode extends LitElement {
    *  session-scoped only (see class Javadoc); a project not yet in this map defaults to Prepare. */
   #viewByProject = new Map();
 
+  /** Per-printer main-area state ({ monitorOpen, view }), so switching printers restores the view
+   *  that printer was last in rather than carrying over the previous printer's. Written when the
+   *  active printer changes (`willUpdate`), not on every toggle. @type {Map<string, {monitorOpen: boolean, view: string}>} */
+  #viewByPrinter = new Map();
+
+  /** The printer `_monitorOpen`/`_view` currently describe; `null` before the first selection. */
+  #shownPrinterId = null;
+
   static properties = {
     _collapsed: { state: true },
     _addPrinterOpen: { state: true },
@@ -262,6 +270,17 @@ class WorkspaceMode extends LitElement {
   }
 
   willUpdate(changed) {
+    // Runs on every shared-state push too (activePrinterId arrives via Java), so this is the one
+    // place that catches every way the active printer can change, UI click or not.
+    const activeId = this.appState.state.activePrinterId ?? null;
+    if (activeId !== this.#shownPrinterId) {
+      if (this.#shownPrinterId !== null)
+        this.#viewByPrinter.set(this.#shownPrinterId, { monitorOpen: this._monitorOpen, view: this._view });
+      const saved = activeId === null ? null : this.#viewByPrinter.get(activeId);
+      this._monitorOpen = saved?.monitorOpen ?? false;
+      this._view = saved?.view ?? 'prepare';
+      this.#shownPrinterId = activeId;
+    }
     if (changed.has('_collapsed')) {
       this.style.setProperty('--workspace-sidebar-width', this._collapsed ? '46px' : 'var(--w-sidebar-printers)');
     }
@@ -350,12 +369,11 @@ class WorkspaceMode extends LitElement {
   }
 
   /** The collapsed rail's per-printer status button. Selecting a *different* printer activates it
-   *  and stays on the project view — it deliberately does not jump into the status page, unlike
-   *  the expanded card's own `#openMonitor`. Clicking the already-active printer toggles between
-   *  the status page and the active project (Prepare/Preview). */
+   *  and shows whichever view that printer was last in (`#viewByPrinter`). Clicking the
+   *  already-active printer toggles between the status page and the active project
+   *  (Prepare/Preview). */
   #onRailPrinterClick(identity) {
     if (identity !== this.appState.state.activePrinterId) {
-      this._monitorOpen = false;
       this.#setActivePrinter(identity);
       return;
     }
@@ -374,8 +392,15 @@ class WorkspaceMode extends LitElement {
       this._monitorOpen = false;
       return;
     }
+    // Switching printers: seed the target's saved view so `willUpdate` restores Monitor when the
+    // activation push lands. Already-active printer: just open it.
+    if (identity === this.appState.state.activePrinterId) this._monitorOpen = true;
+    else
+      this.#viewByPrinter.set(identity, {
+        monitorOpen: true,
+        view: this.#viewByPrinter.get(identity)?.view ?? 'prepare',
+      });
     this.#setActivePrinter(identity);
-    this._monitorOpen = true;
   }
 
   /** Ejects a card. `e.stopPropagation()` keeps the click from also selecting the card it's
