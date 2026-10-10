@@ -7875,8 +7875,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/pom.xml": {
-    "mtime": 1791619996.7947986,
-    "ast_hash": "e567d9c6dda4cf757399284d0f474632",
+    "mtime": 1791667230.2324674,
+    "ast_hash": "037414551119c913fce0fc7a8df9d499",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/App.java": {
@@ -7885,13 +7885,13 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/AppBridge.java": {
-    "mtime": 1791651673.0059648,
-    "ast_hash": "3ff03497bc9773e6f77a4454a5895711",
+    "mtime": 1791667230.2302682,
+    "ast_hash": "4ecb7449537519e6b20eedc128b74180",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/BridgeContract.java": {
-    "mtime": 1791652363.1398535,
-    "ast_hash": "ccad86b53efe79656d81c37d7f3489b2",
+    "mtime": 1791667230.2318687,
+    "ast_hash": "27686c11337d159a16bf088a6856d040",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/ClasspathResourceHandler.java": {
@@ -7940,13 +7940,13 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/bridge/bridge-contract.js": {
-    "mtime": 1791652363.1401093,
-    "ast_hash": "ca92b1c724e1de14fc76ac3b298ad8d4",
+    "mtime": 1791667234.9815068,
+    "ast_hash": "fcecfe2bbb5f6ecc9d211a921dee7024",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/bridge/java-bridge.js": {
-    "mtime": 1791651777.375019,
-    "ast_hash": "1702ca44f9b6b799844933e6b23363bf",
+    "mtime": 1791667234.9812992,
+    "ast_hash": "959a26afa26483381b8d0d49721bc339",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/app-root.js": {
@@ -7960,8 +7960,8 @@
     "semantic_hash": "ae659037c6ed3ec34d8f3c888ae02378"
   },
   "rbxslicer-ui/ui/src/state/app-state.js": {
-    "mtime": 1789149191.8164365,
-    "ast_hash": "021c664414a8983c5fc8211fb78436ad",
+    "mtime": 1791667234.9838111,
+    "ast_hash": "15c788998523b669ccb8ec680dd4b9ef",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/app-root.test.js": {
@@ -13085,8 +13085,8 @@
     "semantic_hash": "22e645225de5fd50915b37f020320ee9"
   },
   "rbxslicer-ui/src/main/java/module-info.java": {
-    "mtime": 1791576442.190154,
-    "ast_hash": "8f77927b0f251ed6e52b81766634be08",
+    "mtime": 1791667230.2322388,
+    "ast_hash": "37eaff3ea45e2870ad0768671d2d5623",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/BrowserPanel.java": {
@@ -14080,8 +14080,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/CLAUDE.md": {
-    "mtime": 1791652404.7850215,
-    "ast_hash": "72f7cef8bf1a1fe078d08b13b5863b4c",
+    "mtime": 1791667338.372313,
+    "ast_hash": "f75bebd13742b49020a66a3613433fef",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/direct/JavaDoesUsbEventSource.java": {
@@ -14390,8 +14390,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/ProjectCoordinator.java": {
-    "mtime": 1789816421.5764403,
-    "ast_hash": "c4250914194ab1661b713123ea068715",
+    "mtime": 1791668216.5481758,
+    "ast_hash": "15255000ccf46af660d15c779de0ba1f",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/ProjectJson.java": {
@@ -14435,8 +14435,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/workspace-mode.js": {
-    "mtime": 1791641856.6079469,
-    "ast_hash": "265eacbf090bb85a54b6f18ac5bc28d7",
+    "mtime": 1791667257.9793537,
+    "ast_hash": "605a3a71cb1bfd2c486860449d2fd6e1",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-printer-modal.test.js": {
@@ -14560,8 +14560,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/test/java/org/rbxslicer/browser/ProjectCoordinatorTest.java": {
-    "mtime": 1789816799.3766525,
-    "ast_hash": "5799f8858b4e75984a038d7280cf73c4",
+    "mtime": 1791668200.9811738,
+    "ast_hash": "2fd3d4698ad41a282375382799d09d25",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/add-project-modal.js": {
@@ -14570,8 +14570,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/prepare-view.js": {
-    "mtime": 1791118364.799178,
-    "ast_hash": "4dfcaa50b0fa44a0dd0ad448c803f6d7",
+    "mtime": 1791667257.9790683,
+    "ast_hash": "810f6b18643289e21ba581cfd72f2f8b",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-project-modal.test.js": {
@@ -14580,8 +14580,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/prepare-view.test.js": {
-    "mtime": 1791117274.1330934,
-    "ast_hash": "852062acad1c0dd6b824acff15a88b02",
+    "mtime": 1791667257.979651,
+    "ast_hash": "8791b99f953e040203180212780eab0d",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/debug/RootProbe.java": {
@@ -14852,6 +14852,16 @@
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/state/Heater.java": {
     "mtime": 1791651543.1102204,
     "ast_hash": "ce75704f3095a24be9d363664e8d2e93",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/ui/src/components/print-quality-section.js": {
+    "mtime": 1791667249.9000638,
+    "ast_hash": "cbef90ab7a3a91721ab0d2f676e69b2c",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/ui/test/print-quality-section.test.js": {
+    "mtime": 1791667268.9656842,
+    "ast_hash": "459ed57d3a0112b59a850a1edddb2653",
     "semantic_hash": ""
   }
 }
