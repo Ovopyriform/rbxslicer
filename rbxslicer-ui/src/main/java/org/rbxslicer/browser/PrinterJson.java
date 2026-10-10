@@ -76,8 +76,20 @@ final class PrinterJson
 	{
 		ArrayNode array = MAPPER.createArrayNode();
 		for (RbxPrinter model : models)
-			array.add(MAPPER.createObjectNode().put("id", model.getId()).put("name", model.getName()));
+		{
+			ObjectNode node = MAPPER.createObjectNode().put("id", model.getId()).put("name", model.getName());
+			node.set("compatibleHeads", compatibleHeadsArray(model));
+			array.add(node);
+		}
 		return array;
+	}
+
+	/** The print head ids {@code model} accepts, in the definition's own order. */
+	private static ArrayNode compatibleHeadsArray(RbxPrinter model)
+	{
+		ArrayNode heads = MAPPER.createArrayNode();
+		model.getCompatibleHeads().forEach(heads::add);
+		return heads;
 	}
 
 	/**
@@ -130,6 +142,9 @@ final class PrinterJson
 
 		json.set("reels", reelsJson(state, materials));
 		json.set("head", headStateJson(state.getHead()));
+		// Which heads the virtual-printer head picker may offer — empty until a definition resolves.
+		json.set("compatibleHeads", p.getDefinition().map(PrinterJson::compatibleHeadsArray)
+				.orElseGet(MAPPER::createArrayNode));
 		return json;
 	}
 

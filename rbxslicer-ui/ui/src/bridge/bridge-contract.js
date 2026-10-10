@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 26;
+export const BRIDGE_VERSION = 27;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -332,9 +332,11 @@ export const CMD_ADD_NETWORK_PRINTER = 'addNetworkPrinter';
 
 /**
  * Adds and connects an in-process virtual printer — no hardware or network involved. Payload:
- * { model, displayName }. `model` is one of the ids from {@link AppState}'s `printerModels`
- * (e.g. "RBX01"); `displayName` may be blank, in which case the model's own name is used. Fails
- * with 400 if `model` is blank or not a known printer model. Responds with the refreshed
+ * { model, displayName, head }. `model` is one of the ids from {@link AppState}'s `printerModels`
+ * (e.g. "RBX01"); `displayName` may be blank, in which case the model's own name is used; `head`
+ * is an optional print head id (omitted/blank = the model's first compatible head). Fails with
+ * 400 if `model` is blank or not a known printer model, or `head` is unknown or not compatible
+ * with it. Responds with the refreshed
  * `printers` array; the new card itself also reaches the printers panel via
  * `window.__appBridge.onStateUpdate`'s `printers` field, the same path every other printer-set
  * change uses.
@@ -518,6 +520,52 @@ export const CMD_EJECT_FILAMENT = 'ejectFilament';
  * @type {string}
  */
 export const CMD_REMOVE_HEAD = 'removeHead';
+
+/**
+ * Fits a library print head to the active printer, which must be virtual. Payload: { head } — a
+ * print head id from {@link CMD_GET_PRINT_HEADS}. Fails with 404 if no printer is active, 400 if
+ * the active printer isn't virtual or the head is unknown or not compatible with its model.
+ * Responds with {}; the change reaches the printers panel via push once the next poll re-reads
+ * the (virtual) head EEPROM.
+ *
+ * @type {string}
+ */
+export const CMD_SET_VIRTUAL_HEAD = 'setVirtualHead';
+
+/**
+ * Loads a library material on (or empties) one reel of the active printer, which must be virtual.
+ * Payload: { reel, material } — `reel` is 0 or 1; `material` is a material id from
+ * {@link CMD_GET_MATERIALS}, or null to empty the reel. Fails with 404 if no printer is active,
+ * 400 if the active printer isn't virtual, the reel isn't 0/1, the material is unknown, or —
+ * while {@link PrintingPreferences}' `enforceHardenedHeadForFilled` is on — a filled (abrasive)
+ * material is chosen for a non-hardened head. Responds with {}; reaches the panel like
+ * {@link CMD_SET_VIRTUAL_HEAD}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_VIRTUAL_REEL = 'setVirtualReel';
+
+/**
+ * Reads the Settings > Printing page's preferences. Payload: {}. Responds with
+ * {@link PrintingPreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_GET_PRINTING_PREFERENCES = 'getPrintingPreferences';
+
+/**
+ * Sets one printing preference. Payload: { enforceHardenedHeadForFilled } (boolean). Responds
+ * with the refreshed {@link PrintingPreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
+
+/**
+ * @typedef {Object} PrintingPreferences
+ * @property {boolean} enforceHardenedHeadForFilled — whether a filled (abrasive) material may
+ *   only be chosen for a hardened print head (default true)
+ */
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
 
@@ -815,6 +863,8 @@ export const CMD_REMOVE_HEAD = 'removeHead';
  *   hardware model, so two printers of the same model render as distinct cards
  * @property {?string} model — the hardware model's own name (e.g. "Robox"), separate from `name`;
  *   `null` if the model isn't in the definition library and nothing was discovered either
+ * @property {string[]} compatibleHeads — print head ids this printer's model accepts (the virtual
+ *   head picker's filter); empty if no hardware definition resolves
  * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
  * @property {'offline'|'error'|'connecting'|'idle'|'busy'|'heating'|'printing'|'paused'} status —
  *   precedence within a connected printer is paused > printing > heating > busy > idle (the most
@@ -984,6 +1034,7 @@ export const CMD_REMOVE_HEAD = 'removeHead';
  * @typedef {Object} PrinterModelSummary
  * @property {string} id — e.g. "RBX01" — sent back as {@link CMD_ADD_VIRTUAL_PRINTER}'s `model`
  * @property {string} name — friendly name, e.g. "Robox"
+ * @property {string[]} compatibleHeads — print head ids this model accepts, in definition order
  */
 
 /**

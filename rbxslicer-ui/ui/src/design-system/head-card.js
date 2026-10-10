@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import './rbx-icon.js';
 import './eject-button.js';
+import './swap-button.js';
 
 /**
  * `<head-card name="Dual Material Head" model="RBX01-DM">` — the installed print head, as
@@ -12,6 +13,9 @@ import './eject-button.js';
  * bubbling `eject` event it fires (see eject-button.js). `ejectDisabledReason`, when non-empty,
  * disables it and becomes its title (CLAUDE.md Rule L-9: the app never hides an unavailable
  * action).
+ *
+ * `swappable` (a virtual printer — its head is a library pick, not hardware) renders swap-button.js
+ * instead of the eject button; it fires a bubbling `swap` event.
  */
 class HeadCard extends LitElement {
   static properties = {
@@ -20,6 +24,7 @@ class HeadCard extends LitElement {
     detail: { type: String },
     ejectable: { type: Boolean },
     ejectDisabledReason: { type: String },
+    swappable: { type: Boolean },
   };
 
   static styles = css`
@@ -75,6 +80,7 @@ class HeadCard extends LitElement {
     this.detail = '';
     this.ejectable = false;
     this.ejectDisabledReason = '';
+    this.swappable = false;
   }
 
   render() {
@@ -85,6 +91,7 @@ class HeadCard extends LitElement {
         ${this.name && this.model ? html`<div class="model">${this.model}</div>` : ''}
         <div class="detail">${this.detail}<slot name="detail"></slot></div>
       </div>
+      ${this.swappable ? html`<swap-button label="Change head"></swap-button>` : ''}
       ${this.ejectable
         ? html`<eject-button label="Eject head" .disabledReason=${this.ejectDisabledReason}></eject-button>`
         : ''}

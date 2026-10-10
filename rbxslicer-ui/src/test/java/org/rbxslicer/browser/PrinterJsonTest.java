@@ -355,6 +355,18 @@ class PrinterJsonTest
 		assertThat(json.get(1).get("name").asText()).isEqualTo("RoboxPRO");
 	}
 
+	@Test
+	void printerModelsArrayCarriesTheCompatibleHeadIdsInDefinitionOrder()
+	{
+		RbxPrinter rbx01 = new RbxPrinter("RBX01", "Robox", List.of(), List.of("RBX01-SM", "RBX01-DM"), 210, 150, 100);
+
+		ArrayNode heads = (ArrayNode) PrinterJson.printerModelsArray(List.of(rbx01)).get(0).get("compatibleHeads");
+
+		assertThat(heads).hasSize(2);
+		assertThat(heads.get(0).asText()).isEqualTo("RBX01-SM");
+		assertThat(heads.get(1).asText()).isEqualTo("RBX01-DM");
+	}
+
 	// ── printerStateJson / heaterStateJson / headStateJson / reelStateJson ────
 
 	@Test

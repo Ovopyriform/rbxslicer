@@ -28,7 +28,7 @@ final class VirtualPrinterState
 	private static final int AMBIENT_TEMPERATURE_C = 20;
 	private static final float DEFAULT_REMAINING_FILAMENT_MM = 200_000f;
 
-	private final VirtualPrinterConfig config;
+	private volatile VirtualPrinterConfig config;
 
 	VirtualPrinterState(VirtualPrinterConfig config)
 	{
@@ -141,6 +141,12 @@ final class VirtualPrinterState
 				nozzle1 != null ? nozzle1.getDefaultZOffsetMm() : 0f,
 				nozzle1 != null ? nozzle1.getDefaultBOffsetMm() : 0f);
 		return head;
+	}
+
+	/** Replaces the held config — the next read/query command answers from it. */
+	void setConfig(VirtualPrinterConfig config)
+	{
+		this.config = config;
 	}
 
 	VirtualPrinterConfig getConfig()

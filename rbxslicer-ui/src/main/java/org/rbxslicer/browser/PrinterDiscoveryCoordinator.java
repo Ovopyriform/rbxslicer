@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.PrintingPreferences;
+import org.rbxslicer.printer.manager.RegisteredPrinter;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -43,14 +45,17 @@ public class PrinterDiscoveryCoordinator extends APushCoordinator
 
 	private final PrinterSubsystem subsystem;
 	private final PrinterPanelCoordinator panelCoordinator;
+	private final PrintingPreferences printingPreferences;
 
 	private final Runnable onDiscoveryChanged = this::pushDiscovery;
 
 	@Inject
-	public PrinterDiscoveryCoordinator(PrinterSubsystem subsystem, PrinterPanelCoordinator panelCoordinator)
+	public PrinterDiscoveryCoordinator(PrinterSubsystem subsystem, PrinterPanelCoordinator panelCoordinator,
+			PrintingPreferences printingPreferences)
 	{
 		this.subsystem = subsystem;
 		this.panelCoordinator = panelCoordinator;
+		this.printingPreferences = printingPreferences;
 	}
 
 	// -------------------------------------------------------------------------
@@ -132,14 +137,60 @@ public class PrinterDiscoveryCoordinator extends APushCoordinator
 	 * instead of a {@code DiscoveryState}, purely as the caller's own confirmation; the printers
 	 * panel itself updates via {@link PrinterPanelCoordinator}'s own push listener either way.
 	 *
-	 * @throws IllegalArgumentException if {@code model} isn't a known printer model
+	 * @param head print head id, or {@code null}/blank for the model's default
+	 * @throws IllegalArgumentException if {@code model} isn't a known printer model, or {@code head}
+	 *                                  is unknown or not compatible with it
 	 */
-	public ObjectNode addVirtualPrinter(String model, String displayName)
+	public ObjectNode addVirtualPrinter(String model, String displayName, String head)
 	{
-		subsystem.addVirtualPrinter(model, displayName);
+		subsystem.addVirtualPrinter(model, displayName, head == null || head.isBlank() ? null : head);
 		ObjectNode response = MAPPER.createObjectNode();
 		response.set("printers", panelCoordinator.printersArrayJson());
 		return response;
+	}
+
+	/**
+	 * Fits {@code headId} to the active printer, which must be virtual.
+	 *
+	 * @throws java.util.NoSuchElementException if no printer is active
+	 * @throws IllegalArgumentException         if it isn't virtual, or the head is unknown/incompatible
+	 */
+	public void setVirtualHead(String headId)
+	{
+		subsystem.setVirtualHead(activeVirtualPrinter(), headId);
+	}
+
+	/**
+	 * Loads {@code materialId} (or empties the reel when {@code null}) on the active printer, which
+	 * must be virtual, applying the {@linkplain PrintingPreferences hardened-head preference}.
+	 *
+	 * @throws java.util.NoSuchElementException if no printer is active
+	 * @throws IllegalArgumentException         if it isn't virtual, the material is unknown, or the
+	 *                                          hardened-head rule is violated
+	 */
+	public void setVirtualReel(int reelNumber, String materialId)
+	{
+		subsystem.setVirtualReel(activeVirtualPrinter(), reelNumber, materialId,
+				printingPreferences.isEnforceHardenedHeadForFilled());
+	}
+
+	private RegisteredPrinter activeVirtualPrinter()
+	{
+		return panelCoordinator.activePrinter()
+				.orElseThrow(() -> new java.util.NoSuchElementException("No printer selected"));
+	}
+
+	/** The Settings &gt; Printing page's data: {@code { enforceHardenedHeadForFilled } }. */
+	public ObjectNode printingPreferencesJson()
+	{
+		return MAPPER.createObjectNode().put("enforceHardenedHeadForFilled",
+				printingPreferences.isEnforceHardenedHeadForFilled());
+	}
+
+	/** Persists whether a filled material requires a hardened print head. */
+	public void setEnforceHardenedHeadForFilled(boolean enforce)
+	{
+		printingPreferences.setEnforceHardenedHeadForFilled(enforce);
 	}
 
 	// -------------------------------------------------------------------------

@@ -55,13 +55,14 @@ const RUNTIME_LIBRARIES = [
 
 const PAGES = [
   { id: 'libraries', label: 'Model Libraries', icon: 'folder' },
+  { id: 'printing', label: 'Printing', icon: 'printer' },
   { id: 'information', label: 'Information', icon: 'infoCircle' },
 ];
 
 /**
- * The Settings mode: a two-item sidebar (Model Libraries, Information) over a card-style main pane,
+ * The Settings mode: a three-item sidebar (Model Libraries, Printing, Information) over a card-style main pane,
  * styled after `ui_kits/rbxslicer/Settings.jsx` (`SettingsSection`/`SettingsRow` cards) — but
- * scoped to only the two pages this increment actually backs with real data, unlike the design's
+ * scoped to only the pages this increment actually backs with real data, unlike the design's
  * much larger multi-page mockup (Printers/Account/Materials/Profiles/Network/... aren't built
  * here).
  *
@@ -78,6 +79,9 @@ class SettingsMode extends LitElement {
     _libraries: { state: true },
     _status: { state: true }, // 'loading' | 'ok' | 'error'
     _errorMessage: { state: true },
+    /** @type {?boolean} null until loaded */
+    _enforceHardened: { state: true },
+    _printingError: { state: true },
     _pendingId: { state: true },
     _writeError: { state: true },
   };
@@ -195,12 +199,15 @@ class SettingsMode extends LitElement {
     this._errorMessage = '';
     this._pendingId = null;
     this._writeError = '';
+    this._enforceHardened = null;
+    this._printingError = '';
   }
 
   connectedCallback() {
     super.connectedCallback();
     if (this.initialPage) this._page = this.initialPage;
     this._load();
+    this._loadPrinting();
   }
 
   async _load() {
@@ -219,6 +226,28 @@ class SettingsMode extends LitElement {
       }
       this._errorMessage = err.message;
       this._status = 'error';
+    }
+  }
+
+  async _loadPrinting() {
+    try {
+      this._enforceHardened = (await bridge.getPrintingPreferences()).enforceHardenedHeadForFilled;
+    } catch (err) {
+      console.error('getPrintingPreferences failed:', err);
+      // Dev mode (Vite server, no live Java) — show the default rather than an error.
+      if (window.location.hostname === 'localhost') this._enforceHardened = true;
+      else this._printingError = err.message;
+    }
+  }
+
+  /** @param {boolean} enforce */
+  async #onEnforceHardened(enforce) {
+    this._printingError = '';
+    try {
+      this._enforceHardened = (await bridge.setEnforceHardenedHeadForFilled(enforce)).enforceHardenedHeadForFilled;
+    } catch (err) {
+      console.error('setPrintingPreference failed:', err);
+      this._printingError = err.message;
     }
   }
 
@@ -271,7 +300,39 @@ class SettingsMode extends LitElement {
           </div>
         `)}
       </div>
-      <div class="main">${this._page === 'information' ? this.#renderInformation() : this.#renderLibraries()}</div>
+      <div class="main">${this.#renderPage()}</div>
+    `;
+  }
+
+  #renderPage() {
+    switch (this._page) {
+      case 'information': return this.#renderInformation();
+      case 'printing': return this.#renderPrinting();
+      default: return this.#renderLibraries();
+    }
+  }
+
+  #renderPrinting() {
+    return html`
+      <h2>Printing</h2>
+      <p class="sub">How rbxslicer checks what you load on a printer.</p>
+
+      ${this._printingError ? html`<div class="state error">${this._printingError}</div>` : ''}
+
+      <settings-section>
+        <settings-row first label="Require a hardened head for filled materials">
+          <rbx-toggle
+            ?checked=${this._enforceHardened !== false}
+            ?disabled=${this._enforceHardened === null}
+            label="Require a hardened head for filled materials"
+            @toggle-change=${(e) => this.#onEnforceHardened(e.detail.checked)}
+          ></rbx-toggle>
+          <span class="note">
+            Carbon- and glass-filled filaments wear a standard nozzle. When on, they can't be chosen
+            for a virtual printer unless its head is hardened.
+          </span>
+        </settings-row>
+      </settings-section>
     `;
   }
 

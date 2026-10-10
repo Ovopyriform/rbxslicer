@@ -206,6 +206,114 @@ class PrinterManagerVirtualTest
 				.get().extracting(RbxPrintHead::getId).isEqualTo("RBX01-SM");
 	}
 
+	private PrinterManager newManagerWithMaterials()
+	{
+		return new PrinterManager(Mockito.mock(UsbPrinterMonitor.class), new PrinterConnectionFactory(),
+				new PrinterDefinitionLibrary(), PRINT_HEADS,
+				(identity, conn) -> new PrinterCommsChannel(conn, INLINE_EXECUTOR), INLINE_DISPATCHER,
+				new org.rbxslicer.material.MaterialLibraryManager(null), null);
+	}
+
+	private static RegisteredPrinter addVirtual(PrinterManager manager)
+	{
+		manager.connectVirtual("RBX01", "Test");
+		return manager.getRegisteredPrinters().get(0);
+	}
+
+	/** Polls until {@code done} holds for the printer's state, or fails after 2s. */
+	private static void pollUntil(RegisteredPrinter printer,
+			java.util.function.Predicate<org.rbxslicer.printer.state.PrinterState> done) throws Exception
+	{
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+		do
+		{
+			PrinterStatePoll.poll(printer, INLINE_DISPATCHER, PRINT_HEADS, System::currentTimeMillis);
+			if (done.test(printer.getState()))
+				return;
+			Thread.sleep(5);
+		}
+		while (System.nanoTime() < deadline);
+		throw new AssertionError("state never satisfied the condition: " + printer.getState());
+	}
+
+	@Test
+	void setVirtualHead_swapsHeadOnNextPoll_evenThoughOneWasAlreadyKnown() throws Exception
+	{
+		PrinterManager manager = newManagerWithMaterials();
+		RegisteredPrinter printer = addVirtual(manager);
+		pollUntil(printer, st -> st.getHead().getTypeCode().equals("RBX01-SM"));
+
+		manager.setVirtualHead(printer, "RBX01-DM");
+
+		pollUntil(printer, st -> st.getHead().getTypeCode().equals("RBX01-DM"));
+	}
+
+	@Test
+	void setVirtualHead_headNotCompatibleOrUnknown_rejected()
+	{
+		PrinterManager manager = newManagerWithMaterials();
+		RegisteredPrinter printer = addVirtual(manager);
+
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> manager.setVirtualHead(printer, "NOPE"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(printer.getVirtualConfig().getHead().getId()).isEqualTo("RBX01-SM");
+	}
+
+	@Test
+	void setVirtualReel_loadsAndEmptiesReel() throws Exception
+	{
+		PrinterManager manager = newManagerWithMaterials();
+		RegisteredPrinter printer = addVirtual(manager);
+		pollUntil(printer, st -> st.getReel0().getFilamentId().isEmpty());
+
+		manager.setVirtualReel(printer, 0, "RBX-PLA-NT001", true);
+		pollUntil(printer, st -> st.getReel0().getFilamentId().equals("RBX-PLA-NT001"));
+
+		manager.setVirtualReel(printer, 0, null, true);
+		pollUntil(printer, st -> st.getReel0().getFilamentId().isEmpty());
+	}
+
+	@Test
+	void setVirtualReel_filledMaterialOnSoftHead_rejectedUnlessRuleOff()
+	{
+		PrinterManager manager = newManagerWithMaterials();
+		RegisteredPrinter printer = addVirtual(manager);
+
+		org.assertj.core.api.Assertions
+				.assertThatThrownBy(() -> manager.setVirtualReel(printer, 0, "RBX-PTG-CFBK1", true))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("hardened");
+		assertThat(printer.getVirtualConfig().getReel0()).isNull();
+
+		manager.setVirtualReel(printer, 0, "RBX-PTG-CFBK1", false);
+		assertThat(printer.getVirtualConfig().getReel0().getId()).isEqualTo("RBX-PTG-CFBK1");
+	}
+
+	@Test
+	void setVirtualReel_filledMaterialOnHardenedHead_allowed()
+	{
+		PrinterManager manager = newManagerWithMaterials();
+		RegisteredPrinter printer = addVirtual(manager);
+		manager.setVirtualHead(printer, "RBXDV-S1");
+
+		manager.setVirtualReel(printer, 0, "RBX-PTG-CFBK1", true);
+
+		assertThat(printer.getVirtualConfig().getReel0().getId()).isEqualTo("RBX-PTG-CFBK1");
+	}
+
+	@Test
+	void connectVirtualWithHead_fitsRequestedHead_andRejectsIncompatible()
+	{
+		PrinterManager manager = newManagerWithMaterials();
+
+		manager.connectVirtual("RBX01", "Dual", "RBX01-DM");
+
+		assertThat(manager.getRegisteredPrinters().get(0).getVirtualConfig().getHead().getId())
+				.isEqualTo("RBX01-DM");
+		org.assertj.core.api.Assertions
+				.assertThatThrownBy(() -> manager.connectVirtual("RBX01", "Bad", "NOPE"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
 	/** Blocks the calling thread until {@code printer}'s state stops being {@code UNKNOWN}. */
 	private static void awaitState(RegisteredPrinter printer) throws Exception
 	{

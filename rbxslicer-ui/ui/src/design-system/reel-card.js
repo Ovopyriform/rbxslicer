@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import './progress-bar.js';
 import './eject-button.js';
+import './swap-button.js';
 
 /**
  * `<reel-card color="#888780" name="Atomic Grey" material="PLA">` — a SmartReel, auto-populated
@@ -18,6 +19,8 @@ import './eject-button.js';
  * - `dimmed` is the design's 0.6-opacity treatment for an unused or unloaded reel.
  * - `ejectable` renders eject-button.js, which fires a bubbling `eject` event; a non-empty
  *   `ejectDisabledReason` disables it and becomes its title.
+ * - `swappable` (a virtual printer — its material is a library pick) renders swap-button.js
+ *   instead of the eject button; it fires a bubbling `swap` event.
  * - `status` is plain text only — the design's "Not used" also carries a small print-head glyph;
  *   dropped here, its explanation moves to the card's `title` in printer-materials-section.js.
  * - `eprom` (the chip) stays unported: the EPROM chip's component isn't built and the design's own
@@ -35,6 +38,7 @@ class ReelCard extends LitElement {
     dimmed: { type: Boolean, reflect: true },
     ejectable: { type: Boolean },
     ejectDisabledReason: { type: String },
+    swappable: { type: Boolean },
   };
 
   static styles = css`
@@ -125,6 +129,7 @@ class ReelCard extends LitElement {
     this.dimmed = false;
     this.ejectable = false;
     this.ejectDisabledReason = '';
+    this.swappable = false;
   }
 
   render() {
@@ -145,6 +150,7 @@ class ReelCard extends LitElement {
         </div>
         ${hasPct ? html`<progress-bar .value=${this.remainingPct} .height=${3} tone=${tone}></progress-bar>` : ''}
       </div>
+      ${this.swappable ? html`<swap-button label="Change material"></swap-button>` : ''}
       ${this.ejectable ? html`<eject-button label="Eject reel" .disabledReason=${this.ejectDisabledReason}></eject-button>` : ''}
     `;
   }

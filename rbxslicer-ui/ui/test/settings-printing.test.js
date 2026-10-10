@@ -1,0 +1,63 @@
+/**
+ * Settings > Printing page tests (Rule TE-1): the "require a hardened head for filled materials"
+ * preference loads from, and writes through, the bridge. The bridge is mocked via window.javaCall
+ * (Rule TE-2).
+ *
+ * Run: cd ui && npm test
+ */
+
+import { html, fixture, expect, aTimeout } from '@open-wc/testing';
+import '../src/components/settings-mode.js';
+
+let calls;
+let enforce;
+
+beforeEach(() => {
+  calls = [];
+  enforce = true;
+  window.javaCall = ({ request, onSuccess }) => {
+    const msg = JSON.parse(request);
+    calls.push(msg);
+    if (msg.command === 'setPrintingPreference') enforce = msg.enforceHardenedHeadForFilled;
+    if (msg.command === 'getLibraryPreferences') onSuccess('[]');
+    else onSuccess(JSON.stringify({ enforceHardenedHeadForFilled: enforce }));
+  };
+});
+afterEach(() => { delete window.javaCall; });
+
+const toggle = (el) => el.shadowRoot.querySelector('rbx-toggle');
+
+describe('settings-mode — Printing page', () => {
+
+  it('lists Printing between Model Libraries and Information', async () => {
+    const el = await fixture(html`<settings-mode></settings-mode>`);
+    const labels = [...el.shadowRoot.querySelectorAll('.sidebar .item')].map((i) => i.textContent.trim());
+    expect(labels).to.deep.equal(['Model Libraries', 'Printing', 'Information']);
+  });
+
+  it('shows the stored preference', async () => {
+    enforce = false;
+    const el = await fixture(html`<settings-mode></settings-mode>`);
+    el.shadowRoot.querySelectorAll('.sidebar .item')[1].click();
+    await aTimeout(20);
+    await el.updateComplete;
+
+    expect(toggle(el).checked).to.equal(false);
+  });
+
+  it('writes the toggled value through the bridge', async () => {
+    const el = await fixture(html`<settings-mode></settings-mode>`);
+    el.shadowRoot.querySelectorAll('.sidebar .item')[1].click();
+    await aTimeout(20);
+    await el.updateComplete;
+    expect(toggle(el).checked).to.equal(true);
+
+    toggle(el).dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: false }, bubbles: true, composed: true }));
+    await aTimeout(20);
+    await el.updateComplete;
+
+    const write = calls.find((c) => c.command === 'setPrintingPreference');
+    expect(write.enforceHardenedHeadForFilled).to.equal(false);
+    expect(toggle(el).checked).to.equal(false);
+  });
+});

@@ -298,6 +298,45 @@ public class PrinterSubsystem
 	}
 
 	/**
+	 * As {@link #addVirtualPrinter(String, String)}, fitting {@code headId} rather than the
+	 * model's first compatible head — delegates to
+	 * {@link PrinterManager#connectVirtual(String, String, String)}.
+	 *
+	 * @param headId print head id, or {@code null} for the model's default
+	 * @throws IllegalArgumentException if {@code model} or {@code headId} is unknown, or the head
+	 *                                  isn't compatible with the model
+	 */
+	public void addVirtualPrinter(String model, String displayName, String headId)
+	{
+		printerManager.connectVirtual(model, displayName, headId);
+	}
+
+	/**
+	 * Fits {@code headId} to a virtual printer — delegates to
+	 * {@link PrinterManager#setVirtualHead}.
+	 *
+	 * @throws IllegalArgumentException if {@code printer} isn't a tracked virtual printer, or the
+	 *                                  head is unknown or incompatible with its model
+	 */
+	public void setVirtualHead(RegisteredPrinter printer, String headId)
+	{
+		printerManager.setVirtualHead(printer, headId);
+	}
+
+	/**
+	 * Loads {@code materialId} (or empties the reel, if {@code null}) on a virtual printer —
+	 * delegates to {@link PrinterManager#setVirtualReel}, applying the caller's
+	 * {@code enforceHardened} preference (see {@link PrintingPreferences}).
+	 *
+	 * @throws IllegalArgumentException if {@code printer} isn't a tracked virtual printer, the
+	 *                                  material is unknown, or the hardened-head rule is violated
+	 */
+	public void setVirtualReel(RegisteredPrinter printer, int reelNumber, String materialId, boolean enforceHardened)
+	{
+		printerManager.setVirtualReel(printer, reelNumber, materialId, enforceHardened);
+	}
+
+	/**
 	 * Removes a tracked printer entirely — a network printer via
 	 * {@link PrinterManager#forgetNetwork}, a virtual printer via
 	 * {@link PrinterManager#forgetVirtual}. There is no removal path for a USB printer: it would

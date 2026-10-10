@@ -70,6 +70,8 @@ class WorkspaceMode extends LitElement {
     _addPrinterOpen: { state: true },
     _addPrinterBusy: { state: true },
     _addPrinterError: { state: true },
+    /** @type {import('../bridge/bridge-contract.js').PrintHeadSummary[]} the virtual-printer head dropdown's library */
+    _printHeads: { state: true },
     _addProjectOpen: { state: true },
     _monitorOpen: { state: true },
     _panelError: { state: true },
@@ -252,6 +254,7 @@ class WorkspaceMode extends LitElement {
     this._addPrinterOpen = false;
     this._addPrinterBusy = false;
     this._addPrinterError = '';
+    this._printHeads = [];
     this._addProjectOpen = false;
     this._monitorOpen = false;
     this._panelError = '';
@@ -271,6 +274,10 @@ class WorkspaceMode extends LitElement {
   async #openAddPrinter() {
     this._addPrinterOpen = true;
     this._addPrinterError = '';
+    // Best-effort: only the virtual sub-view's head dropdown needs it, and it stays empty (so
+    // "Create" stays disabled) rather than blocking discovery if the read fails.
+    bridge.getPrintHeads().then((heads) => { this._printHeads = heads; })
+      .catch((err) => console.error('getPrintHeads failed:', err));
     try {
       await bridge.startPrinterDiscovery();
     } catch (err) {
@@ -301,9 +308,11 @@ class WorkspaceMode extends LitElement {
     this._addPrinterError = '';
     try {
       await fn();
+      return true;
     } catch (err) {
       console.error('add printer action failed:', err);
       this._addPrinterError = err.message;
+      return false;
     } finally {
       this._addPrinterBusy = false;
     }
@@ -324,9 +333,11 @@ class WorkspaceMode extends LitElement {
     this.#addPrinterAction(() => bridge.addNetworkPrinter(printerId, serverAddress));
   }
 
-  #onAddVirtualPrinter(e) {
-    const { model, displayName } = e.detail;
-    this.#addPrinterAction(() => bridge.addVirtualPrinter(model, displayName));
+  async #onAddVirtualPrinter(e) {
+    const { model, displayName, head } = e.detail;
+    // The virtual sub-view has nothing left to do once the printer exists, so close the modal.
+    if (await this.#addPrinterAction(() => bridge.addVirtualPrinter(model, displayName, head)))
+      this.#closeAddPrinter();
   }
 
   /** Activates a card. The push that follows is what actually updates `active` everywhere — this
@@ -486,6 +497,7 @@ class WorkspaceMode extends LitElement {
         .roots=${discovery.roots}
         .discoveredPrinters=${discovery.discoveredPrinters}
         .printerModels=${this.appState.state.printerModels || []}
+        .printHeads=${this._printHeads}
         ?scanning=${discovery.scanning}
         ?busy=${this._addPrinterBusy}
         .errorMessage=${this._addPrinterError}
@@ -593,12 +605,14 @@ class WorkspaceMode extends LitElement {
               >
                 <div slot="header-action" class="card-actions">
                   <icon-button variant="sidebar" icon="activity"
-                    label=${p.status === 'offline'
+                    label=${p.connectionType === 'VIRTUAL'
+                      ? `${p.name} is virtual — nothing to monitor`
+                      : p.status === 'offline'
                       ? `${p.name} is offline`
                       : p.identity === activePrinterId && this._monitorOpen
                         ? 'Back to project prep'
                         : `Monitor ${p.name}`}
-                    ?disabled=${p.status === 'offline'}
+                    ?disabled=${p.status === 'offline' || p.connectionType === 'VIRTUAL'}
                     ?active=${p.identity === activePrinterId && this._monitorOpen}
                     tone=${p.status === 'printing' || (p.identity === activePrinterId && this._monitorOpen) ? 'info' : ''}
                     @click=${(e) => this.#openMonitor(p.identity, e)}></icon-button>

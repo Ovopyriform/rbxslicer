@@ -237,6 +237,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
 				case BridgeContract.CMD_EJECT_FILAMENT -> handleEjectFilament(msg, callback);
 				case BridgeContract.CMD_REMOVE_HEAD -> handleRemoveHead(callback);
+				case BridgeContract.CMD_SET_VIRTUAL_HEAD -> handleSetVirtualHead(msg, callback);
+				case BridgeContract.CMD_SET_VIRTUAL_REEL -> handleSetVirtualReel(msg, callback);
+				case BridgeContract.CMD_GET_PRINTING_PREFERENCES -> handleGetPrintingPreferences(callback);
+				case BridgeContract.CMD_SET_PRINTING_PREFERENCE -> handleSetPrintingPreference(msg, callback);
 				default ->
 				{
 					LOGGER.warn("Unknown bridge command rejected: {}", command);
@@ -1332,13 +1336,14 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		String model = textOrNull(msg, "model");
 		String displayName = textOrNull(msg, "displayName");
+		String head = textOrNull(msg, "head");
 		if (model == null || model.isBlank())
 		{
 			callback.failure(400, "model is required");
 			return;
 		}
 		submitPrinterIo(callback, "addVirtualPrinter for model '" + model + "'",
-			() -> printerDiscoveryCoordinator.addVirtualPrinter(model, displayName).toString());
+			() -> printerDiscoveryCoordinator.addVirtualPrinter(model, displayName, head).toString());
 	}
 
 	/**
@@ -1562,6 +1567,66 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		{
 			monitorCoordinator.removeHead();
 			return "{}";
+		});
+	}
+
+	/**
+	 * Fits a library print head to the active virtual printer. See {@link BridgeContract#CMD_SET_VIRTUAL_HEAD}.
+	 */
+	public void handleSetVirtualHead(JsonNode msg, CefQueryCallback callback)
+	{
+		String head = textOrNull(msg, "head");
+		if (head == null || head.isBlank())
+		{
+			callback.failure(400, "head is required");
+			return;
+		}
+		submitPrinterIo(callback, "setVirtualHead '" + head + "'", () ->
+		{
+			printerDiscoveryCoordinator.setVirtualHead(head);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Loads or empties one reel of the active virtual printer. See {@link BridgeContract#CMD_SET_VIRTUAL_REEL}.
+	 */
+	public void handleSetVirtualReel(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode reel = msg.path("reel");
+		if (!reel.isInt() || reel.asInt() < 0 || reel.asInt() > 1)
+		{
+			callback.failure(400, "'reel' must be 0 or 1");
+			return;
+		}
+		String material = textOrNull(msg, "material");
+		submitPrinterIo(callback, "setVirtualReel " + reel.asInt(), () ->
+		{
+			printerDiscoveryCoordinator.setVirtualReel(reel.asInt(), material);
+			return "{}";
+		});
+	}
+
+	/** Reads the printing preferences. See {@link BridgeContract#CMD_GET_PRINTING_PREFERENCES}. */
+	public void handleGetPrintingPreferences(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "getPrintingPreferences",
+			() -> printerDiscoveryCoordinator.printingPreferencesJson().toString());
+	}
+
+	/** Sets a printing preference. See {@link BridgeContract#CMD_SET_PRINTING_PREFERENCE}. */
+	public void handleSetPrintingPreference(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode enforce = msg.path("enforceHardenedHeadForFilled");
+		if (!enforce.isBoolean())
+		{
+			callback.failure(400, "'enforceHardenedHeadForFilled' must be a boolean");
+			return;
+		}
+		submitPrinterIo(callback, "setPrintingPreference", () ->
+		{
+			printerDiscoveryCoordinator.setEnforceHardenedHeadForFilled(enforce.asBoolean());
+			return printerDiscoveryCoordinator.printingPreferencesJson().toString();
 		});
 	}
 

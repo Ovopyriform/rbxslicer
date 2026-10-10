@@ -35,6 +35,7 @@ import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printer.virtual.VirtualPrinterConfig;
+import org.rbxslicer.printer.virtual.VirtualPrinterConnection;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 
@@ -723,17 +724,43 @@ public class PrinterManager
 	 */
 	public synchronized void connectVirtual(String modelId, String displayName)
 	{
+		connectVirtual(modelId, displayName, null);
+	}
+
+	/**
+	 * As {@link #connectVirtual(String, String)}, but fitting the print head {@code headId} instead
+	 * of the model's first compatible one.
+	 *
+	 * @param headId print head id, or {@code null}/blank for the model's first compatible head
+	 * @throws IllegalArgumentException if {@code modelId} isn't in the definition library, or
+	 *                                  {@code headId} is unknown or not compatible with that model
+	 */
+	public synchronized void connectVirtual(String modelId, String displayName, String headId)
+	{
 		RbxPrinter definition = definitions.findByModel(modelId)
 				.orElseThrow(() -> new IllegalArgumentException("Unknown printer model: " + modelId));
 
-		RbxPrintHead head = definition.getCompatibleHeads().isEmpty() ? null
-				: printHeads.findById(definition.getCompatibleHeads().get(0)).orElse(null);
+		RbxPrintHead head;
+		if (headId == null || headId.isBlank())
+			head = definition.getCompatibleHeads().isEmpty() ? null
+					: printHeads.findById(definition.getCompatibleHeads().get(0)).orElse(null);
+		else
+			head = requireCompatibleHead(definition, headId);
 
 		String friendlyName = (displayName == null || displayName.isBlank()) ? definition.getName() : displayName;
 
 		VirtualPrinterConfig config = new VirtualPrinterConfig(definition.getId(), mintVirtualSerial(),
 				friendlyName, VIRTUAL_PRINTER_COLOUR_HEX, head, null, null);
 		connectVirtual(config);
+	}
+
+	private RbxPrintHead requireCompatibleHead(RbxPrinter definition, String headId)
+	{
+		RbxPrintHead head = printHeads.findById(headId)
+				.orElseThrow(() -> new IllegalArgumentException("Unknown print head: " + headId));
+		if (!definition.getCompatibleHeads().contains(head.getId()))
+			throw new IllegalArgumentException(head.getName() + " is not compatible with " + definition.getName());
+		return head;
 	}
 
 	/** Mints a serial number guaranteed not to collide with any currently tracked printer identity. */
@@ -880,6 +907,72 @@ public class PrinterManager
 		removeFromRegistered(printer);
 		submitClose(printer);
 		persistPrinters();
+	}
+
+	/**
+	 * Fits {@code headId} to a virtual printer — the virtual stand-in for swapping a head. The next
+	 * poll re-reads the head EEPROM, so the change reaches {@link RegisteredPrinter#getState()} and
+	 * is persisted with the rest of the virtual config.
+	 *
+	 * @param printer a virtual printer returned from {@link #getRegisteredPrinters()}
+	 * @param headId  a print head id from the library
+	 * @throws IllegalArgumentException if {@code printer} isn't virtual or tracked, or {@code headId}
+	 *                                  is unknown or not compatible with the printer's model
+	 */
+	public synchronized void setVirtualHead(RegisteredPrinter printer, String headId)
+	{
+		VirtualPrinterConfig config = requireTrackedVirtual(printer);
+		RbxPrinter definition = printer.getDefinition()
+				.orElseThrow(() -> new IllegalArgumentException("No hardware definition for " + printer.getIdentity()));
+		applyVirtualConfig(printer, config.withHead(requireCompatibleHead(definition, headId)));
+	}
+
+	/**
+	 * Loads (or empties) one reel of a virtual printer.
+	 *
+	 * @param printer         a virtual printer returned from {@link #getRegisteredPrinters()}
+	 * @param reelNumber      0 or 1
+	 * @param materialId      a material id from the library, or {@code null} to empty the reel
+	 * @param enforceHardened when {@code true}, a {@linkplain RbxMaterial#isFilled() filled}
+	 *                        (abrasive) material is refused unless the printer's head is
+	 *                        {@linkplain RbxPrintHead#isHardened() hardened}
+	 * @throws IllegalArgumentException if {@code printer} isn't virtual or tracked, the material is
+	 *                                  unknown, or the hardened-head rule is violated
+	 */
+	public synchronized void setVirtualReel(RegisteredPrinter printer, int reelNumber, String materialId,
+			boolean enforceHardened)
+	{
+		VirtualPrinterConfig config = requireTrackedVirtual(printer);
+		RbxMaterial material = null;
+		if (materialId != null)
+		{
+			material = materials.findById(materialId)
+					.orElseThrow(() -> new IllegalArgumentException("Unknown material: " + materialId));
+			RbxPrintHead head = config.getHead();
+			if (enforceHardened && material.isFilled() && (head == null || !head.isHardened()))
+				throw new IllegalArgumentException("Needs a hardened head — "
+						+ (head == null ? "no head is fitted" : head.getId() + " is not"));
+		}
+		applyVirtualConfig(printer, config.withReel(reelNumber, material));
+	}
+
+	private VirtualPrinterConfig requireTrackedVirtual(RegisteredPrinter printer)
+	{
+		if (printer.getType() != ConnectionType.VIRTUAL)
+			throw new IllegalArgumentException("Not a virtual printer: " + printer.getIdentity());
+		if (byIdentity.get(printer.getIdentity()) != printer)
+			throw new IllegalArgumentException("Printer is not tracked: " + printer.getIdentity());
+		return printer.getVirtualConfig();
+	}
+
+	private void applyVirtualConfig(RegisteredPrinter printer, VirtualPrinterConfig config)
+	{
+		printer.setVirtualConfig(config);
+		if (printer.getChannel().getConnection() instanceof VirtualPrinterConnection connection)
+			connection.updateConfig(config);
+		printer.markLoadedUnverified();
+		persistPrinters();
+		fireChange();
 	}
 
 	/**

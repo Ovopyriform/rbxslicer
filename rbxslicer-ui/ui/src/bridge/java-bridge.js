@@ -59,6 +59,10 @@ import {
   CMD_HOME_ALL,
   CMD_EJECT_FILAMENT,
   CMD_REMOVE_HEAD,
+  CMD_SET_VIRTUAL_HEAD,
+  CMD_SET_VIRTUAL_REEL,
+  CMD_GET_PRINTING_PREFERENCES,
+  CMD_SET_PRINTING_PREFERENCE,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -398,10 +402,11 @@ export const bridge = {
    *
    * @param {string} model — one of {@link import('./bridge-contract.js').PrinterModelSummary}'s ids
    * @param {string} displayName — may be blank, in which case the model's own name is used
+   * @param {string} [head] — print head id; omitted/blank = the model's first compatible head
    * @returns {Promise<import('./bridge-contract.js').AddVirtualPrinterResponse>}
    */
-  addVirtualPrinter: (model, displayName) =>
-    call(CMD_ADD_VIRTUAL_PRINTER, { model, displayName }),
+  addVirtualPrinter: (model, displayName, head) =>
+    call(CMD_ADD_VIRTUAL_PRINTER, { model, displayName, head: head || null }),
 
   /**
    * Sets the active printer in the Workspace printers panel.
@@ -524,4 +529,32 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   removeHead: () => call(CMD_REMOVE_HEAD, {}),
+
+  /**
+   * Fits a library print head to the active (virtual) printer. See {@link CMD_SET_VIRTUAL_HEAD}.
+   *
+   * @param {string} head — print head id
+   * @returns {Promise<{}>}
+   */
+  setVirtualHead: (head) => call(CMD_SET_VIRTUAL_HEAD, { head }),
+
+  /**
+   * Loads a library material on, or empties, one reel of the active (virtual) printer. See
+   * {@link CMD_SET_VIRTUAL_REEL}.
+   *
+   * @param {0|1} reel
+   * @param {?string} material — material id, or null to empty the reel
+   * @returns {Promise<{}>}
+   */
+  setVirtualReel: (reel, material) => call(CMD_SET_VIRTUAL_REEL, { reel, material }),
+
+  /** @returns {Promise<import('./bridge-contract.js').PrintingPreferences>} */
+  getPrintingPreferences: () => call(CMD_GET_PRINTING_PREFERENCES, {}),
+
+  /**
+   * @param {boolean} enforceHardenedHeadForFilled
+   * @returns {Promise<import('./bridge-contract.js').PrintingPreferences>}
+   */
+  setEnforceHardenedHeadForFilled: (enforceHardenedHeadForFilled) =>
+    call(CMD_SET_PRINTING_PREFERENCE, { enforceHardenedHeadForFilled }),
 };

@@ -29,6 +29,9 @@ function installMock(failure) {
       case 'stopPrinterDiscovery':
         onSuccess('{}');
         return;
+      case 'getPrintHeads':
+        onSuccess('[]');
+        return;
       case 'pairRoot':
       case 'probeRoot':
       case 'addNetworkPrinter':
@@ -218,7 +221,8 @@ describe('workspace-mode', () => {
     addPrinterButton(el).click();
     await el.updateComplete;
 
-    expect(calls.map((c) => c.command)).to.deep.equal(['startPrinterDiscovery']);
+    // getPrintHeads feeds the virtual sub-view's head dropdown
+    expect(calls.map((c) => c.command)).to.deep.equal(['getPrintHeads', 'startPrinterDiscovery']);
     expect(el.shadowRoot.querySelector('add-printer-modal').open).to.equal(true);
   });
 
@@ -250,7 +254,8 @@ describe('workspace-mode', () => {
     await el.updateComplete;
 
     expect(calls.map((c) => c.command)).to.deep.equal([
-      'startPrinterDiscovery', 'stopPrinterDiscovery', 'startPrinterDiscovery',
+      'getPrintHeads', 'startPrinterDiscovery', 'stopPrinterDiscovery',
+      'getPrintHeads', 'startPrinterDiscovery',
     ]);
   });
 
@@ -272,7 +277,7 @@ describe('workspace-mode', () => {
     ]);
   });
 
-  it('adding a virtual printer from the modal calls bridge.addVirtualPrinter with model and name', async () => {
+  it('adding a virtual printer from the modal calls bridge.addVirtualPrinter, then closes the modal', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     addPrinterButton(el).click();
     await el.updateComplete;
@@ -280,14 +285,17 @@ describe('workspace-mode', () => {
 
     const modal = el.shadowRoot.querySelector('add-printer-modal');
     modal.dispatchEvent(new CustomEvent('add-virtual-printer', {
-      detail: { model: 'RBX10', displayName: 'Test RoboxPRO' },
+      detail: { model: 'RBX10', displayName: 'Test RoboxPRO', head: 'RBX01-DM' },
       bubbles: true, composed: true,
     }));
+    await new Promise((resolve) => setTimeout(resolve));
     await el.updateComplete;
 
     expect(calls).to.deep.equal([
-      { command: 'addVirtualPrinter', payload: { model: 'RBX10', displayName: 'Test RoboxPRO' } },
+      { command: 'addVirtualPrinter', payload: { model: 'RBX10', displayName: 'Test RoboxPRO', head: 'RBX01-DM' } },
+      { command: 'stopPrinterDiscovery', payload: {} },
     ]);
+    expect(modal.open).to.equal(false);
   });
 
   it('clicking a card activates it and calls bridge.setActivePrinter', async () => {
@@ -578,6 +586,21 @@ describe('workspace-mode', () => {
     expect(monitor).to.not.equal(null);
     expect(monitor.printer.identity).to.equal('0001');
     expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
+  });
+
+  it('disables Monitor for a virtual printer — there is nothing to monitor', async () => {
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({
+      printers: [
+        { identity: 'VP1', name: 'Bench', connectionType: 'VIRTUAL', status: 'idle',
+          meta: 'Virtual', serverAddress: null, colourHex: '6B7280', removable: true },
+      ],
+    });
+    await el.updateComplete;
+
+    const monitor = el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]');
+    expect(monitor.disabled).to.equal(true);
+    expect(monitor.label).to.equal('Bench is virtual — nothing to monitor');
   });
 
   it('Monitor stays open and follows a newly-selected printer', async () => {

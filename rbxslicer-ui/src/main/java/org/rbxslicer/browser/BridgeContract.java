@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 26;
+	public static final int VERSION = 27;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -341,10 +341,12 @@ public final class BridgeContract
 
 	/**
 	 * Adds and connects an in-process virtual printer — no hardware or network involved (see
-	 * {@code org.rbxslicer.printer.virtual}). Payload: {@code { model, displayName } } — {@code
+	 * {@code org.rbxslicer.printer.virtual}). Payload: {@code { model, displayName, head } } — {@code
 	 * model} is one of the ids from {@code getAppState}'s {@code printerModels} (e.g. {@code
-	 * "RBX01"}); {@code displayName} may be blank, in which case the model's own name is used.
-	 * Fails with 400 if {@code model} is blank or not a known printer model. Responds with the
+	 * "RBX01"}); {@code displayName} may be blank, in which case the model's own name is used;
+	 * {@code head} is an optional print head id (omitted/blank = the model's first compatible
+	 * head). Fails with 400 if {@code model} is blank or not a known printer model, or {@code head}
+	 * is unknown or not compatible with it. Responds with the
 	 * refreshed {@code printers} array; the new card itself also reaches the printers panel via
 	 * {@link #PUSH_STATE_UPDATE}'s {@code printers} field, the same path every other printer-set
 	 * change uses.
@@ -519,6 +521,41 @@ public final class BridgeContract
 	 * remove-head {@code detailToken}.
 	 */
 	public static final String CMD_REMOVE_HEAD = "removeHead";
+
+	/**
+	 * Fits a library print head to the <b>active</b> printer, which must be virtual. Payload:
+	 * {@code { head } } — a print head id from {@link #CMD_GET_PRINT_HEADS}. Fails with 404 if no
+	 * printer is active, 400 if the active printer isn't virtual or the head is unknown or not
+	 * compatible with its model. Responds with {@code {} }; the change reaches the printers panel
+	 * via {@link #PUSH_STATE_UPDATE}'s {@code printers} field once the next poll re-reads the
+	 * (virtual) head EEPROM.
+	 */
+	public static final String CMD_SET_VIRTUAL_HEAD = "setVirtualHead";
+
+	/**
+	 * Loads a library material on (or empties) one reel of the <b>active</b> printer, which must
+	 * be virtual. Payload: {@code { reel, material } } — {@code reel} is 0 or 1; {@code material}
+	 * is a material id from {@link #CMD_GET_MATERIALS}, or {@code null} to empty the reel. Fails
+	 * with 404 if no printer is active, 400 if the active printer isn't virtual, the reel isn't
+	 * 0/1, the material is unknown, or — while {@link #CMD_GET_PRINTING_PREFERENCES}'s {@code
+	 * enforceHardenedHeadForFilled} is on — a filled (abrasive) material is chosen for a
+	 * non-hardened head. Responds with {@code {} }; reaches the panel like
+	 * {@link #CMD_SET_VIRTUAL_HEAD}.
+	 */
+	public static final String CMD_SET_VIRTUAL_REEL = "setVirtualReel";
+
+	/**
+	 * Reads the Settings &gt; Printing page's preferences. Payload: {@code {} }. Responds with
+	 * {@code { enforceHardenedHeadForFilled } } — whether a filled (abrasive) material may only be
+	 * chosen for a hardened print head (default {@code true}).
+	 */
+	public static final String CMD_GET_PRINTING_PREFERENCES = "getPrintingPreferences";
+
+	/**
+	 * Sets one printing preference. Payload: {@code { enforceHardenedHeadForFilled } } (boolean).
+	 * Responds with the refreshed {@link #CMD_GET_PRINTING_PREFERENCES} shape.
+	 */
+	public static final String CMD_SET_PRINTING_PREFERENCE = "setPrintingPreference";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

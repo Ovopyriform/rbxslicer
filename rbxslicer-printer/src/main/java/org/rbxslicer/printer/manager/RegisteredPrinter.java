@@ -455,6 +455,16 @@ public class RegisteredPrinter
 		this.loadedUnverified = true;
 	}
 
+	/**
+	 * Package-private — {@link PrinterManager} calls this after reconfiguring a virtual printer's
+	 * head or reels, so the next poll re-reads the EEPROMs instead of trusting the previous
+	 * state's "already known" shortcut (a swapped virtual head looks identical by presence alone).
+	 */
+	void markLoadedUnverified()
+	{
+		this.loadedUnverified = true;
+	}
+
 	/** @return {@code true} if the head/reels in {@link #getState()} are remembered, not yet re-read — see {@link #loadedUnverified} */
 	boolean isLoadedUnverified()
 	{

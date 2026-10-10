@@ -44,6 +44,26 @@ public final class VirtualPrinterConfig
 		this.reel1 = reel1;
 	}
 
+	/** @return a copy of this config with {@code newHead} (or no head, if {@code null}) attached */
+	public VirtualPrinterConfig withHead(RbxPrintHead newHead)
+	{
+		return new VirtualPrinterConfig(model, serialNumber, friendlyName, colourHex, newHead, reel0, reel1);
+	}
+
+	/**
+	 * @param reelNumber 0 or 1
+	 * @param material   material to load on that reel, or {@code null} to empty it
+	 * @return a copy of this config with that reel replaced
+	 * @throws IllegalArgumentException if {@code reelNumber} is not 0 or 1
+	 */
+	public VirtualPrinterConfig withReel(int reelNumber, RbxMaterial material)
+	{
+		if (reelNumber != 0 && reelNumber != 1)
+			throw new IllegalArgumentException("reelNumber must be 0 or 1: " + reelNumber);
+		return new VirtualPrinterConfig(model, serialNumber, friendlyName, colourHex, head,
+				reelNumber == 0 ? material : reel0, reelNumber == 1 ? material : reel1);
+	}
+
 	public String getModel() { return model; }
 	public String getSerialNumber() { return serialNumber; }
 	public String getFriendlyName() { return friendlyName; }

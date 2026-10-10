@@ -45,6 +45,15 @@ public class VirtualPrinterConnection implements IPrinterConnection
 		this.serialNumber = config.getSerialNumber();
 	}
 
+	/**
+	 * Swaps the config this printer presents as (its head and reels). Safe to call from any
+	 * thread; the next command answered sees the new config.
+	 */
+	public void updateConfig(VirtualPrinterConfig config)
+	{
+		state.setConfig(config);
+	}
+
 	@Override
 	public void open()
 	{

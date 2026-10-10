@@ -113,6 +113,12 @@ public final class PrinterCommsChannel
 	}
 
 	/** @return the transport type; a pure accessor, safe to call from any thread */
+	/** Package-private — lets {@link PrinterManager} reach a virtual printer's connection to reconfigure it. */
+	IPrinterConnection getConnection()
+	{
+		return connection;
+	}
+
 	public ConnectionType getType()
 	{
 		return connection.getType();
