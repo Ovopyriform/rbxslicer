@@ -84,7 +84,7 @@ class MonitorCoordinatorTest
 	}
 
 	@Test
-	void homeAll_runsTheHomingMacroAsJobM24_expandedForTheFittedHead() throws Exception
+	void homeAll_runsTheHomeAllMacroAsJobM2_expandedForTheFittedHead() throws Exception
 	{
 		stubPrinter("RBX01", "RBX01-SM");
 		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
@@ -92,7 +92,7 @@ class MonitorCoordinatorTest
 		coordinator.homeAll();
 
 		ArgumentCaptor<List<String>> lines = lines();
-		verify(subsystem).runMacroJob(eq(printer), eq("M24-------------"), lines.capture());
+		verify(subsystem).runMacroJob(eq(printer), eq("M2--------------"), lines.capture());
 		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G28 Y")).anyMatch(l -> l.startsWith("G28 X"));
 		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("T0"));
 	}

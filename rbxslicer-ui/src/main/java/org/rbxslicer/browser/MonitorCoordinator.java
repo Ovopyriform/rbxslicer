@@ -152,7 +152,7 @@ public class MonitorCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * Homes all axes on the active printer by running the {@code home_all_axis_in_sequence} macro
+	 * Homes all axes on the active printer by running the {@code home_all} macro
 	 * as an SD-card job — see {@code BridgeContract#CMD_HOME_ALL}. Blocks (on the caller's
 	 * {@code printer-io} thread) until the printer acknowledged the job start; the homing itself
 	 * keeps running afterwards, visible as the printer's running job id (see
@@ -170,7 +170,7 @@ public class MonitorCoordinator extends APushCoordinator
 	public void homeAll() throws Exception
 	{
 		RegisteredPrinter printer = commandTarget();
-		MacroId macro = MacroId.HOME_ALL_AXIS_IN_SEQUENCE;
+		MacroId macro = MacroId.HOME_ALL;
 
 		DiscoveredPrinter discovered = printer.getDiscoveredPrinter();
 		String model = discovered.getModel();

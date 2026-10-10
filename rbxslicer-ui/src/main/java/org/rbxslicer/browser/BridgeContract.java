@@ -480,8 +480,8 @@ public final class BridgeContract
 	public static final String CMD_SET_HEAD_LIGHT = "setHeadLight";
 
 	/**
-	 * Homes all axes of the <b>active</b> printer by running the {@code home_all_axis_in_sequence}
-	 * macro as an SD-card job (job id {@code M24}). Payload: {@code {} }. Fails with 404 if no
+	 * Homes all axes of the <b>active</b> printer by running the {@code home_all}
+	 * macro as an SD-card job (job id {@code M2}). Payload: {@code {} }. Fails with 404 if no
 	 * printer is active, 409 if the printer isn't connected, isn't idle, rejected the job or didn't
 	 * answer in time. Responds with {@code {} } once the printer acknowledged the job start — the
 	 * homing itself is still running at that point, and shows up in {@link #PUSH_STATE_UPDATE}'s

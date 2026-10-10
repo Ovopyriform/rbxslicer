@@ -83,7 +83,7 @@
 			<artifactId>rbxslicer-printer</artifactId>
 		</dependency>
 
-		<!-- Macro library — MonitorCoordinator#homeAll expands the bundled home_all_axis_in_sequence
+		<!-- Macro library — MonitorCoordinator#homeAll expands the bundled home_all
 		     macro for the active printer's model/head before sending it as an SD-card job. -->
 		<dependency>
 			<groupId>org.rbxslicer</groupId>

@@ -36,7 +36,7 @@ verified it isn't).
 | C-2 | `MOTE_INITIATED_PURGE` | `"Mote_PurgeMaterial"` — no such file in the bundled set (exists only in the stale legacy `InstallDir/Common/Macros` test fixtures, which use an older `_`-separated naming convention and are not the migration source) | DROPPED |
 | C-3 | `LEVEL_GANTRY_TWO_POINTS` | same base name as `LEVEL_GANTRY` (`"level_gantry"`) in legacy, leaving `Level_Gantry_(2-points).gcode` unreferenced by the catalogue entirely | FIXED → now points at `"level_gantry_2-points"` |
 | C-4 | i18n key field | dropped — `rbxslicer-ui` owns its own `i18n.Messages`; no library module carries UI strings | DROPPED |
-| C-5 | (none — new entry) `HOME_ALL_AXIS_IN_SEQUENCE` | `"home_all_axis_in_sequence"`, job number `M24`. Lets the Monitor page's home button run just the homing sequence, without `home_all`'s trailing `M84` (motors off). `M24` because job numbers are never reused and `M23` was the highest legacy number issued | ADDED |
+| C-5 | (none — new entry) `HOME_ALL_AXIS_IN_SEQUENCE` | `"home_all_axis_in_sequence"`, job number `M24`. Lets the Monitor page's home button run just the homing sequence, without `home_all`'s trailing `M84` (motors off). **No longer used by the UI:** the Monitor page's home button now runs `home_all` (`M2`), so the printer's motors are switched off after homing; `HOME_ALL_AXIS_IN_SEQUENCE` remains in the catalogue and is still expanded inside `home_all`, `before_print` etc. `M24` because job numbers are never reused and `M23` was the highest legacy number issued | ADDED |
 
 Pinned by `MacroIdTest`, `MacroLibraryTest.everyMacroIdBaseNameResolvesToABundledVariant`.
 
