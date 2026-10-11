@@ -233,6 +233,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
 				case BridgeContract.CMD_SET_PRINT_PROFILE -> handleSetPrintProfile(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
+				case BridgeContract.CMD_SET_PROJECT_MODEL_EXTRUDER -> handleSetProjectModelExtruder(msg, callback);
+				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
 				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
@@ -1542,6 +1544,46 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			if (id == null || id.isBlank())
 				throw new IllegalArgumentException("id is required");
 			projectCoordinator.setPrintProfile(id);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Assigns a project model to an extruder. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_EXTRUDER}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetProjectModelExtruder(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		JsonNode extruder = msg.path("extruder");
+		if (!index.isInt() || !extruder.isInt())
+		{
+			callback.failure(400, "'index' and 'extruder' must be integers");
+			return;
+		}
+		submitPrinterIo(callback, "setProjectModelExtruder " + index.asInt(), () ->
+		{
+			projectCoordinator.setModelExtruder(index.asInt(), extruder.asInt());
+			return "{}";
+		});
+	}
+
+	/**
+	 * Uniformly rescales a project model. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetProjectModelScale(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		JsonNode scale = msg.path("scale");
+		if (!index.isInt() || !scale.isNumber())
+		{
+			callback.failure(400, "'index' must be an integer and 'scale' a number");
+			return;
+		}
+		submitPrinterIo(callback, "setProjectModelScale " + index.asInt(), () ->
+		{
+			projectCoordinator.setModelScale(index.asInt(), scale.asDouble());
 			return "{}";
 		});
 	}

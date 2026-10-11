@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 33;
+export const BRIDGE_VERSION = 34;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -460,6 +460,26 @@ export const CMD_SET_PRINT_PROFILE = 'setPrintProfile';
 export const CMD_ADD_PROJECT_MODEL_FROM_FILE = 'addProjectModelFromFile';
 
 /**
+ * Assigns a top-level model of the *active* project to an extruder and saves the `.rbxproj`.
+ * Payload `{ index, extruder }` — `index` a {@link ProjectModel#index}, `extruder` 0 or 1. Fails
+ * with 404 if no printer/project/model, 400 for a bad extruder. Responds `{}`; the change reaches
+ * the UI via the `projectModels` push.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PROJECT_MODEL_EXTRUDER = 'setProjectModelExtruder';
+
+/**
+ * Uniformly rescales a top-level model of the *active* project and saves the `.rbxproj`. Payload
+ * `{ index, scale }` — `scale` a factor in 0.1–10 (1 = 100%). The placed model's bottom-centre
+ * stays put, so it keeps resting on the bed. Same errors and response as
+ * {@link CMD_SET_PROJECT_MODEL_EXTRUDER}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PROJECT_MODEL_SCALE = 'setProjectModelScale';
+
+/**
  * Adds a library model to the *active* printer's active project, centred on the print volume —
  * the library detail dialog's "Add to project". Payload: { libraryId, modelId }. Fails with 404
  * for an unknown library/model or no active printer/project, 409 if the project has never been
@@ -489,6 +509,7 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * @typedef {Object} ProjectModel
  * @property {number} index — position among the project's top-level models
  * @property {string} name
+ * @property {number} extruder — 0 or 1: which extruder (reel) prints this model
  * @property {string} meshUrl
  * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
  *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform

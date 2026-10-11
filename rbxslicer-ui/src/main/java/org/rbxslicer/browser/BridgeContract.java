@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 33;
+	public static final int VERSION = 34;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -463,6 +463,23 @@ public final class BridgeContract
 	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels} field.
 	 */
 	public static final String CMD_ADD_PROJECT_MODEL_FROM_FILE = "addProjectModelFromFile";
+
+	/**
+	 * Assigns a top-level model of the *active* project to an extruder and saves the
+	 * {@code .rbxproj}. Payload {@code { index, extruder }} — {@code index} is a
+	 * {@code projectModels} index, {@code extruder} 0 or 1. Fails with 404 if no printer, project
+	 * or model, 400 for a bad extruder. Responds {@code {}}; the change reaches the UI via
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 */
+	public static final String CMD_SET_PROJECT_MODEL_EXTRUDER = "setProjectModelExtruder";
+
+	/**
+	 * Uniformly rescales a top-level model of the *active* project and saves the {@code .rbxproj}.
+	 * Payload {@code { index, scale }} — {@code scale} a factor in 0.1–10 (1 = 100%). The placed
+	 * model's bottom-centre stays put, so it keeps resting on the bed. Same errors and response
+	 * as {@link #CMD_SET_PROJECT_MODEL_EXTRUDER}.
+	 */
+	public static final String CMD_SET_PROJECT_MODEL_SCALE = "setProjectModelScale";
 
 	/**
 	 * Adds a library model to the *active* printer's active project, centred on the print volume

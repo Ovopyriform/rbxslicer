@@ -84,6 +84,7 @@ class ProjectJsonTest
 		org.rbxslicer.project.api.IProjectModel leaf = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
 		org.mockito.Mockito.when(leaf.getModelName()).thenReturn("tri");
 		org.mockito.Mockito.when(leaf.getChildren()).thenReturn(List.of());
+		org.mockito.Mockito.when(leaf.getExtruder()).thenReturn(1);
 		org.mockito.Mockito.when(leaf.getRbxprojEntryPath()).thenReturn("models/ab12cd34-my part.stl");
 		org.mockito.Mockito.when(leaf.getTransform())
 				.thenReturn(new org.rbxslicer.project.data.ModelTransformData(1, 2, 3, 1, 1, 1, 90, 0, 0));
@@ -92,6 +93,7 @@ class ProjectJsonTest
 
 		assertThat(json).hasSize(1);
 		assertThat(json.get(0).get("index").asInt()).isZero();
+		assertThat(json.get(0).get("extruder").asInt()).isEqualTo(1);
 		assertThat(json.get(0).get("meshUrl").asText()).isEqualTo("app://project-mesh/models%2Fab12cd34-my%20part.stl");
 		assertThat(json.get(0).get("transform").get("z").asDouble()).isEqualTo(3.0);
 		assertThat(json.get(0).get("transform").get("rotationTurn").asDouble()).isEqualTo(90.0);

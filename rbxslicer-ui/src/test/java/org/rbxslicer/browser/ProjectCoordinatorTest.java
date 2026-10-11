@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.rbxslicer.mesh.MeshBounds;
+import org.rbxslicer.mesh.MeshTransform;
+import org.rbxslicer.mesh.StlMeshReader;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,6 +29,7 @@ import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.project.api.IProject;
@@ -39,7 +43,9 @@ import org.rbxslicer.project.manager.ProjectSummary;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -410,6 +416,46 @@ class ProjectCoordinatorTest
 		doAnswer(i -> models.add(i.getArgument(0))).when(project).addModel(any());
 	}
 
+	private ReelState reel(boolean present)
+	{
+		ReelState reel = mock(ReelState.class);
+		when(reel.getEepromState()).thenReturn(present ? EEPROMState.PROGRAMMED : EEPROMState.NOT_PRESENT);
+		return reel;
+	}
+
+	private void addModelWithReels(Path dir, boolean reel0, boolean reel1, int expectedExtruder) throws IOException
+	{
+		IProjectModel created = mock(IProjectModel.class);
+		activeSavedProject(created);
+		when(printer.getState()).thenReturn(printerState);
+		ReelState r0 = reel(reel0);
+		ReelState r1 = reel(reel1);
+		when(printerState.getReel0()).thenReturn(r0);
+		when(printerState.getReel1()).thenReturn(r1);
+
+		coordinator.addModelFromFile(writeTriangle(dir), "tri");
+
+		verify(created).setExtruder(expectedExtruder);
+	}
+
+	@Test
+	void addModelFromFile_defaultsToReel0WhenPresent(@TempDir Path dir) throws IOException
+	{
+		addModelWithReels(dir, true, true, 0);
+	}
+
+	@Test
+	void addModelFromFile_defaultsToReel1WhenOnlyItIsPresent(@TempDir Path dir) throws IOException
+	{
+		addModelWithReels(dir, false, true, 1);
+	}
+
+	@Test
+	void addModelFromFile_defaultsToExtruder0WhenNoReelIsPresent(@TempDir Path dir) throws IOException
+	{
+		addModelWithReels(dir, false, false, 0);
+	}
+
 	@Test
 	void addModelFromFile_centresOnThePrintVolumeAndRestsOnTheBed(@TempDir Path dir) throws IOException
 	{
@@ -529,5 +575,101 @@ class ProjectCoordinatorTest
 
 		assertThat(coordinator.readProjectMesh("models/ab12cd34-tri.stl")).hasSize(9 * 4);
 		assertThat(coordinator.readProjectMesh("models/other.stl")).isNull();
+	}
+
+	/** A stored, saved, placed leaf at top-level index 0 whose content is {@link #writeTriangle}'s mesh. */
+	private IProjectModel placedLeaf(Path dir, ModelTransformData placement) throws IOException
+	{
+		IProjectModel leaf = mock(IProjectModel.class);
+		when(leaf.getModelName()).thenReturn("tri");
+		when(leaf.getRbxprojEntryPath()).thenReturn("models/ab12cd34-tri.stl");
+		when(leaf.getChildren()).thenReturn(List.of());
+		when(leaf.getTransform()).thenReturn(placement);
+		Path file = writeTriangle(dir);
+		when(leaf.openContent()).thenAnswer(i -> Files.newInputStream(file));
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(Path.of("/tmp/p.rbxproj"));
+		when(project.getTopLevelModels()).thenReturn(List.of(leaf));
+		return leaf;
+	}
+
+	private static MeshBounds worldBounds(Path stl, ModelTransformData t) throws IOException
+	{
+		try (var in = Files.newInputStream(stl))
+		{
+			return MeshBounds.of(MeshTransform.apply(StlMeshReader.read(in), t).vertices());
+		}
+	}
+
+	@Test
+	void setModelExtruder_assignsAndSaves(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelExtruder(0, 1);
+
+		verify(leaf).setExtruder(1);
+		verify(projectManager).saveProject(project);
+		assertThat(pushes).isNotEmpty();
+	}
+
+	@Test
+	void setModelExtruder_rejectsAnExtruderTheMachineDoesNotHave(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		assertThatThrownBy(() -> coordinator.setModelExtruder(0, 2)).isInstanceOf(IllegalArgumentException.class);
+
+		verify(leaf, never()).setExtruder(anyInt());
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
+	void setModelExtruder_unknownModel_throws(@TempDir Path dir) throws IOException
+	{
+		placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		assertThatThrownBy(() -> coordinator.setModelExtruder(5, 0)).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void setModelScale_growsTheModelInPlace_keepingItsBottomCentreOnTheBed(@TempDir Path dir) throws IOException
+	{
+		// Turned and offset, so the anchor must be measured in world space, not read off x/y/z.
+		ModelTransformData before = new ModelTransformData(100, 70, -5, 1, 1, 1, 30, 0, 0);
+		IProjectModel leaf = placedLeaf(dir, before);
+
+		coordinator.setModelScale(0, 2.0);
+
+		ArgumentCaptor<ModelTransformData> applied = ArgumentCaptor.forClass(ModelTransformData.class);
+		verify(leaf).applyTransform(applied.capture());
+		ModelTransformData after = applied.getValue();
+		assertThat(after.xScale).isEqualTo(2.0);
+		assertThat(after.yScale).isEqualTo(2.0);
+		assertThat(after.zScale).isEqualTo(2.0);
+		assertThat(after.rotationTurn).isEqualTo(30.0);
+
+		Path stl = dir.resolve("tri.stl");
+		MeshBounds b = worldBounds(stl, before);
+		MeshBounds a = worldBounds(stl, after);
+		assertThat((a.minX() + a.maxX()) / 2.0).isCloseTo((b.minX() + b.maxX()) / 2.0, within(1e-3));
+		assertThat((a.minY() + a.maxY()) / 2.0).isCloseTo((b.minY() + b.maxY()) / 2.0, within(1e-3));
+		assertThat((double) a.minZ()).isCloseTo(b.minZ(), within(1e-3));
+		assertThat(a.width() * a.width() + a.depth() * a.depth())
+				.isGreaterThan(b.width() * b.width() + b.depth() * b.depth());
+		verify(projectManager).saveProject(project);
+	}
+
+	@Test
+	void setModelScale_rejectsAFactorOutsideTheToolbarRange(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		assertThatThrownBy(() -> coordinator.setModelScale(0, 0.05)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setModelScale(0, 11)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setModelScale(0, Double.NaN)).isInstanceOf(IllegalArgumentException.class);
+
+		verify(leaf, never()).applyTransform(any());
+		verify(projectManager, never()).saveProject(any());
 	}
 }

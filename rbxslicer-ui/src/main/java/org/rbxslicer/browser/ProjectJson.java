@@ -57,7 +57,7 @@ final class ProjectJson
 	}
 
 	/**
-	 * The Prepare viewport's models: one {@code {index, name, meshUrl, transform}} per top-level
+	 * The Prepare viewport's models: one {@code {index, name, extruder, meshUrl, transform}} per top-level
 	 * <i>leaf</i>. {@code index} is the position in {@code topLevel}; {@code meshUrl} is
 	 * {@code app://project-mesh/<percent-encoded archive entry path>}. A group, or a leaf not yet
 	 * stored in the archive (no entry path), is skipped — group transforms aren't composed yet.
@@ -80,6 +80,7 @@ final class ProjectJson
 			array.add(MAPPER.createObjectNode()
 					.put("index", i)
 					.put("name", model.getModelName())
+					.put("extruder", model.getExtruder())
 					.put("meshUrl", "app://project-mesh/" + URLEncoder.encode(entry, StandardCharsets.UTF_8).replace("+", "%20"))
 					.set("transform", MAPPER.createObjectNode()
 							.put("x", t.x).put("y", t.y).put("z", t.z)

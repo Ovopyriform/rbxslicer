@@ -23,6 +23,10 @@ const PATHS = {
   pencil: '<path d="M3 13h2.2l7-7-2.2-2.2-7 7V13z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M10.3 2.6l1.4-1.4 2.2 2.2-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   check: '<path d="M3 8.5l3.2 3.2L13 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
   plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  minus: '<path d="M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  scale: '<path d="M3 13L13 3M9 3h4v4M7 13H3v-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  reset: '<path d="M13 8a5 5 0 11-9-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M7 2v3H4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  chevronDown: '<path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   // starFilled is deliberately fill-based (design-sourced, assets/icons/star-filled.svg) — every
   // other glyph here is stroke-only, but the <svg> wrapper's fill="none" doesn't apply to a path
   // that sets its own fill, so it renders correctly as-is. Not a bug to "fix" into a stroke glyph.

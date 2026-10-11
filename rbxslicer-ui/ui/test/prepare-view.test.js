@@ -8,7 +8,7 @@
  * Run: cd ui && npm test
  */
 
-import { html, fixture, expect } from '@open-wc/testing';
+import { html, fixture, expect, aTimeout } from '@open-wc/testing';
 import '../src/components/prepare-view.js';
 
 describe('prepare-view', () => {
@@ -59,4 +59,29 @@ describe('prepare-view', () => {
     expect(sections.at(-1).last).to.equal(true);
   });
 
+
+  describe('model edits', () => {
+    const calls = [];
+    beforeEach(() => {
+      calls.length = 0;
+      window.javaCall = ({ request, onSuccess }) => { calls.push(JSON.parse(request)); onSuccess('{}'); };
+    });
+    afterEach(() => { delete window.javaCall; });
+
+    it('turns the viewport\'s model-scale-change into a scale write for that model', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-scale-change', { detail: { index: 2, scale: 1.5 }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls.map((c) => [c.command, c.index, c.scale])).to.deep.equal([['setProjectModelScale', 2, 1.5]]);
+    });
+
+    it('turns the viewport\'s model-extruder-change into an extruder write for that model', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-extruder-change', { detail: { index: 1, extruder: 1 }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls.map((c) => [c.command, c.index, c.extruder])).to.deep.equal([['setProjectModelExtruder', 1, 1]]);
+    });
+  });
 });

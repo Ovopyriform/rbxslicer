@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.rbxslicer.mesh.MeshBounds;
+import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.ObjMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.TriangleMesh;
@@ -36,6 +37,7 @@ import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
+import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printprofile.PrintProfileEntry;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printprofile.RbxPrintProfile;
@@ -109,6 +111,10 @@ public class ProjectCoordinator extends APushCoordinator
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	/** Uniform scale bounds for {@link #setModelScale} (10%–1000%, matching the model toolbar). */
+	private static final double MIN_MODEL_SCALE = 0.1;
+	private static final double MAX_MODEL_SCALE = 10.0;
 
 	private final ProjectManager projectManager;
 	private final PrinterPanelCoordinator panelCoordinator;
@@ -215,6 +221,95 @@ public class ProjectCoordinator extends APushCoordinator
 			}
 		});
 		pushProjects();
+	}
+
+	/**
+	 * Assigns a top-level model of the active project to an extruder and saves. See
+	 * {@link BridgeContract#CMD_SET_PROJECT_MODEL_EXTRUDER}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
+	 * @throws IllegalArgumentException if {@code extruder} is not 0 or 1
+	 */
+	public void setModelExtruder(int index, int extruder)
+	{
+		if (extruder != 0 && extruder != 1)
+			throw new IllegalArgumentException("extruder must be 0 or 1");
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		runOnProjectIo(() -> {
+			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+			IProjectModel model = topLevelModel(active, index);
+			model.setExtruder(extruder);
+			saveQuietly(project);
+		});
+		pushProjects();
+	}
+
+	/**
+	 * Uniformly rescales a top-level model of the active project and saves. The world-space
+	 * bottom-centre of the placed model (centre x/y, min z) stays where it was, so a model resting
+	 * on the bed keeps resting on it. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
+	 * @throws IllegalArgumentException if {@code scale} is outside 0.1–10, or the model has no mesh to anchor on
+	 */
+	public void setModelScale(int index, double scale)
+	{
+		if (!(scale >= MIN_MODEL_SCALE && scale <= MAX_MODEL_SCALE))
+			throw new IllegalArgumentException("scale must be between " + MIN_MODEL_SCALE + " and " + MAX_MODEL_SCALE);
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		runOnProjectIo(() -> {
+			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+			IProjectModel model = topLevelModel(active, index);
+			String entry = model.getRbxprojEntryPath();
+			if (entry == null || !model.getChildren().isEmpty())
+				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be scaled");
+
+			TriangleMesh mesh;
+			try (InputStream in = model.openContent())
+			{
+				mesh = readMesh(model.getModelName(), entry, in);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+
+			ModelTransformData old = model.getTransform();
+			ModelTransformData scaled = new ModelTransformData(old.x, old.y, old.z, scale, scale, scale,
+					old.rotationTurn, old.rotationLean, old.rotationTwist);
+			MeshBounds before = MeshBounds.of(MeshTransform.apply(mesh, old).vertices());
+			MeshBounds after = MeshBounds.of(MeshTransform.apply(mesh, scaled).vertices());
+			model.applyTransform(new ModelTransformData(
+					old.x + bottomCentreX(before) - bottomCentreX(after),
+					old.y + bottomCentreY(before) - bottomCentreY(after),
+					old.z + before.minZ() - after.minZ(),
+					scale, scale, scale, old.rotationTurn, old.rotationLean, old.rotationTwist));
+			saveQuietly(project);
+		});
+		pushProjects();
+	}
+
+	private static double bottomCentreX(MeshBounds b)
+	{
+		return (b.minX() + b.maxX()) / 2.0;
+	}
+
+	private static double bottomCentreY(MeshBounds b)
+	{
+		return (b.minY() + b.maxY()) / 2.0;
+	}
+
+	/** Saves in place if the project has a path; an {@link IOException} becomes unchecked for {@code runOnProjectIo}. */
+	private void saveQuietly(IProject project)
+	{
+		try
+		{
+			saveIfPersisted(project);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**
@@ -329,7 +424,7 @@ public class ProjectCoordinator extends APushCoordinator
 
 	/**
 	 * Adds a mesh file to the active project, centred on the print volume (resting on the bed,
-	 * {@code z = -minZ}), and saves the archive. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}.
+	 * {@code z = -minZ}) on the first present reel's extruder, and saves the archive. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}.
 	 *
 	 * @return the new model's top-level index
 	 * @throws NoSuchElementException   if no printer is active, or it has no active project
@@ -354,6 +449,7 @@ public class ProjectCoordinator extends APushCoordinator
 			double cx = (bounds.minX() + bounds.maxX()) / 2.0;
 			double cy = (bounds.minY() + bounds.maxY()) / 2.0;
 			IProjectModel model = projectFactory.createModel(source, displayName);
+			model.setExtruder(firstPresentReel(printer.getState()));
 			model.applyTransform(new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
 					1, 1, 1, 0, 0, 0));
 			project.addModel(model);
@@ -369,6 +465,24 @@ public class ProjectCoordinator extends APushCoordinator
 		});
 		pushProjects();
 		return index;
+	}
+
+	/**
+	 * The extruder a new model defaults to: the first reel physically present (reel 0, else reel 1),
+	 * or 0 when there is none, so the viewport keeps its default colour.
+	 */
+	private static int firstPresentReel(PrinterState state)
+	{
+		if (state == null)
+			return 0;
+		if (isPresent(state.getReel0()))
+			return 0;
+		return isPresent(state.getReel1()) ? 1 : 0;
+	}
+
+	private static boolean isPresent(ReelState reel)
+	{
+		return reel != null && reel.getEepromState() != EEPROMState.NOT_PRESENT;
 	}
 
 	/**

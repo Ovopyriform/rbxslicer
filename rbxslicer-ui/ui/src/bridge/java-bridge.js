@@ -54,6 +54,8 @@ import {
   CMD_SET_ACTIVE_PROJECT,
   CMD_SET_PRINT_PROFILE,
   CMD_ADD_PROJECT_MODEL_FROM_FILE,
+  CMD_SET_PROJECT_MODEL_EXTRUDER,
+  CMD_SET_PROJECT_MODEL_SCALE,
   CMD_ADD_LIBRARY_MODEL_TO_PROJECT,
   CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
@@ -475,6 +477,10 @@ export const bridge = {
   setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
   setPrintProfile: (id) => call(CMD_SET_PRINT_PROFILE, { id }),
   addProjectModelFromFile: () => call(CMD_ADD_PROJECT_MODEL_FROM_FILE),
+  /** Assigns the active project's top-level model `index` to extruder 0/1. */
+  setProjectModelExtruder: (index, extruder) => call(CMD_SET_PROJECT_MODEL_EXTRUDER, { index, extruder }),
+  /** Uniformly rescales the active project's top-level model `index` by `scale` (1 = 100%). */
+  setProjectModelScale: (index, scale) => call(CMD_SET_PROJECT_MODEL_SCALE, { index, scale }),
   addLibraryModelToProject: (libraryId, modelId) => call(CMD_ADD_LIBRARY_MODEL_TO_PROJECT, { libraryId, modelId }),
   addProjectModelToLibrary: (index, libraryId) => call(CMD_ADD_PROJECT_MODEL_TO_LIBRARY, { index, libraryId }),
 
