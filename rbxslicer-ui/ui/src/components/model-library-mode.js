@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { bridge } from '../bridge/java-bridge.js';
+import { AppStateController } from '../state/app-state.js';
 import '../design-system/rbx-icon.js';
 import '../design-system/rbx-button.js';
 import '../design-system/segmented-control.js';
@@ -73,6 +74,8 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * eject action itself is never disabled, matching the design's own always-enabled trailing action).
  */
 class ModelLibraryMode extends LitElement {
+  appState = new AppStateController(this);
+
   static properties = {
     /** @type {ModelLibrarySummary[]} */
     _libraries: { state: true },
@@ -674,6 +677,24 @@ class ModelLibraryMode extends LitElement {
     this.#write(() => bridge.saveModel(libraryId, modelId, patch), libraryId, modelId);
   }
 
+  /** The detail dialog's "Add to project": adds the model to the active project, then returns to
+   *  Workspace (`navigate`) so the user sees it on the bed. A failure stays in the dialog. */
+  async #onModelAddToProject(e) {
+    const { libraryId, modelId } = e.detail;
+    this._saving = true;
+    this._writeError = '';
+    try {
+      await bridge.addLibraryModelToProject(libraryId, modelId);
+      this.#closeDetail();
+      this.dispatchEvent(new CustomEvent('navigate', { detail: { mode: 'workspace' }, bubbles: true, composed: true }));
+    } catch (err) {
+      console.error('addLibraryModelToProject failed:', err);
+      this._writeError = err.message;
+    } finally {
+      this._saving = false;
+    }
+  }
+
   #onModelThumbnailSave(e) {
     const { libraryId, modelId, imageDataUrl } = e.detail;
     this.#write(() => bridge.saveModelThumbnail(libraryId, modelId, imageDataUrl), libraryId, modelId);
@@ -986,8 +1007,11 @@ class ModelLibraryMode extends LitElement {
       <model-detail-dialog
         .model=${this._selected}
         ?saving=${this._saving}
+        .canAddToProject=${(this.appState.state.projects ?? []).some((p) => p.active && p.state === 'saved')}
+        .addToProjectReason=${"No active project — select or create one in Workspace"}
         .errorMessage=${this._writeError}
         @close=${this.#closeDetail}
+        @model-add-to-project=${this.#onModelAddToProject}
         @model-save=${this.#onModelSave}
         @model-thumbnail-save=${this.#onModelThumbnailSave}
       ></model-detail-dialog>

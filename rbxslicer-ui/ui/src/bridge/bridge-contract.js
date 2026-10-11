@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 32;
+export const BRIDGE_VERSION = 33;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -448,6 +448,53 @@ export const CMD_SET_ACTIVE_PROJECT = 'setActiveProject';
 export const CMD_SET_PRINT_PROFILE = 'setPrintProfile';
 
 /**
+ * Opens a native file chooser restricted to `.stl`/`.obj` files and adds the selection to the
+ * *active* printer's active project, centred on the print volume — the "From file" branch of the
+ * Prepare view's "Add model" action. No payload. Fails with 404 if no printer or active project,
+ * 409 if the project has never been saved, 400 if the file isn't a readable mesh, and 0 with
+ * message 'cancelled' if the dialog is dismissed. Responds with { index, fileName }; the model
+ * itself reaches the viewport via `window.__appBridge.onStateUpdate`'s `projectModels` field.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_PROJECT_MODEL_FROM_FILE = 'addProjectModelFromFile';
+
+/**
+ * Adds a library model to the *active* printer's active project, centred on the print volume —
+ * the library detail dialog's "Add to project". Payload: { libraryId, modelId }. Fails with 404
+ * for an unknown library/model or no active printer/project, 409 if the project has never been
+ * saved. Responds with {}; the model reaches the viewport via the `projectModels` push.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_LIBRARY_MODEL_TO_PROJECT = 'addLibraryModelToProject';
+
+/**
+ * Also imports a project model into a library — offered after "Add model → From file". Payload:
+ * { index, libraryId }, `index` being a {@link ProjectModel#index}. Fails with 404 for an
+ * unknown model/library, 409 if the library is read-only. Responds with the full refreshed
+ * {@link ModelLibraryState}, same convention as {@link CMD_ADD_MODEL}.
+ *
+ * @type {string}
+ */
+export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
+
+/**
+ * One model of the active project, placed on the bed — a top-level leaf only (groups are not
+ * drawn yet). `meshUrl` serves the model's local-space vertices as packed little-endian float32
+ * triples (see model-mesh); it is content-addressed, so geometry may be cached by URL. The
+ * transform follows `rbxslicer-parent/COORDINATES.md`: scale, then lean (X), twist (Y), turn (Z),
+ * then translate; angles in degrees.
+ *
+ * @typedef {Object} ProjectModel
+ * @property {number} index — position among the project's top-level models
+ * @property {string} name
+ * @property {string} meshUrl
+ * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
+ *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform
+ */
+
+/**
  * One selectable print profile for the fitted head — flattened by ProjectCoordinator.
  *
  * @typedef {Object} PrintProfileOption
@@ -706,6 +753,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {?PrintProfileState} printProfiles — the Prepare view's Quality picker for the active
  *   printer's active project; rides along with `projects` (Java re-evaluates it on head/project
  *   changes). `null` before hydration
+ * @property {ProjectModel[]} projectModels — the active project's models, for the Prepare
+ *   viewport; rides along with `projects`
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor

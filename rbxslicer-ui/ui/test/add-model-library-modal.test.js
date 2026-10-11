@@ -112,3 +112,16 @@ describe('add-model-library-modal', () => {
   });
 
 });
+
+describe('add-model-library-modal custom copy', () => {
+  it('shows the supplied heading, message and button labels', async () => {
+    const el = await fixture(html`<add-model-library-modal ?open=${true} .libraries=${LIBRARIES}
+      heading="Also add part.stl to a library?" message="Reuse it later."
+      confirmLabel="Add to library" cancelLabel="Not now"></add-model-library-modal>`);
+
+    expect(el.shadowRoot.querySelector('.title').textContent).to.equal('Also add part.stl to a library?');
+    expect(el.shadowRoot.querySelector('.message').textContent).to.equal('Reuse it later.');
+    expect(footerButton(el, 'Add to library')).to.exist;
+    expect(footerButton(el, 'Not now')).to.exist;
+  });
+});

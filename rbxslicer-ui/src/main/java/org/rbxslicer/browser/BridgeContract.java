@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 32;
+	public static final int VERSION = 33;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -452,6 +452,34 @@ public final class BridgeContract
 	 * the new head has it, else {@code normal}).
 	 */
 	public static final String CMD_SET_PRINT_PROFILE = "setPrintProfile";
+
+	/**
+	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and adds the
+	 * selection to the *active* printer's active project, centred on the print volume — the "From
+	 * file" branch of the Prepare view's "Add model" action. No payload. Fails with 404 if no
+	 * printer or active project, 409 if the project has never been saved, 400 if the file isn't a
+	 * readable mesh, and status 0 with message {@code "cancelled"} if the dialog is dismissed.
+	 * Responds with {@code {index, fileName}}; the model itself reaches the viewport via
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels} field.
+	 */
+	public static final String CMD_ADD_PROJECT_MODEL_FROM_FILE = "addProjectModelFromFile";
+
+	/**
+	 * Adds a library model to the *active* printer's active project, centred on the print volume
+	 * — the library detail dialog's "Add to project". Payload: {@code {libraryId, modelId}}. Fails
+	 * with 404 for an unknown library/model or no active printer/project, 409 if the project has
+	 * never been saved. Responds with {}; the model reaches the viewport via the
+	 * {@code projectModels} push.
+	 */
+	public static final String CMD_ADD_LIBRARY_MODEL_TO_PROJECT = "addLibraryModelToProject";
+
+	/**
+	 * Also imports a project model into a library — offered after "Add model → From file".
+	 * Payload: {@code {index, libraryId}}, {@code index} being the {@code projectModels} entry's.
+	 * Fails with 404 for an unknown model/library, 409 if the library is read-only. Responds with
+	 * the full refreshed {@code ModelLibraryState}, same convention as {@link #CMD_ADD_MODEL}.
+	 */
+	public static final String CMD_ADD_PROJECT_MODEL_TO_LIBRARY = "addProjectModelToLibrary";
 
 	/**
 	 * Starts pushing the <b>active</b> printer's live {@code PrinterState} detail —

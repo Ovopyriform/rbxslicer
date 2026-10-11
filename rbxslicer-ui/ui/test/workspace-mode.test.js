@@ -14,6 +14,9 @@ import { AppStateController } from '../src/state/app-state.js';
 /** Every command this suite's mock understands, in call order, reset in beforeEach. */
 let calls = [];
 
+/** The libraries `getModelLibraries` reports; tests reassign it. */
+let modelLibraries = [];
+
 const DISCOVERY_STATE = { scanning: true, roots: [], discoveredPrinters: [] };
 
 /** @param {{code: number, message: string}} [failure] set to make every command fail instead */
@@ -45,6 +48,15 @@ function installMock(failure) {
         return;
       case 'removePrinter':
         onSuccess(JSON.stringify({ printers: [] }));
+        return;
+      case 'addProjectModelFromFile':
+        onSuccess(JSON.stringify({ index: 0, fileName: 'part.stl' }));
+        return;
+      case 'getModelLibraries':
+        onSuccess(JSON.stringify({ libraries: modelLibraries, models: [] }));
+        return;
+      case 'addProjectModelToLibrary':
+        onSuccess(JSON.stringify({ libraries: modelLibraries, models: [] }));
         return;
       case 'closeProject':
       case 'createProject':
@@ -512,6 +524,138 @@ describe('workspace-mode', () => {
 
     expect(calls.map((c) => c.command)).to.include('createProject');
     expect(el.shadowRoot.querySelector('add-project-modal').open).to.equal(false);
+  });
+
+  describe('Add model', () => {
+    const PRINTER = {
+      identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+      meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true,
+    };
+    const PROJECT = { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+
+    function addModelButton(el) {
+      return [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.trim() === 'Add model');
+    }
+
+    async function withProject() {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [PROJECT] });
+      await el.updateComplete;
+      return el;
+    }
+
+    function choose(el, mode) {
+      el.shadowRoot.querySelector('add-model-modal').dispatchEvent(new CustomEvent('model-source-chosen', {
+        detail: { mode }, bubbles: true, composed: true,
+      }));
+    }
+
+    beforeEach(() => { modelLibraries = []; });
+
+    it('is disabled until the active printer has a saved active project', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });
+      await el.updateComplete;
+      expect(addModelButton(el).disabled).to.be.true;
+
+      el.appState.update({ projects: [{ ...PROJECT, path: null, state: 'unsaved' }] });
+      await el.updateComplete;
+      expect(addModelButton(el).disabled).to.be.true;
+
+      el.appState.update({ projects: [PROJECT] });
+      await el.updateComplete;
+      expect(addModelButton(el).disabled).to.be.false;
+    });
+
+    it('opens the source chooser', async () => {
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('add-model-modal').open).to.equal(true);
+    });
+
+    it('"From library" asks the shell to navigate to Library mode and calls no bridge command', async () => {
+      const el = await withProject();
+      let navigated = null;
+      el.addEventListener('navigate', (e) => { navigated = e.detail; });
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'library');
+      await el.updateComplete;
+
+      expect(navigated).to.deep.equal({ mode: 'library' });
+      expect(calls.map((c) => c.command)).to.not.include('addProjectModelFromFile');
+      expect(el.shadowRoot.querySelector('add-model-modal').open).to.equal(false);
+    });
+
+    it('"From file" adds to the project and, with no writable library, asks nothing more', async () => {
+      modelLibraries = [{ id: 'bundled', name: 'Samples', writable: false }];
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'file');
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(calls.map((c) => c.command)).to.include('addProjectModelFromFile');
+      expect(el.shadowRoot.querySelector('add-model-library-modal').open).to.equal(false);
+    });
+
+    it('"From file" then offers only writable libraries, and confirming imports the model there', async () => {
+      modelLibraries = [
+        { id: 'bundled', name: 'Samples', writable: false },
+        { id: 'mine', name: 'My Models', writable: true },
+      ];
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'file');
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      const prompt = el.shadowRoot.querySelector('add-model-library-modal');
+      expect(prompt.open).to.equal(true);
+      expect(prompt.libraries.map((l) => l.id)).to.deep.equal(['mine']);
+      expect(prompt.heading).to.contain('part.stl');
+
+      prompt.dispatchEvent(new CustomEvent('library-chosen', {
+        detail: { libraryId: 'mine' }, bubbles: true, composed: true,
+      }));
+      await new Promise((r) => setTimeout(r, 0));
+
+      const imported = calls.find((c) => c.command === 'addProjectModelToLibrary');
+      expect(imported.payload).to.deep.equal({ index: 0, libraryId: 'mine' });
+    });
+
+    it('a cancelled file chooser is a silent no-op', async () => {
+      installMock({ code: 0, message: 'cancelled' });
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'file');
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.action-error')).to.not.exist;
+    });
+
+    it('shows a rejected add inline', async () => {
+      installMock({ code: 400, message: 'Cannot read part.stl' });
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'file');
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.action-error').textContent).to.contain('Cannot read part.stl');
+    });
   });
 
   it('a cancelled Add project dialog is a silent no-op', async () => {

@@ -49,8 +49,18 @@ let createLibraryFailure = null;
  *  `models`/`libraries` on every fresh load. */
 let thumbnailSaveCount = 0;
 
+/** `addLibraryModelToProject` calls received, and a failure a test can force on the next one. */
+let addedToProject = [];
+let addToProjectFailure = null;
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command, libraryId, modelId, favourite, patch, imageDataUrl } = JSON.parse(request);
+  if (command === 'addLibraryModelToProject') {
+    if (addToProjectFailure) { onFailure(addToProjectFailure.code, addToProjectFailure.message); return; }
+    addedToProject.push({ libraryId, modelId });
+    onSuccess('{}');
+    return;
+  }
   if (command === 'getModelLibraries') {
     models = MODELS.map((m) => ({ ...m }));
     libraries = LIBRARIES.map((l) => ({ ...l }));
@@ -58,6 +68,8 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
     openLibraryFailure = null;
     createLibraryFailure = null;
     thumbnailSaveCount = 0;
+    addedToProject = [];
+    addToProjectFailure = null;
     onSuccess(JSON.stringify({ libraries, activeLibraryId: 'lib-user-1', models }));
     return;
   }
@@ -337,6 +349,61 @@ describe('model-library-mode', () => {
     await settle(el);
 
     expect(el.shadowRoot.querySelector('.fav-error')?.textContent).to.include('Unknown model');
+  });
+
+  // ── Add to project ────────────────────────────────────────────────────────
+
+  async function openCableClip(el) {
+    await switchToList(el);
+    [...el.shadowRoot.querySelectorAll('tbody tr')]
+      .find((tr) => tr.querySelector('.name').textContent === 'Cable clip').click();
+    await settle(el);
+    return el.shadowRoot.querySelector('model-detail-dialog');
+  }
+
+  it('"Add to project" is enabled only while a saved active project exists', async () => {
+    const el = await loadedFixture();
+    const dialog = await openCableClip(el);
+    expect(dialog.canAddToProject).to.be.false;
+
+    el.appState.update({ projects: [{ path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true }] });
+    await el.updateComplete;
+    expect(dialog.canAddToProject).to.be.true;
+  });
+
+  it('adding to the project sends the model, closes the dialog and navigates to Workspace', async () => {
+    const el = await loadedFixture();
+    el.appState.update({ projects: [{ path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true }] });
+    const dialog = await openCableClip(el);
+    let navigated = null;
+    el.addEventListener('navigate', (e) => { navigated = e.detail; });
+
+    dialog.dispatchEvent(new CustomEvent('model-add-to-project', {
+      detail: { libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE' }, bubbles: true, composed: true,
+    }));
+    await settle(el);
+
+    expect(addedToProject).to.deep.equal([{ libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE' }]);
+    expect(navigated).to.deep.equal({ mode: 'workspace' });
+    expect(el.shadowRoot.querySelector('model-detail-dialog').model).to.be.null;
+  });
+
+  it('a failed add stays in the dialog with the error and does not navigate', async () => {
+    const el = await loadedFixture();
+    el.appState.update({ projects: [{ path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true }] });
+    const dialog = await openCableClip(el);
+    addToProjectFailure = { code: 400, message: 'Cannot read cable_clip.stl' };
+    let navigated = false;
+    el.addEventListener('navigate', () => { navigated = true; });
+
+    dialog.dispatchEvent(new CustomEvent('model-add-to-project', {
+      detail: { libraryId: 'lib-user-1', modelId: 'M0123456789ABCDE' }, bubbles: true, composed: true,
+    }));
+    await settle(el);
+
+    expect(navigated).to.be.false;
+    expect(dialog.errorMessage).to.equal('Cannot read cable_clip.stl');
+    expect(dialog.model).to.not.be.null;
   });
 
   // ── Metadata edit ─────────────────────────────────────────────────────────

@@ -40,10 +40,12 @@ import { formatFileSize, formatDateAdded, formatDimensions } from './model-forma
  * saved PNG (`app://model-thumbnail/<libraryId>/<id>`, gated on a row's own `hasThumbnail` flag)
  * in place of the `modelCube` glyph once one has been saved — a user-driven snapshot rather than
  * the offscreen render-and-cache-every-model machinery a fully automatic thumbnail would need.
- * Print history and library management are still not part of this dialog; its "Add to project"
- * primary action renders permanently disabled for the same reason as before — no Workspace mode or
- * project bridge exists yet (Rule L-9's source guidance: "the app never hides an unavailable
- * action").
+ * Print history and library management are still not part of this dialog. Its "Add to project"
+ * primary action is live whenever `canAddToProject` is set (a saved active project exists): it
+ * emits `model-add-to-project` `{libraryId, modelId}` for `model-library-mode.js` to send, same
+ * "no bridge calls here" convention as the saves above. Otherwise it stays disabled with
+ * `addToProjectReason` as its title (Rule L-9's source guidance: "the app never hides an
+ * unavailable action").
  */
 class ModelDetailDialog extends LitElement {
   static properties = {
@@ -51,6 +53,10 @@ class ModelDetailDialog extends LitElement {
     model: { type: Object },
     /** Set by model-library-mode while a save is in flight. */
     saving: { type: Boolean },
+    /** Whether the active printer has a saved active project to add to; set by model-library-mode. */
+    canAddToProject: { type: Boolean },
+    /** The disabled "Add to project" button's title — why there's nothing to add to. */
+    addToProjectReason: { type: String },
     /** Set by model-library-mode when a write is rejected; the draft is preserved regardless. */
     errorMessage: { type: String },
     _editing: { state: true },
@@ -466,7 +472,9 @@ class ModelDetailDialog extends LitElement {
                   <rbx-icon name="pencil" size="11"></rbx-icon>
                   Edit
                 </rbx-button>
-                <rbx-button variant="primary" disabled title="Not available yet">
+                <rbx-button variant="primary" ?disabled=${!this.canAddToProject || this.saving}
+                  title=${this.canAddToProject ? '' : (this.addToProjectReason || 'No active project')}
+                  @click=${this.#onAddToProjectClick}>
                   <rbx-icon name="plus" size="11"></rbx-icon>
                   Add to project
                 </rbx-button>
@@ -476,6 +484,14 @@ class ModelDetailDialog extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  #onAddToProjectClick() {
+    this.dispatchEvent(new CustomEvent('model-add-to-project', {
+      detail: { libraryId: this.model.libraryId, modelId: this.model.id },
+      bubbles: true,
+      composed: true,
+    }));
   }
 
   _kv(label, value) {

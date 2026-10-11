@@ -3,21 +3,22 @@ import '../design-system/side-panel-section.js';
 import './printer-head-section.js';
 import './printer-materials-section.js';
 import './print-quality-section.js';
+import './bed-viewport.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').PrintProfileState} PrintProfileState */
 
 /**
  * `<prepare-view>` — the Prepare screen's shell: a viewport stage on the left, a 320px settings
- * panel on the right. Ported from `ui_kits/rbxslicer/Prepare.jsx`'s layout only — no props, no
- * bridge, no state, since there is no model, no slicer settings, and no viewport renderer behind
- * it yet (see `rbxslicer-ui/CLAUDE.md`'s "Prepare/Preview not ported" note and `BED_MODELS.md`).
+ * panel on the right. Ported from `ui_kits/rbxslicer/Prepare.jsx`'s layout. The stage is a real
+ * `<bed-viewport>` (the active printer's bed plus its print volume as a dashed outline — see
+ * `BED_MODELS.md`); there is still no model, slicer settings or bridge call behind the rest.
  *
  * The Print head and Materials sections are real and identical to the Monitor idle page's
  * (`printer-head-section.js`/`printer-materials-section.js`, fed by the active printer's
  * `PrinterSummary`). Deliberately absent, because the pieces they'd show don't exist yet:
- * - No viewport toolbar, orient gizmo, bed, or `ViewportInfo` overlay — `Viewport.jsx` is itself a
- *   static SVG mock in the design source, not a real renderer to port.
+ * - No viewport toolbar, orient gizmo, or `ViewportInfo` overlay — `Viewport.jsx` is itself a
+ *   static SVG mock in the design source, not a real renderer to port. No models on the bed yet.
  * - Quality is the real `print-quality-section` (the print profile picker for the fitted head,
  *   fed by `printProfiles`) — but only the picker; the layer-height `Slider` isn't built.
  * - No `Slider`/`Toggle`/`Select` in Strength/Build — there is no write path behind any of them.
@@ -31,6 +32,8 @@ class PrepareView extends LitElement {
     printer: { type: Object },
     /** @type {?PrintProfileState} the Quality picker's state, from `AppState#printProfiles` */
     printProfiles: { type: Object },
+    /** @type {import('../bridge/bridge-contract.js').ProjectModel[]} the active project's models */
+    models: { type: Array },
   };
 
   static styles = css`
@@ -51,8 +54,6 @@ class PrepareView extends LitElement {
 
     .canvas {
       height: 100%;
-      display: grid;
-      place-items: center;
       overflow: hidden;
       border-radius: var(--r-lg);
       border: var(--hairline) solid var(--border);
@@ -75,7 +76,7 @@ class PrepareView extends LitElement {
     return html`
       <div class="stage">
         <div class="canvas">
-          <div class="note">The 3D viewport isn't built yet.</div>
+          <bed-viewport .printer=${this.printer} .models=${this.models ?? []}></bed-viewport>
         </div>
       </div>
       <div class="side">

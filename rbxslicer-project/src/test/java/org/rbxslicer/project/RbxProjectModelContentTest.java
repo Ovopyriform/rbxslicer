@@ -54,6 +54,30 @@ class RbxProjectModelContentTest {
 	}
 
 	@Test
+	void writeRecordsStoredEntryAndContentSurvivesSourceDeletion(@TempDir Path tempDir) throws Exception {
+		Path source = tempDir.resolve("part.stl");
+		byte[] content = "solid part\nendsolid part".getBytes(StandardCharsets.UTF_8);
+		Files.write(source, content);
+
+		IProject project = factory.create();
+		project.setProjectName("Content Test");
+		project.setPrinterModelId("RBX01");
+		IProjectModel model = factory.createModel(source, "part");
+		project.addModel(model);
+
+		Path archive = tempDir.resolve("project.rbxproj");
+		project.setProjectPath(archive);
+		new RbxprojWriter().write(project, archive);
+		Files.delete(source); // e.g. a temp export removed once the project has saved it
+
+		assertThat(model.getRbxprojEntryPath()).startsWith(RbxprojFile.MODELS_DIR);
+		assertThat(model.getRbxprojContentHash()).isNotBlank();
+		try (var in = model.openContent()) {
+			assertThat(in.readAllBytes()).isEqualTo(content);
+		}
+	}
+
+	@Test
 	void throwsWhenNeitherSourceNorArchiveIsReachable() {
 		IProjectModel model = factory.createModel(null, "orphan");
 

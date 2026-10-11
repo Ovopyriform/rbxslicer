@@ -6,6 +6,7 @@ import java.awt.Frame;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -231,6 +232,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_OPEN_PROJECT -> handleOpenProject(msg, callback);
 				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
 				case BridgeContract.CMD_SET_PRINT_PROFILE -> handleSetPrintProfile(msg, callback);
+				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
+				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
+				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
@@ -331,6 +335,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.put("activePrinterId", printerPanelCoordinator.activePrinterId());
 			state.set("projects", projectCoordinator.projectsArrayJson());
 			state.set("printProfiles", projectCoordinator.printProfilesJson());
+			state.set("projectModels", projectCoordinator.projectModelsJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			callback.success(state.toString());
@@ -1103,6 +1108,121 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 					callback.failure(500, String.valueOf(e.getMessage()));
 				}
 			});
+		});
+	}
+
+	/**
+	 * Opens a native {@code .stl}/{@code .obj} chooser and adds the selection to the active
+	 * project. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}. Same two-phase shape as
+	 * {@link #handleCreateProject}: the dialog on the EDT (Rule B-4), the project work on printer-io.
+	 */
+	public void handleAddProjectModelFromFile(CefQueryCallback callback)
+	{
+		SwingUtilities.invokeLater(() -> {
+			FileDialog dialog = new FileDialog(ownerFrame, "Add model", FileDialog.LOAD);
+			dialog.setFilenameFilter((dir, name) -> {
+				String lower = name.toLowerCase(java.util.Locale.ROOT);
+				return lower.endsWith(".stl") || lower.endsWith(".obj");
+			});
+			dialog.setVisible(true);
+			String fileName = dialog.getFile();
+			if (fileName == null)
+			{
+				callback.failure(0, "cancelled");
+				return;
+			}
+
+			Path sourceFile = Path.of(dialog.getDirectory(), fileName);
+			String displayName = fileName.contains(".") ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
+			submitPrinterIo(callback, "addProjectModelFromFile for '" + sourceFile + "'", () ->
+			{
+				int index = projectCoordinator.addModelFromFile(sourceFile, displayName);
+				return MAPPER.createObjectNode().put("index", index).put("fileName", fileName).toString();
+			});
+		});
+	}
+
+	/**
+	 * Adds a library model to the active project: its bytes are copied to a temp file named like
+	 * the original (the project keys the stored copy by file name/extension), imported, then the
+	 * temp file removed — safe because saving records the archive entry on the model. See
+	 * {@link BridgeContract#CMD_ADD_LIBRARY_MODEL_TO_PROJECT}.
+	 */
+	public void handleAddLibraryModelToProject(JsonNode msg, CefQueryCallback callback)
+	{
+		String libraryId = msg.path("libraryId").asText(null);
+		String modelId = msg.path("modelId").asText(null);
+		submitPrinterIo(callback, "addLibraryModelToProject for '" + libraryId + "/" + modelId + "'", () ->
+		{
+			Path dir = Files.createTempDirectory("rbxslicer-import");
+			Path file = null;
+			try
+			{
+				RbxModel model = submitModelRead(() -> {
+					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+					RbxModel found = library.findById(modelId)
+						.orElseThrow(() -> new NoSuchElementException("Unknown model: " + modelId));
+					Path target = dir.resolve(Path.of(found.getOriginalFileName()).getFileName().toString());
+					try (java.io.InputStream in = library.openModelData(modelId))
+					{
+						Files.copy(in, target);
+					}
+					return found;
+				}).get();
+				file = dir.resolve(Path.of(model.getOriginalFileName()).getFileName().toString());
+				projectCoordinator.addModelFromFile(file, model.getDisplayName());
+				return "{}";
+			}
+			catch (java.util.concurrent.ExecutionException e)
+			{
+				if (e.getCause() instanceof RuntimeException re)
+					throw re;
+				throw e;
+			}
+			finally
+			{
+				if (file != null)
+					Files.deleteIfExists(file);
+				Files.deleteIfExists(dir);
+			}
+		});
+	}
+
+	/**
+	 * Imports an active-project model into a library. See
+	 * {@link BridgeContract#CMD_ADD_PROJECT_MODEL_TO_LIBRARY}.
+	 */
+	public void handleAddProjectModelToLibrary(JsonNode msg, CefQueryCallback callback)
+	{
+		int index = msg.path("index").asInt(-1);
+		String libraryId = msg.path("libraryId").asText(null);
+		submitPrinterIo(callback, "addProjectModelToLibrary for '" + libraryId + "'", () ->
+		{
+			ProjectCoordinator.ExportedSource source = projectCoordinator.exportModelSource(index);
+			try
+			{
+				return submitModelRead(() -> {
+					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
+						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
+					library.addModel(source.path(), "", List.of());
+					return modelLibraryStateJson();
+				}).get();
+			}
+			catch (java.util.concurrent.ExecutionException e)
+			{
+				if (e.getCause() instanceof RuntimeException re)
+					throw re;
+				throw e;
+			}
+			finally
+			{
+				if (source.temporary())
+				{
+					Files.deleteIfExists(source.path());
+					Files.deleteIfExists(source.path().getParent());
+				}
+			}
 		});
 	}
 

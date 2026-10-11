@@ -25,6 +25,11 @@ class AddModelLibraryModal extends LitElement {
     open: { type: Boolean },
     /** @type {ModelLibrarySummary[]} */
     libraries: { type: Array },
+    /** Optional copy overrides — the defaults are Library mode's "Add model" wording. */
+    heading: { type: String },
+    message: { type: String },
+    confirmLabel: { type: String },
+    cancelLabel: { type: String },
     _libraryId: { state: true },
   };
 
@@ -89,6 +94,12 @@ class AddModelLibraryModal extends LitElement {
       padding: 5px 10px;
     }
 
+    .message {
+      margin: 0;
+      font-size: var(--fs-12);
+      color: var(--text-2);
+    }
+
     .footer {
       padding: 14px 24px;
       border-top: var(--hairline) solid var(--border);
@@ -107,6 +118,10 @@ class AddModelLibraryModal extends LitElement {
     this.open = false;
     this.libraries = /** @type {ModelLibrarySummary[]} */ ([]);
     this._libraryId = '';
+    this.heading = 'Add model to which library?';
+    this.message = '';
+    this.confirmLabel = 'Add';
+    this.cancelLabel = 'Cancel';
   }
 
   connectedCallback() {
@@ -168,10 +183,11 @@ class AddModelLibraryModal extends LitElement {
       <div class="scrim" @click=${this.#onScrimClick}>
         <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="Add model">
           <div class="header">
-            <h2 class="title">Add model to which library?</h2>
+            <h2 class="title">${this.heading}</h2>
             <icon-button variant="ghost" icon="close" label="Close" @click=${this.#close}></icon-button>
           </div>
           <div class="body">
+            ${this.message ? html`<p class="message">${this.message}</p>` : ''}
             <span class="field-label">Library</span>
             <select @change=${this.#onLibraryChange}>
               ${this._sortedLibraries.map((lib) => html`
@@ -180,8 +196,8 @@ class AddModelLibraryModal extends LitElement {
             </select>
           </div>
           <div class="footer">
-            <rbx-button variant="outlined" @click=${this.#close}>Cancel</rbx-button>
-            <rbx-button variant="primary" ?disabled=${!this._libraryId} @click=${this.#onAddClick}>Add</rbx-button>
+            <rbx-button variant="outlined" @click=${this.#close}>${this.cancelLabel}</rbx-button>
+            <rbx-button variant="primary" ?disabled=${!this._libraryId} @click=${this.#onAddClick}>${this.confirmLabel}</rbx-button>
           </div>
         </div>
       </div>

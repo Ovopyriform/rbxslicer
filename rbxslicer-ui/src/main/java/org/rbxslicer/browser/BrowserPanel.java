@@ -346,6 +346,8 @@ public class BrowserPanel extends JPanel
 						String host = URI.create(url).getHost();
 						if ("model-mesh".equals(host))
 							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url);
+						if ("project-mesh".equals(host))
+							return new ProjectMeshResourceHandler(projectCoordinator, url);
 						if ("model-thumbnail".equals(host))
 							return new ModelThumbnailResourceHandler(modelLibraryManager, appBridge, url);
 						return new ClasspathResourceHandler("/ui", url);

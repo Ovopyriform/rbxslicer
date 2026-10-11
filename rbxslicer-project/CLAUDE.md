@@ -67,6 +67,7 @@ see below). A `RbxProjectModel` rebuilt from an archive carries `sourcePath == n
 that needs the model's actual bytes (e.g. `rbxslicer-mesh`'s geometry parser) calls
 `IProjectModel#openContent()`, which resolves against the owning project's `.rbxproj` — this
 module is the only place that ever opens the archive's ZIP filesystem.
+`RbxprojWriter#write` records each leaf's stored `rbxprojEntryPath`/`rbxprojContentHash` back onto it (as the incremental `addModel` always did), so a model added from a since-deleted temp file — e.g. a library model copied out to import it — still resolves through `openContent()` once the project has saved.
 
 Two things were deliberately dropped in the original port and remain dropped:
 

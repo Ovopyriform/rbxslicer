@@ -1,6 +1,7 @@
 package org.rbxslicer.browser;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -25,7 +27,11 @@ import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.api.IProjectFactory;
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSummary;
@@ -35,6 +41,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,6 +63,7 @@ class ProjectCoordinatorTest
 	@Mock private PrinterSubsystem subsystem;
 	@Mock private RegisteredPrinter printer;
 	@Mock private IProject project;
+	@Mock private IProjectFactory projectFactory;
 	@Mock private PrinterState printerState;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
@@ -69,7 +78,7 @@ class ProjectCoordinatorTest
 		when(printer.getIdentity()).thenReturn("printer-a");
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
-		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary);
+		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -373,5 +382,152 @@ class ProjectCoordinatorTest
 			}
 		});
 		assertThat(pushes).isNotEmpty();
+	}
+
+	/** One triangle spanning x 0..10, y 0..10, z 5..15 — centre (5, 5), lowest point z = 5. */
+	private static Path writeTriangle(Path dir) throws IOException
+	{
+		return Files.writeString(dir.resolve("tri.stl"), """
+				solid tri
+				facet normal 0 0 1
+				outer loop
+				vertex 0 0 5
+				vertex 10 0 5
+				vertex 0 10 15
+				endloop
+				endfacet
+				endsolid tri
+				""");
+	}
+
+	private void activeSavedProject(IProjectModel created)
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(Path.of("/tmp/p.rbxproj"));
+		when(projectFactory.createModel(any(), any())).thenReturn(created);
+		List<IProjectModel> models = new ArrayList<>();
+		when(project.getTopLevelModels()).thenReturn(models);
+		doAnswer(i -> models.add(i.getArgument(0))).when(project).addModel(any());
+	}
+
+	@Test
+	void addModelFromFile_centresOnThePrintVolumeAndRestsOnTheBed(@TempDir Path dir) throws IOException
+	{
+		RbxPrinter definition = mock(RbxPrinter.class);
+		when(definition.getPrintVolumeWidthMm()).thenReturn(210);
+		when(definition.getPrintVolumeDepthMm()).thenReturn(150);
+		when(printer.getDefinition()).thenReturn(Optional.of(definition));
+		IProjectModel created = mock(IProjectModel.class);
+		activeSavedProject(created);
+
+		int index = coordinator.addModelFromFile(writeTriangle(dir), "tri");
+
+		ArgumentCaptor<ModelTransformData> placed = ArgumentCaptor.forClass(ModelTransformData.class);
+		verify(created).applyTransform(placed.capture());
+		assertThat(placed.getValue().x).isEqualTo(100.0); // 210/2 - 5
+		assertThat(placed.getValue().y).isEqualTo(70.0);  // 150/2 - 5
+		assertThat(placed.getValue().z).isEqualTo(-5.0);  // lowest point lands on z = 0
+		assertThat(placed.getValue().xScale).isEqualTo(1.0);
+		assertThat(index).isZero();
+		verify(projectManager).saveProject(project);
+		assertThat(pushes).isNotEmpty();
+	}
+
+	@Test
+	void addModelFromFile_unreadableMesh_changesNothing(@TempDir Path dir) throws IOException
+	{
+		activeSavedProject(mock(IProjectModel.class));
+		Path bad = Files.writeString(dir.resolve("bad.stl"), "not a mesh");
+
+		assertThatThrownBy(() -> coordinator.addModelFromFile(bad, "bad"))
+				.isInstanceOf(IllegalArgumentException.class);
+
+		verify(project, never()).addModel(any());
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
+	void addModelFromFile_withoutAnActiveProject_throws(@TempDir Path dir) throws IOException
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		Path file = writeTriangle(dir);
+
+		assertThatThrownBy(() -> coordinator.addModelFromFile(file, "tri"))
+				.isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void addModelFromFile_toAnUnsavedProject_isRefused(@TempDir Path dir) throws IOException
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(null);
+		Path file = writeTriangle(dir);
+
+		assertThatThrownBy(() -> coordinator.addModelFromFile(file, "tri"))
+				.isInstanceOf(IllegalStateException.class);
+		verify(project, never()).addModel(any());
+	}
+
+	@Test
+	void exportModelSource_prefersTheStillExistingSourceFile(@TempDir Path dir) throws IOException
+	{
+		IProjectModel model = mock(IProjectModel.class);
+		Path source = writeTriangle(dir);
+		when(model.getSourcePath()).thenReturn(source);
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getTopLevelModels()).thenReturn(List.of(model));
+
+		ProjectCoordinator.ExportedSource exported = coordinator.exportModelSource(0);
+
+		assertThat(exported.path()).isEqualTo(source);
+		assertThat(exported.temporary()).isFalse();
+	}
+
+	@Test
+	void exportModelSource_fallsBackToTheArchiveCopy() throws IOException
+	{
+		IProjectModel model = mock(IProjectModel.class);
+		when(model.getSourcePath()).thenReturn(Path.of("/gone/part.stl"));
+		when(model.getRbxprojEntryPath()).thenReturn("models/ab12cd34-part.stl");
+		when(model.openContent()).thenReturn(new java.io.ByteArrayInputStream("solid".getBytes()));
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getTopLevelModels()).thenReturn(List.of(model));
+
+		ProjectCoordinator.ExportedSource exported = coordinator.exportModelSource(0);
+		try
+		{
+			assertThat(exported.temporary()).isTrue();
+			assertThat(exported.path().getFileName().toString()).isEqualTo("part.stl");
+			assertThat(Files.readString(exported.path())).isEqualTo("solid");
+		}
+		finally
+		{
+			Files.deleteIfExists(exported.path());
+			Files.deleteIfExists(exported.path().getParent());
+		}
+	}
+
+	@Test
+	void exportModelSource_unknownIndex_throws()
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getTopLevelModels()).thenReturn(List.of());
+
+		assertThatThrownBy(() -> coordinator.exportModelSource(3)).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void readProjectMesh_returnsPackedVerticesForAStoredLeaf_andNullForUnknown(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = mock(IProjectModel.class);
+		when(leaf.getRbxprojEntryPath()).thenReturn("models/ab12cd34-tri.stl");
+		when(leaf.getLeafModels()).thenReturn(Set.of(leaf));
+		Path file = writeTriangle(dir);
+		when(leaf.openContent()).thenAnswer(i -> Files.newInputStream(file));
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getTopLevelModels()).thenReturn(List.of(leaf));
+
+		assertThat(coordinator.readProjectMesh("models/ab12cd34-tri.stl")).hasSize(9 * 4);
+		assertThat(coordinator.readProjectMesh("models/other.stl")).isNull();
 	}
 }

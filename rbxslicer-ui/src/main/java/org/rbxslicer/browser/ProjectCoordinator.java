@@ -1,10 +1,12 @@
 package org.rbxslicer.browser;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,6 +26,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.mesh.MeshBounds;
+import org.rbxslicer.mesh.ObjMeshReader;
+import org.rbxslicer.mesh.StlMeshReader;
+import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
@@ -35,6 +41,9 @@ import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.api.IProject;
+import org.rbxslicer.project.api.IProjectFactory;
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSummary;
@@ -74,6 +83,13 @@ import jakarta.inject.Singleton;
  * head has it, else {@code normal}, else the first option) and saves the project if it changed;
  * a head swap is detected from the active printer's state ticks and pushes the same way.
  *
+ * <p><b>Models.</b> {@link #addModelFromFile} adds a mesh file to the active project, centred on
+ * the printer's print volume and resting on the bed, and saves the archive. The push carries
+ * {@code projectModels}: one entry per top-level <i>leaf</i> of the active project with its
+ * placement and an {@code app://project-mesh/} URL (content-addressed by archive entry path, so
+ * the UI can cache geometry by URL). Top-level groups are skipped — nothing in rbxslicer creates
+ * them yet, and composing group transforms is out of scope.
+ *
  * <p><b>Threading.</b> Code on {@link #projectIo} must never call back into
  * {@link PrinterPanelCoordinator}: its {@code synchronized} {@code selectPrinter} runs the
  * active-printer listeners (→ {@link #pushProjects}) while holding its monitor, so the active
@@ -98,6 +114,7 @@ public class ProjectCoordinator extends APushCoordinator
 	private final PrinterPanelCoordinator panelCoordinator;
 	private final PrinterSubsystem subsystem;
 	private final PrintProfileLibraryManager profileLibrary;
+	private final IProjectFactory projectFactory;
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
@@ -118,12 +135,13 @@ public class ProjectCoordinator extends APushCoordinator
 
 	@Inject
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
-			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary)
+			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
 		this.profileLibrary = profileLibrary;
+		this.projectFactory = projectFactory;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -299,6 +317,170 @@ public class ProjectCoordinator extends APushCoordinator
 		pushProjects();
 	}
 
+	/** A model's bytes on disk for re-import elsewhere; {@code temporary} files are the caller's to delete. */
+	public record ExportedSource(Path path, boolean temporary) {}
+
+	/** The active project's models as the push's {@code projectModels} array. */
+	public ArrayNode projectModelsJson()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> projectModelsJsonOnIo(active));
+	}
+
+	/**
+	 * Adds a mesh file to the active project, centred on the print volume (resting on the bed,
+	 * {@code z = -minZ}), and saves the archive. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}.
+	 *
+	 * @return the new model's top-level index
+	 * @throws NoSuchElementException   if no printer is active, or it has no active project
+	 * @throws IllegalStateException    if the project has never been saved
+	 * @throws IllegalArgumentException if the file isn't a readable {@code .stl}/{@code .obj}; the
+	 *         project is left unchanged
+	 */
+	public int addModelFromFile(Path source, String displayName)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		double volumeX = printer.getDefinition().map(RbxPrinter::getPrintVolumeWidthMm).orElse(0).doubleValue();
+		double volumeY = printer.getDefinition().map(RbxPrinter::getPrintVolumeDepthMm).orElse(0).doubleValue();
+		int index = callOnProjectIo(() -> {
+			IProject project = projectManager.getActiveProject(printer);
+			if (project == null)
+				throw new NoSuchElementException("No active project");
+			if (project.getProjectPath() == null)
+				throw new IllegalStateException("Save the project before adding models");
+
+			MeshBounds bounds = readMesh(source).bounds();
+			double cx = (bounds.minX() + bounds.maxX()) / 2.0;
+			double cy = (bounds.minY() + bounds.maxY()) / 2.0;
+			IProjectModel model = projectFactory.createModel(source, displayName);
+			model.applyTransform(new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
+					1, 1, 1, 0, 0, 0));
+			project.addModel(model);
+			try
+			{
+				projectManager.saveProject(project);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			return project.getTopLevelModels().size() - 1;
+		});
+		pushProjects();
+		return index;
+	}
+
+	/**
+	 * A file holding the bytes of the active project's top-level model {@code index}: its original
+	 * source if that still exists, else a temporary copy extracted from the archive.
+	 *
+	 * @throws NoSuchElementException if no printer/project is active or {@code index} is not a model
+	 */
+	public ExportedSource exportModelSource(int index)
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> {
+			IProjectModel model = topLevelModel(active, index);
+			Path source = model.getSourcePath();
+			if (source != null && Files.isRegularFile(source))
+				return new ExportedSource(source, false);
+			try
+			{
+				String entry = model.getRbxprojEntryPath();
+				String fileName = entry == null ? model.getModelName() : entry.substring(entry.lastIndexOf('/') + 1);
+				fileName = fileName.substring(fileName.indexOf('-') + 1); // drop the "<uuid8>-" prefix
+				Path file = Files.createTempDirectory("rbxslicer-export").resolve(fileName);
+				try (InputStream in = model.openContent())
+				{
+					Files.copy(in, file);
+				}
+				return new ExportedSource(file, true);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+		});
+	}
+
+	/**
+	 * Packed vertices (local space — the placement rides in {@code projectModels}) of the active
+	 * project's leaf stored at {@code entryPath}, or {@code null} if there is none.
+	 */
+	public byte[] readProjectMesh(String entryPath)
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> {
+			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+			if (project == null)
+				return null;
+			for (IProjectModel top : project.getTopLevelModels())
+				for (IProjectModel leaf : top.getLeafModels())
+					if (entryPath.equals(leaf.getRbxprojEntryPath()))
+					{
+						try (InputStream in = leaf.openContent())
+						{
+							return MeshBuffer.toLittleEndianFloat32(readMesh(leaf.getModelName(), entryPath, in).vertices());
+						}
+						catch (IOException e)
+						{
+							LOGGER.warn("Could not read project mesh {}", entryPath, e);
+							return null;
+						}
+					}
+			return null;
+		});
+	}
+
+	private IProjectModel topLevelModel(Optional<RegisteredPrinter> active, int index)
+	{
+		IProject project = active.map(projectManager::getActiveProject).orElse(null);
+		if (project == null)
+			throw new NoSuchElementException("No active project");
+		List<IProjectModel> top = project.getTopLevelModels();
+		if (index < 0 || index >= top.size())
+			throw new NoSuchElementException("Unknown model: " + index);
+		return top.get(index);
+	}
+
+	/** Parses {@code source} by extension. Must not be given a group. */
+	private static TriangleMesh readMesh(Path source)
+	{
+		try (InputStream in = Files.newInputStream(source))
+		{
+			return readMesh(source.getFileName().toString(), source.getFileName().toString(), in);
+		}
+		catch (IOException e)
+		{
+			throw new IllegalArgumentException("Cannot read " + source.getFileName() + ": " + e.getMessage(), e);
+		}
+	}
+
+	private static TriangleMesh readMesh(String label, String fileName, InputStream in) throws IOException
+	{
+		String lower = fileName.toLowerCase(Locale.ROOT);
+		try
+		{
+			if (lower.endsWith(".stl"))
+				return StlMeshReader.read(in);
+			if (lower.endsWith(".obj"))
+				return ObjMeshReader.read(in);
+		}
+		catch (IOException e)
+		{
+			throw new IllegalArgumentException("Cannot read " + label + ": " + e.getMessage(), e);
+		}
+		throw new IllegalArgumentException("Unsupported model format: " + label);
+	}
+
+	/** Must run on {@link #projectIo}. */
+	private ArrayNode projectModelsJsonOnIo(Optional<RegisteredPrinter> active)
+	{
+		IProject project = active.map(projectManager::getActiveProject).orElse(null);
+		return ProjectJson.projectModelsArray(project == null ? List.of() : project.getTopLevelModels());
+	}
+
 	private List<ProjectSummary> projectsForPrinter(RegisteredPrinter printer)
 	{
 		return callOnProjectIo(() -> projectManager.getProjectsForPrinter(printer));
@@ -404,6 +586,7 @@ public class ProjectCoordinator extends APushCoordinator
 						projectManager.getActiveProjectSummary(p)))
 				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null)));
 		patch.set("printProfiles", printProfilesJsonOnIo(active));
+		patch.set("projectModels", projectModelsJsonOnIo(active));
 		return patch.toString();
 	}
 

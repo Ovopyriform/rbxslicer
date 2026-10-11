@@ -341,6 +341,7 @@ public class RbxprojWriter implements IProjectWriter {
 				// If a file with the same content hash is already in the archive, reuse it instead of copying again
 				if (existingZipPath != null) {
 					modelToZipPath.put(leaf, existingZipPath);
+					remember(leaf, existingZipPath, hash);
 					LOGGER.debug("Model {} already stored as {}", leaf.getModelName(), existingZipPath);
 					continue;
 				}
@@ -357,10 +358,20 @@ public class RbxprojWriter implements IProjectWriter {
 				entriesByPath.put(zipEntryPath, entry);
 				hashToZipPath.put(hash, zipEntryPath);
 				modelToZipPath.put(leaf, zipEntryPath);
+				remember(leaf, zipEntryPath, hash);
 			}
 		}
 
 		return new ModelsManifest(new ArrayList<>(entriesByPath.values()));
+	}
+
+	/**
+	 * Records where a leaf's content is now stored, so {@link IProjectModel#openContent()} can
+	 * still reach it once the original source file is gone (e.g. a temp export).
+	 */
+	private static void remember(IProjectModel leaf, String zipEntryPath, String hash) {
+		leaf.setRbxprojEntryPath(zipEntryPath);
+		leaf.setRbxprojContentHash(hash);
 	}
 
 	/**

@@ -77,4 +77,34 @@ class ProjectJsonTest
 
 		assertThat(json.get(0).get("active").asBoolean()).isFalse();
 	}
+
+	@Test
+	void modelsCarryAnEncodedMeshUrlAndTheirPlacement()
+	{
+		org.rbxslicer.project.api.IProjectModel leaf = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		org.mockito.Mockito.when(leaf.getModelName()).thenReturn("tri");
+		org.mockito.Mockito.when(leaf.getChildren()).thenReturn(List.of());
+		org.mockito.Mockito.when(leaf.getRbxprojEntryPath()).thenReturn("models/ab12cd34-my part.stl");
+		org.mockito.Mockito.when(leaf.getTransform())
+				.thenReturn(new org.rbxslicer.project.data.ModelTransformData(1, 2, 3, 1, 1, 1, 90, 0, 0));
+
+		ArrayNode json = ProjectJson.projectModelsArray(List.of(leaf));
+
+		assertThat(json).hasSize(1);
+		assertThat(json.get(0).get("index").asInt()).isZero();
+		assertThat(json.get(0).get("meshUrl").asText()).isEqualTo("app://project-mesh/models%2Fab12cd34-my%20part.stl");
+		assertThat(json.get(0).get("transform").get("z").asDouble()).isEqualTo(3.0);
+		assertThat(json.get(0).get("transform").get("rotationTurn").asDouble()).isEqualTo(90.0);
+	}
+
+	@Test
+	void groupsAndUnstoredLeavesAreNotDrawn()
+	{
+		org.rbxslicer.project.api.IProjectModel group = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		org.mockito.Mockito.when(group.getChildren()).thenReturn(List.of(group));
+		org.rbxslicer.project.api.IProjectModel unstored = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		org.mockito.Mockito.when(unstored.getChildren()).thenReturn(List.of());
+
+		assertThat(ProjectJson.projectModelsArray(List.of(group, unstored))).isEmpty();
+	}
 }

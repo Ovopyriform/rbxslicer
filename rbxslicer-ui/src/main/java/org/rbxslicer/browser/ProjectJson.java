@@ -1,11 +1,18 @@
 package org.rbxslicer.browser;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.manager.ProjectSummary;
 
 /**
@@ -14,6 +21,7 @@ import org.rbxslicer.project.manager.ProjectSummary;
  */
 final class ProjectJson
 {
+	private static final Logger LOGGER = LogManager.getLogger();
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private ProjectJson() {}
@@ -46,5 +54,39 @@ final class ProjectJson
 				.put("lastModified", p.getLastModified())
 				.put("state", path == null ? "unsaved" : "saved")
 				.put("active", active);
+	}
+
+	/**
+	 * The Prepare viewport's models: one {@code {index, name, meshUrl, transform}} per top-level
+	 * <i>leaf</i>. {@code index} is the position in {@code topLevel}; {@code meshUrl} is
+	 * {@code app://project-mesh/<percent-encoded archive entry path>}. A group, or a leaf not yet
+	 * stored in the archive (no entry path), is skipped — group transforms aren't composed yet.
+	 */
+	static ArrayNode projectModelsArray(List<IProjectModel> topLevel)
+	{
+		ArrayNode array = MAPPER.createArrayNode();
+		for (int i = 0; i < topLevel.size(); i++)
+		{
+			IProjectModel model = topLevel.get(i);
+			if (!model.getChildren().isEmpty())
+			{
+				LOGGER.warn("Skipping top-level group '{}' — groups are not drawn yet", model.getModelName());
+				continue;
+			}
+			String entry = model.getRbxprojEntryPath();
+			if (entry == null)
+				continue;
+			ModelTransformData t = model.getTransform();
+			array.add(MAPPER.createObjectNode()
+					.put("index", i)
+					.put("name", model.getModelName())
+					.put("meshUrl", "app://project-mesh/" + URLEncoder.encode(entry, StandardCharsets.UTF_8).replace("+", "%20"))
+					.set("transform", MAPPER.createObjectNode()
+							.put("x", t.x).put("y", t.y).put("z", t.z)
+							.put("xScale", t.xScale).put("yScale", t.yScale).put("zScale", t.zScale)
+							.put("rotationTurn", t.rotationTurn).put("rotationLean", t.rotationLean)
+							.put("rotationTwist", t.rotationTwist)));
+		}
+		return array;
 	}
 }

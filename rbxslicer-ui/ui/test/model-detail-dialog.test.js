@@ -63,9 +63,21 @@ describe('model-detail-dialog', () => {
     expect(findButton(user, 'Edit').hasAttribute('disabled')).to.be.false;
   });
 
-  it('"Add to project" is always disabled — no Workspace/project bridge exists yet', async () => {
-    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL}></model-detail-dialog>`);
-    expect(findButton(el, 'Add to project').hasAttribute('disabled')).to.be.true;
+  it('"Add to project" is disabled, with the reason as its title, until a project can take it', async () => {
+    const el = await fixture(html`<model-detail-dialog .model=${USER_MODEL} .addToProjectReason=${'No active project'}></model-detail-dialog>`);
+    const button = findButton(el, 'Add to project');
+    expect(button.hasAttribute('disabled')).to.be.true;
+    expect(button.getAttribute('title')).to.equal('No active project');
+  });
+
+  it('"Add to project" emits model-add-to-project for this model when enabled', async () => {
+    const el = await fixture(html`<model-detail-dialog .model=${BUNDLED_MODEL} .canAddToProject=${true}></model-detail-dialog>`);
+    let detail = null;
+    el.addEventListener('model-add-to-project', (e) => { detail = e.detail; });
+
+    clickButton(el, 'Add to project');
+
+    expect(detail).to.deep.equal({ libraryId: 'bundled', modelId: 'SAMPLE-001' });
   });
 
   it('entering edit mode does not mutate the model prop (Rule L-10)', async () => {

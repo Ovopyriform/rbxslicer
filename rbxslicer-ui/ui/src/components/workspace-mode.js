@@ -12,6 +12,8 @@ import { STATUS_LABEL } from './printer-card.js';
 import './project-list.js';
 import './add-printer-modal.js';
 import './add-project-modal.js';
+import './add-model-modal.js';
+import './add-model-library-modal.js';
 import './empty-mode.js';
 import './monitor-idle-mode.js';
 import './prepare-view.js';
@@ -37,10 +39,14 @@ import { cssColour } from '../design-system/css-colour.js';
  * and restores whichever of Prepare/Preview that project was last showing (`#viewByProject`, a
  * session-scoped map — only *which* project is active survives a restart, not the per-project tab).
  *
- * The tab bar's actions are all permanently disabled with a `title` explaining why (Rule L-9's
- * source guidance, "never hide an unavailable action") — there is no bridge command to add a
- * model, arrange, slice, save g-code, or send a project to a printer yet; only the layout and
- * copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
+ * "Add model" is live: enabled with a saved active project, it asks `<add-model-modal>` for a
+ * source — "From library" navigates to Library mode (`navigate` event, whose detail dialog has the
+ * matching "Add to project"), "From file" pops a native chooser and adds the file to the project
+ * (`CMD_ADD_PROJECT_MODEL_FROM_FILE`), then offers to import it into a writable library too. The
+ * rest of the tab bar's actions stay permanently disabled with a `title` explaining why (Rule
+ * L-9's source guidance, "never hide an unavailable action") — there is no bridge command to
+ * arrange, slice, save g-code, or send a project to a printer yet; only the layout and copy are
+ * ported. The info bar likewise omits the design's per-view metrics (model count/size,
  * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
  * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
  * when the printer has none active.
@@ -81,6 +87,10 @@ class WorkspaceMode extends LitElement {
     /** @type {import('../bridge/bridge-contract.js').PrintHeadSummary[]} the virtual-printer head dropdown's library */
     _printHeads: { state: true },
     _addProjectOpen: { state: true },
+    _addModelOpen: { state: true },
+    /** @type {?{index: number, fileName: string, libraries: Array}} the "also add to a library?" prompt after a file import */
+    _libraryPrompt: { state: true },
+    _actionError: { state: true },
     _monitorOpen: { state: true },
     _panelError: { state: true },
     _view: { state: true },
@@ -251,8 +261,21 @@ class WorkspaceMode extends LitElement {
     }
 
     .content {
+      position: relative;
       overflow: hidden;
       min-height: 0;
+    }
+
+    .action-error {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1;
+      padding: 8px 16px;
+      font-size: var(--fs-12);
+      color: var(--danger);
+      background: var(--danger-bg);
     }
   `;
 
@@ -264,6 +287,9 @@ class WorkspaceMode extends LitElement {
     this._addPrinterError = '';
     this._printHeads = [];
     this._addProjectOpen = false;
+    this._addModelOpen = false;
+    this._libraryPrompt = null;
+    this._actionError = '';
     this._monitorOpen = false;
     this._panelError = '';
     this._view = 'prepare';
@@ -484,6 +510,58 @@ class WorkspaceMode extends LitElement {
     }
   }
 
+  /** "Add model" click: asks library-vs-file first (`<add-model-modal>`). */
+  #onAddModelClick() {
+    this._actionError = '';
+    this._addModelOpen = true;
+  }
+
+  #onModelSourceChosen(e) {
+    this._addModelOpen = false;
+    if (e.detail.mode === 'library') {
+      // The library detail dialog's "Add to project" is the other half of this flow.
+      this.dispatchEvent(new CustomEvent('navigate', { detail: { mode: 'library' }, bubbles: true, composed: true }));
+    } else {
+      this.#addModelFromFile();
+    }
+  }
+
+  /** Pops a native `.stl`/`.obj` chooser and adds the selection to the active project
+   *  (`AppBridge#handleAddProjectModelFromFile`); the model itself arrives via the `projectModels`
+   *  push. Cancelled is a silent no-op. Afterwards, if any open library is writable, asks whether
+   *  to import the file there too (`<add-model-library-modal>`, reused with its own copy). */
+  async #addModelFromFile() {
+    this._actionError = '';
+    let added;
+    try {
+      added = await bridge.addProjectModelFromFile();
+    } catch (err) {
+      if (err.message === 'cancelled') return;
+      console.error('addProjectModelFromFile failed:', err);
+      this._actionError = err.message;
+      return;
+    }
+    try {
+      const state = await bridge.getModelLibraries();
+      const libraries = (state.libraries ?? []).filter((l) => l.writable);
+      if (libraries.length) this._libraryPrompt = { index: added.index, fileName: added.fileName, libraries };
+    } catch (err) {
+      console.error('getModelLibraries failed:', err); // the model is in the project either way
+    }
+  }
+
+  async #onPromptLibraryChosen(e) {
+    const prompt = this._libraryPrompt;
+    this._libraryPrompt = null;
+    if (!prompt) return;
+    try {
+      await bridge.addProjectModelToLibrary(prompt.index, e.detail.libraryId);
+    } catch (err) {
+      console.error('addProjectModelToLibrary failed:', err);
+      this._actionError = err.message;
+    }
+  }
+
   /** Surfaces an error from the File menu's create/open flow (`app-shell.js#openProject` pops the
    *  dialog before navigating here) in the same panel-error slot the in-mode "Add project" flow
    *  uses — mirrors `model-library-mode.js`'s `showAddLibraryError`. */
@@ -508,11 +586,13 @@ class WorkspaceMode extends LitElement {
       <div class="main">
         ${this.#renderTabsBar(monitorActive, activePrinter, projects)}
         <div class="content">
+          ${this._actionError ? html`<div class="action-error">${this._actionError}</div>` : ''}
           ${monitorActive
             ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
             : this._view === 'prepare'
               ? html`<prepare-view .printer=${activePrinter}
-                .printProfiles=${this.appState.state.printProfiles}></prepare-view>`
+                .printProfiles=${this.appState.state.printProfiles}
+                .models=${this.appState.state.projectModels}></prepare-view>`
               : html`<empty-mode icon="layers" heading="Preview"
                   description="The sliced-layer preview isn't built yet."></empty-mode>`}
         </div>
@@ -539,6 +619,23 @@ class WorkspaceMode extends LitElement {
         @close=${this.#onAddProjectClose}
         @project-source-chosen=${this.#onProjectSourceChosen}
       ></add-project-modal>
+
+      <add-model-modal
+        ?open=${this._addModelOpen}
+        @close=${() => { this._addModelOpen = false; }}
+        @model-source-chosen=${this.#onModelSourceChosen}
+      ></add-model-modal>
+
+      <add-model-library-modal
+        ?open=${!!this._libraryPrompt}
+        .libraries=${this._libraryPrompt?.libraries ?? []}
+        heading=${this._libraryPrompt ? `Also add ${this._libraryPrompt.fileName} to a library?` : ''}
+        message="It's already in your project. Adding it to a library lets you reuse it in other projects."
+        confirmLabel="Add to library"
+        cancelLabel="Not now"
+        @close=${() => { this._libraryPrompt = null; }}
+        @library-chosen=${this.#onPromptLibraryChosen}
+      ></add-model-library-modal>
     `;
   }
 
@@ -568,20 +665,24 @@ class WorkspaceMode extends LitElement {
             : html`<strong>${activeProject?.projectName ?? '—'}</strong>`}
         </div>
         <div class="spacer"></div>
-        <div class="actions">${this.#renderActions(monitorActive, activePrinter)}</div>
+        <div class="actions">${this.#renderActions(monitorActive, activePrinter, activeProject)}</div>
       </div>
     `;
   }
 
-  /** The tab bar's per-view action strip — always disabled, always with a `title` explaining why
-   *  (Rule L-9's source guidance, "never hide an unavailable action"): no bridge command adds a
-   *  model, arranges, slices, saves g-code, or sends a project to a printer yet. `App.jsx` renders
+  /** The tab bar's per-view action strip. Add model is live (see the class Javadoc); the rest are
+   *  always disabled with a `title` explaining why (Rule L-9's source guidance, "never hide an
+   *  unavailable action"): no bridge command arranges, slices, saves g-code, or sends a project to
+   *  a printer yet. `App.jsx` renders
    *  no actions on the Monitor idle branch, so neither does this. */
-  #renderActions(monitorActive, activePrinter) {
+  #renderActions(monitorActive, activePrinter, activeProject) {
     if (monitorActive) return '';
     if (this._view === 'prepare') {
+      const canAdd = activeProject?.state === 'saved';
       return html`
-        <rbx-button variant="toolbar" disabled title="Not built yet — no bridge command imports a model">
+        <rbx-button variant="toolbar" ?disabled=${!canAdd}
+          title=${canAdd ? 'Add a model to this project' : 'Select or create a saved project first'}
+          @click=${this.#onAddModelClick}>
           <rbx-icon name="plus" size="12"></rbx-icon> Add model
         </rbx-button>
         <rbx-button variant="toolbar" disabled title="Not built yet — no models to arrange">

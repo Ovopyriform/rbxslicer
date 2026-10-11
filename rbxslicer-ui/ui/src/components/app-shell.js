@@ -185,6 +185,12 @@ class AppShell extends LitElement {
     this._mode = e.detail.id;
   }
 
+  /** A mode asking to hand the user to another one (e.g. Workspace's "Add model → From library"
+   *  goes to Library, whose "Add to project" comes back) — `{detail: {mode}}`. */
+  #onNavigate(e) {
+    if (MODES[e.detail?.mode]) this._mode = e.detail.mode;
+  }
+
   render() {
     const active = MODES[this._mode] || MODES.workspace;
     const printers = this.appState.state.printers || [];
@@ -192,7 +198,7 @@ class AppShell extends LitElement {
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
 
     return html`
-      <div class="body">
+      <div class="body" @navigate=${this.#onNavigate}>
         <nav-rail .value=${this._mode} @mode-change=${this.#onModeChange}></nav-rail>
         ${this._renderMode(active)}
       </div>

@@ -53,6 +53,9 @@ import {
   CMD_OPEN_PROJECT,
   CMD_SET_ACTIVE_PROJECT,
   CMD_SET_PRINT_PROFILE,
+  CMD_ADD_PROJECT_MODEL_FROM_FILE,
+  CMD_ADD_LIBRARY_MODEL_TO_PROJECT,
+  CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
   CMD_SET_CHAMBER_LIGHT,
@@ -471,6 +474,9 @@ export const bridge = {
    */
   setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
   setPrintProfile: (id) => call(CMD_SET_PRINT_PROFILE, { id }),
+  addProjectModelFromFile: () => call(CMD_ADD_PROJECT_MODEL_FROM_FILE),
+  addLibraryModelToProject: (libraryId, modelId) => call(CMD_ADD_LIBRARY_MODEL_TO_PROJECT, { libraryId, modelId }),
+  addProjectModelToLibrary: (index, libraryId) => call(CMD_ADD_PROJECT_MODEL_TO_LIBRARY, { index, libraryId }),
 
   /**
    * Starts pushing the active printer's live temperature/head/reel/door detail — see
