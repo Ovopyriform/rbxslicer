@@ -47,6 +47,44 @@ export function wrapDegrees(v) {
 /** A height clamped to the bed (no lower than 0), one decimal. */
 export const clampZ = (z) => Math.max(0, roundTenth(z));
 
+/** One axis of {@link fitToVolume}: the centre/min `v` of a `size`-long span kept inside `[0, limit]`. */
+function fitAxis(v, size, limit, centred) {
+  if (size > limit) return centred ? roundTenth(limit / 2) : 0; // can't fit: lock it centred / on the bed
+  const lo = centred ? size / 2 : 0;
+  const hi = centred ? limit - size / 2 : limit - size;
+  return roundTenth(Math.min(Math.max(v, lo), hi));
+}
+
+/**
+ * `placement` moved the least needed to keep the model's whole bounding box inside the print
+ * volume `[0,x] × [0,y] × [0,z]` (mm). `x`/`y` are the box centre and `z` its floor, so the limits
+ * come from `size = {w, d, h}`, the box extents at that placement. An axis the model is longer than
+ * the volume can't be fitted: it's locked centred (x/y) or on the bed (z). The angles are untouched;
+ * with no usable `volume` the placement is returned as is.
+ */
+export function fitToVolume(size, placement, volume) {
+  if (!volume || !(volume.x > 0) || !(volume.y > 0) || !(volume.z > 0)) return placement;
+  return {
+    ...placement,
+    x: fitAxis(placement.x, size.w, volume.x, true),
+    y: fitAxis(placement.y, size.d, volume.y, true),
+    z: fitAxis(placement.z, size.h, volume.z, false),
+  };
+}
+
+/**
+ * Poses `mesh` at `p`, then — if that leaves it outside `volume` (a rotate widens the box) — poses it
+ * again at the fitted placement. Returns the placement the mesh ended up at.
+ */
+export function applyFittedPlacement(THREE, mesh, p, volume) {
+  applyPlacement(THREE, mesh, p);
+  const { box } = worldBounds(THREE, mesh);
+  const fitted = fitToVolume({ w: box.max.x - box.min.x, d: box.max.y - box.min.y, h: box.max.z - box.min.z }, p, volume);
+  if (fitted.x === p.x && fitted.y === p.y && fitted.z === p.z) return p;
+  applyPlacement(THREE, mesh, fitted);
+  return fitted;
+}
+
 /**
  * mm moved along an axis by dragging the pointer from `start` to `now`, given the axis's screen
  * footprint `step` — the px vector one mm along it projects to. Foreshortening is thereby built in.

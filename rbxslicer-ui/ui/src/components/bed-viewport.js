@@ -3,9 +3,36 @@ import { bedVariant, modelPlacement, printVolumeBox } from './bed-scene.js';
 import './model-toolbar.js';
 import './transform-panel.js';
 import {
-  RING_ANGLE, applyPlacement, createHandles, placementOf, ringAxes, ringSweepDegrees, roundTenth,
+  RING_ANGLE, applyFittedPlacement, createHandles, placementOf, ringAxes, ringSweepDegrees, roundTenth,
   clampZ, translateAlongAxis, wrapDegrees, worldBounds,
 } from './transform-handles.js';
+
+/** How far (mm) past the print volume a point may sit before it's flagged — float noise at a wall or the bed. */
+const OUTSIDE_TOLERANCE_MM = 0.05;
+
+/**
+ * Tints the parts of `material`'s meshes that lie outside the print volume. `uniforms` is shared by
+ * every model material: `uVolume` (mm; all zero switches the tint off) and `uOutside` (the colour).
+ * Tested per fragment on world position, so a model straddling a wall is split exactly at it.
+ */
+export function markOutsideVolume(material, uniforms) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uVolume = uniforms.uVolume;
+    shader.uniforms.uOutside = uniforms.uOutside;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOutsidePos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOutsidePos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOutsidePos;\nuniform vec3 uVolume;\nuniform vec3 uOutside;')
+      .replace('#include <tonemapping_fragment>', `
+        vec3 past = max(-vOutsidePos, vOutsidePos - uVolume);
+        if (uVolume.x > 0.0 && max(past.x, max(past.y, past.z)) > ${OUTSIDE_TOLERANCE_MM.toFixed(2)})
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uOutside, 0.75);
+        #include <tonemapping_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'outside-volume';
+  return material;
+}
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ProjectModel} ProjectModel */
@@ -144,6 +171,8 @@ class BedViewport extends LitElement {
   #reelSignature = ''; // present/colour of each reel, so printer pushes only re-tint on a real change
   /** Neutral material for the unselected models while one is selected. */
   #dimMaterial = null;
+  /** Shared by every model material, see {@link markOutsideVolume}. */
+  #outside = null;
   /** `meshUrl` → Promise<BufferGeometry>; cleared (and disposed) on teardown. */
   #geometries = new Map();
   #modelGeneration = 0;
@@ -307,8 +336,9 @@ class BedViewport extends LitElement {
     key.position.set(-1, -1.2, 1.6);
     scene.add(key);
 
-    this.#modelMaterial = new THREE.MeshLambertMaterial({ flatShading: true });
-    this.#dimMaterial = new THREE.MeshLambertMaterial({ flatShading: true });
+    this.#outside = { uVolume: { value: new THREE.Vector3() }, uOutside: { value: new THREE.Color() } };
+    this.#modelMaterial = markOutsideVolume(new THREE.MeshLambertMaterial({ flatShading: true }), this.#outside);
+    this.#dimMaterial = markOutsideVolume(new THREE.MeshLambertMaterial({ flatShading: true }), this.#outside);
     this.#modelGroup = new THREE.Group();
     scene.add(this.#modelGroup);
     this.#handles = createHandles(THREE);
@@ -372,6 +402,7 @@ class BedViewport extends LitElement {
     group.add(decal);
 
     const box = printVolumeBox(volume);
+    this.#outside?.uVolume.value.set(...(box ? [volume.x, volume.y, volume.z] : [0, 0, 0]));
     if (box) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(box, 3));
@@ -426,6 +457,8 @@ class BedViewport extends LitElement {
       this.#post?.outline.hiddenEdgeColor.set(outlineColour);
     }
     this.#handles?.tint(style);
+    const outsideColour = style.getPropertyValue('--danger').trim();
+    if (outsideColour) this.#outside?.uOutside.value.set(outsideColour);
     const dimColour = style.getPropertyValue('--text-3').trim();
     if (dimColour) this.#dimMaterial?.color.set(dimColour);
     this.#render();
@@ -513,7 +546,7 @@ class BedViewport extends LitElement {
     const colour = `#${reel.colourHex}`;
     let material = this.#reelMaterials.get(colour);
     if (!material) {
-      material = new this.#THREE.MeshLambertMaterial({ flatShading: true, color: colour });
+      material = markOutsideVolume(new this.#THREE.MeshLambertMaterial({ flatShading: true, color: colour }), this.#outside);
       this.#reelMaterials.set(colour, material);
     }
     return material;
@@ -708,8 +741,7 @@ class BedViewport extends LitElement {
       const field = RING_ANGLE[drag.axis];
       p[field] = wrapDegrees(drag.base[field] + ringSweepDegrees(drag.centre, drag.start, now, drag.faces));
     }
-    applyPlacement(this.#THREE, mesh, p);
-    this._live = p;
+    this._live = applyFittedPlacement(this.#THREE, mesh, p, this.printer?.printVolume);
     this.#render();
   }
 
@@ -855,6 +887,7 @@ class BedViewport extends LitElement {
     this.#reelMaterials.clear();
     this.#dimMaterial?.dispose();
     this.#dimMaterial = null;
+    this.#outside = null;
     for (const pending of this.#geometries.values()) pending.then((g) => g.dispose(), () => {});
     this.#geometries.clear();
     this.#controls?.dispose();
@@ -881,12 +914,27 @@ class BedViewport extends LitElement {
     }));
   }
 
+  /** Forwards a typed/stepped placement, moved inside the print volume the way a gizmo drag is. */
+  #forwardPlacement(e) {
+    e.stopPropagation();
+    const mesh = this.#selectedMesh();
+    if (!this._selected || !mesh) return;
+    const scratch = mesh.clone(); // shares the geometry; posing it leaves the real mesh alone
+    scratch.userData = {};
+    const placement = applyFittedPlacement(this.#THREE, scratch, e.detail, this.printer?.printVolume);
+    const current = this.#currentPlacement();
+    if (current && Object.keys(placement).every((k) => placement[k] === current[k])) return; // clamped back to where it is
+    this.dispatchEvent(new CustomEvent('model-placement-change', {
+      detail: { index: this._selected.index, ...placement }, bubbles: true, composed: true,
+    }));
+  }
+
   #renderPanel() {
     if (!this._selected || !this.#modelFor(this._selected)) return '';
     const placement = this._live ?? this.#currentPlacement();
     if (!placement) return '';
     return html`<transform-panel class="details" .placement=${placement} .dragging=${this._dragging}
-      .busy=${this.busy} @placement-change=${(e) => this.#forward(e, 'model-placement-change')}></transform-panel>`;
+      .busy=${this.busy} @placement-change=${(e) => this.#forwardPlacement(e)}></transform-panel>`;
   }
 
   render() {

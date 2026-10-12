@@ -10,8 +10,8 @@
 import { expect } from '@open-wc/testing';
 import * as THREE from 'three';
 import {
-  applyPlacement, bottomLeftCorner, clampZ, placementOf, ringAxes, ringSweepDegrees,
-  translateAlongAxis, wrapDegrees,
+  applyFittedPlacement, applyPlacement, bottomLeftCorner, clampZ, fitToVolume, placementOf, ringAxes, ringSweepDegrees,
+  translateAlongAxis, worldBounds, wrapDegrees,
 } from '../src/components/transform-handles.js';
 
 describe('translateAlongAxis', () => {
@@ -149,5 +149,67 @@ describe('placement on a mesh', () => {
     expect(after.y).to.equal(before.y);
     expect(after.z).to.equal(before.z);
     expect(after.turn).to.equal(90);
+  });
+});
+
+describe('fitToVolume', () => {
+  const volume = { x: 200, y: 150, z: 100 };
+  const size = { w: 20, d: 40, h: 30 };
+  const at = (x, y, z) => ({ x, y, z, turn: 15, lean: 0, twist: 0 });
+
+  it('leaves a placement that is already inside the volume alone', () => {
+    expect(fitToVolume(size, at(100, 75, 10), volume)).to.deep.equal(at(100, 75, 10));
+  });
+
+  it('stops the whole bounding box at each wall, not just its centre', () => {
+    // x/y are the box centre, so the limit is half the box away from the wall; z is the box floor.
+    expect(fitToVolume(size, at(-50, 75, 0), volume).x).to.equal(10);
+    expect(fitToVolume(size, at(999, 75, 0), volume).x).to.equal(190);
+    expect(fitToVolume(size, at(100, -50, 0), volume).y).to.equal(20);
+    expect(fitToVolume(size, at(100, 999, 0), volume).y).to.equal(130);
+    expect(fitToVolume(size, at(100, 75, -5), volume).z).to.equal(0);
+    expect(fitToVolume(size, at(100, 75, 999), volume).z).to.equal(70);
+  });
+
+  it('keeps the angles', () => {
+    expect(fitToVolume(size, at(999, 999, 999), volume)).to.include({ turn: 15, lean: 0, twist: 0 });
+  });
+
+  it('locks an axis the model is longer than the volume on — centred in x/y, on the bed in z', () => {
+    const big = { w: 250, d: 40, h: 120 };
+    const fitted = fitToVolume(big, at(30, 75, 40), volume);
+    expect(fitted.x).to.equal(100);
+    expect(fitted.z).to.equal(0);
+    expect(fitted.y).to.equal(75); // the axis that does fit still moves freely
+  });
+
+  it('does nothing without a usable volume', () => {
+    expect(fitToVolume(size, at(999, 999, 999), null)).to.deep.equal(at(999, 999, 999));
+    expect(fitToVolume(size, at(999, 999, 999), { x: 0, y: 0, z: 0 })).to.deep.equal(at(999, 999, 999));
+  });
+});
+
+describe('applyFittedPlacement', () => {
+  const volume = { x: 200, y: 150, z: 100 };
+  const boxMesh = () => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(10, 20, 30)); // 10 × 20 × 30
+    mesh.rotation.order = 'ZYX';
+    return mesh;
+  };
+
+  it('poses a move past the wall at the wall', () => {
+    const mesh = boxMesh();
+    const placed = applyFittedPlacement(THREE, mesh, { x: 999, y: 75, z: 0, turn: 0, lean: 0, twist: 0 }, volume);
+    expect(placed.x).to.equal(195);
+    expect(placementOf(THREE, mesh).x).to.equal(195);
+  });
+
+  it('shifts a model back inside when a rotation widens it against a wall', () => {
+    const mesh = boxMesh();
+    // flush with the right wall (box 10 wide); a quarter turn makes it 20 wide
+    const placed = applyFittedPlacement(THREE, mesh, { x: 195, y: 75, z: 0, turn: 90, lean: 0, twist: 0 }, volume);
+    expect(placed.x).to.equal(190);
+    const { box } = worldBounds(THREE, mesh);
+    expect(box.max.x).to.be.closeTo(200, 1e-6);
   });
 });

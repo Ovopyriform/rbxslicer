@@ -739,6 +739,92 @@ class ProjectCoordinatorTest
 		assertThat((double) b1.minZ()).isCloseTo(b0.minZ(), within(1e-3));
 	}
 
+	private void withPrintVolume(int width, int depth, int height)
+	{
+		RbxPrinter definition = mock(RbxPrinter.class);
+		when(definition.getPrintVolumeWidthMm()).thenReturn(width);
+		when(definition.getPrintVolumeDepthMm()).thenReturn(depth);
+		when(definition.getPrintVolumeHeightMm()).thenReturn(height);
+		when(printer.getDefinition()).thenReturn(Optional.of(definition));
+	}
+
+	private ModelTransformData appliedTo(IProjectModel leaf)
+	{
+		ArgumentCaptor<ModelTransformData> applied = ArgumentCaptor.forClass(ModelTransformData.class);
+		verify(leaf).applyTransform(applied.capture());
+		return applied.getValue();
+	}
+
+	@Test
+	void setModelPlacement_clampsAModelThatWouldLeaveThePrintVolume(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50);
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 999, -999, 999, 0, 0, 0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), appliedTo(leaf));
+		assertThat((double) b.maxX()).isCloseTo(100.0, within(1e-3)); // against the right wall
+		assertThat((double) b.minY()).isCloseTo(0.0, within(1e-3)); // against the front wall
+		assertThat((double) b.maxZ()).isCloseTo(50.0, within(1e-3)); // against the ceiling
+	}
+
+	@Test
+	void setModelPlacement_leavesAPlacementInsideThePrintVolumeAlone(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50);
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 40, 30, 3, 0, 0, 0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), appliedTo(leaf));
+		assertThat((b.minX() + b.maxX()) / 2.0).isCloseTo(40.0, within(1e-3));
+		assertThat((b.minY() + b.maxY()) / 2.0).isCloseTo(30.0, within(1e-3));
+		assertThat((double) b.minZ()).isCloseTo(3.0, within(1e-3));
+	}
+
+	@Test
+	void setModelPlacement_rotatingAgainstAWall_shiftsTheModelBackInside(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50);
+		// 10 mm wide, flush with the right wall; a 45 degree turn widens it to ~14 mm.
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 95, 30, 0, 45, 0, 0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), appliedTo(leaf));
+		assertThat((double) b.maxX()).isCloseTo(100.0, within(1e-3));
+		assertThat(b.maxX() - b.minX()).isGreaterThan(12f);
+	}
+
+	@Test
+	void setModelPlacement_aModelLongerThanTheVolume_isCentredOnThatAxisAndLockedToTheBedInZ(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(8, 60, 5); // the 10 x 10 x 10 mm triangle fits neither width nor height
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 7, 30, 3, 0, 0, 0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), appliedTo(leaf));
+		assertThat((b.minX() + b.maxX()) / 2.0).isCloseTo(4.0, within(1e-3));
+		assertThat((double) b.minZ()).isCloseTo(0.0, within(1e-3));
+	}
+
+	@Test
+	void setModelScale_growingAgainstAWall_shiftsTheModelBackInside(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50);
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(90, 25, 0, 1, 1, 1, 0, 0, 0)); // x 90..100
+
+		coordinator.setModelScale(0, 2.0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), appliedTo(leaf));
+		assertThat((double) b.maxX()).isCloseTo(100.0, within(1e-3));
+		assertThat(b.minX()).isGreaterThanOrEqualTo(0f);
+		assertThat((double) b.minZ()).isGreaterThanOrEqualTo(-1e-3);
+		assertThat((double) b.maxZ()).isLessThanOrEqualTo(50.0 + 1e-3);
+	}
+
 	@Test
 	void setModelPlacement_rejectsBelowBedNonFiniteAndOutOfRangeAngles(@TempDir Path dir) throws IOException
 	{

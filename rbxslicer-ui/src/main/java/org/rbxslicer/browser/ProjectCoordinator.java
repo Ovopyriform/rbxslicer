@@ -292,7 +292,9 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * Uniformly rescales a top-level model of the active project and saves. The world-space
 	 * bottom-centre of the placed model (centre x/y, min z) stays where it was, so a model resting
-	 * on the bed keeps resting on it. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
+	 * on the bed keeps resting on it — unless the larger model would then poke out of the print
+	 * volume, in which case it is shifted back inside (see {@link #fitToVolume}).
+	 * See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
 	 *
 	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
 	 * @throws IllegalArgumentException if {@code scale} is outside 0.1–10, or the model has no mesh to anchor on
@@ -302,6 +304,7 @@ public class ProjectCoordinator extends APushCoordinator
 		if (!(scale >= MIN_MODEL_SCALE && scale <= MAX_MODEL_SCALE))
 			throw new IllegalArgumentException("scale must be between " + MIN_MODEL_SCALE + " and " + MAX_MODEL_SCALE);
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		double[] volume = active.map(ProjectCoordinator::printVolume).orElse(null);
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
@@ -324,10 +327,11 @@ public class ProjectCoordinator extends APushCoordinator
 					old.rotationTurn, old.rotationLean, old.rotationTwist);
 			MeshBounds before = MeshBounds.of(MeshTransform.apply(mesh, old).vertices());
 			MeshBounds after = MeshBounds.of(MeshTransform.apply(mesh, scaled).vertices());
+			double[] at = fitToVolume(after, bottomCentreX(before), bottomCentreY(before), before.minZ(), volume);
 			model.applyTransform(new ModelTransformData(
-					old.x + bottomCentreX(before) - bottomCentreX(after),
-					old.y + bottomCentreY(before) - bottomCentreY(after),
-					old.z + before.minZ() - after.minZ(),
+					old.x + at[0] - bottomCentreX(after),
+					old.y + at[1] - bottomCentreY(after),
+					old.z + at[2] - after.minZ(),
 					scale, scale, scale, old.rotationTurn, old.rotationLean, old.rotationTwist));
 			saveQuietly(project);
 		});
@@ -337,7 +341,8 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * Places and orients a top-level model of the active project and saves. The model keeps its
 	 * scale; its world bounding-box bottom-centre (centre x, centre y, min z) lands on
-	 * {@code (x, y, z)}. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_PLACEMENT}.
+	 * {@code (x, y, z)}, moved the least needed to keep the whole box inside the printer's print
+	 * volume (see {@link #fitToVolume}). See {@link BridgeContract#CMD_SET_PROJECT_MODEL_PLACEMENT}.
 	 *
 	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
 	 * @throws IllegalArgumentException if a value is not finite, {@code z < 0}, an angle is outside
@@ -354,6 +359,7 @@ public class ProjectCoordinator extends APushCoordinator
 			if (angle < -180 || angle > 180)
 				throw new IllegalArgumentException("angles must be between -180 and 180");
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		double[] volume = active.map(ProjectCoordinator::printVolume).orElse(null);
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
@@ -375,14 +381,51 @@ public class ProjectCoordinator extends APushCoordinator
 			ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
 					turn, lean, twist);
 			MeshBounds b = MeshBounds.of(MeshTransform.apply(mesh, turned).vertices());
+			double[] at = fitToVolume(b, x, y, z, volume);
 			model.applyTransform(new ModelTransformData(
-					old.x + x - bottomCentreX(b),
-					old.y + y - bottomCentreY(b),
-					old.z + z - b.minZ(),
+					old.x + at[0] - bottomCentreX(b),
+					old.y + at[1] - bottomCentreY(b),
+					old.z + at[2] - b.minZ(),
 					old.xScale, old.yScale, old.zScale, turn, lean, twist));
 			saveQuietly(project);
 		});
 		pushProjects();
+	}
+
+	/** The active printer's print volume {@code {width, depth, height}} in mm, or {@code null} when it isn't known. */
+	private static double[] printVolume(RegisteredPrinter printer)
+	{
+		return printer.getDefinition()
+				.map(d -> new double[] { d.getPrintVolumeWidthMm(), d.getPrintVolumeDepthMm(), d.getPrintVolumeHeightMm() })
+				.filter(v -> v[0] > 0 && v[1] > 0 && v[2] > 0)
+				.orElse(null);
+	}
+
+	/**
+	 * The bottom-centre {@code (x, y, z)} moved the least needed to keep {@code box} (the model's
+	 * world bounds, wherever they currently sit) inside {@code [0,w] × [0,d] × [0,h]}. {@code x}/{@code y}
+	 * are the box centre and {@code z} its floor. An axis the model is longer than the volume can't
+	 * be fitted, so it is locked centred ({@code x}/{@code y}) or on the bed ({@code z}). The input is
+	 * returned unchanged when {@code volume} is {@code null}. Mirrors {@code fitToVolume} in the UI's
+	 * {@code transform-handles.js}.
+	 */
+	static double[] fitToVolume(MeshBounds box, double x, double y, double z, double[] volume)
+	{
+		if (volume == null)
+			return new double[] { x, y, z };
+		return new double[] {
+				fitAxis(x, box.maxX() - box.minX(), volume[0], true),
+				fitAxis(y, box.maxY() - box.minY(), volume[1], true),
+				fitAxis(z, box.maxZ() - box.minZ(), volume[2], false) };
+	}
+
+	private static double fitAxis(double v, double size, double limit, boolean centred)
+	{
+		if (size > limit)
+			return centred ? limit / 2.0 : 0.0;
+		double lo = centred ? size / 2.0 : 0.0;
+		double hi = centred ? limit - size / 2.0 : limit - size;
+		return Math.min(Math.max(v, lo), hi);
 	}
 
 	private static double bottomCentreX(MeshBounds b)
