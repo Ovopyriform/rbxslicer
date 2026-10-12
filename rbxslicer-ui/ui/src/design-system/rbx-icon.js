@@ -26,6 +26,7 @@ const PATHS = {
   minus: '<path d="M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   scale: '<path d="M3 13L13 3M9 3h4v4M7 13H3v-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   reset: '<path d="M13 8a5 5 0 11-9-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M7 2v3H4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.8v4M9.2 6.8v4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   chevronDown: '<path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   // starFilled is deliberately fill-based (design-sourced, assets/icons/star-filled.svg) — every
   // other glyph here is stroke-only, but the <svg> wrapper's fill="none" doesn't apply to a path

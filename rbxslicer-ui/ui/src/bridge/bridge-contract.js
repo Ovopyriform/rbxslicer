@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 34;
+export const BRIDGE_VERSION = 37;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -480,6 +480,47 @@ export const CMD_SET_PROJECT_MODEL_EXTRUDER = 'setProjectModelExtruder';
 export const CMD_SET_PROJECT_MODEL_SCALE = 'setProjectModelScale';
 
 /**
+ * Places and orients a top-level model of the *active* project and saves the `.rbxproj`. Payload
+ * `{ index, x, y, z, turn, lean, twist }` — `x`/`y`/`z` is where the model's world bounding-box
+ * bottom-centre (centre x, centre y, min z) should sit, in bed mm (`z >= 0`); `turn`/`lean`/`twist`
+ * are the stored Euler angles in degrees, each in -180–180. Scale is kept. Same errors and
+ * response as {@link CMD_SET_PROJECT_MODEL_EXTRUDER}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PROJECT_MODEL_PLACEMENT = 'setProjectModelPlacement';
+
+/**
+ * Removes a top-level model from the *active* project and saves the `.rbxproj`. Payload
+ * `{ index }` — a {@link ProjectModel#index}; later models' indices shift down by one. Not
+ * undoable. The model's stored mesh stays in the archive (never pruned). Fails with 404 if no
+ * printer/project/model. Responds `{}`; the change reaches the UI via the `projectModels` push.
+ *
+ * @type {string}
+ */
+export const CMD_REMOVE_PROJECT_MODEL = 'removeProjectModel';
+
+/**
+ * Slices the *active* printer's active project (project → CuraEngine → post processor → gcode
+ * written back into the `.rbxproj`). No payload. Resolves only when the slice **ends**:
+ * `{ status, message }`, status `SUCCEEDED`/`NOT_STALE`/`CANCELLED`/`FAILED` — a failed slice is a
+ * normal resolution so the UI can show `message`. Progress rides
+ * `window.__appBridge.onStateUpdate`'s `slice` field (`{ phase, progress }`, `null` when idle).
+ * Rejects 404 (no printer/active project), 409 (already running, unsaved, no models, no head).
+ *
+ * @type {string}
+ */
+export const CMD_SLICE_PROJECT = 'sliceProject';
+
+/**
+ * Asks a running {@link CMD_SLICE_PROJECT} to stop at its next checkpoint (not mid-CuraEngine).
+ * No payload; responds with {}. The pending slice then resolves `CANCELLED`.
+ *
+ * @type {string}
+ */
+export const CMD_CANCEL_SLICE = 'cancelSlice';
+
+/**
  * Adds a library model to the *active* printer's active project, centred on the print volume —
  * the library detail dialog's "Add to project". Payload: { libraryId, modelId }. Fails with 404
  * for an unknown library/model or no active printer/project, 409 if the project has never been
@@ -751,6 +792,18 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  */
 
 /**
+ * @typedef {Object} SliceProgress
+ * @property {'PREPARE'|'SLICE'|'POSTPROCESS'|'WRITE'} phase
+ * @property {number} progress — 0–1 overall
+ */
+
+/**
+ * @typedef {Object} SliceResult
+ * @property {'SUCCEEDED'|'NOT_STALE'|'CANCELLED'|'FAILED'} status
+ * @property {string} message
+ */
+
+/**
  * @typedef {Object} AppState
  * @property {string} status  — e.g. 'idle'
  * @property {number} version — bridge contract version
@@ -776,6 +829,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   changes). `null` before hydration
  * @property {ProjectModel[]} projectModels — the active project's models, for the Prepare
  *   viewport; rides along with `projects`
+ * @property {?SliceProgress} slice — the running slice's progress (see {@link CMD_SLICE_PROJECT});
+ *   `null` when none is running. Not hydrated at handshake
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor

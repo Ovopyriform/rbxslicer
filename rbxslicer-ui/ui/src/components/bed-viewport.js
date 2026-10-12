@@ -1,6 +1,11 @@
 import { LitElement, html, css } from 'lit';
 import { bedVariant, modelPlacement, printVolumeBox } from './bed-scene.js';
 import './model-toolbar.js';
+import './transform-panel.js';
+import {
+  RING_ANGLE, applyPlacement, createHandles, placementOf, ringAxes, ringSweepDegrees, roundTenth,
+  clampZ, translateAlongAxis, wrapDegrees, worldBounds,
+} from './transform-handles.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ProjectModel} ProjectModel */
@@ -46,6 +51,16 @@ import './model-toolbar.js';
  * are re-emitted here with the model's `index` as bubbling, composed `model-extruder-change`
  * `{index, extruder}` and `model-scale-change` `{index, scale}`; the viewport still makes no
  * bridge call (Rule L-7) — the host passes `.busy`/`.error` for the write in flight.
+ *
+ * **Transform handles.** A selected model also gets move/rotate grab handles (`transform-handles.js`):
+ * X/Y/Z translate arrows at the bottom corner of its world bounding box furthest left on screen,
+ * and three gimbal-oriented rotate rings around it, all drawn in an overlay pass on top of the model
+ * (circular cross-sections, screen-constant thickness). Dragging one previews on the local mesh with
+ * no bridge traffic and commits once, on release, as bubbling, composed `model-placement-change`
+ * `{index, x, y, z, turn, lean, twist}` (x/y/z = the bounding box's bottom-centre, bed mm); Escape
+ * mid-drag reverts. A `<transform-panel>` at the top-left shows and edits the same numbers. Handles
+ * are inert while `.busy`, and meshes snap back to the pushed models when a write ends (so a failed
+ * write doesn't leave the preview pose behind).
  */
 class BedViewport extends LitElement {
   static properties = {
@@ -59,6 +74,10 @@ class BedViewport extends LitElement {
     error: { type: String },
     /** @type {?{index: number, meshUrl: string}} the selected model */
     _selected: { state: true },
+    /** @type {?object} the placement being dragged, shown live in the panel */
+    _live: { state: true },
+    /** @type {?{kind: string, axis: string}} the handle being dragged */
+    _dragging: { state: true },
     _state: { state: true }, // 'empty' | 'loading' | 'ready' | 'error'
     _errorMessage: { state: true },
   };
@@ -78,6 +97,12 @@ class BedViewport extends LitElement {
     canvas:focus-visible {
       outline: none;
       box-shadow: inset 0 0 0 1.5px var(--info);
+    }
+    .details {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      z-index: 2;
     }
     .anchor {
       position: absolute;
@@ -126,6 +151,17 @@ class BedViewport extends LitElement {
   #post = null; // { composer, outline, passes }
   #addons = null; // { EffectComposer, RenderPass, OutlinePass, OutputPass }
   #pointerDown = null;
+  /** Transform handles (overlay scene), built with the stage; `#hover` is the handle id under the pointer. */
+  #handles = null;
+  #hover = null;
+  /** The handle drag in progress: `{id, kind, axis, base, pose, start, step, sign, centre, faces}`. */
+  #handleDrag = null;
+  #onHandleDown = (e) => this.#handleDown(e);
+  #onHandleHover = (e) => this.#handleHover(e);
+  #onHandleLeave = () => this.#setHover(null);
+  #onDragMove = (e) => this.#dragMove(e);
+  #onDragUp = () => this.#endHandleDrag(false);
+  #onDragCancel = () => this.#endHandleDrag(true);
   #loadPending = false;
   #resizeObserver = null;
   #abortController = null;
@@ -140,6 +176,8 @@ class BedViewport extends LitElement {
     this.busy = false;
     this.error = '';
     this._selected = null;
+    this._live = null;
+    this._dragging = null;
     this._state = 'empty';
     this._errorMessage = '';
   }
@@ -166,6 +204,7 @@ class BedViewport extends LitElement {
    *  follow-up set from `updated()` makes Lit warn about a change-in-update); `updated()` below
    *  then kicks off the actual load. */
   willUpdate(changed) {
+    if (changed.has('_selected') || changed.has('models')) this.#endHandleDrag(true);
     if (changed.has('models') && this._selected && !this.#modelFor(this._selected)) this._selected = null;
     if (!changed.has('printer')) return;
     const key = this.#keyFor(this.printer);
@@ -177,6 +216,8 @@ class BedViewport extends LitElement {
 
   updated(changed) {
     if (changed.has('models')) this.#syncModels();
+    // A write just ended: put every mesh back to its pushed placement (undoes a failed write's preview).
+    if (changed.has('busy') && changed.get('busy') && !this.busy) this.#restorePlacements();
     const signature = this.#reelSigFor(this.printer);
     const reelsChanged = signature !== this.#reelSignature;
     this.#reelSignature = signature;
@@ -270,6 +311,10 @@ class BedViewport extends LitElement {
     this.#dimMaterial = new THREE.MeshLambertMaterial({ flatShading: true });
     this.#modelGroup = new THREE.Group();
     scene.add(this.#modelGroup);
+    this.#handles = createHandles(THREE);
+    canvas.addEventListener('pointerdown', this.#onHandleDown, { capture: true });
+    canvas.addEventListener('pointermove', this.#onHandleHover);
+    canvas.addEventListener('pointerleave', this.#onHandleLeave);
 
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
 
@@ -380,6 +425,7 @@ class BedViewport extends LitElement {
       this.#post?.outline.visibleEdgeColor.set(outlineColour);
       this.#post?.outline.hiddenEdgeColor.set(outlineColour);
     }
+    this.#handles?.tint(style);
     const dimColour = style.getPropertyValue('--text-3').trim();
     if (dimColour) this.#dimMaterial?.color.set(dimColour);
     this.#render();
@@ -436,6 +482,23 @@ class BedViewport extends LitElement {
     }
     this.#applySelection(); // the meshes were rebuilt — re-point the outline at the new one
     this.#applyColours();
+    this.requestUpdate(); // the panel reads the new meshes' placement
+  }
+
+  /** Re-poses every model mesh from `.models` (undoing any un-committed drag preview). */
+  #restorePlacements() {
+    for (const mesh of this.#modelGroup?.children ?? []) {
+      const model = (this.models ?? []).find((m) => m.index === mesh.userData.index && m.meshUrl === mesh.userData.meshUrl);
+      if (!model) continue;
+      const placement = modelPlacement(model.transform);
+      mesh.rotation.order = placement.order;
+      mesh.position.set(...placement.position);
+      mesh.rotation.set(...placement.rotation);
+      mesh.scale.set(...placement.scale);
+      mesh.userData.boundsKey = null;
+    }
+    this.requestUpdate();
+    this.#render();
   }
 
   /** Present reels' colours, in slot order — changes only when a reel is swapped or removed. */
@@ -511,10 +574,12 @@ class BedViewport extends LitElement {
   }
 
   #onPointerDown(e) {
+    if (this.#handleDrag) return;
     this.#pointerDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   }
 
   #onPointerUp(e) {
+    if (this.#handleDrag) return;
     const down = this.#pointerDown;
     this.#pointerDown = null;
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4) return; // a drag orbits, it doesn't pick
@@ -534,8 +599,20 @@ class BedViewport extends LitElement {
   }
 
   #onKeyDown(e) {
+    if (this.#handleDrag) {
+      if (e.key === 'Escape') this.#endHandleDrag(true); // reverts the drag; doesn't also deselect
+      return;
+    }
     if (e.key === 'Escape') {
       if (this._selected) this._selected = null;
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (!this._selected || this.busy) return;
+      e.preventDefault();
+      this.dispatchEvent(new CustomEvent('model-delete', {
+        detail: { index: this._selected.index }, bubbles: true, composed: true,
+      }));
       return;
     }
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -546,6 +623,149 @@ class BedViewport extends LitElement {
     const step = e.key === 'ArrowRight' ? 1 : -1;
     const next = models[at === -1 ? (step > 0 ? 0 : models.length - 1) : (at + step + models.length) % models.length];
     this._selected = { index: next.index, meshUrl: next.meshUrl };
+  }
+
+  /** A raycaster through the pointer, plus the canvas rect and pointer position in px. */
+  #pointerRay(e) {
+    const THREE = this.#THREE;
+    const rect = this.renderRoot.querySelector('canvas').getBoundingClientRect();
+    const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const ndc = new THREE.Vector2((point.x / rect.width) * 2 - 1, -(point.y / rect.height) * 2 + 1);
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, this.#camera);
+    return { raycaster, rect, point };
+  }
+
+  #setHover(id) {
+    if (id === this.#hover) return;
+    this.#hover = id;
+    const canvas = this.renderRoot.querySelector('canvas');
+    if (canvas) canvas.style.cursor = this.#handleDrag ? 'grabbing' : id ? 'grab' : '';
+    this.#render();
+  }
+
+  #handleHover(e) {
+    if (this.#handleDrag || e.buttons || !this.#handles || !this.#selectedMesh()) return;
+    this.#setHover(this.busy ? null : this.#handles.pick(this.#pointerRay(e).raycaster));
+  }
+
+  /** Capture-phase on the canvas, so a press on a handle starts a drag before OrbitControls sees it. */
+  #handleDown(e) {
+    if (e.button !== 0 || this.busy || !this.#handles || !this.#selectedMesh() || this.#handleDrag) return;
+    const { raycaster, rect, point } = this.#pointerRay(e);
+    const id = this.#handles.pick(raycaster);
+    if (!id) return;
+    const THREE = this.#THREE;
+    const mesh = this.#selectedMesh();
+    const [kind, axis] = id.split(':');
+    const base = placementOf(THREE, mesh);
+    const drag = {
+      id, kind, axis, base, start: point, step: null, sign: 1, centre: null, faces: false,
+      pose: { position: mesh.position.clone(), rotation: mesh.rotation.clone() }, // exact, for Escape
+    };
+    if (kind === 'move')
+    {
+      drag.step = this.#handles.arrowStep(axis, this.#camera, rect.width, rect.height);
+      drag.sign = this.#handles.signs[axis];
+    }
+    else
+    {
+      const centre = worldBounds(THREE, mesh).box.getCenter(new THREE.Vector3());
+      const ndc = centre.clone().project(this.#camera);
+      drag.centre = { x: ((ndc.x + 1) / 2) * rect.width, y: ((1 - ndc.y) / 2) * rect.height };
+      const ringAxis = new THREE.Vector3(...ringAxes(base.turn, base.lean, base.twist)[axis]);
+      drag.faces = ringAxis.dot(this.#camera.position.clone().sub(centre)) > 0;
+    }
+    this.#handleDrag = drag;
+    this._live = base;
+    this._dragging = { kind, axis };
+    this.#pointerDown = null;
+    this.#controls.enabled = false;
+    e.target.setPointerCapture?.(e.pointerId);
+    e.target.focus();
+    e.preventDefault();
+    window.addEventListener('pointermove', this.#onDragMove);
+    window.addEventListener('pointerup', this.#onDragUp);
+    window.addEventListener('pointercancel', this.#onDragCancel);
+    this.#setHover(id);
+    this.#render();
+  }
+
+  #dragMove(e) {
+    const drag = this.#handleDrag;
+    const mesh = this.#selectedMesh();
+    if (!drag || !mesh) return;
+    const rect = this.renderRoot.querySelector('canvas').getBoundingClientRect();
+    const now = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const p = { ...drag.base };
+    if (drag.kind === 'move')
+    {
+      const mm = drag.sign * translateAlongAxis(drag.start, now, drag.step);
+      p[drag.axis] = drag.axis === 'z' ? clampZ(drag.base.z + mm) : roundTenth(drag.base[drag.axis] + mm);
+    }
+    else
+    {
+      const field = RING_ANGLE[drag.axis];
+      p[field] = wrapDegrees(drag.base[field] + ringSweepDegrees(drag.centre, drag.start, now, drag.faces));
+    }
+    applyPlacement(this.#THREE, mesh, p);
+    this._live = p;
+    this.#render();
+  }
+
+  /** Ends the drag: `cancel` reverts the preview, otherwise a changed placement is emitted. */
+  #endHandleDrag(cancel) {
+    const drag = this.#handleDrag;
+    if (!drag) return;
+    this.#handleDrag = null;
+    window.removeEventListener('pointermove', this.#onDragMove);
+    window.removeEventListener('pointerup', this.#onDragUp);
+    window.removeEventListener('pointercancel', this.#onDragCancel);
+    if (this.#controls) this.#controls.enabled = true;
+    const canvas = this.renderRoot?.querySelector('canvas');
+    if (canvas) canvas.style.cursor = '';
+    const placed = this._live;
+    this._live = null;
+    this._dragging = null;
+    this.#hover = null;
+    const mesh = this.#selectedMesh();
+    if (mesh && (cancel || !placed))
+    {
+      mesh.position.copy(drag.pose.position);
+      mesh.rotation.copy(drag.pose.rotation);
+      mesh.userData.boundsKey = null;
+      mesh.updateWorldMatrix(true, false);
+    }
+    this.#render();
+    if (cancel || !placed || !this._selected) return;
+    if (Object.keys(placed).every((k) => placed[k] === drag.base[k])) return;
+    this.dispatchEvent(new CustomEvent('model-placement-change', {
+      detail: { index: this._selected.index, ...placed }, bubbles: true, composed: true,
+    }));
+  }
+
+  /** Draws the grab handles over the selected model (own pass, cleared depth — always on top). */
+  #renderHandles() {
+    const mesh = this.#selectedMesh();
+    const width = this.clientWidth;
+    const height = this.clientHeight;
+    if (!this.#handles || !mesh || !width || !height) {
+      this.#handles?.hide();
+      return;
+    }
+    this.#handles.layout({
+      camera: this.#camera, width, height, mesh, hover: this.#hover, active: this.#handleDrag?.id ?? null,
+    });
+    this.#renderer.autoClear = false;
+    this.#renderer.clearDepth();
+    this.#renderer.render(this.#handles.scene, this.#camera);
+    this.#renderer.autoClear = true;
+  }
+
+  /** The selected model's current placement (bottom-centre + angles), or `null`. */
+  #currentPlacement() {
+    const mesh = this.#selectedMesh();
+    return mesh && this.#THREE ? placementOf(this.#THREE, mesh) : null;
   }
 
   /** Moves the toolbar wrapper over the selected model's top-centre, clamped inside the host. */
@@ -592,6 +812,7 @@ class BedViewport extends LitElement {
     if (!this.#renderer || !this.#scene || !this.#camera) return;
     if (this.#post?.outline.selectedObjects.length) this.#post.composer.render();
     else this.#renderer.render(this.#scene, this.#camera);
+    this.#renderHandles();
     this.#positionToolbar();
   }
 
@@ -612,6 +833,14 @@ class BedViewport extends LitElement {
   }
 
   #teardown() {
+    this.#endHandleDrag(true);
+    const canvas = this.renderRoot?.querySelector('canvas');
+    canvas?.removeEventListener('pointerdown', this.#onHandleDown, { capture: true });
+    canvas?.removeEventListener('pointermove', this.#onHandleHover);
+    canvas?.removeEventListener('pointerleave', this.#onHandleLeave);
+    this.#handles?.dispose();
+    this.#handles = null;
+    this.#hover = null;
     this.#abortController?.abort();
     this.#abortController = null;
     this.#resizeObserver?.disconnect();
@@ -652,17 +881,27 @@ class BedViewport extends LitElement {
     }));
   }
 
+  #renderPanel() {
+    if (!this._selected || !this.#modelFor(this._selected)) return '';
+    const placement = this._live ?? this.#currentPlacement();
+    if (!placement) return '';
+    return html`<transform-panel class="details" .placement=${placement} .dragging=${this._dragging}
+      .busy=${this.busy} @placement-change=${(e) => this.#forward(e, 'model-placement-change')}></transform-panel>`;
+  }
+
   render() {
     return html`
       <canvas ?hidden=${this._state !== 'ready'} role="img" tabindex="0"
-        aria-label="3D view of the print bed. Arrow keys switch the selected model; Escape clears the selection."
+        aria-label="3D view of the print bed. Arrow keys switch the selected model; Delete removes it; Escape clears the selection."
         @pointerdown=${this.#onPointerDown} @pointerup=${this.#onPointerUp} @keydown=${this.#onKeyDown}></canvas>
+      ${this.#renderPanel()}
       <div class="anchor">
         ${this._selected && this.#modelFor(this._selected) ? html`
           <model-toolbar .model=${this.#modelFor(this._selected)} .printer=${this.printer}
             .busy=${this.busy} .error=${this.error}
             @extruder-change=${(e) => this.#forward(e, 'model-extruder-change')}
-            @scale-change=${(e) => this.#forward(e, 'model-scale-change')}></model-toolbar>` : ''}
+            @scale-change=${(e) => this.#forward(e, 'model-scale-change')}
+            @delete=${(e) => this.#forward(e, 'model-delete')}></model-toolbar>` : ''}
       </div>
       ${this._state === 'empty' ? html`<div class="note">No printer selected</div>` : ''}
       ${this._state === 'error' ? html`<div class="note">${this._errorMessage}</div>` : ''}

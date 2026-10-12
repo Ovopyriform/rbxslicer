@@ -60,6 +60,11 @@
   --danger:    #A32D2D;
   --danger-bg: #FCEBEB;
 
+  /* Transform handles / readouts — local addition, not yet in the design's tokens/ (same in both themes) */
+  --axis-x: #C8412F;
+  --axis-y: #5E9A1F;
+  --axis-z: #1F6FC0;
+
   /* 3D viewport gradient (top -> bottom) */
   --canvas-from: #FBFAF6;
   --canvas-to:   #E6E4DB;
@@ -201,6 +206,11 @@ body.dark {
   --danger:    #E24B4A;
   --danger-bg: rgba(163, 45, 45, 0.25);
 
+  /* Transform handles / readouts — local addition, not yet in the design's tokens/ (same in both themes) */
+  --axis-x: #C8412F;
+  --axis-y: #5E9A1F;
+  --axis-z: #1F6FC0;
+
   --canvas-from: #2A2A26;
   --canvas-to:   #1A1A18;
   --thumb-from:  #2A2A26;
@@ -244,6 +254,11 @@ body.dark {
 
     --danger:    #E24B4A;
     --danger-bg: rgba(163, 45, 45, 0.25);
+
+    /* Transform handles / readouts — local addition, not yet in the design's tokens/ (same in both themes) */
+    --axis-x: #C8412F;
+    --axis-y: #5E9A1F;
+    --axis-z: #1F6FC0;
 
     --canvas-from: #2A2A26;
     --canvas-to:   #1A1A18;

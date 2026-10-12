@@ -19,14 +19,18 @@ import { bridge } from '../bridge/java-bridge.js';
  * The Print head and Materials sections are real and identical to the Monitor idle page's
  * (`printer-head-section.js`/`printer-materials-section.js`, fed by the active printer's
  * `PrinterSummary`). Deliberately absent, because the pieces they'd show don't exist yet:
- * - No tool strip (move/rotate/scale…), orient gizmo, or `ViewportInfo` overlay — `Viewport.jsx` is
+ * - No tool strip (move/rotate/scale…), orient gizmo, or `ViewportInfo` overlay (a selected model's
+ *   move/rotate grab handles and Move/Rotate details panel are real, in `bed-viewport.js`) — `Viewport.jsx` is
  *   itself a static SVG mock in the design source, not a real renderer to port.
  * - Quality is the real `print-quality-section` (the print profile picker for the fitted head,
  *   fed by `printProfiles`) — but only the picker; the layer-height `Slider` isn't built.
  * - No `Slider`/`Toggle`/`Select` in Strength/Build — there is no write path behind any of them.
  *
- * **Model edits.** `<bed-viewport>` re-emits its toolbar's `model-extruder-change` `{index, extruder}`
- * and `model-scale-change` `{index, scale}`; this view makes the bridge round trip under one
+ * **Model edits.** `<bed-viewport>` re-emits `model-extruder-change` `{index, extruder}`,
+ * `model-scale-change` `{index, scale}` (from its toolbar) and `model-placement-change`
+ * `{index, x, y, z, turn, lean, twist}` (from its grab handles / details panel) and
+ * `model-delete` `{index}` (toolbar trash button, or Delete/Backspace on the canvas — no confirm,
+ * not undoable); this view makes the bridge round trip under one
  * in-flight lock (passed back down as `busy`, with a failure as `error`). Nothing changes locally —
  * the new value arrives by the `projectModels` push, like every other project edit.
  *
@@ -115,6 +119,16 @@ class PrepareView extends LitElement {
     return this.#editModel('setProjectModelScale', () => bridge.setProjectModelScale(index, scale));
   }
 
+  #onPlacementChange(e) {
+    const { index, ...placement } = e.detail;
+    return this.#editModel('setProjectModelPlacement', () => bridge.setProjectModelPlacement(index, placement));
+  }
+
+  #onDelete(e) {
+    const { index } = e.detail;
+    return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index));
+  }
+
   render() {
     return html`
       <div class="stage">
@@ -122,7 +136,9 @@ class PrepareView extends LitElement {
           <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
             .busy=${this._busy} .error=${this._error}
             @model-extruder-change=${this.#onExtruderChange}
-            @model-scale-change=${this.#onScaleChange}></bed-viewport>
+            @model-scale-change=${this.#onScaleChange}
+            @model-placement-change=${this.#onPlacementChange}
+            @model-delete=${this.#onDelete}></bed-viewport>
         </div>
       </div>
       <div class="side">

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 34;
+	public static final int VERSION = 37;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -480,6 +480,44 @@ public final class BridgeContract
 	 * as {@link #CMD_SET_PROJECT_MODEL_EXTRUDER}.
 	 */
 	public static final String CMD_SET_PROJECT_MODEL_SCALE = "setProjectModelScale";
+
+	/**
+	 * Places and orients a top-level model of the *active* project and saves the {@code .rbxproj}.
+	 * Payload {@code { index, x, y, z, turn, lean, twist }} — {@code x}/{@code y}/{@code z} is where
+	 * the model's world bounding-box bottom-centre (centre x, centre y, min z) should sit, in bed
+	 * mm ({@code z >= 0}); {@code turn}/{@code lean}/{@code twist} are the stored Euler angles in
+	 * degrees, each in -180–180. Scale is kept. Same errors and response as
+	 * {@link #CMD_SET_PROJECT_MODEL_EXTRUDER}.
+	 */
+	public static final String CMD_SET_PROJECT_MODEL_PLACEMENT = "setProjectModelPlacement";
+
+	/**
+	 * Removes a top-level model from the *active* project and saves the {@code .rbxproj}. Payload
+	 * {@code { index }} — a {@code projectModels} index; later models' indices shift down by one.
+	 * Not undoable. The model's stored mesh stays in the archive (never pruned). Fails with 404 if
+	 * no printer, project or model. Responds {@code {}}; the change reaches the UI via
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 */
+	public static final String CMD_REMOVE_PROJECT_MODEL = "removeProjectModel";
+
+	/**
+	 * Slices the *active* printer's active project through {@code SliceWorkflow} (project →
+	 * CuraEngine → post processor → gcode written back into the {@code .rbxproj}). No payload.
+	 * The response arrives only when the slice <b>ends</b>: {@code {status, message}} with status
+	 * {@code SUCCEEDED}/{@code NOT_STALE}/{@code CANCELLED}/{@code FAILED} — a failed slice is a
+	 * normal response, not a command failure, so the UI can show {@code message}. Progress rides
+	 * {@link #PUSH_STATE_UPDATE}'s {@code slice} field ({@code {phase, progress}}, {@code null}
+	 * when idle). Fails with 404 if no printer or active project, 409 if a slice is already
+	 * running, the project was never saved or has no models, or the printer has no resolved head.
+	 */
+	public static final String CMD_SLICE_PROJECT = "sliceProject";
+
+	/**
+	 * Asks a running {@link #CMD_SLICE_PROJECT} to stop at its next checkpoint (not mid-CuraEngine).
+	 * No payload; responds {@code {}}, a no-op when nothing is running. The pending slice command
+	 * then resolves with status {@code CANCELLED}.
+	 */
+	public static final String CMD_CANCEL_SLICE = "cancelSlice";
 
 	/**
 	 * Adds a library model to the *active* printer's active project, centred on the print volume

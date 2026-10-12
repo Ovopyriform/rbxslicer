@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -235,6 +236,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_EXTRUDER -> handleSetProjectModelExtruder(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
+				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
+				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
+				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(callback);
+				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(callback);
 				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
@@ -1589,6 +1594,93 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/**
+	 * Removes a project model. See {@link BridgeContract#CMD_REMOVE_PROJECT_MODEL}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleRemoveProjectModel(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		if (!index.isInt())
+		{
+			callback.failure(400, "'index' must be an integer");
+			return;
+		}
+		submitPrinterIo(callback, "removeProjectModel " + index.asInt(), () ->
+		{
+			projectCoordinator.removeModel(index.asInt());
+			return "{}";
+		});
+	}
+
+	/**
+	 * Places/orients a project model. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_PLACEMENT}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetProjectModelPlacement(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		if (!index.isInt())
+		{
+			callback.failure(400, "'index' must be an integer");
+			return;
+		}
+		String[] fields = { "x", "y", "z", "turn", "lean", "twist" };
+		double[] v = new double[fields.length];
+		for (int i = 0; i < fields.length; i++)
+		{
+			JsonNode n = msg.path(fields[i]);
+			if (!n.isNumber())
+			{
+				callback.failure(400, "'" + fields[i] + "' must be a number");
+				return;
+			}
+			v[i] = n.asDouble();
+		}
+		submitPrinterIo(callback, "setProjectModelPlacement " + index.asInt(), () ->
+		{
+			projectCoordinator.setModelPlacement(index.asInt(), v[0], v[1], v[2], v[3], v[4], v[5]);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Slices the active project. See {@link BridgeContract#CMD_SLICE_PROJECT}. Deliberately not
+	 * {@link #submitPrinterIo}: that would hold {@code printerIo} for the whole slice. The reply is
+	 * sent when the slice's future completes, on {@code ProjectCoordinator}'s own {@code project-io}
+	 * thread.
+	 */
+	public void handleSliceProject(CefQueryCallback callback)
+	{
+		try
+		{
+			projectCoordinator.slice().whenComplete((outcome, error) ->
+			{
+				if (error == null)
+				{
+					callback.success(MAPPER.createObjectNode()
+							.put("status", outcome.status().name())
+							.put("message", outcome.message())
+							.toString());
+					return;
+				}
+				failFromException(callback, "sliceProject", error instanceof CompletionException && error.getCause() != null
+						? error.getCause() : error);
+			});
+		}
+		catch (RuntimeException e)
+		{
+			failFromException(callback, "sliceProject", e);
+		}
+	}
+
+	/** Stops a running slice. See {@link BridgeContract#CMD_CANCEL_SLICE}. */
+	public void handleCancelSlice(CefQueryCallback callback)
+	{
+		projectCoordinator.cancelSlice();
+		callback.success("{}");
+	}
+
+	/**
 	 * Opens a native SAVE-mode file dialog and, on a typed name, creates a new project there
 	 * against the active printer — the "Create new project" branch of the "Add project" sidebar
 	 * footer action (see {@link #handleOpenProject} for its sibling "Open existing project"
@@ -1930,24 +2022,28 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			{
 				callback.success(task.run());
 			}
-			catch (NoSuchElementException e)
-			{
-				callback.failure(404, e.getMessage());
-			}
-			catch (IllegalArgumentException e)
-			{
-				callback.failure(400, e.getMessage());
-			}
-			catch (IllegalStateException e)
-			{
-				callback.failure(409, e.getMessage());
-			}
 			catch (Exception e)
 			{
-				LOGGER.error("{} failed", opLabel, e);
-				callback.failure(500, String.valueOf(e.getMessage()));
+				failFromException(callback, opLabel, e);
 			}
 		});
+	}
+
+	/** Maps {@link NoSuchElementException} to 404, {@link IllegalArgumentException} to 400,
+	 *  {@link IllegalStateException} to 409 and anything else to a logged 500. */
+	private static void failFromException(CefQueryCallback callback, String opLabel, Throwable e)
+	{
+		if (e instanceof NoSuchElementException)
+			callback.failure(404, e.getMessage());
+		else if (e instanceof IllegalArgumentException)
+			callback.failure(400, e.getMessage());
+		else if (e instanceof IllegalStateException)
+			callback.failure(409, e.getMessage());
+		else
+		{
+			LOGGER.error("{} failed", opLabel, e);
+			callback.failure(500, String.valueOf(e.getMessage()));
+		}
 	}
 
 	/** The full model library state, marshalled the same way for a plain read and after a write. */

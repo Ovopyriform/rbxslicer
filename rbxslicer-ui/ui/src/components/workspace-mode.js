@@ -14,6 +14,7 @@ import './add-printer-modal.js';
 import './add-project-modal.js';
 import './add-model-modal.js';
 import './add-model-library-modal.js';
+import './slice-progress-modal.js';
 import './empty-mode.js';
 import './monitor-idle-mode.js';
 import './prepare-view.js';
@@ -43,10 +44,13 @@ import { cssColour } from '../design-system/css-colour.js';
  * source — "From library" navigates to Library mode (`navigate` event, whose detail dialog has the
  * matching "Add to project"), "From file" pops a native chooser and adds the file to the project
  * (`CMD_ADD_PROJECT_MODEL_FROM_FILE`), then offers to import it into a writable library too. The
- * rest of the tab bar's actions stay permanently disabled with a `title` explaining why (Rule
- * L-9's source guidance, "never hide an unavailable action") — there is no bridge command to
- * arrange, slice, save g-code, or send a project to a printer yet; only the layout and copy are
- * ported. The info bar likewise omits the design's per-view metrics (model count/size,
+ * "Slice" is live too: `CMD_SLICE_PROJECT` runs the whole pipeline on the active project while
+ * `<slice-progress-modal>` shows the pushed `slice` progress (Cancel → `CMD_CANCEL_SLICE`); a
+ * successful (or already-up-to-date) slice closes it and switches to the Preview tab, a failure
+ * keeps it open with the message. The rest of the tab bar's actions stay permanently disabled
+ * with a `title` explaining why (Rule L-9's source guidance, "never hide an unavailable action")
+ * — there is no bridge command to arrange, save g-code, or send a project to a printer yet; only
+ * the layout and copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
  * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
  * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
  * when the printer has none active.
@@ -94,6 +98,9 @@ class WorkspaceMode extends LitElement {
     _monitorOpen: { state: true },
     _panelError: { state: true },
     _view: { state: true },
+    _sliceOpen: { state: true },
+    _sliceError: { state: true },
+    _sliceCancelling: { state: true },
   };
 
   static styles = css`
@@ -293,6 +300,9 @@ class WorkspaceMode extends LitElement {
     this._monitorOpen = false;
     this._panelError = '';
     this._view = 'prepare';
+    this._sliceOpen = false;
+    this._sliceError = '';
+    this._sliceCancelling = false;
   }
 
   willUpdate(changed) {
@@ -510,6 +520,40 @@ class WorkspaceMode extends LitElement {
     }
   }
 
+  /** "Slice" click: opens the progress modal and waits for the slice to end. The modal closes by
+   *  itself on success/up-to-date (switching to Preview) or on cancel; a failure — a reported
+   *  `FAILED` or a rejected command — stays open with the message until the user closes it. */
+  async #onSliceClick(projectPath) {
+    if (this._sliceOpen) return;
+    this._sliceError = '';
+    this._sliceCancelling = false;
+    this._sliceOpen = true;
+    try {
+      const { status, message } = await bridge.sliceProject();
+      if (status === 'FAILED') {
+        this._sliceError = message;
+        return;
+      }
+      this._sliceOpen = false;
+      if (status === 'SUCCEEDED' || status === 'NOT_STALE') {
+        this._view = 'preview';
+        if (projectPath) this.#viewByProject.set(projectPath, 'preview');
+      }
+    } catch (err) {
+      console.error('sliceProject failed:', err);
+      this._sliceError = err.message;
+    }
+  }
+
+  async #onSliceCancel() {
+    this._sliceCancelling = true;
+    try {
+      await bridge.cancelSlice();
+    } catch (err) {
+      console.error('cancelSlice failed:', err);
+    }
+  }
+
   /** "Add model" click: asks library-vs-file first (`<add-model-modal>`). */
   #onAddModelClick() {
     this._actionError = '';
@@ -620,6 +664,15 @@ class WorkspaceMode extends LitElement {
         @project-source-chosen=${this.#onProjectSourceChosen}
       ></add-project-modal>
 
+      <slice-progress-modal
+        ?open=${this._sliceOpen}
+        .progress=${this.appState.state.slice}
+        .error=${this._sliceError}
+        ?cancelling=${this._sliceCancelling}
+        @cancel=${this.#onSliceCancel}
+        @close=${() => { this._sliceOpen = false; }}
+      ></slice-progress-modal>
+
       <add-model-modal
         ?open=${this._addModelOpen}
         @close=${() => { this._addModelOpen = false; }}
@@ -672,13 +725,18 @@ class WorkspaceMode extends LitElement {
 
   /** The tab bar's per-view action strip. Add model is live (see the class Javadoc); the rest are
    *  always disabled with a `title` explaining why (Rule L-9's source guidance, "never hide an
-   *  unavailable action"): no bridge command arranges, slices, saves g-code, or sends a project to
-   *  a printer yet. `App.jsx` renders
+   *  unavailable action"): no bridge command arranges, saves g-code, or sends a project to a
+   *  printer yet. Slice is live — see the class Javadoc. `App.jsx` renders
    *  no actions on the Monitor idle branch, so neither does this. */
   #renderActions(monitorActive, activePrinter, activeProject) {
     if (monitorActive) return '';
     if (this._view === 'prepare') {
       const canAdd = activeProject?.state === 'saved';
+      const state = this.appState.state;
+      const sliceBlocked = !canAdd ? 'Select or create a saved project first'
+        : !(state.projectModels?.length > 0) ? 'Add a model first'
+          : state.printProfiles?.unavailable ? 'Fit a print head and choose a print profile first'
+            : '';
       return html`
         <rbx-button variant="toolbar" ?disabled=${!canAdd}
           title=${canAdd ? 'Add a model to this project' : 'Select or create a saved project first'}
@@ -688,7 +746,8 @@ class WorkspaceMode extends LitElement {
         <rbx-button variant="toolbar" disabled title="Not built yet — no models to arrange">
           <rbx-icon name="arrange" size="12"></rbx-icon> Arrange
         </rbx-button>
-        <rbx-button variant="primary" disabled title="Not built yet — no slicer pipeline is wired in">
+        <rbx-button variant="primary" ?disabled=${!!sliceBlocked} title=${sliceBlocked || 'Slice this project'}
+          @click=${() => this.#onSliceClick(activeProject?.path)}>
           <rbx-icon name="play" size="11"></rbx-icon> Slice
         </rbx-button>
       `;

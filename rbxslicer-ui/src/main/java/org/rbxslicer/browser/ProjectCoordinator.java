@@ -11,13 +11,17 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Comparator;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -26,6 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.mesh.MeshBounds;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.ObjMeshReader;
@@ -49,6 +54,12 @@ import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSummary;
+
+import org.rbxslicer.workflow.PrintContext;
+import org.rbxslicer.workflow.SliceJob;
+import org.rbxslicer.workflow.SliceOutcome;
+import org.rbxslicer.workflow.SlicePhase;
+import org.rbxslicer.workflow.SliceWorkflow;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -92,6 +103,13 @@ import jakarta.inject.Singleton;
  * the UI can cache geometry by URL). Top-level groups are skipped — nothing in rbxslicer creates
  * them yet, and composing group transforms is out of scope.
  *
+ * <p><b>Slicing.</b> {@link #slice} runs {@link SliceWorkflow} on {@link #projectIo} — the
+ * workflow rewrites the {@code .rbxproj} itself and must be serialised against every other save
+ * of it, which is exactly what that thread already does. Only one slice runs at a time; its
+ * progress reaches the UI as the push's {@code slice} field ({@code null} when idle). Safety
+ * features are always required ({@link PrintContext#safetyFeaturesRequired()}) — the legacy
+ * default; no preference backs it yet.
+ *
  * <p><b>Threading.</b> Code on {@link #projectIo} must never call back into
  * {@link PrinterPanelCoordinator}: its {@code synchronized} {@code selectPrinter} runs the
  * active-printer listeners (→ {@link #pushProjects}) while holding its monitor, so the active
@@ -121,6 +139,11 @@ public class ProjectCoordinator extends APushCoordinator
 	private final PrinterSubsystem subsystem;
 	private final PrintProfileLibraryManager profileLibrary;
 	private final IProjectFactory projectFactory;
+	private final SliceWorkflow sliceWorkflow;
+	private final MaterialLibraryManager materialLibrary;
+
+	private final AtomicBoolean sliceRunning = new AtomicBoolean();
+	private volatile boolean sliceCancelled;
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
@@ -141,13 +164,16 @@ public class ProjectCoordinator extends APushCoordinator
 
 	@Inject
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
-			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory)
+			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
+			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
 		this.profileLibrary = profileLibrary;
 		this.projectFactory = projectFactory;
+		this.sliceWorkflow = sliceWorkflow;
+		this.materialLibrary = materialLibrary;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -245,6 +271,25 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
+	 * Removes a top-level model from the active project and saves. Later models' indices shift down
+	 * by one. The model's stored mesh stays in the archive ({@code RbxprojWriter#write} never prunes
+	 * it). See {@link BridgeContract#CMD_REMOVE_PROJECT_MODEL}.
+	 *
+	 * @throws NoSuchElementException if no printer/project is active or {@code index} is not a model
+	 */
+	public void removeModel(int index)
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		runOnProjectIo(() -> {
+			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+			IProjectModel model = topLevelModel(active, index);
+			project.getTopLevelModels().remove(model);
+			saveQuietly(project);
+		});
+		pushProjects();
+	}
+
+	/**
 	 * Uniformly rescales a top-level model of the active project and saves. The world-space
 	 * bottom-centre of the placed model (centre x/y, min z) stays where it was, so a model resting
 	 * on the bed keeps resting on it. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
@@ -289,6 +334,57 @@ public class ProjectCoordinator extends APushCoordinator
 		pushProjects();
 	}
 
+	/**
+	 * Places and orients a top-level model of the active project and saves. The model keeps its
+	 * scale; its world bounding-box bottom-centre (centre x, centre y, min z) lands on
+	 * {@code (x, y, z)}. See {@link BridgeContract#CMD_SET_PROJECT_MODEL_PLACEMENT}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
+	 * @throws IllegalArgumentException if a value is not finite, {@code z < 0}, an angle is outside
+	 *                                  -180–180, or the model has no mesh to anchor on
+	 */
+	public void setModelPlacement(int index, double x, double y, double z, double turn, double lean, double twist)
+	{
+		for (double v : new double[] { x, y, z, turn, lean, twist })
+			if (!Double.isFinite(v))
+				throw new IllegalArgumentException("placement values must be finite");
+		if (z < 0)
+			throw new IllegalArgumentException("z must not be below the bed");
+		for (double angle : new double[] { turn, lean, twist })
+			if (angle < -180 || angle > 180)
+				throw new IllegalArgumentException("angles must be between -180 and 180");
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		runOnProjectIo(() -> {
+			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+			IProjectModel model = topLevelModel(active, index);
+			String entry = model.getRbxprojEntryPath();
+			if (entry == null || !model.getChildren().isEmpty())
+				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be placed");
+
+			TriangleMesh mesh;
+			try (InputStream in = model.openContent())
+			{
+				mesh = readMesh(model.getModelName(), entry, in);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+
+			ModelTransformData old = model.getTransform();
+			ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
+					turn, lean, twist);
+			MeshBounds b = MeshBounds.of(MeshTransform.apply(mesh, turned).vertices());
+			model.applyTransform(new ModelTransformData(
+					old.x + x - bottomCentreX(b),
+					old.y + y - bottomCentreY(b),
+					old.z + z - b.minZ(),
+					old.xScale, old.yScale, old.zScale, turn, lean, twist));
+			saveQuietly(project);
+		});
+		pushProjects();
+	}
+
 	private static double bottomCentreX(MeshBounds b)
 	{
 		return (b.minX() + b.maxX()) / 2.0;
@@ -309,6 +405,115 @@ public class ProjectCoordinator extends APushCoordinator
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Slices the active printer's active project in the background. See
+	 * {@link BridgeContract#CMD_SLICE_PROJECT}. The returned future completes with the workflow's
+	 * outcome (a failed slice is an outcome, not an exception); precondition failures complete it
+	 * exceptionally with the exception types below.
+	 *
+	 * @throws NoSuchElementException (synchronously, or via the future) if no printer is active, or
+	 *         it has no active project
+	 * @throws IllegalStateException  (synchronously, or via the future) if a slice is already
+	 *         running, the project was never saved or has no models, or the printer has no
+	 *         resolved head/definition
+	 */
+	public CompletableFuture<SliceOutcome> slice()
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		if (!sliceRunning.compareAndSet(false, true))
+			throw new IllegalStateException("A slice is already running");
+		sliceCancelled = false;
+
+		CompletableFuture<SliceOutcome> result = new CompletableFuture<>();
+		try
+		{
+			projectIo.execute(() -> {
+				try
+				{
+					result.complete(sliceOnIo(printer));
+				}
+				catch (Throwable t)
+				{
+					result.completeExceptionally(t);
+				}
+				finally
+				{
+					sliceRunning.set(false);
+					push(reconcileAndBuildPatch(Optional.of(printer)));
+					push("{\"slice\":null}");
+				}
+			});
+		}
+		catch (RejectedExecutionException e)
+		{
+			sliceRunning.set(false);
+			throw new IllegalStateException("Shutting down", e);
+		}
+		return result;
+	}
+
+	/** Asks a running {@link #slice} to stop at its next checkpoint; a no-op when idle. */
+	public void cancelSlice()
+	{
+		sliceCancelled = true;
+	}
+
+	/** Must run on {@link #projectIo}. */
+	private SliceOutcome sliceOnIo(RegisteredPrinter printer) throws IOException
+	{
+		IProject project = projectManager.getActiveProject(printer);
+		if (project == null)
+			throw new NoSuchElementException("No active project");
+		if (project.getProjectPath() == null)
+			throw new IllegalStateException("Save the project before slicing");
+		if (project.getTopLevelModels().isEmpty())
+			throw new IllegalStateException("Add a model before slicing");
+
+		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary, true);
+		Path workDir = Files.createTempDirectory("rbxslicer-slice");
+		int[] lastPercent = { -1 };
+		try
+		{
+			return sliceWorkflow.run(new SliceJob(project, project.getProjectPath(), context, workDir, false),
+					() -> sliceCancelled,
+					fraction -> {
+						int percent = (int) Math.round(fraction * 100);
+						if (percent == lastPercent[0])
+							return;
+						lastPercent[0] = percent;
+						pushSliceProgress(fraction);
+					});
+		}
+		finally
+		{
+			deleteQuietly(workDir);
+		}
+	}
+
+	private void pushSliceProgress(double fraction)
+	{
+		SlicePhase phase = fraction < 0.10 ? SlicePhase.PREPARE
+				: fraction < 0.60 ? SlicePhase.SLICE
+				: fraction < 0.95 ? SlicePhase.POSTPROCESS
+				: SlicePhase.WRITE;
+		ObjectNode patch = MAPPER.createObjectNode();
+		patch.putObject("slice").put("phase", phase.name()).put("progress", fraction);
+		push(patch.toString());
+	}
+
+	private static void deleteQuietly(Path dir)
+	{
+		try (Stream<Path> walk = Files.walk(dir))
+		{
+			walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Could not clean slice work directory {}", dir, e);
 		}
 	}
 

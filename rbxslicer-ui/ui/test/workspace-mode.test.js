@@ -17,6 +17,10 @@ let calls = [];
 /** The libraries `getModelLibraries` reports; tests reassign it. */
 let modelLibraries = [];
 
+/** What `sliceProject` answers with — a `{status, message}` object, or a function returning a
+ *  promise of one when a test needs the slice to stay pending. */
+let sliceResult = { status: 'SUCCEEDED', message: 'ok' };
+
 const DISCOVERY_STATE = { scanning: true, roots: [], discoveredPrinters: [] };
 
 /** @param {{code: number, message: string}} [failure] set to make every command fail instead */
@@ -51,6 +55,13 @@ function installMock(failure) {
         return;
       case 'addProjectModelFromFile':
         onSuccess(JSON.stringify({ index: 0, fileName: 'part.stl' }));
+        return;
+      case 'sliceProject':
+        Promise.resolve(typeof sliceResult === 'function' ? sliceResult() : sliceResult)
+          .then((r) => onSuccess(JSON.stringify(r)));
+        return;
+      case 'cancelSlice':
+        onSuccess('{}');
         return;
       case 'getModelLibraries':
         onSuccess(JSON.stringify({ libraries: modelLibraries, models: [] }));
@@ -956,6 +967,128 @@ describe('workspace-mode', () => {
 
     expect(modal.open).to.equal(true);
     expect(modal.errorMessage).to.equal('Unknown printer');
+  });
+
+  describe('Slice', () => {
+    const PRINTER = {
+      identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+      meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true,
+    };
+    const PROJECT = { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+    const MODEL = { index: 0, name: 'part' };
+    const PROFILES = { headType: 'RBXDV-S1', selectedId: 'normal', options: [{ id: 'normal', name: 'Normal' }], unavailable: null };
+
+    function sliceButton(el) {
+      return [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.trim() === 'Slice');
+    }
+
+    async function ready(patch = {}) {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [PRINTER], activePrinterId: '0002', projects: [PROJECT],
+        projectModels: [MODEL], printProfiles: PROFILES, ...patch,
+      });
+      await el.updateComplete;
+      return el;
+    }
+
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    beforeEach(() => { sliceResult = { status: 'SUCCEEDED', message: 'ok' }; });
+
+    it('is disabled, with the reason as its title, until the project is saved, has a model and a usable profile', async () => {
+      let el = await ready({ projectModels: [] });
+      expect(sliceButton(el).disabled).to.be.true;
+      expect(sliceButton(el).title).to.contain('Add a model');
+
+      el = await ready({ printProfiles: { ...PROFILES, unavailable: 'noHead' } });
+      expect(sliceButton(el).disabled).to.be.true;
+
+      el = await ready({ projects: [{ ...PROJECT, path: null, state: 'unsaved' }] });
+      expect(sliceButton(el).disabled).to.be.true;
+
+      el = await ready();
+      expect(sliceButton(el).disabled).to.be.false;
+    });
+
+    it('opens the progress modal and calls sliceProject', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'SUCCEEDED', message: 'ok' }); });
+      const el = await ready();
+
+      sliceButton(el).click();
+      await el.updateComplete;
+
+      expect(calls.map((c) => c.command)).to.include('sliceProject');
+      expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(true);
+      release();
+      await settle();
+    });
+
+    it('on success closes the modal and switches to the Preview tab', async () => {
+      const el = await ready();
+      sliceButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(false);
+      expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('preview');
+    });
+
+    it('an up-to-date slice (NOT_STALE) also goes to Preview', async () => {
+      sliceResult = { status: 'NOT_STALE', message: 'cached slice is already up to date' };
+      const el = await ready();
+      sliceButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('preview');
+    });
+
+    it('a cancelled slice closes the modal and stays on Prepare', async () => {
+      sliceResult = { status: 'CANCELLED', message: 'cancelled during SLICE' };
+      const el = await ready();
+      sliceButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(false);
+      expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('prepare');
+    });
+
+    it('a failed slice keeps the modal open with the message and stays on Prepare', async () => {
+      sliceResult = { status: 'FAILED', message: 'CuraEngine is not available' };
+      const el = await ready();
+      sliceButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      const modal = el.shadowRoot.querySelector('slice-progress-modal');
+      expect(modal.open).to.equal(true);
+      expect(modal.error).to.equal('CuraEngine is not available');
+      expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('prepare');
+
+      modal.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect(modal.open).to.equal(false);
+    });
+
+    it('the modal\'s Cancel calls cancelSlice', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'CANCELLED', message: 'c' }); });
+      const el = await ready();
+      sliceButton(el).click();
+      await el.updateComplete;
+
+      el.shadowRoot.querySelector('slice-progress-modal')
+        .dispatchEvent(new CustomEvent('cancel', { bubbles: true, composed: true }));
+      await settle();
+
+      expect(calls.map((c) => c.command)).to.include('cancelSlice');
+      release();
+      await settle();
+    });
   });
 
   describe('collapsed rail', () => {

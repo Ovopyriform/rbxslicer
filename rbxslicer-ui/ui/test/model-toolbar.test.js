@@ -162,8 +162,18 @@ describe('model-toolbar', () => {
     expect(input(el).value).to.equal('100');
   });
 
-  it('disables scale and material while a write is in flight', async () => {
+  it('fires delete from the trash button', async () => {
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL}></model-toolbar>`);
+    const events = listen(el, 'delete');
+
+    button(el, 'Delete model').click();
+
+    expect(events).to.have.length(1);
+  });
+
+  it('disables scale, material and delete while a write is in flight', async () => {
     const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} busy></model-toolbar>`);
+    expect(button(el, 'Delete model').disabled).to.equal(true);
     expect(button(el, 'Scale up').disabled).to.equal(true);
     expect(button(el, 'Scale down').disabled).to.equal(true);
     expect(input(el).disabled).to.equal(true);

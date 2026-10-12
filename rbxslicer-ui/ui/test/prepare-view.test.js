@@ -76,6 +76,24 @@ describe('prepare-view', () => {
       expect(calls.map((c) => [c.command, c.index, c.scale])).to.deep.equal([['setProjectModelScale', 2, 1.5]]);
     });
 
+    it('turns the viewport\'s model-placement-change into a placement write for that model', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const placement = { x: 105, y: 80, z: 0, turn: 30, lean: 0, twist: -15 };
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-placement-change', { detail: { index: 3, ...placement }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(1);
+      expect(calls[0]).to.include({ command: 'setProjectModelPlacement', index: 3, ...placement });
+    });
+
+    it('turns the viewport\'s model-delete into a remove for that model', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-delete', { detail: { index: 1 }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls.map((c) => [c.command, c.index])).to.deep.equal([['removeProjectModel', 1]]);
+    });
+
     it('turns the viewport\'s model-extruder-change into an extruder write for that model', async () => {
       const el = await fixture(html`<prepare-view></prepare-view>`);
       el.shadowRoot.querySelector('bed-viewport').dispatchEvent(

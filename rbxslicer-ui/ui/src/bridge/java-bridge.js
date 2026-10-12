@@ -56,6 +56,10 @@ import {
   CMD_ADD_PROJECT_MODEL_FROM_FILE,
   CMD_SET_PROJECT_MODEL_EXTRUDER,
   CMD_SET_PROJECT_MODEL_SCALE,
+  CMD_REMOVE_PROJECT_MODEL,
+  CMD_SET_PROJECT_MODEL_PLACEMENT,
+  CMD_SLICE_PROJECT,
+  CMD_CANCEL_SLICE,
   CMD_ADD_LIBRARY_MODEL_TO_PROJECT,
   CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
@@ -481,6 +485,21 @@ export const bridge = {
   setProjectModelExtruder: (index, extruder) => call(CMD_SET_PROJECT_MODEL_EXTRUDER, { index, extruder }),
   /** Uniformly rescales the active project's top-level model `index` by `scale` (1 = 100%). */
   setProjectModelScale: (index, scale) => call(CMD_SET_PROJECT_MODEL_SCALE, { index, scale }),
+  /**
+   * Places/orients the active project's top-level model `index`: `x`/`y`/`z` is its world
+   * bounding-box bottom-centre (bed mm, `z >= 0`), `turn`/`lean`/`twist` the Euler degrees.
+   */
+  setProjectModelPlacement: (index, { x, y, z, turn, lean, twist }) =>
+    call(CMD_SET_PROJECT_MODEL_PLACEMENT, { index, x, y, z, turn, lean, twist }),
+  /** Removes the active project's top-level model `index` (not undoable). */
+  removeProjectModel: (index) => call(CMD_REMOVE_PROJECT_MODEL, { index }),
+  /**
+   * Slices the active project; resolves when the slice ends — see {@link CMD_SLICE_PROJECT}.
+   *
+   * @returns {Promise<import('./bridge-contract.js').SliceResult>}
+   */
+  sliceProject: () => call(CMD_SLICE_PROJECT),
+  cancelSlice: () => call(CMD_CANCEL_SLICE),
   addLibraryModelToProject: (libraryId, modelId) => call(CMD_ADD_LIBRARY_MODEL_TO_PROJECT, { libraryId, modelId }),
   addProjectModelToLibrary: (index, libraryId) => call(CMD_ADD_PROJECT_MODEL_TO_LIBRARY, { index, libraryId }),
 

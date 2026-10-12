@@ -24,6 +24,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.workflow.SliceJob;
+import org.rbxslicer.workflow.SliceOutcome;
+import org.rbxslicer.workflow.SlicePhase;
+import org.rbxslicer.workflow.SliceStatus;
+import org.rbxslicer.workflow.SliceWorkflow;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
@@ -71,6 +77,8 @@ class ProjectCoordinatorTest
 	@Mock private IProject project;
 	@Mock private IProjectFactory projectFactory;
 	@Mock private PrinterState printerState;
+	@Mock private SliceWorkflow sliceWorkflow;
+	@Mock private MaterialLibraryManager materialLibrary;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
 	private final PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
@@ -84,7 +92,8 @@ class ProjectCoordinatorTest
 		when(printer.getIdentity()).thenReturn("printer-a");
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
-		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory);
+		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
+				sliceWorkflow, materialLibrary);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -633,6 +642,34 @@ class ProjectCoordinatorTest
 	}
 
 	@Test
+	void removeModel_dropsOnlyThatModelAndSaves(@TempDir Path dir) throws IOException
+	{
+		IProjectModel first = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		IProjectModel second = mock(IProjectModel.class);
+		List<IProjectModel> models = new ArrayList<>(List.of(first, second));
+		when(project.getTopLevelModels()).thenReturn(models);
+
+		coordinator.removeModel(0);
+
+		assertThat(models).containsExactly(second);
+		verify(projectManager).saveProject(project);
+		assertThat(pushes).isNotEmpty();
+	}
+
+	@Test
+	void removeModel_unknownModel_throwsAndSavesNothing(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		List<IProjectModel> models = new ArrayList<>(List.of(leaf));
+		when(project.getTopLevelModels()).thenReturn(models);
+
+		assertThatThrownBy(() -> coordinator.removeModel(5)).isInstanceOf(NoSuchElementException.class);
+
+		assertThat(models).containsExactly(leaf);
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
 	void setModelScale_growsTheModelInPlace_keepingItsBottomCentreOnTheBed(@TempDir Path dir) throws IOException
 	{
 		// Turned and offset, so the anchor must be measured in world space, not read off x/y/z.
@@ -661,6 +698,61 @@ class ProjectCoordinatorTest
 	}
 
 	@Test
+	void setModelPlacement_putsTheWorldBottomCentreWhereAsked_andKeepsScale(@TempDir Path dir) throws IOException
+	{
+		ModelTransformData before = new ModelTransformData(10, 20, 0, 2, 2, 2, 0, 0, 0);
+		IProjectModel leaf = placedLeaf(dir, before);
+
+		coordinator.setModelPlacement(0, 105, 80, 3, 40, 25, -10);
+
+		ArgumentCaptor<ModelTransformData> applied = ArgumentCaptor.forClass(ModelTransformData.class);
+		verify(leaf).applyTransform(applied.capture());
+		ModelTransformData after = applied.getValue();
+		assertThat(after.xScale).isEqualTo(2.0);
+		assertThat(after.rotationTurn).isEqualTo(40.0);
+		assertThat(after.rotationLean).isEqualTo(25.0);
+		assertThat(after.rotationTwist).isEqualTo(-10.0);
+
+		MeshBounds b = worldBounds(dir.resolve("tri.stl"), after);
+		assertThat((b.minX() + b.maxX()) / 2.0).isCloseTo(105.0, within(1e-3));
+		assertThat((b.minY() + b.maxY()) / 2.0).isCloseTo(80.0, within(1e-3));
+		assertThat((double) b.minZ()).isCloseTo(3.0, within(1e-3));
+		verify(projectManager).saveProject(project);
+	}
+
+	@Test
+	void setModelPlacement_rotatingInPlace_keepsTheBottomCentreFixed(@TempDir Path dir) throws IOException
+	{
+		ModelTransformData before = new ModelTransformData(100, 70, 0, 1, 1, 1, 0, 0, 0);
+		IProjectModel leaf = placedLeaf(dir, before);
+		MeshBounds b0 = worldBounds(dir.resolve("tri.stl"), before);
+		double cx = (b0.minX() + b0.maxX()) / 2.0;
+		double cy = (b0.minY() + b0.maxY()) / 2.0;
+
+		coordinator.setModelPlacement(0, cx, cy, b0.minZ(), 90, 0, 0);
+
+		ArgumentCaptor<ModelTransformData> applied = ArgumentCaptor.forClass(ModelTransformData.class);
+		verify(leaf).applyTransform(applied.capture());
+		MeshBounds b1 = worldBounds(dir.resolve("tri.stl"), applied.getValue());
+		assertThat((b1.minX() + b1.maxX()) / 2.0).isCloseTo(cx, within(1e-3));
+		assertThat((b1.minY() + b1.maxY()) / 2.0).isCloseTo(cy, within(1e-3));
+		assertThat((double) b1.minZ()).isCloseTo(b0.minZ(), within(1e-3));
+	}
+
+	@Test
+	void setModelPlacement_rejectsBelowBedNonFiniteAndOutOfRangeAngles(@TempDir Path dir) throws IOException
+	{
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		assertThatThrownBy(() -> coordinator.setModelPlacement(0, 0, 0, -1, 0, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setModelPlacement(0, Double.NaN, 0, 0, 0, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setModelPlacement(0, 0, 0, 0, 181, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+
+		verify(leaf, never()).applyTransform(any());
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
 	void setModelScale_rejectsAFactorOutsideTheToolbarRange(@TempDir Path dir) throws IOException
 	{
 		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
@@ -671,5 +763,105 @@ class ProjectCoordinatorTest
 
 		verify(leaf, never()).applyTransform(any());
 		verify(projectManager, never()).saveProject(any());
+	}
+
+	// ---- slice ----
+
+	@Test
+	void slice_withNoActivePrinter_throwsNoSuchElement()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.slice()).isInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void slice_ofUnsavedProject_failsWithIllegalStateAndNeverRunsTheWorkflow()
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(null);
+
+		assertThatThrownBy(() -> coordinator.slice().get())
+				.hasCauseInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Save the project");
+		verify(sliceWorkflow, never()).run(any(), any(), any());
+	}
+
+	@Test
+	void slice_ofProjectWithNoModels_failsWithIllegalState()
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
+		when(project.getTopLevelModels()).thenReturn(List.of());
+
+		assertThatThrownBy(() -> coordinator.slice().get())
+				.hasCauseInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Add a model");
+	}
+
+	@Test
+	void slice_afterAFailedPrecondition_allowsTheNextSlice()
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(null);
+
+		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(NoSuchElementException.class);
+		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(NoSuchElementException.class);
+	}
+
+	@Test
+	void slice_runsTheWorkflowOnTheActiveProject_pushesProgress_andPassesTheOutcomeThrough() throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(rbxproj);
+		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
+		HeadState headState = mock(HeadState.class);
+		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
+		when(printerState.getHead()).thenReturn(headState);
+		when(printer.getState()).thenReturn(printerState);
+		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
+		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
+		when(discovered.getModel()).thenReturn("RBX01");
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+
+		SliceOutcome outcome = SliceOutcome.cancelled(SlicePhase.SLICE);
+		ArgumentCaptor<SliceJob> job = ArgumentCaptor.forClass(SliceJob.class);
+		when(sliceWorkflow.run(job.capture(), any(), any())).thenAnswer(invocation ->
+		{
+			invocation.<java.util.function.DoubleConsumer>getArgument(2).accept(0.42);
+			return outcome;
+		});
+
+		assertThat(coordinator.slice().get()).isSameAs(outcome);
+
+		assertThat(job.getValue().project()).isSameAs(project);
+		assertThat(job.getValue().rbxprojPath()).isEqualTo(rbxproj);
+		assertThat(job.getValue().force()).isFalse();
+		assertThat(pushes).anyMatch(p -> p.contains("\"phase\":\"SLICE\"") && p.contains("0.42"));
+		assertThat(pushes).last().isEqualTo("{\"slice\":null}");
+	}
+
+	@Test
+	void cancelSlice_reachesTheWorkflowsIsCancelledCheck() throws Exception
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
+		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
+		HeadState headState = mock(HeadState.class);
+		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
+		when(printerState.getHead()).thenReturn(headState);
+		when(printer.getState()).thenReturn(printerState);
+		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
+		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+
+		when(sliceWorkflow.run(any(), any(), any())).thenAnswer(invocation ->
+		{
+			coordinator.cancelSlice();
+			boolean cancelled = invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean();
+			return cancelled ? SliceOutcome.cancelled(SlicePhase.SLICE) : SliceOutcome.failed(SlicePhase.SLICE, "not cancelled");
+		});
+
+		assertThat(coordinator.slice().get().status()).isEqualTo(SliceStatus.CANCELLED);
 	}
 }

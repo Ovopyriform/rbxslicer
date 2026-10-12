@@ -20,7 +20,8 @@ const clampPercent = (value) => Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math
  *
  * Presentational (Rule L-7): it never calls the bridge and never changes a value locally. It fires
  * bubbling, composed `extruder-change` `{extruder}` and `scale-change` `{scale}` (a factor, 1 =
- * 100%) — only when the value actually differs — and what it shows is always the `model` it was
+ * 100%) — only when the value actually differs — plus `delete` (no detail; the trash button, no
+ * confirm, per the design) — and what it shows is always the `model` it was
  * given, so the write reaches the screen by the host's push like every other edit.
  *
  * Deltas from the design source: reel meta reads "PLA · Reel 1 · 62% remaining" rather than grams
@@ -219,6 +220,10 @@ class ModelToolbar extends LitElement {
     .icon-btn:hover:not(:disabled) {
       background: var(--surface-2);
       color: var(--text);
+    }
+    .icon-btn.delete:hover:not(:disabled) {
+      background: var(--danger-bg);
+      color: var(--danger);
     }
     label.percent {
       display: flex;
@@ -439,6 +444,11 @@ class ModelToolbar extends LitElement {
             <rbx-icon name="reset" size="12"></rbx-icon>
           </button>
         </div>
+        <span class="sep"></span>
+        <button type="button" class="icon-btn delete" aria-label="Delete model" title="Delete model (Del)"
+          ?disabled=${disabled} @click=${() => this.#emit('delete', {})}>
+          <rbx-icon name="trash" size="12"></rbx-icon>
+        </button>
       </div>
       <div class="caret"></div>
     `;

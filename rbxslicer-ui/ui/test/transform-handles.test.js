@@ -1,0 +1,153 @@
+/**
+ * transform-handles maths (Rule TE-1): the pure drag/layout helpers behind the Prepare stage's
+ * move/rotate grab handles. They encode why a drag feels right — the pointer should follow the
+ * handle's on-screen direction, a ring should turn the way the pointer circles it, and what the
+ * bridge is sent must be the same bottom-centre the backend anchors on.
+ *
+ * Run: cd ui && npm test
+ */
+
+import { expect } from '@open-wc/testing';
+import * as THREE from 'three';
+import {
+  applyPlacement, bottomLeftCorner, clampZ, placementOf, ringAxes, ringSweepDegrees,
+  translateAlongAxis, wrapDegrees,
+} from '../src/components/transform-handles.js';
+
+describe('translateAlongAxis', () => {
+  it('moves by the pointer travel projected on the axis, in mm', () => {
+    // 2 px per mm along screen-x
+    expect(translateAlongAxis({ x: 0, y: 0 }, { x: 10, y: 5 }, { x: 2, y: 0 })).to.be.closeTo(5, 1e-9);
+  });
+
+  it('goes negative when dragged against the axis', () => {
+    expect(translateAlongAxis({ x: 0, y: 0 }, { x: -6, y: 0 }, { x: 3, y: 0 })).to.be.closeTo(-2, 1e-9);
+  });
+
+  it('follows a foreshortened, slanted axis', () => {
+    // one mm spans (1, -1) px: moving (4, -4) px is 4 mm
+    expect(translateAlongAxis({ x: 0, y: 0 }, { x: 4, y: -4 }, { x: 1, y: -1 })).to.be.closeTo(4, 1e-9);
+  });
+
+  it('refuses to amplify an axis pointing down the view ray', () => {
+    expect(translateAlongAxis({ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 0.01, y: 0 })).to.equal(0);
+  });
+});
+
+describe('ringSweepDegrees', () => {
+  const centre = { x: 100, y: 100 };
+
+  it('reads a clockwise pointer sweep as a negative rotation when the axis faces the viewer', () => {
+    // right of centre → below centre (y is down): a clockwise quarter turn on screen
+    expect(ringSweepDegrees(centre, { x: 200, y: 100 }, { x: 100, y: 200 }, true)).to.be.closeTo(-90, 1e-6);
+  });
+
+  it('flips for an axis facing away', () => {
+    expect(ringSweepDegrees(centre, { x: 200, y: 100 }, { x: 100, y: 200 }, false)).to.be.closeTo(90, 1e-6);
+  });
+
+  it('takes the short way round the ±180° seam', () => {
+    const d = ringSweepDegrees(centre, { x: 0, y: 99 }, { x: 0, y: 101 }, false);
+    expect(Math.abs(d)).to.be.lessThan(5);
+  });
+
+  it('is 0 when the drag began on the centre', () => {
+    expect(ringSweepDegrees(centre, { x: 101, y: 100 }, { x: 150, y: 150 }, true)).to.equal(0);
+  });
+});
+
+describe('value normalisation', () => {
+  it('wraps angles into -180…180', () => {
+    expect(wrapDegrees(190)).to.equal(-170);
+    expect(wrapDegrees(-190)).to.equal(170);
+    expect(wrapDegrees(540)).to.equal(-180);
+    expect(wrapDegrees(12.34)).to.equal(12.3);
+  });
+
+  it('never lets a model sink below the bed', () => {
+    expect(clampZ(-3)).to.equal(0);
+    expect(clampZ(2.26)).to.equal(2.3);
+  });
+});
+
+describe('ringAxes', () => {
+  const close = (a, b) => a.forEach((v, i) => expect(v).to.be.closeTo(b[i], 1e-9));
+
+  it('is the world axes with no rotation', () => {
+    const a = ringAxes(0, 0, 0);
+    close(a.x, [1, 0, 0]);
+    close(a.y, [0, 1, 0]);
+    close(a.z, [0, 0, 1]);
+  });
+
+  it('carries the Y and X rings round with the turn, like gimbal rings', () => {
+    const a = ringAxes(90, 0, 0);
+    close(a.y, [-1, 0, 0]);
+    close(a.x, [0, 1, 0]);
+    close(a.z, [0, 0, 1]);
+  });
+
+  it('tips the X ring with the twist', () => {
+    close(ringAxes(0, 0, 90).x, [0, 0, -1]);
+  });
+});
+
+describe('bottomLeftCorner', () => {
+  const min = { x: 0, y: 0, z: 0 };
+  const max = { x: 10, y: 20, z: 5 };
+
+  it('picks the bottom corner furthest left on screen', () => {
+    // screen x grows with world x, so x = 0; of the two tied corners, the lower on screen (bigger y) wins
+    const project = (p) => ({ x: p.x * 10, y: 300 - p.y * 5 });
+    expect(bottomLeftCorner(min, max, project)).to.deep.equal({ x: 0, y: 0, z: 0 });
+  });
+
+  it('prefers the strictly further-left corner over a lower one', () => {
+    const project = (p) => ({ x: p.x * 10 - p.y * 0.1, y: 300 - p.y * 5 });
+    expect(bottomLeftCorner(min, max, project)).to.deep.equal({ x: 0, y: 20, z: 0 });
+  });
+
+  it('follows the camera when the view is mirrored', () => {
+    const project = (p) => ({ x: -p.x * 10, y: 0 });
+    expect(bottomLeftCorner(min, max, project).x).to.equal(10);
+  });
+
+  it('stays on the box floor', () => {
+    expect(bottomLeftCorner(min, max, (p) => ({ x: p.x, y: p.y })).z).to.equal(0);
+  });
+});
+
+describe('placement on a mesh', () => {
+  /** A 10 × 20 × 30 box mesh, its geometry centred on the origin. */
+  const boxMesh = () => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(10, 20, 30));
+    mesh.rotation.order = 'ZYX';
+    return mesh;
+  };
+
+  it('reads the world bottom-centre, not the mesh origin', () => {
+    const mesh = boxMesh();
+    mesh.position.set(100, 50, 15);
+    const p = placementOf(THREE, mesh);
+    expect(p).to.include({ x: 100, y: 50, z: 0, turn: 0, lean: 0, twist: 0 });
+  });
+
+  it('puts the bottom-centre where asked, whatever the rotation', () => {
+    const mesh = boxMesh();
+    applyPlacement(THREE, mesh, { x: 80, y: 60, z: 2, turn: 35, lean: 20, twist: -10 });
+    const p = placementOf(THREE, mesh);
+    expect(p).to.include({ x: 80, y: 60, z: 2, turn: 35, lean: 20, twist: -10 });
+  });
+
+  it('keeps the bottom-centre put when only the angle changes', () => {
+    const mesh = boxMesh();
+    mesh.position.set(100, 50, 15);
+    const before = placementOf(THREE, mesh);
+    applyPlacement(THREE, mesh, { ...before, turn: 90 });
+    const after = placementOf(THREE, mesh);
+    expect(after.x).to.equal(before.x);
+    expect(after.y).to.equal(before.y);
+    expect(after.z).to.equal(before.z);
+    expect(after.turn).to.equal(90);
+  });
+});

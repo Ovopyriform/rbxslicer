@@ -183,6 +183,8 @@ mvn verify -Pnative        # + SliceWorkflowIT against a real CuraEngine binary
 cd rbxslicer-ui
 mvn clean install         # runs npm install + vite build, then Java build
 mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
+mvn -Pnative exec:exec      # same, with the locally-built CuraEngine natives jar so Slice works
+                           # (cd rbxslicer-curaengine && mvn install first)
 # web dev loop:
 cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http://localhost:5173
 ```

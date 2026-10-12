@@ -43,6 +43,9 @@
 		     ${maven.build.timestamp} directly inside a resource, only inside this kind of
 		     property-to-property reference. -->
 		<build.timestamp>${maven.build.timestamp}</build.timestamp>
+		<!-- Classifier of the locally-built rbxslicer-curaengine natives jar the "native" profile
+		     bundles; override with -Dcuraengine.classifier=... if auto-detection guesses wrong. -->
+		<curaengine.classifier>${os.detected.name}-${os.detected.arch}</curaengine.classifier>
 	</properties>
 
 	<!-- com.jetbrains:jbr-api is not on Maven Central -->
@@ -118,6 +121,14 @@
 			<artifactId>rbxslicer-project</artifactId>
 		</dependency>
 
+		<!-- Slice pipeline orchestrator — ProjectCoordinator runs SliceWorkflow for the Prepare
+		     view's Slice button (see CMD_SLICE_PROJECT). CuraEngine's natives jar is NOT a default
+		     dependency — see the "native" profile below. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-workflow</artifactId>
+		</dependency>
+
 		<!--
 		  JBR API — thin interface jar, compiles against any JDK. JBR.is*Supported()
 		  returns false off JBR, so this degrades safely rather than requiring JBR to
@@ -176,6 +187,14 @@
 	</dependencies>
 
 	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for curaengine.classifier. -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
 		<!--
 		  Two entries so only build-info.properties is Maven-filtered (${...} substitution) —
 		  the rest of src/main/resources is Vite output (ui/) and OBJ/MTL bed geometry
@@ -341,5 +360,23 @@
 
 		</plugins>
 	</build>
+
+	<profiles>
+		<profile>
+			<!-- Puts a locally-built rbxslicer-curaengine natives-<classifier> jar on the runtime
+			     classpath (cd rbxslicer-curaengine && mvn install first), so the Slice button can
+			     actually slice. Without it SliceWorkflow reports "CuraEngine is not available". -->
+			<id>native</id>
+			<dependencies>
+				<dependency>
+					<groupId>org.rbxslicer</groupId>
+					<artifactId>rbxslicer-curaengine</artifactId>
+					<version>${project.version}</version>
+					<classifier>natives-${curaengine.classifier}</classifier>
+					<scope>runtime</scope>
+				</dependency>
+			</dependencies>
+		</profile>
+	</profiles>
 
 </project>

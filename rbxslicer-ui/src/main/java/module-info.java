@@ -29,6 +29,7 @@ module org.rbxslicer.ui
 	requires org.rbxslicer.printhead;
 	requires org.rbxslicer.printprofile;
 	requires org.rbxslicer.project;
+	requires org.rbxslicer.workflow;
 
 	// DI — WindowStateStore/SettingsStore are provided as container-managed singletons,
 	// discovered through the standard InjectExtension ServiceLoader hook. Still launched on
