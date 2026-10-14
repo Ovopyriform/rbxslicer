@@ -3,7 +3,7 @@ import { bedVariant, modelPlacement, printVolumeBox } from './bed-scene.js';
 import './model-toolbar.js';
 import './transform-panel.js';
 import {
-  RING_ANGLE, applyFittedPlacement, createHandles, placementOf, ringAxes, ringSweepDegrees, roundTenth,
+  RING_ANGLE, applyFittedPlacement, createHandles, groundPoint, placementOf, ringAxes, ringSweepDegrees, roundTenth,
   clampZ, translateAlongAxis, wrapDegrees, worldBounds,
 } from './transform-handles.js';
 
@@ -79,10 +79,11 @@ export function markOutsideVolume(material, uniforms) {
  * `{index, extruder}` and `model-scale-change` `{index, scale}`; the viewport still makes no
  * bridge call (Rule L-7) — the host passes `.busy`/`.error` for the write in flight.
  *
- * **Transform handles.** A selected model also gets move/rotate grab handles (`transform-handles.js`):
- * X/Y/Z translate arrows at the bottom corner of its world bounding box furthest left on screen,
- * and three gimbal-oriented rotate rings around it, all drawn in an overlay pass on top of the model
- * (circular cross-sections, screen-constant thickness). Dragging one previews on the local mesh with
+ * **Transform handles.** A selected model also gets grab handles (`transform-handles.js`): a
+ * double-headed Z (height) arrow left of the rings at the model's mid-height, and three gimbal-oriented
+ * rotate rings around it, all drawn in an overlay pass on top of the model (circular cross-sections,
+ * screen-constant thickness). X/Y have no handle: pressing on any model's body selects it and dragging
+ * slides it across the bed, the grabbed point staying under the cursor (`groundPoint`). A drag previews on the local mesh with
  * no bridge traffic and commits once, on release, as bubbling, composed `model-placement-change`
  * `{index, x, y, z, turn, lean, twist}` (x/y/z = the bounding box's bottom-centre, bed mm); Escape
  * mid-drag reverts. A `<transform-panel>` at the top-left shows and edits the same numbers. Handles
@@ -183,11 +184,11 @@ class BedViewport extends LitElement {
   /** Transform handles (overlay scene), built with the stage; `#hover` is the handle id under the pointer. */
   #handles = null;
   #hover = null;
-  /** The handle drag in progress: `{id, kind, axis, base, pose, start, step, sign, centre, faces}`. */
+  /** The handle drag in progress: `{id, kind, axis, model, base, pose, start, step, centre, faces}`. */
   #handleDrag = null;
   #onHandleDown = (e) => this.#handleDown(e);
   #onHandleHover = (e) => this.#handleHover(e);
-  #onHandleLeave = () => this.#setHover(null);
+  #onHandleLeave = () => { this.#setHover(null); this.#syncCursor(); };
   #onDragMove = (e) => this.#dragMove(e);
   #onDragUp = () => this.#endHandleDrag(false);
   #onDragCancel = () => this.#endHandleDrag(true);
@@ -233,7 +234,8 @@ class BedViewport extends LitElement {
    *  follow-up set from `updated()` makes Lit warn about a change-in-update); `updated()` below
    *  then kicks off the actual load. */
   willUpdate(changed) {
-    if (changed.has('_selected') || changed.has('models')) this.#endHandleDrag(true);
+    // A drag started by pressing an unselected model selects that model in the same update — it keeps going.
+    if (changed.has('models') || (changed.has('_selected') && !this.#dragsSelection())) this.#endHandleDrag(true);
     if (changed.has('models') && this._selected && !this.#modelFor(this._selected)) this._selected = null;
     if (!changed.has('printer')) return;
     const key = this.#keyFor(this.printer);
@@ -622,13 +624,24 @@ class BedViewport extends LitElement {
   /** Selects the model under the pointer, or clears the selection on a miss. */
   #pick(e) {
     if (!this.#THREE || !this.#camera || !this.#modelGroup) return;
-    const THREE = this.#THREE;
-    const rect = this.renderRoot.querySelector('canvas').getBoundingClientRect();
-    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(ndc, this.#camera);
-    const hit = raycaster.intersectObjects(this.#modelGroup.children, false)[0];
-    this._selected = hit ? { index: hit.object.userData.index, meshUrl: hit.object.userData.meshUrl } : null;
+    this._selected = this.#selectionOf(this.#modelHit(this.#pointerRay(e).raycaster));
+  }
+
+  /** The nearest model-mesh intersection of `raycaster`, or `undefined`. */
+  #modelHit(raycaster) {
+    return raycaster.intersectObjects(this.#modelGroup.children, false)[0];
+  }
+
+  /** The `_selected` value naming the mesh `hit` struck (`null` for a miss). */
+  #selectionOf(hit) {
+    return hit ? { index: hit.object.userData.index, meshUrl: hit.object.userData.meshUrl } : null;
+  }
+
+  /** Whether the drag in progress is moving the model `_selected` names. */
+  #dragsSelection() {
+    const drag = this.#handleDrag;
+    return !!drag && !!this._selected
+      && drag.model.index === this._selected.index && drag.model.meshUrl === this._selected.meshUrl;
   }
 
   #onKeyDown(e) {
@@ -672,34 +685,56 @@ class BedViewport extends LitElement {
   #setHover(id) {
     if (id === this.#hover) return;
     this.#hover = id;
-    const canvas = this.renderRoot.querySelector('canvas');
-    if (canvas) canvas.style.cursor = this.#handleDrag ? 'grabbing' : id ? 'grab' : '';
+    this.#syncCursor();
     this.#render();
   }
 
-  #handleHover(e) {
-    if (this.#handleDrag || e.buttons || !this.#handles || !this.#selectedMesh()) return;
-    this.#setHover(this.busy ? null : this.#handles.pick(this.#pointerRay(e).raycaster));
+  /** `grabbing` mid-drag, `grab` over a handle, `move` over a model's body (press-drag slides it). */
+  #syncCursor(overModel = false) {
+    const canvas = this.renderRoot.querySelector('canvas');
+    if (canvas) canvas.style.cursor = this.#handleDrag ? 'grabbing' : this.#hover ? 'grab' : overModel ? 'move' : '';
   }
 
-  /** Capture-phase on the canvas, so a press on a handle starts a drag before OrbitControls sees it. */
+  #handleHover(e) {
+    if (this.#handleDrag || e.buttons || !this.#handles || !this.#modelGroup) return;
+    if (this.busy) {
+      this.#setHover(null);
+      return;
+    }
+    const { raycaster } = this.#pointerRay(e);
+    this.#setHover(this.#selectedMesh() ? this.#handles.pick(raycaster) : null);
+    this.#syncCursor(!!this.#modelHit(raycaster));
+  }
+
+  /**
+   * Capture-phase on the canvas, so a press on a handle — or on a model's body, which slides it
+   * across the bed — starts a drag before OrbitControls sees it. A handle wins over the body.
+   */
   #handleDown(e) {
-    if (e.button !== 0 || this.busy || !this.#handles || !this.#selectedMesh() || this.#handleDrag) return;
+    if (e.button !== 0 || this.busy || !this.#handles || this.#handleDrag || !this.#modelGroup) return;
     const { raycaster, rect, point } = this.#pointerRay(e);
-    const id = this.#handles.pick(raycaster);
-    if (!id) return;
+    const id = (this.#selectedMesh() && this.#handles.pick(raycaster)) || null;
+    const bodyHit = id ? null : this.#modelHit(raycaster);
+    if (!id && !bodyHit) return;
     const THREE = this.#THREE;
+    if (bodyHit) this._selected = this.#selectionOf(bodyHit);
     const mesh = this.#selectedMesh();
-    const [kind, axis] = id.split(':');
+    if (!mesh) return;
+    const [kind, axis] = id ? id.split(':') : ['move', 'xy'];
     const base = placementOf(THREE, mesh);
     const drag = {
-      id, kind, axis, base, start: point, step: null, sign: 1, centre: null, faces: false,
+      id: id ?? 'move:xy', kind, axis, model: { ...this._selected }, base, start: point, step: null, centre: null, faces: false,
       pose: { position: mesh.position.clone(), rotation: mesh.rotation.clone() }, // exact, for Escape
     };
-    if (kind === 'move')
+    if (bodyHit)
     {
-      drag.step = this.#handles.arrowStep(axis, this.#camera, rect.width, rect.height);
-      drag.sign = this.#handles.signs[axis];
+      // The plane through the grabbed point, so the point stays under the cursor.
+      drag.plane = bodyHit.point.z;
+      drag.start = groundPoint(THREE, raycaster, drag.plane);
+    }
+    else if (kind === 'move')
+    {
+      drag.step = this.#handles.arrowStep(this.#camera, rect.width, rect.height);
     }
     else
     {
@@ -720,7 +755,7 @@ class BedViewport extends LitElement {
     window.addEventListener('pointermove', this.#onDragMove);
     window.addEventListener('pointerup', this.#onDragUp);
     window.addEventListener('pointercancel', this.#onDragCancel);
-    this.#setHover(id);
+    this.#setHover(drag.id);
     this.#render();
   }
 
@@ -728,13 +763,18 @@ class BedViewport extends LitElement {
     const drag = this.#handleDrag;
     const mesh = this.#selectedMesh();
     if (!drag || !mesh) return;
-    const rect = this.renderRoot.querySelector('canvas').getBoundingClientRect();
-    const now = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const { raycaster, point: now } = this.#pointerRay(e);
     const p = { ...drag.base };
-    if (drag.kind === 'move')
+    if (drag.axis === 'xy')
     {
-      const mm = drag.sign * translateAlongAxis(drag.start, now, drag.step);
-      p[drag.axis] = drag.axis === 'z' ? clampZ(drag.base.z + mm) : roundTenth(drag.base[drag.axis] + mm);
+      const here = groundPoint(this.#THREE, raycaster, drag.plane);
+      if (!here || !drag.start) return; // the ray runs along the plane: nothing sensible to follow
+      p.x = roundTenth(drag.base.x + here.x - drag.start.x);
+      p.y = roundTenth(drag.base.y + here.y - drag.start.y);
+    }
+    else if (drag.kind === 'move')
+    {
+      p.z = clampZ(drag.base.z + translateAlongAxis(drag.start, now, drag.step));
     }
     else
     {

@@ -175,7 +175,7 @@ class TransformPanel extends LitElement {
 
   #renderRow(group, [axis, field]) {
     const id = group.kind + field;
-    const live_ = this.dragging?.kind === group.kind && this.dragging?.axis === axis;
+    const live_ = this.dragging?.kind === group.kind && !!this.dragging?.axis.includes(axis); // a body drag is 'xy'
     const value = this.placement[field];
     const shown = group.kind === 'move' ? value.toFixed(1) : String(value);
     const name = `${group.title} ${axis.toUpperCase()} (${group.unit})`;
@@ -204,7 +204,7 @@ class TransformPanel extends LitElement {
         ${group.rows.map((row) => this.#renderRow(group, row))}`)}
       <div class="hint">${this.dragging
         ? 'Release to apply. Esc cancels.'
-        : 'Drag an arrow to move or a ring to rotate, or type a value. Z is height above the bed.'}</div>
+        : 'Drag the model to slide it, the arrow to lift it or a ring to rotate, or type a value. Z is height above the bed.'}</div>
     `;
   }
 }

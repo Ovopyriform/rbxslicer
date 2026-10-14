@@ -4,8 +4,9 @@
  * No Lit here: `bed-viewport.js` owns the pointer flow and the scene, this file owns the handle
  * geometry, how it is laid out around a model, and the drag maths (pure, so unit-testable).
  *
- * **Translate** arrows (X/Y/Z) sit at the bottom corner of the model's world bounding box that is
- * furthest left on screen, pointing outward from the box. **Rotate** rings are circles around the
+ * **Height** is a single double-headed Z arrow, always to the screen-left of the rings at the
+ * model's mid-height. X/Y have no handle: `bed-viewport.js` drags the model body itself, using
+ * {@link groundPoint}. **Rotate** rings are circles around the
  * model, one per Euler component, oriented like gimbal rings (`ZYX`, the placement's order): the
  * Z ring spins about the world vertical, the Y ring about `Rz·ŷ`, the X ring about `Rz·Ry·x̂` — so
  * dragging a ring edits exactly one of turn/twist/lean. Every handle has a circular cross-section
@@ -29,7 +30,8 @@ const ARROW_HIT_RADIUS_PX = 9;
 const RING_TUBE_PX = 1.5;
 const RING_HIT_PX = 7;
 const RING_MIN_RADIUS_PX = 36;
-const ORIGIN_RADIUS_PX = 4;
+/** Clear space between the outermost ring and the Z arrow's nearer arrowhead. */
+const ARROW_GAP_PX = 14;
 const EMPHASIS = 1.6; // hovered/dragged handle thickness
 const FADE = 0.25; // the other handles while one is dragged
 /** Below this many pixels per mm an axis points (nearly) along the view ray — it can't be dragged. */
@@ -97,6 +99,16 @@ export function translateAlongAxis(start, now, step) {
 }
 
 /**
+ * Where the ray of `raycaster` meets the horizontal plane at height `z`, as `{x, y}` — or `null` when
+ * the ray runs parallel to it or the plane is behind the ray's origin. Dragging a model's body moves
+ * it by the difference of two of these, so the grabbed point stays under the cursor.
+ */
+export function groundPoint(THREE, raycaster, z) {
+  const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+  return hit ? { x: hit.x, y: hit.y } : null;
+}
+
+/**
  * Degrees swept around a ring by dragging from `start` to `now` (screen px, y down) around the
  * ring's projected `centre`. A right-handed rotation about an axis pointing at the viewer reads as
  * counter-clockwise on screen, hence the flip. 0 when the drag began on the centre.
@@ -118,20 +130,6 @@ export function ringAxes(turn, lean, twist) {
     y: [-Math.sin(a), Math.cos(a), 0], // Rz·ŷ
     z: [0, 0, 1],
   };
-}
-
-/**
- * The bottom corner of the box `{min, max}` furthest left on screen (ties → lower on screen).
- * `project` maps a world `{x,y,z}` to screen px `{x,y}`, y down.
- */
-export function bottomLeftCorner(min, max, project) {
-  let best = null;
-  for (const [x, y] of [[min.x, min.y], [max.x, min.y], [min.x, max.y], [max.x, max.y]]) {
-    const screen = project({ x, y, z: min.z });
-    if (!best || screen.x < best.sx - 0.5 || (Math.abs(screen.x - best.sx) <= 0.5 && screen.y > best.sy))
-      best = { x, y, z: min.z, sx: screen.x, sy: screen.y };
-  }
-  return { x: best.x, y: best.y, z: best.z };
 }
 
 /**
@@ -184,38 +182,31 @@ export function createHandles(THREE) {
   const materials = {};
   for (const axis of AXES)
     materials[axis] = new THREE.MeshLambertMaterial({ depthTest: false, transparent: true });
-  const originMaterial = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true });
 
   const pickables = [];
-  const arrows = {};
   const rings = {};
   const geometries = [];
   const track = (g) => { geometries.push(g); return g; };
-  const up = new THREE.Vector3(0, 1, 0);
   const zAxis = new THREE.Vector3(0, 0, 1);
 
-  // Arrows are built in pixel units along +Y and scaled/oriented per layout.
-  const arrowGroup = new THREE.Group();
-  scene.add(arrowGroup);
-  for (const axis of AXES) {
-    const group = new THREE.Group();
-    const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(ARROW_RADIUS_PX, ARROW_RADIUS_PX, ARROW_SHAFT_PX, 12)), materials[axis]);
-    shaft.position.y = ARROW_SHAFT_PX / 2;
-    const head = new THREE.Mesh(track(new THREE.ConeGeometry(ARROW_HEAD_RADIUS_PX, ARROW_HEAD_PX, 16)), materials[axis]);
-    head.position.y = ARROW_SHAFT_PX + ARROW_HEAD_PX / 2;
-    const length = ARROW_SHAFT_PX + ARROW_HEAD_PX;
-    const hit = new THREE.Mesh(track(new THREE.CylinderGeometry(ARROW_HIT_RADIUS_PX, ARROW_HIT_RADIUS_PX, length, 8)), hidden);
-    hit.position.y = length / 2;
-    hit.userData.handle = `move:${axis}`;
-    for (const m of [shaft, head]) m.renderOrder = 10;
-    group.add(shaft, head, hit);
-    arrowGroup.add(group);
-    pickables.push(hit);
-    arrows[axis] = { group, shaft, head };
-  }
-  const origin = new THREE.Mesh(track(new THREE.SphereGeometry(ORIGIN_RADIUS_PX, 16, 12)), originMaterial);
-  origin.renderOrder = 11;
-  arrowGroup.add(origin);
+  // The Z arrow is built in pixel units along +Y, centred on its origin with a head at each end,
+  // turned once to point along world Z; layout() only positions and scales it.
+  const arrow = new THREE.Group();
+  arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), zAxis);
+  scene.add(arrow);
+  const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(ARROW_RADIUS_PX, ARROW_RADIUS_PX, ARROW_SHAFT_PX, 12)), materials.z);
+  const headGeometry = track(new THREE.ConeGeometry(ARROW_HEAD_RADIUS_PX, ARROW_HEAD_PX, 16));
+  const headOffset = (ARROW_SHAFT_PX + ARROW_HEAD_PX) / 2;
+  const headUp = new THREE.Mesh(headGeometry, materials.z);
+  headUp.position.y = headOffset;
+  const headDown = new THREE.Mesh(headGeometry, materials.z);
+  headDown.position.y = -headOffset;
+  headDown.rotation.x = Math.PI;
+  const arrowHit = new THREE.Mesh(track(new THREE.CylinderGeometry(ARROW_HIT_RADIUS_PX, ARROW_HIT_RADIUS_PX, ARROW_SHAFT_PX + 2 * ARROW_HEAD_PX, 8)), hidden);
+  arrowHit.userData.handle = 'move:z';
+  for (const m of [shaft, headUp, headDown]) m.renderOrder = 10;
+  arrow.add(shaft, headUp, headDown, arrowHit);
+  pickables.push(arrowHit);
 
   for (const axis of AXES) {
     const mesh = new THREE.Mesh(undefined, materials[axis]);
@@ -227,7 +218,7 @@ export function createHandles(THREE) {
     rings[axis] = { mesh, hit, key: null };
   }
 
-  const state = { signs: { x: 1, y: 1, z: 1 }, visible: false };
+  const state = { visible: false };
 
   /** Rebuilds a ring's torus geometry when its (radius, tube) pair changes. */
   function shapeRing(ring, radius, tube, hitTube) {
@@ -242,39 +233,15 @@ export function createHandles(THREE) {
 
   return {
     scene,
-    /** The drawn direction sign of each translate arrow (+1 = along the axis, −1 = against). */
-    get signs() { return state.signs; },
-
     /**
-     * Places everything for the selected `mesh`. `hover`/`active` are handle ids (`move:x`…) or
-     * null; with an `active` drag every other handle fades.
+     * Places everything for the selected `mesh`. `hover`/`active` are handle ids (`move:z`, `move:xy`,
+     * `rotate:x`…) or null; with an `active` drag every other handle fades.
      */
-    layout({ camera, width, height, mesh, hover = null, active = null }) {
+    layout({ camera, height, mesh, hover = null, active = null }) {
       const { box } = worldBounds(THREE, mesh);
       const centre = box.getCenter(new THREE.Vector3());
-      const project = (p) => {
-        const v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
-        return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
-      };
       const unitsPerPx = (point) =>
         (2 * camera.position.distanceTo(point) * Math.tan((camera.fov * DEG) / 2)) / height;
-
-      // Translate arrows — at the bottom-left corner, drawn outward from the box.
-      const corner = bottomLeftCorner(box.min, box.max, project);
-      const cornerV = new THREE.Vector3(corner.x, corner.y, corner.z);
-      const u = unitsPerPx(cornerV);
-      arrowGroup.position.copy(cornerV);
-      arrowGroup.scale.setScalar(u);
-      state.signs = { x: corner.x >= box.max.x ? 1 : -1, y: corner.y >= box.max.y ? 1 : -1, z: 1 };
-      for (const axis of AXES) {
-        const dir = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0)
-          .multiplyScalar(state.signs[axis]);
-        arrows[axis].group.quaternion.setFromUnitVectors(up, dir);
-        const id = `move:${axis}`;
-        const bold = id === active || (!active && id === hover) ? EMPHASIS : 1;
-        arrows[axis].shaft.scale.set(bold, 1, bold);
-        arrows[axis].head.scale.set(bold, 1, bold);
-      }
 
       // Rotate rings — circles around the box, gimbal-oriented.
       const cu = unitsPerPx(centre);
@@ -291,10 +258,23 @@ export function createHandles(THREE) {
           m.quaternion.copy(q);
         }
       }
-      // An axis's arrow and ring share a material: while dragging, fade it unless one of them is the drag.
+
+      // Z arrow — left of the rings (on screen), at the box's mid-height: a horizontal step along the
+      // camera's right vector keeps the anchor's z at the centre's, and every ring lies within `radius`
+      // of the centre, so stepping `radius` plus a gap clears them all.
+      camera.updateMatrixWorld();
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      right.z = 0;
+      if (right.lengthSq() < 1e-9) right.set(1, 0, 0);
+      right.normalize();
+      arrow.position.copy(centre).addScaledVector(right, -(radius + (ARROW_GAP_PX + ARROW_HEAD_RADIUS_PX) * cu));
+      arrow.scale.setScalar(unitsPerPx(arrow.position));
+      const arrowBold = active === 'move:z' || (!active && hover === 'move:z') ? EMPHASIS : 1;
+      for (const m of [shaft, headUp, headDown]) m.scale.set(arrowBold, 1, arrowBold);
+
+      // An axis's ring (and, for z, the arrow) share a material: while dragging, fade it unless it's the drag.
       for (const axis of AXES)
         materials[axis].opacity = !active || active.endsWith(`:${axis}`) ? 1 : FADE;
-      originMaterial.opacity = active ? FADE : 1;
       scene.updateMatrixWorld(true);
       state.visible = true;
     },
@@ -305,27 +285,22 @@ export function createHandles(THREE) {
       return raycaster.intersectObjects(pickables, false)[0]?.object.userData.handle ?? null;
     },
 
-    /** Re-reads the `--axis-*` tokens (and the origin dot's `--text-2`) from `style`. */
+    /** Re-reads the `--axis-*` tokens from `style`. */
     tint(style) {
       for (const axis of AXES) {
         const value = style.getPropertyValue(`--axis-${axis}`).trim();
         if (value) materials[axis].color.set(value);
       }
-      const dot = style.getPropertyValue('--text-2').trim();
-      if (dot) originMaterial.color.set(dot);
     },
 
-    /** The anchor (world) the arrows currently sit at, and the screen px one mm along `axis` spans. */
-    arrowStep(axis, camera, width, height) {
-      const origin3 = arrowGroup.position.clone();
-      const dir = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0)
-        .multiplyScalar(state.signs[axis]);
+    /** The screen px one mm up the Z arrow spans, from where the arrow currently sits. */
+    arrowStep(camera, width, height) {
       const toScreen = (p) => {
         const v = p.clone().project(camera);
         return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
       };
-      const a = toScreen(origin3);
-      const b = toScreen(origin3.clone().add(dir));
+      const a = toScreen(arrow.position);
+      const b = toScreen(arrow.position.clone().add(zAxis));
       return { x: b.x - a.x, y: b.y - a.y };
     },
 
@@ -337,7 +312,7 @@ export function createHandles(THREE) {
         ring.mesh.geometry.dispose();
         ring.hit.geometry.dispose();
       }
-      for (const m of [...Object.values(materials), originMaterial, hidden]) m.dispose();
+      for (const m of [...Object.values(materials), hidden]) m.dispose();
       scene.clear();
     },
   };

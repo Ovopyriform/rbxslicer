@@ -10,7 +10,7 @@
 import { expect } from '@open-wc/testing';
 import * as THREE from 'three';
 import {
-  applyFittedPlacement, applyPlacement, bottomLeftCorner, clampZ, fitToVolume, placementOf, ringAxes, ringSweepDegrees,
+  applyFittedPlacement, applyPlacement, clampZ, createHandles, fitToVolume, groundPoint, placementOf, ringAxes, ringSweepDegrees,
   translateAlongAxis, worldBounds, wrapDegrees,
 } from '../src/components/transform-handles.js';
 
@@ -92,29 +92,85 @@ describe('ringAxes', () => {
   });
 });
 
-describe('bottomLeftCorner', () => {
-  const min = { x: 0, y: 0, z: 0 };
-  const max = { x: 10, y: 20, z: 5 };
+describe('groundPoint', () => {
+  const rayFrom = (origin, target) => {
+    const raycaster = new THREE.Raycaster();
+    raycaster.ray.origin.set(...origin);
+    raycaster.ray.direction.set(target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]).normalize();
+    return raycaster;
+  };
 
-  it('picks the bottom corner furthest left on screen', () => {
-    // screen x grows with world x, so x = 0; of the two tied corners, the lower on screen (bigger y) wins
-    const project = (p) => ({ x: p.x * 10, y: 300 - p.y * 5 });
-    expect(bottomLeftCorner(min, max, project)).to.deep.equal({ x: 0, y: 0, z: 0 });
+  it('finds where a straight-down ray meets the plane', () => {
+    expect(groundPoint(THREE, rayFrom([30, 40, 100], [30, 40, 0]), 12)).to.deep.equal({ x: 30, y: 40 });
   });
 
-  it('prefers the strictly further-left corner over a lower one', () => {
-    const project = (p) => ({ x: p.x * 10 - p.y * 0.1, y: 300 - p.y * 5 });
-    expect(bottomLeftCorner(min, max, project)).to.deep.equal({ x: 0, y: 20, z: 0 });
+  it('follows a slanted ray out to the plane height, not the floor', () => {
+    const p = groundPoint(THREE, rayFrom([0, 0, 100], [50, 0, 0]), 50);
+    expect(p.x).to.be.closeTo(25, 1e-9);
+    expect(p.y).to.be.closeTo(0, 1e-9);
   });
 
-  it('follows the camera when the view is mirrored', () => {
-    const project = (p) => ({ x: -p.x * 10, y: 0 });
-    expect(bottomLeftCorner(min, max, project).x).to.equal(10);
+  it('is null for a ray running parallel to the plane', () => {
+    expect(groundPoint(THREE, rayFrom([0, 0, 10], [50, 0, 10]), 0)).to.equal(null);
   });
 
-  it('stays on the box floor', () => {
-    expect(bottomLeftCorner(min, max, (p) => ({ x: p.x, y: p.y })).z).to.equal(0);
+  it('is null when the plane is behind the ray', () => {
+    expect(groundPoint(THREE, rayFrom([0, 0, 10], [0, 0, 20]), 0)).to.equal(null);
   });
+});
+
+describe('createHandles layout', () => {
+  const WIDTH = 800;
+  const HEIGHT = 600;
+  const screenOf = (camera, p) => {
+    const v = p.clone().project(camera);
+    return { x: ((v.x + 1) / 2) * WIDTH, y: ((1 - v.y) / 2) * HEIGHT };
+  };
+
+  /** A 40 × 20 × 60 box standing on the bed at (100, 100), seen from a level camera at `azimuth`. */
+  function laidOut(azimuth) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 60));
+    mesh.position.set(100, 100, 30);
+    mesh.updateWorldMatrix(true, false);
+    const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 1, 2000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(100 + 400 * Math.cos(azimuth), 100 + 400 * Math.sin(azimuth), 200);
+    camera.lookAt(100, 100, 30);
+    camera.updateMatrixWorld();
+    const handles = createHandles(THREE);
+    handles.layout({ camera, height: HEIGHT, mesh });
+    return { handles, camera, mesh };
+  }
+
+  /** Every handle id reachable on screen, with the screen px it is reachable at. */
+  function sweep({ handles, camera }) {
+    const hits = {};
+    const raycaster = new THREE.Raycaster();
+    for (let x = 0; x < WIDTH; x += 4)
+      for (let y = 0; y < HEIGHT; y += 4) {
+        raycaster.setFromCamera(new THREE.Vector2((x / WIDTH) * 2 - 1, -(y / HEIGHT) * 2 + 1), camera);
+        const id = handles.pick(raycaster);
+        if (id) (hits[id] ??= []).push({ x, y });
+      }
+    return hits;
+  }
+
+  for (const azimuth of [-Math.PI / 2, 0, Math.PI / 4, Math.PI]) {
+    it(`puts one Z arrow left of every ring at mid-height (camera azimuth ${Math.round(azimuth * 180 / Math.PI)}°)`, () => {
+      const scene = laidOut(azimuth);
+      const hits = sweep(scene);
+      expect(Object.keys(hits).sort()).to.deep.equal(['move:z', 'rotate:x', 'rotate:y', 'rotate:z']);
+
+      const arrow = hits['move:z'];
+      const ringsLeftEdge = Math.min(...['x', 'y', 'z'].flatMap((a) => hits[`rotate:${a}`].map((p) => p.x)));
+      expect(Math.max(...arrow.map((p) => p.x))).to.be.below(ringsLeftEdge);
+
+      const middle = screenOf(scene.camera, new THREE.Vector3(100, 100, 30)).y;
+      const arrowMiddle = (Math.min(...arrow.map((p) => p.y)) + Math.max(...arrow.map((p) => p.y))) / 2;
+      expect(arrowMiddle).to.be.closeTo(middle, 25);
+      scene.handles.dispose();
+    });
+  }
 });
 
 describe('placement on a mesh', () => {

@@ -113,9 +113,15 @@ describe('transform-panel', () => {
     expect(input(el, 'Move X (mm)').disabled).to.equal(true);
   });
 
+  it('shows both X and Y as live while the model body is dragged', async () => {
+    const el = await fixture(html`<transform-panel .placement=${PLACEMENT} .dragging=${{ kind: 'move', axis: 'xy' }}></transform-panel>`);
+    const weight = (name) => input(el, name).style.fontWeight;
+    expect([weight('Move X (mm)'), weight('Move Y (mm)'), weight('Move Z (mm)')]).to.deep.equal(['600', '600', '400']);
+  });
+
   it('says how to finish or cancel a drag while one is live', async () => {
     const el = await fixture(html`<transform-panel .placement=${PLACEMENT}></transform-panel>`);
-    expect(el.shadowRoot.querySelector('.hint').textContent).to.contain('Drag an arrow');
+    expect(el.shadowRoot.querySelector('.hint').textContent).to.contain('Drag the model');
     el.dragging = { kind: 'move', axis: 'x' };
     await el.updateComplete;
     expect(el.shadowRoot.querySelector('.hint').textContent).to.contain('Esc cancels');
