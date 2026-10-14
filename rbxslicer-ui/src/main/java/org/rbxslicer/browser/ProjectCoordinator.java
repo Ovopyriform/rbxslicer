@@ -583,13 +583,15 @@ public class ProjectCoordinator extends APushCoordinator
 		try
 		{
 			projectIo.execute(() -> {
+				SliceOutcome outcome = null;
+				Throwable failure = null;
 				try
 				{
-					result.complete(sliceOnIo(printer));
+					outcome = sliceOnIo(printer);
 				}
 				catch (Throwable t)
 				{
-					result.completeExceptionally(t);
+					failure = t;
 				}
 				finally
 				{
@@ -597,6 +599,11 @@ public class ProjectCoordinator extends APushCoordinator
 					push(reconcileAndBuildPatch(Optional.of(printer)));
 					push("{\"slice\":null}");
 				}
+				// Complete last: a caller woken by the future sees the slice already idle (and may start another).
+				if (failure != null)
+					result.completeExceptionally(failure);
+				else
+					result.complete(outcome);
 			});
 		}
 		catch (RejectedExecutionException e)

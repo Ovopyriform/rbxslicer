@@ -55,6 +55,10 @@ import { cssColour } from '../design-system/css-colour.js';
  * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
  * when the printer has none active.
  *
+ * With an active printer but no open projects, Prepare shows its "no projects" overlay; its
+ * create/open buttons fire the same `project-source-chosen` event as `<add-project-modal>`, so
+ * `#onProjectSourceChosen` serves both.
+ *
  * `printers`/`activePrinterId`/`projects` are read from the shared `AppStateController` (Rule
  * B-6), not fetched — hydrated once via `CMD_GET_APP_STATE` at handshake (see `app-root.js`) and
  * kept current by Java's `PUSH_STATE_UPDATE` pushes, with no bridge call of this component's own
@@ -636,7 +640,9 @@ class WorkspaceMode extends LitElement {
             : this._view === 'prepare'
               ? html`<prepare-view .printer=${activePrinter}
                 .printProfiles=${this.appState.state.printProfiles}
-                .models=${this.appState.state.projectModels}></prepare-view>`
+                .models=${this.appState.state.projectModels}
+                ?noProjects=${!!activePrinter && projects.length === 0}
+                @project-source-chosen=${this.#onProjectSourceChosen}></prepare-view>`
               : html`<empty-mode icon="layers" heading="Preview"
                   description="The sliced-layer preview isn't built yet."></empty-mode>`}
         </div>

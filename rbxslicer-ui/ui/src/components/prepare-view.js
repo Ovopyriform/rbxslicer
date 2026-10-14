@@ -1,5 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/side-panel-section.js';
+import '../design-system/rbx-button.js';
+import '../design-system/rbx-icon.js';
 import './printer-head-section.js';
 import './printer-materials-section.js';
 import './print-quality-section.js';
@@ -34,6 +36,15 @@ import { bridge } from '../bridge/java-bridge.js';
  * in-flight lock (passed back down as `busy`, with a failure as `error`). Nothing changes locally —
  * the new value arrives by the `projectModels` push, like every other project edit.
  *
+ * **No projects.** With `noProjects` set (an active printer that has no open project, decided by
+ * `workspace-mode.js`), the stage and side panel are dimmed and `inert` and a centred card offers
+ * "Create new project" / "Open existing project". Ported from `Prepare.jsx`'s `empty` state, with
+ * the drop-zone affordances (dashed border, hover tint, "drop a file" copy) and the "Recent
+ * models" grid left out — there is no drag-and-drop, and the card is about projects, not models.
+ * The buttons make no bridge call (Rule B-5/L-7): they fire the same `project-source-chosen`
+ * `{mode: 'create' | 'open'}` event `add-project-modal.js` does, so the parent's one handler runs
+ * both routes.
+ *
  * Those halves instead name themselves honestly rather than hiding — "the app never hides an
  * unavailable action" (Rule L-9's source guidance), extended here to an unavailable screen.
  */
@@ -45,6 +56,8 @@ class PrepareView extends LitElement {
     printProfiles: { type: Object },
     /** @type {import('../bridge/bridge-contract.js').ProjectModel[]} the active project's models */
     models: { type: Array },
+    /** Show the "no projects" overlay (create / open a project) over the dimmed stage and panel. */
+    noProjects: { type: Boolean },
     _busy: { state: true },
     _error: { state: true },
   };
@@ -66,6 +79,7 @@ class PrepareView extends LitElement {
     }
 
     .canvas {
+      position: relative;
       height: 100%;
       overflow: hidden;
       border-radius: var(--r-lg);
@@ -83,6 +97,69 @@ class PrepareView extends LitElement {
       font-size: var(--fs-12);
       color: var(--text-3);
     }
+
+    .viewport {
+      height: 100%;
+    }
+    .viewport[inert] {
+      opacity: 0.3;
+    }
+    .side[inert] {
+      opacity: 0.45;
+    }
+
+    .empty {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px;
+      overflow-y: auto;
+    }
+
+    .empty-card {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: 480px;
+      padding: 44px 60px;
+      text-align: center;
+      background: var(--surface);
+      border: var(--hairline) solid var(--border);
+      border-radius: var(--r-lg);
+    }
+
+    .empty-badge {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 16px;
+      display: grid;
+      place-items: center;
+      background: var(--surface-2);
+      color: var(--text-2);
+      border-radius: var(--r-md);
+    }
+
+    .empty-title {
+      margin: 0 0 6px;
+      font-size: var(--fs-16);
+      font-weight: var(--fw-medium);
+      color: var(--text);
+    }
+
+    .empty-description {
+      margin: 0 0 18px;
+      font-size: var(--fs-13);
+      color: var(--text-3);
+    }
+
+    .empty-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
   `;
 
   constructor() {
@@ -90,6 +167,7 @@ class PrepareView extends LitElement {
     this.printer = null;
     this.printProfiles = null;
     this.models = [];
+    this.noProjects = false;
     this._busy = false;
     this._error = '';
   }
@@ -129,19 +207,54 @@ class PrepareView extends LitElement {
     return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index, part));
   }
 
+  #chooseProjectSource(mode) {
+    this.dispatchEvent(new CustomEvent('project-source-chosen', {
+      detail: { mode },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  #renderNoProjects() {
+    const name = this.printer?.name;
+    return html`
+      <div class="empty">
+        <div class="empty-card">
+          <div class="empty-badge"><rbx-icon name="brandMark" size="22"></rbx-icon></div>
+          <h3 class="empty-title">No projects yet</h3>
+          <p class="empty-description">
+            ${name ? `Projects belong to ${name}.` : 'Projects belong to a printer.'}
+            Create a new one, or open a .rbxproj file already on disk.
+          </p>
+          <div class="empty-actions">
+            <rbx-button variant="primary" @click=${() => this.#chooseProjectSource('create')}>
+              <rbx-icon name="plus" size="12"></rbx-icon> Create new project
+            </rbx-button>
+            <rbx-button variant="outlined" @click=${() => this.#chooseProjectSource('open')}>
+              <rbx-icon name="folder" size="12"></rbx-icon> Open existing project
+            </rbx-button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     return html`
       <div class="stage">
         <div class="canvas">
-          <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
-            .busy=${this._busy} .error=${this._error}
-            @model-extruder-change=${this.#onExtruderChange}
-            @model-scale-change=${this.#onScaleChange}
-            @model-placement-change=${this.#onPlacementChange}
-            @model-delete=${this.#onDelete}></bed-viewport>
+          <div class="viewport" ?inert=${this.noProjects}>
+            <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
+              .busy=${this._busy} .error=${this._error}
+              @model-extruder-change=${this.#onExtruderChange}
+              @model-scale-change=${this.#onScaleChange}
+              @model-placement-change=${this.#onPlacementChange}
+              @model-delete=${this.#onDelete}></bed-viewport>
+          </div>
+          ${this.noProjects ? this.#renderNoProjects() : ''}
         </div>
       </div>
-      <div class="side">
+      <div class="side" ?inert=${this.noProjects}>
         <printer-head-section .printer=${this.printer}></printer-head-section>
         <printer-materials-section .printer=${this.printer}></printer-materials-section>
         <print-quality-section .state=${this.printProfiles}></print-quality-section>

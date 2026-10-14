@@ -716,6 +716,67 @@ describe('workspace-mode', () => {
     expect(el.shadowRoot.textContent).to.include('No printer selected');
   });
 
+  describe('no-projects overlay', () => {
+    const PRINTER = { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+      meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true };
+
+    it('is requested only for an active printer with no open projects', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      expect(el.shadowRoot.querySelector('prepare-view').noProjects).to.equal(false); // no printer
+
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('prepare-view').noProjects).to.equal(true);
+
+      el.appState.update({
+        projects: [{ path: '/p/a.rbxproj', projectName: 'a', state: 'saved', active: true }],
+      });
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('prepare-view').noProjects).to.equal(false);
+    });
+
+    it('"Create new project" runs the same bridge call as the Add project chooser', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });
+      await el.updateComplete;
+
+      const prepare = el.shadowRoot.querySelector('prepare-view');
+      await prepare.updateComplete;
+      prepare.shadowRoot.querySelector('rbx-button[variant="primary"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(calls.map((c) => c.command)).to.include('createProject');
+    });
+
+    it('"Open existing project" runs the same bridge call as the Add project chooser', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });
+      await el.updateComplete;
+
+      const prepare = el.shadowRoot.querySelector('prepare-view');
+      await prepare.updateComplete;
+      prepare.shadowRoot.querySelector('rbx-button[variant="outlined"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(calls.map((c) => c.command)).to.include('openProject');
+    });
+
+    it('a failed create from the overlay surfaces its message in the panel', async () => {
+      installMock({ code: 404, message: 'No printer selected' });
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });
+      await el.updateComplete;
+
+      const prepare = el.shadowRoot.querySelector('prepare-view');
+      await prepare.updateComplete;
+      prepare.shadowRoot.querySelector('rbx-button[variant="primary"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.panel-error').textContent).to.contain('No printer selected');
+    });
+  });
+
   it('clicking Monitor activates the printer and opens monitor-idle-mode', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({

@@ -60,6 +60,39 @@ describe('prepare-view', () => {
   });
 
 
+  describe('no projects', () => {
+    it('shows no overlay by default and leaves the stage and panel live', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      expect(el.shadowRoot.querySelector('.empty')).to.equal(null);
+      expect(el.shadowRoot.querySelector('.viewport').inert).to.equal(false);
+      expect(el.shadowRoot.querySelector('.side').inert).to.equal(false);
+    });
+
+    it('dims and inerts the stage and panel behind the overlay, naming the printer', async () => {
+      const el = await fixture(html`<prepare-view noProjects .printer=${{ name: 'RBX02' }}></prepare-view>`);
+      expect(el.shadowRoot.querySelector('.empty')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('.viewport').inert).to.equal(true);
+      expect(el.shadowRoot.querySelector('.side').inert).to.equal(true);
+      expect(el.shadowRoot.querySelector('.empty-description').textContent).to.contain('RBX02');
+    });
+
+    it('offers create and open only — no recent models, no drop zone', async () => {
+      const el = await fixture(html`<prepare-view noProjects></prepare-view>`);
+      const labels = [...el.shadowRoot.querySelectorAll('.empty rbx-button')].map((b) => b.textContent.trim());
+      expect(labels).to.deep.equal(['Create new project', 'Open existing project']);
+    });
+
+    for (const [variant, mode] of [['primary', 'create'], ['outlined', 'open']]) {
+      it(`the ${mode} button fires project-source-chosen with mode '${mode}'`, async () => {
+        const el = await fixture(html`<prepare-view noProjects></prepare-view>`);
+        let detail = null;
+        el.addEventListener('project-source-chosen', (e) => { detail = e.detail; });
+        el.shadowRoot.querySelector(`.empty rbx-button[variant="${variant}"]`).click();
+        expect(detail).to.deep.equal({ mode });
+      });
+    }
+  });
+
   describe('model edits', () => {
     const calls = [];
     beforeEach(() => {
