@@ -13,7 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelTransformData;
+import org.rbxslicer.project.data.PlacementNode;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * The first {@code .rbxproj} write/read round trip against this module's own concrete
@@ -84,6 +88,38 @@ class RbxProjectRoundTripTest {
 		}
 
 		assertThat(storedModelFileCount(rbxprojPath)).isEqualTo(2);
+	}
+
+	@Test
+	void aGroupNameSurvivesTheRoundTrip(@TempDir Path tempDir) throws Exception {
+		Path source = tempDir.resolve("part.stl");
+		Files.write(source, CONTENT_A);
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Named group");
+		project.setPrinterModelId("RBX01");
+		IProjectModel group = factory.createGroup(List.of(factory.createModel(source, "part 1")), null);
+		group.setModelName("Bracket");
+		project.addModel(group);
+
+		Path rbxprojPath = tempDir.resolve("named.rbxproj");
+		new RbxprojWriter().write(project, rbxprojPath);
+		IProject loaded = new RbxprojReader(factory, tempDir).read(rbxprojPath);
+
+		assertThat(loaded.getTopLevelModels().get(0).getModelName()).isEqualTo("Bracket");
+	}
+
+	@Test
+	void aGroupStoredWithoutANameStillReadsAndIsWrittenWithoutOne() throws Exception {
+		ObjectMapper mapper = new ObjectMapper();
+		String legacy = "{\"type\":\"group\",\"transform\":{\"x\":1.0,\"y\":0.0,\"z\":0.0,\"xScale\":1.0,\"yScale\":1.0,"
+				+ "\"zScale\":1.0,\"rotationTurn\":0.0,\"rotationLean\":0.0,\"rotationTwist\":0.0},\"children\":[]}";
+
+		GroupPlacementNode node = (GroupPlacementNode) mapper.readValue(legacy, PlacementNode.class);
+
+		assertThat(node.name).isNull();
+		assertThat(node.transform.x).isEqualTo(1.0);
+		assertThat(mapper.writeValueAsString(node)).doesNotContain("\"name\"");
 	}
 
 	private static int storedModelFileCount(Path rbxprojPath) throws Exception {

@@ -162,6 +162,31 @@ describe('model-toolbar', () => {
     expect(input(el).value).to.equal('100');
   });
 
+  it('drops the scale controls when not scalable, keeping the name, material and delete', async () => {
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .scalable=${false}></model-toolbar>`);
+
+    expect(input(el)).to.equal(null);
+    expect(button(el, 'Scale up')).to.equal(null);
+    expect(el.shadowRoot.querySelector('.name').textContent).to.equal('spaceship_base.stl');
+    expect(trigger(el)).to.not.equal(null);
+    expect(button(el, 'Delete model')).to.not.equal(null);
+  });
+
+  it('reads "Mixed" when the parts use different extruders, and any reel picked is a change', async () => {
+    const el = await fixture(html`<model-toolbar .model=${MODEL({ extruder: null })} .printer=${DUAL}></model-toolbar>`);
+    const events = listen(el, 'extruder-change');
+    expect(trigger(el).textContent).to.contain('Mixed');
+
+    trigger(el).click();
+    await el.updateComplete;
+    const options = [...el.shadowRoot.querySelectorAll('[role="option"]')];
+    expect(options.map((o) => o.getAttribute('aria-selected'))).to.deep.equal(['false', 'false']);
+    options[0].click(); // reel 1 — would be "the current one" for a model on extruder 0
+    await el.updateComplete;
+
+    expect(events).to.deep.equal([{ extruder: 0 }]);
+  });
+
   it('fires delete from the trash button', async () => {
     const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL}></model-toolbar>`);
     const events = listen(el, 'delete');

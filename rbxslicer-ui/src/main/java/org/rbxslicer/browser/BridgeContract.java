@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 37;
+	public static final int VERSION = 38;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -466,10 +466,11 @@ public final class BridgeContract
 
 	/**
 	 * Assigns a top-level model of the *active* project to an extruder and saves the
-	 * {@code .rbxproj}. Payload {@code { index, extruder }} — {@code index} is a
-	 * {@code projectModels} index, {@code extruder} 0 or 1. Fails with 404 if no printer, project
-	 * or model, 400 for a bad extruder. Responds {@code {}}; the change reaches the UI via
-	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 * {@code .rbxproj}. Payload {@code { index, extruder, part? }} — {@code index} is a
+	 * {@code projectModels} index, {@code extruder} 0 or 1. For a group, {@code part} names one of
+	 * its {@code parts} (its {@code part} index); omitted, every part of the group is assigned. Fails
+	 * with 404 if no printer, project, model or part, 400 for a bad extruder. Responds {@code {}};
+	 * the change reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
 	 */
 	public static final String CMD_SET_PROJECT_MODEL_EXTRUDER = "setProjectModelExtruder";
 
@@ -493,10 +494,12 @@ public final class BridgeContract
 
 	/**
 	 * Removes a top-level model from the *active* project and saves the {@code .rbxproj}. Payload
-	 * {@code { index }} — a {@code projectModels} index; later models' indices shift down by one.
-	 * Not undoable. The model's stored mesh stays in the archive (never pruned). Fails with 404 if
-	 * no printer, project or model. Responds {@code {}}; the change reaches the UI via
-	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 * {@code { index, part? }} — a {@code projectModels} index; later models' indices shift down by
+	 * one. With {@code part} (a group's {@code parts} index) only that part is removed: a group left
+	 * with one untransformed part becomes that part, one left with none is removed. Not undoable. The
+	 * removed mesh stays in the archive (never pruned). Fails with 404 if no printer, project, model
+	 * or part. Responds {@code {}}; the change reaches the UI via {@code PUSH_STATE_UPDATE}'s
+	 * {@code projectModels}.
 	 */
 	public static final String CMD_REMOVE_PROJECT_MODEL = "removeProjectModel";
 

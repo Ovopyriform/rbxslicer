@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 37;
+export const BRIDGE_VERSION = 38;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -461,9 +461,10 @@ export const CMD_ADD_PROJECT_MODEL_FROM_FILE = 'addProjectModelFromFile';
 
 /**
  * Assigns a top-level model of the *active* project to an extruder and saves the `.rbxproj`.
- * Payload `{ index, extruder }` — `index` a {@link ProjectModel#index}, `extruder` 0 or 1. Fails
- * with 404 if no printer/project/model, 400 for a bad extruder. Responds `{}`; the change reaches
- * the UI via the `projectModels` push.
+ * Payload `{ index, extruder, part? }` — `index` a {@link ProjectModel#index}, `extruder` 0 or 1.
+ * For a group, `part` names one of its {@link ProjectModelPart#part}s; omitted, every part of the
+ * group is assigned. Fails with 404 if no printer/project/model/part, 400 for a bad extruder.
+ * Responds `{}`; the change reaches the UI via the `projectModels` push.
  *
  * @type {string}
  */
@@ -492,9 +493,11 @@ export const CMD_SET_PROJECT_MODEL_PLACEMENT = 'setProjectModelPlacement';
 
 /**
  * Removes a top-level model from the *active* project and saves the `.rbxproj`. Payload
- * `{ index }` — a {@link ProjectModel#index}; later models' indices shift down by one. Not
- * undoable. The model's stored mesh stays in the archive (never pruned). Fails with 404 if no
- * printer/project/model. Responds `{}`; the change reaches the UI via the `projectModels` push.
+ * `{ index, part? }` — a {@link ProjectModel#index}; later models' indices shift down by one. With
+ * `part` (a group's {@link ProjectModelPart#part}) only that part is removed: a group left with one
+ * untransformed part becomes that part, one left with none is removed. Not undoable. The removed
+ * mesh stays in the archive (never pruned). Fails with 404 if no printer/project/model/part.
+ * Responds `{}`; the change reaches the UI via the `projectModels` push.
  *
  * @type {string}
  */
@@ -541,19 +544,34 @@ export const CMD_ADD_LIBRARY_MODEL_TO_PROJECT = 'addLibraryModelToProject';
 export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
 
 /**
- * One model of the active project, placed on the bed — a top-level leaf only (groups are not
- * drawn yet). `meshUrl` serves the model's local-space vertices as packed little-endian float32
- * triples (see model-mesh); it is content-addressed, so geometry may be cached by URL. The
- * transform follows `rbxslicer-parent/COORDINATES.md`: scale, then lean (X), twist (Y), turn (Z),
- * then translate; angles in degrees.
+ * One model of the active project, placed on the bed: a top-level leaf (`meshUrl`, `extruder`) or
+ * a group of parts (`parts`; no `meshUrl`/`extruder` of its own). A group's parts are rigid — each
+ * part's own `transform` places it within the group, and the group's `transform` places them all
+ * together; nothing edits a part's. `meshUrl` serves a leaf's local-space vertices as packed
+ * little-endian float32 triples (see model-mesh); it is content-addressed, so geometry may be
+ * cached by URL. Transforms follow `rbxslicer-parent/COORDINATES.md`: scale, then lean (X), twist
+ * (Y), turn (Z), then translate; angles in degrees.
  *
  * @typedef {Object} ProjectModel
  * @property {number} index — position among the project's top-level models
  * @property {string} name
- * @property {number} extruder — 0 or 1: which extruder (reel) prints this model
- * @property {string} meshUrl
+ * @property {number} [extruder] — 0 or 1: which extruder (reel) prints this model (leaves only)
+ * @property {string} [meshUrl] — leaves only
  * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
  *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform
+ * @property {ProjectModelPart[]} [parts] — present exactly when this is a group
+ */
+
+/**
+ * One part of a group {@link ProjectModel}.
+ *
+ * @typedef {Object} ProjectModelPart
+ * @property {number} part — position within the group
+ * @property {string} name
+ * @property {number} extruder — 0 or 1
+ * @property {string} meshUrl
+ * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
+ *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform — within the group
  */
 
 /**

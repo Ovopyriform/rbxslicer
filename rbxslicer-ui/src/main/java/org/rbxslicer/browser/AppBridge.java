@@ -1561,14 +1561,20 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		JsonNode index = msg.path("index");
 		JsonNode extruder = msg.path("extruder");
+		JsonNode part = msg.path("part");
 		if (!index.isInt() || !extruder.isInt())
 		{
 			callback.failure(400, "'index' and 'extruder' must be integers");
 			return;
 		}
+		if (!part.isMissingNode() && !part.isNull() && !part.isInt())
+		{
+			callback.failure(400, "'part' must be an integer when present");
+			return;
+		}
 		submitPrinterIo(callback, "setProjectModelExtruder " + index.asInt(), () ->
 		{
-			projectCoordinator.setModelExtruder(index.asInt(), extruder.asInt());
+			projectCoordinator.setModelExtruder(index.asInt(), part.isInt() ? part.asInt() : null, extruder.asInt());
 			return "{}";
 		});
 	}
@@ -1600,14 +1606,20 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleRemoveProjectModel(JsonNode msg, CefQueryCallback callback)
 	{
 		JsonNode index = msg.path("index");
+		JsonNode part = msg.path("part");
 		if (!index.isInt())
 		{
 			callback.failure(400, "'index' must be an integer");
 			return;
 		}
+		if (!part.isMissingNode() && !part.isNull() && !part.isInt())
+		{
+			callback.failure(400, "'part' must be an integer when present");
+			return;
+		}
 		submitPrinterIo(callback, "removeProjectModel " + index.asInt(), () ->
 		{
-			projectCoordinator.removeModel(index.asInt());
+			projectCoordinator.removeModel(index.asInt(), part.isInt() ? part.asInt() : null);
 			return "{}";
 		});
 	}

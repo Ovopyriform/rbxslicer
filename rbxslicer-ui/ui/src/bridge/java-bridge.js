@@ -481,8 +481,12 @@ export const bridge = {
   setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
   setPrintProfile: (id) => call(CMD_SET_PRINT_PROFILE, { id }),
   addProjectModelFromFile: () => call(CMD_ADD_PROJECT_MODEL_FROM_FILE),
-  /** Assigns the active project's top-level model `index` to extruder 0/1. */
-  setProjectModelExtruder: (index, extruder) => call(CMD_SET_PROJECT_MODEL_EXTRUDER, { index, extruder }),
+  /**
+   * Assigns the active project's top-level model `index` to extruder 0/1 — or, with a `part`, one
+   * part of the group at `index`.
+   */
+  setProjectModelExtruder: (index, extruder, part) =>
+    call(CMD_SET_PROJECT_MODEL_EXTRUDER, part == null ? { index, extruder } : { index, extruder, part }),
   /** Uniformly rescales the active project's top-level model `index` by `scale` (1 = 100%). */
   setProjectModelScale: (index, scale) => call(CMD_SET_PROJECT_MODEL_SCALE, { index, scale }),
   /**
@@ -491,8 +495,9 @@ export const bridge = {
    */
   setProjectModelPlacement: (index, { x, y, z, turn, lean, twist }) =>
     call(CMD_SET_PROJECT_MODEL_PLACEMENT, { index, x, y, z, turn, lean, twist }),
-  /** Removes the active project's top-level model `index` (not undoable). */
-  removeProjectModel: (index) => call(CMD_REMOVE_PROJECT_MODEL, { index }),
+  /** Removes the active project's top-level model `index`, or one `part` of the group there (not undoable). */
+  removeProjectModel: (index, part) =>
+    call(CMD_REMOVE_PROJECT_MODEL, part == null ? { index } : { index, part }),
   /**
    * Slices the active project; resolves when the slice ends — see {@link CMD_SLICE_PROJECT}.
    *

@@ -100,6 +100,30 @@ describe('prepare-view', () => {
         new CustomEvent('model-extruder-change', { detail: { index: 1, extruder: 1 }, bubbles: true, composed: true }));
       await aTimeout(10);
       expect(calls.map((c) => [c.command, c.index, c.extruder])).to.deep.equal([['setProjectModelExtruder', 1, 1]]);
+      expect(calls[0], 'a plain model has no part to name').to.not.have.property('part');
+    });
+
+    it('names the part of a group when the viewport\'s extruder change or delete is for one', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const viewport = el.shadowRoot.querySelector('bed-viewport');
+      viewport.dispatchEvent(
+        new CustomEvent('model-extruder-change', { detail: { index: 1, part: 2, extruder: 1 }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      viewport.dispatchEvent(
+        new CustomEvent('model-delete', { detail: { index: 1, part: 0 }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(2);
+      expect(calls[0]).to.include({ command: 'setProjectModelExtruder', index: 1, part: 2, extruder: 1 });
+      expect(calls[1]).to.include({ command: 'removeProjectModel', index: 1, part: 0 }); // part 0 must not read as "no part"
+    });
+
+    it('removes the whole model when the delete names no part', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-delete', { detail: { index: 1, part: null }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(1);
+      expect(calls[0]).to.not.have.property('part');
     });
   });
 });

@@ -5,7 +5,9 @@
 
 import { expect } from '@open-wc/testing';
 import * as THREE from 'three';
-import { bedVariant, modelPlacement, printVolumeBox } from '../src/components/bed-scene.js';
+import {
+  bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, printVolumeBox, sameSelection, selectables,
+} from '../src/components/bed-scene.js';
 
 describe('bedVariant', () => {
   it('gives RoboxPRO its own frame and glass, with no clips and the Pro logo', () => {
@@ -103,5 +105,49 @@ describe('modelPlacement', () => {
     expectPoint(place({ rotationLean: 90, rotationTurn: 90 }, [0, 1, 0]), [0, 0, 1]);
     // And +X is untouched by lean, then turned onto +Y.
     expectPoint(place({ rotationLean: 90, rotationTurn: 90 }, [1, 0, 0]), [0, 1, 0]);
+  });
+});
+
+describe('group selection helpers', () => {
+  const leaf = { index: 0, name: 'a', meshUrl: 'app://project-mesh/a' };
+  const group = {
+    index: 1, name: 'g', transform: {},
+    parts: [{ part: 0, name: 'g 1', meshUrl: 'app://project-mesh/g1' }, { part: 1, name: 'g 2', meshUrl: 'app://project-mesh/g2' }],
+  };
+
+  it('lists a leaf and a group as one top-level entry each, in order', () => {
+    expect(selectables([leaf, group])).to.deep.equal([
+      { index: 0, meshUrl: 'app://project-mesh/a' },
+      { index: 1, key: 'app://project-mesh/g1|app://project-mesh/g2' },
+    ]);
+    expect(selectables(undefined)).to.deep.equal([]);
+  });
+
+  it('names a group by its index and geometry key, and lists its parts in order', () => {
+    expect(groupSelection(group)).to.deep.equal({ index: 1, key: modelKey(group) });
+    expect(partSelectables(group)).to.deep.equal([
+      { index: 1, part: 0, meshUrl: 'app://project-mesh/g1' },
+      { index: 1, part: 1, meshUrl: 'app://project-mesh/g2' },
+    ]);
+    expect(partSelectables(leaf)).to.deep.equal([]);
+  });
+
+  it('tells a group from its parts, two parts apart, and a leaf from a part', () => {
+    const [p0, p1] = partSelectables(group);
+    const g = groupSelection(group);
+    expect(sameSelection(g, { ...g })).to.equal(true);
+    expect(sameSelection(g, p0)).to.equal(false);
+    expect(sameSelection(g, { index: 1, key: 'other' })).to.equal(false);
+    expect(sameSelection(p0, { ...p0 })).to.equal(true);
+    expect(sameSelection(p0, p1)).to.equal(false);
+    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, part: null, meshUrl: 'x' })).to.equal(true);
+    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, part: 0, meshUrl: 'x' })).to.equal(false);
+    expect(sameSelection(null, p0)).to.equal(false);
+  });
+
+  it('keys a model by its geometry, so a different model at the same index is not mistaken for it', () => {
+    expect(modelKey(leaf)).to.equal('app://project-mesh/a');
+    expect(modelKey(group)).to.equal('app://project-mesh/g1|app://project-mesh/g2');
+    expect(modelKey({ ...group, parts: group.parts.slice(1) })).to.not.equal(modelKey(group));
   });
 });

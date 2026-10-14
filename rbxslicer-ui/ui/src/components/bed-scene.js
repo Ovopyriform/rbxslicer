@@ -96,3 +96,53 @@ export function modelPlacement(t) {
     scale: [n(t?.xScale, 1), n(t?.yScale, 1), n(t?.zScale, 1)],
   };
 }
+
+/**
+ * Identity of a `ProjectModel`'s geometry, for telling "the same model" from "a different one that
+ * now has its index": a leaf's `meshUrl`, or a group's part `meshUrl`s in order. `meshUrl` is
+ * content-addressed, so this changes exactly when the model's meshes do.
+ *
+ * @param {{meshUrl?: string, parts?: {meshUrl: string}[]}} model
+ * @returns {string}
+ */
+export function modelKey(model) {
+  return model.parts ? model.parts.map((p) => p.meshUrl).join('|') : model.meshUrl;
+}
+
+/**
+ * The viewport's selection value for a whole group: `{index, key}`, `key` being its
+ * {@link modelKey}. (A leaf is `{index, meshUrl}`; a part of a group `{index, part, meshUrl}`.)
+ *
+ * @param {import('../bridge/bridge-contract.js').ProjectModel} group — a model with `parts`
+ * @returns {{index: number, key: string}}
+ */
+export function groupSelection(group) {
+  return { index: group.index, key: modelKey(group) };
+}
+
+/**
+ * Everything selectable at the top level of `models`, in draw order, as selection values: a leaf is
+ * `{index, meshUrl}`, a group `{index, key}` — a group counts as one.
+ *
+ * @param {import('../bridge/bridge-contract.js').ProjectModel[]} models
+ * @returns {({index: number, meshUrl: string} | {index: number, key: string})[]}
+ */
+export function selectables(models) {
+  return (models ?? []).map((m) => (m.parts ? groupSelection(m) : { index: m.index, meshUrl: m.meshUrl }));
+}
+
+/**
+ * The parts of one group as selection values, `{index, part, meshUrl}`, in order.
+ *
+ * @param {import('../bridge/bridge-contract.js').ProjectModel} group
+ * @returns {{index: number, part: number, meshUrl: string}[]}
+ */
+export function partSelectables(group) {
+  return (group.parts ?? []).map((p) => ({ index: group.index, part: p.part, meshUrl: p.meshUrl }));
+}
+
+/** Whether two selection values (see {@link selectables}) name the same leaf, group or part. */
+export function sameSelection(a, b) {
+  return !!a && !!b && a.index === b.index && (a.part ?? null) === (b.part ?? null)
+    && (a.meshUrl ?? null) === (b.meshUrl ?? null) && (a.key ?? null) === (b.key ?? null);
+}

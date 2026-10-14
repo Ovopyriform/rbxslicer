@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -32,9 +33,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.mesh.MeshBounds;
+import org.rbxslicer.mesh.MeshSeparator;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.ObjMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
+import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
@@ -133,6 +136,13 @@ public class ProjectCoordinator extends APushCoordinator
 	/** Uniform scale bounds for {@link #setModelScale} (10%–1000%, matching the model toolbar). */
 	private static final double MIN_MODEL_SCALE = 0.1;
 	private static final double MAX_MODEL_SCALE = 10.0;
+
+	/**
+	 * The most separate pieces an import is split into. A mesh with more is almost certainly an
+	 * unwelded "every triangle loose" export, not a set of parts anyone wants to pick one by one,
+	 * so it stays a single model.
+	 */
+	static final int MAX_GROUP_PARTS = 64;
 
 	private final ProjectManager projectManager;
 	private final PrinterPanelCoordinator panelCoordinator;
@@ -258,13 +268,33 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public void setModelExtruder(int index, int extruder)
 	{
+		setModelExtruder(index, null, extruder);
+	}
+
+	/**
+	 * As {@link #setModelExtruder(int, int)}, but {@code part} (when not {@code null}) names one part
+	 * of the top-level group at {@code index}. With no {@code part}, a group has every one of its
+	 * parts assigned.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active, or {@code index}/{@code part}
+	 *                                  is not a model/part
+	 * @throws IllegalArgumentException if {@code extruder} is not 0 or 1
+	 */
+	public void setModelExtruder(int index, Integer part, int extruder)
+	{
 		if (extruder != 0 && extruder != 1)
 			throw new IllegalArgumentException("extruder must be 0 or 1");
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
-			model.setExtruder(extruder);
+			if (part != null)
+				partOf(model, part).setExtruder(extruder);
+			else if (model.getChildren().isEmpty())
+				model.setExtruder(extruder);
+			else
+				for (IProjectModel child : model.getChildren())
+					child.setExtruder(extruder);
 			saveQuietly(project);
 		});
 		pushProjects();
@@ -279,14 +309,64 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public void removeModel(int index)
 	{
+		removeModel(index, null);
+	}
+
+	/**
+	 * As {@link #removeModel(int)}, but {@code part} (when not {@code null}) names one part of the
+	 * top-level group at {@code index} to remove instead of the whole group. A group left with no
+	 * parts is removed; one left with a single untransformed part is replaced by that part, standing
+	 * where the group stood, so the project doesn't keep a group of one.
+	 *
+	 * @throws NoSuchElementException if no printer/project is active, or {@code index}/{@code part}
+	 *                                is not a model/part
+	 */
+	public void removeModel(int index, Integer part)
+	{
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
-			project.getTopLevelModels().remove(model);
+			if (part == null)
+				project.getTopLevelModels().remove(model);
+			else
+				removePart(project.getTopLevelModels(), index, model, part);
 			saveQuietly(project);
 		});
 		pushProjects();
+	}
+
+	private static IProjectModel partOf(IProjectModel group, int part)
+	{
+		List<IProjectModel> parts = group.getChildren();
+		if (part < 0 || part >= parts.size())
+			throw new NoSuchElementException("Unknown part: " + part);
+		return parts.get(part);
+	}
+
+	private static void removePart(List<IProjectModel> topLevel, int index, IProjectModel group, int part)
+	{
+		IProjectModel removed = partOf(group, part);
+		List<IProjectModel> parts = group.getChildren();
+		parts.remove(removed);
+		if (parts.isEmpty())
+		{
+			topLevel.remove(group);
+			return;
+		}
+		if (parts.size() > 1)
+			return;
+		IProjectModel last = parts.get(0);
+		if (!last.getChildren().isEmpty() || !isIdentity(last.getTransform()))
+			return;
+		last.applyTransform(group.getTransform()); // the group's placement becomes the survivor's own
+		topLevel.set(index, last);
+	}
+
+	private static boolean isIdentity(ModelTransformData t)
+	{
+		return t.x == 0 && t.y == 0 && t.z == 0 && t.xScale == 1 && t.yScale == 1 && t.zScale == 1
+				&& t.rotationTurn == 0 && t.rotationLean == 0 && t.rotationTwist == 0;
 	}
 
 	/**
@@ -308,25 +388,13 @@ public class ProjectCoordinator extends APushCoordinator
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
-			String entry = model.getRbxprojEntryPath();
-			if (entry == null || !model.getChildren().isEmpty())
-				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be scaled");
-
-			TriangleMesh mesh;
-			try (InputStream in = model.openContent())
-			{
-				mesh = readMesh(model.getModelName(), entry, in);
-			}
-			catch (IOException e)
-			{
-				throw new UncheckedIOException(e);
-			}
+			requireStored(model, "scaled");
 
 			ModelTransformData old = model.getTransform();
 			ModelTransformData scaled = new ModelTransformData(old.x, old.y, old.z, scale, scale, scale,
 					old.rotationTurn, old.rotationLean, old.rotationTwist);
-			MeshBounds before = MeshBounds.of(MeshTransform.apply(mesh, old).vertices());
-			MeshBounds after = MeshBounds.of(MeshTransform.apply(mesh, scaled).vertices());
+			MeshBounds before = placedBounds(model, old);
+			MeshBounds after = placedBounds(model, scaled);
 			double[] at = fitToVolume(after, bottomCentreX(before), bottomCentreY(before), before.minZ(), volume);
 			model.applyTransform(new ModelTransformData(
 					old.x + at[0] - bottomCentreX(after),
@@ -363,24 +431,12 @@ public class ProjectCoordinator extends APushCoordinator
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
-			String entry = model.getRbxprojEntryPath();
-			if (entry == null || !model.getChildren().isEmpty())
-				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be placed");
-
-			TriangleMesh mesh;
-			try (InputStream in = model.openContent())
-			{
-				mesh = readMesh(model.getModelName(), entry, in);
-			}
-			catch (IOException e)
-			{
-				throw new UncheckedIOException(e);
-			}
+			requireStored(model, "placed");
 
 			ModelTransformData old = model.getTransform();
 			ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
 					turn, lean, twist);
-			MeshBounds b = MeshBounds.of(MeshTransform.apply(mesh, turned).vertices());
+			MeshBounds b = placedBounds(model, turned);
 			double[] at = fitToVolume(b, x, y, z, volume);
 			model.applyTransform(new ModelTransformData(
 					old.x + at[0] - bottomCentreX(b),
@@ -390,6 +446,58 @@ public class ProjectCoordinator extends APushCoordinator
 			saveQuietly(project);
 		});
 		pushProjects();
+	}
+
+	/**
+	 * Throws unless {@code model} is something with a mesh to anchor on: a leaf stored in the archive,
+	 * or a group (one level — import never nests) whose parts all are.
+	 */
+	private static void requireStored(IProjectModel model, String action)
+	{
+		List<IProjectModel> leaves = model.getChildren().isEmpty() ? List.of(model) : model.getChildren();
+		for (IProjectModel leaf : leaves)
+			if (leaf.getRbxprojEntryPath() == null || !leaf.getChildren().isEmpty())
+				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be " + action);
+	}
+
+	/**
+	 * The world bounds {@code node} would have if placed with {@code nodeTransform} — for a leaf,
+	 * its mesh under that transform; for a group, the union of every part's mesh under the part's
+	 * own transform and then the group's, the same composition order slicing uses
+	 * ({@code CuraSettingsAssembler#collectMeshes}). Callers pass {@link #requireStored}-checked nodes.
+	 */
+	private static MeshBounds placedBounds(IProjectModel node, ModelTransformData nodeTransform)
+	{
+		if (node.getChildren().isEmpty())
+			return MeshBounds.of(MeshTransform.apply(readLeafMesh(node), nodeTransform).vertices());
+
+		float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+		float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+		for (IProjectModel part : node.getChildren())
+		{
+			TriangleMesh inGroup = MeshTransform.apply(readLeafMesh(part), part.getTransform());
+			MeshBounds b = MeshBounds.of(MeshTransform.apply(inGroup, nodeTransform).vertices());
+			minX = Math.min(minX, b.minX());
+			minY = Math.min(minY, b.minY());
+			minZ = Math.min(minZ, b.minZ());
+			maxX = Math.max(maxX, b.maxX());
+			maxY = Math.max(maxY, b.maxY());
+			maxZ = Math.max(maxZ, b.maxZ());
+		}
+		return new MeshBounds(minX, minY, minZ, maxX, maxY, maxZ);
+	}
+
+	/** A leaf's untransformed mesh, read from its stored archive entry. */
+	private static TriangleMesh readLeafMesh(IProjectModel leaf)
+	{
+		try (InputStream in = leaf.openContent())
+		{
+			return readMesh(leaf.getModelName(), leaf.getRbxprojEntryPath(), in);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/** The active printer's print volume {@code {width, depth, height}} in mm, or {@code null} when it isn't known. */
@@ -674,6 +782,11 @@ public class ProjectCoordinator extends APushCoordinator
 	 * Adds a mesh file to the active project, centred on the print volume (resting on the bed,
 	 * {@code z = -minZ}) on the first present reel's extruder, and saves the archive. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}.
 	 *
+	 * <p>A mesh made of several separate pieces (see {@link MeshSeparator}) is added as one group of
+	 * parts — one leaf per piece, the group carrying the placement — instead of a single leaf, so the
+	 * pieces can be selected and given extruders individually but never move relative to each other.
+	 * A mesh with more than {@link #MAX_GROUP_PARTS} pieces stays one model.
+	 *
 	 * @return the new model's top-level index
 	 * @throws NoSuchElementException   if no printer is active, or it has no active project
 	 * @throws IllegalStateException    if the project has never been saved
@@ -693,26 +806,87 @@ public class ProjectCoordinator extends APushCoordinator
 			if (project.getProjectPath() == null)
 				throw new IllegalStateException("Save the project before adding models");
 
-			MeshBounds bounds = readMesh(source).bounds();
+			TriangleMesh mesh = readMesh(source);
+			MeshBounds bounds = mesh.bounds();
 			double cx = (bounds.minX() + bounds.maxX()) / 2.0;
 			double cy = (bounds.minY() + bounds.maxY()) / 2.0;
-			IProjectModel model = projectFactory.createModel(source, displayName);
-			model.setExtruder(firstPresentReel(printer.getState()));
-			model.applyTransform(new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
-					1, 1, 1, 0, 0, 0));
-			project.addModel(model);
+			ModelTransformData centred = new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
+					1, 1, 1, 0, 0, 0);
+			int extruder = firstPresentReel(printer.getState());
+
+			List<TriangleMesh> pieces = MeshSeparator.separate(mesh);
+			if (pieces.size() > MAX_GROUP_PARTS)
+				LOGGER.warn("'{}' has {} separate pieces (more than {}) — importing it as one model", displayName,
+						pieces.size(), MAX_GROUP_PARTS);
+
+			Path partsDirectory = null;
 			try
 			{
-				projectManager.saveProject(project);
+				IProjectModel model;
+				if (pieces.size() < 2 || pieces.size() > MAX_GROUP_PARTS)
+				{
+					model = projectFactory.createModel(source, displayName);
+					model.setExtruder(extruder);
+					model.applyTransform(centred);
+				}
+				else
+				{
+					partsDirectory = Files.createTempDirectory("rbxslicer-parts");
+					model = createGroupOfParts(pieces, partsDirectory, displayName, extruder, centred);
+				}
+				project.addModel(model);
+				projectManager.saveProject(project); // records each part's archive entry, so the temp files can go
+				return project.getTopLevelModels().size() - 1;
 			}
 			catch (IOException e)
 			{
 				throw new UncheckedIOException(e);
 			}
-			return project.getTopLevelModels().size() - 1;
+			finally
+			{
+				deleteDirectoryQuietly(partsDirectory);
+			}
 		});
 		pushProjects();
 		return index;
+	}
+
+	/**
+	 * A group of one leaf per piece, named {@code "<displayName> N"}. Each piece is written to its
+	 * own file in {@code directory} keeping its vertices exactly as they were in the source mesh and
+	 * given an identity transform; the group carries {@code placement}. So the group sits exactly
+	 * where the unsplit model would have, and nothing can move one part relative to another.
+	 */
+	private IProjectModel createGroupOfParts(List<TriangleMesh> pieces, Path directory, String displayName,
+			int extruder, ModelTransformData placement) throws IOException
+	{
+		String fileStem = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
+		List<IProjectModel> parts = new ArrayList<>(pieces.size());
+		for (int i = 0; i < pieces.size(); i++)
+		{
+			Path file = directory.resolve(fileStem + " " + (i + 1) + ".stl");
+			StlMeshWriter.writeBinary(pieces.get(i), file);
+			IProjectModel part = projectFactory.createModel(file, displayName + " " + (i + 1));
+			part.setExtruder(extruder);
+			parts.add(part);
+		}
+		IProjectModel group = projectFactory.createGroup(parts, placement);
+		group.setModelName(displayName);
+		return group;
+	}
+
+	private static void deleteDirectoryQuietly(Path directory)
+	{
+		if (directory == null)
+			return;
+		try (Stream<Path> files = Files.walk(directory))
+		{
+			files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Could not remove temporary directory {}", directory, e);
+		}
 	}
 
 	/**
@@ -744,6 +918,8 @@ public class ProjectCoordinator extends APushCoordinator
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		return callOnProjectIo(() -> {
 			IProjectModel model = topLevelModel(active, index);
+			if (!model.getChildren().isEmpty())
+				return exportGroupSource(model);
 			Path source = model.getSourcePath();
 			if (source != null && Files.isRegularFile(source))
 				return new ExportedSource(source, false);
@@ -764,6 +940,42 @@ public class ProjectCoordinator extends APushCoordinator
 				throw new UncheckedIOException(e);
 			}
 		});
+	}
+
+	/**
+	 * A group's parts merged back into one temporary STL, each part under its own transform within
+	 * the group (the group's own placement is not applied — like a leaf's export, it is the model's
+	 * local geometry).
+	 */
+	private static ExportedSource exportGroupSource(IProjectModel group)
+	{
+		requireStored(group, "exported");
+		List<float[]> pieces = new ArrayList<>();
+		int total = 0;
+		for (IProjectModel part : group.getChildren())
+		{
+			float[] vertices = MeshTransform.apply(readLeafMesh(part), part.getTransform()).vertices();
+			pieces.add(vertices);
+			total += vertices.length;
+		}
+		float[] merged = new float[total];
+		int at = 0;
+		for (float[] vertices : pieces)
+		{
+			System.arraycopy(vertices, 0, merged, at, vertices.length);
+			at += vertices.length;
+		}
+		try
+		{
+			Path file = Files.createTempDirectory("rbxslicer-export")
+					.resolve(group.getModelName().replaceAll("[\\\\/:*?\"<>|]", "_") + ".stl");
+			StlMeshWriter.writeBinary(new TriangleMesh(merged), file);
+			return new ExportedSource(file, true);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

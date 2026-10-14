@@ -99,8 +99,57 @@ class ProjectJsonTest
 		assertThat(json.get(0).get("transform").get("rotationTurn").asDouble()).isEqualTo(90.0);
 	}
 
+	private static org.rbxslicer.project.api.IProjectModel storedPart(String name, int extruder, String entry)
+	{
+		org.rbxslicer.project.api.IProjectModel part = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		org.mockito.Mockito.when(part.getModelName()).thenReturn(name);
+		org.mockito.Mockito.when(part.getChildren()).thenReturn(List.of());
+		org.mockito.Mockito.when(part.getExtruder()).thenReturn(extruder);
+		org.mockito.Mockito.when(part.getRbxprojEntryPath()).thenReturn(entry);
+		org.mockito.Mockito.when(part.getTransform())
+				.thenReturn(new org.rbxslicer.project.data.ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		return part;
+	}
+
 	@Test
-	void groupsAndUnstoredLeavesAreNotDrawn()
+	void aGroupCarriesItsOwnPlacementAndEachPartsMeshAndExtruder()
+	{
+		org.rbxslicer.project.api.IProjectModel group = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		org.mockito.Mockito.when(group.getModelName()).thenReturn("Bracket");
+		var first = storedPart("Bracket 1", 0, "models/aa-Bracket 1.stl");
+		var second = storedPart("Bracket 2", 1, "models/bb-Bracket 2.stl");
+		org.mockito.Mockito.when(group.getChildren()).thenReturn(List.of(first, second));
+		org.mockito.Mockito.when(group.getTransform())
+				.thenReturn(new org.rbxslicer.project.data.ModelTransformData(100, 70, -5, 1, 1, 1, 0, 0, 0));
+
+		ArrayNode json = ProjectJson.projectModelsArray(List.of(group));
+
+		assertThat(json).hasSize(1);
+		assertThat(json.get(0).get("index").asInt()).isZero();
+		assertThat(json.get(0).get("name").asText()).isEqualTo("Bracket");
+		assertThat(json.get(0).has("meshUrl")).isFalse();
+		assertThat(json.get(0).get("transform").get("x").asDouble()).isEqualTo(100.0);
+		ArrayNode parts = (ArrayNode) json.get(0).get("parts");
+		assertThat(parts).hasSize(2);
+		assertThat(parts.get(1).get("part").asInt()).isEqualTo(1);
+		assertThat(parts.get(1).get("extruder").asInt()).isEqualTo(1);
+		assertThat(parts.get(1).get("meshUrl").asText()).isEqualTo("app://project-mesh/models%2Fbb-Bracket%202.stl");
+		assertThat(parts.get(1).get("transform").get("xScale").asDouble()).isEqualTo(1.0);
+	}
+
+	@Test
+	void aGroupWithAnUnstoredPartIsNotDrawn()
+	{
+		org.rbxslicer.project.api.IProjectModel group = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
+		var stored = storedPart("a", 0, "models/aa-a.stl");
+		var unstored = storedPart("b", 0, null);
+		org.mockito.Mockito.when(group.getChildren()).thenReturn(List.of(stored, unstored));
+
+		assertThat(ProjectJson.projectModelsArray(List.of(group))).isEmpty();
+	}
+
+	@Test
+	void groupsWithoutStoredPartsAndUnstoredLeavesAreNotDrawn()
 	{
 		org.rbxslicer.project.api.IProjectModel group = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
 		org.mockito.Mockito.when(group.getChildren()).thenReturn(List.of(group));

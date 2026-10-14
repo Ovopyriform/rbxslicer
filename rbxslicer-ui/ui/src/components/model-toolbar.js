@@ -24,6 +24,10 @@ const clampPercent = (value) => Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math
  * confirm, per the design) — and what it shows is always the `model` it was
  * given, so the write reaches the screen by the host's push like every other edit.
  *
+ * `scalable` (default true) is false for one part of a group: scale belongs to the whole group, so
+ * the bar is just name, material and delete. A `model.extruder` of `null` means the model's parts
+ * use different reels: the picker reads "Mixed", ticks nothing, and any pick is a change.
+ *
  * Deltas from the design source: reel meta reads "PLA · Reel 1 · 62% remaining" rather than grams
  * (the bridge carries `remainingPct`, not weight), the trigger's caret is the `chevronDown` glyph
  * rather than a unicode `▾` (no unicode as icons), and `busy`/`error` are added for the in-flight
@@ -35,6 +39,8 @@ class ModelToolbar extends LitElement {
     model: { type: Object },
     /** @type {?PrinterSummary} the active printer — source of the reels listed */
     printer: { type: Object },
+    /** Whether the scale controls show (false for one part of a group). */
+    scalable: { type: Boolean },
     /** A write is in flight: every control is disabled. */
     busy: { type: Boolean },
     /** @type {string} message from the last failed write */
@@ -275,6 +281,7 @@ class ModelToolbar extends LitElement {
     super();
     this.model = null;
     this.printer = null;
+    this.scalable = true;
     this.busy = false;
     this.error = '';
     this._menuOpen = false;
@@ -324,7 +331,8 @@ class ModelToolbar extends LitElement {
 
   #pickReel(slot) {
     this._menuOpen = false;
-    if (slot !== (this.model?.extruder ?? 0)) this.#emit('extruder-change', { extruder: slot });
+    const current = this.model?.extruder;
+    if (current === null || slot !== (current ?? 0)) this.#emit('extruder-change', { extruder: slot });
   }
 
   #setPercent(value) {
@@ -377,14 +385,15 @@ class ModelToolbar extends LitElement {
 
   #renderPicker(disabled) {
     const reels = this.#reels;
-    const extruder = this.model?.extruder ?? 0;
+    const mixed = this.model?.extruder === null;
+    const extruder = mixed ? null : (this.model?.extruder ?? 0);
     const current = reels.find((r) => r.slot === extruder)?.reel;
     return html`
       <div class="picker" @keydown=${this.#onMenuKey}>
         <button type="button" class="trigger" aria-haspopup="listbox" aria-expanded=${this._menuOpen ? 'true' : 'false'}
           ?disabled=${disabled} @click=${() => { this._menuOpen = !this._menuOpen; }}>
           <span class="dot" style=${current?.colourHex ? `background:#${current.colourHex}` : ''}></span>
-          <span>${current ? current.name : `Reel ${extruder + 1} · empty`}</span>
+          <span>${mixed ? 'Mixed' : current ? current.name : `Reel ${extruder + 1} · empty`}</span>
           ${current?.materialName ? html`<span class="type">${current.materialName}</span>` : nothing}
           <rbx-icon name="chevronDown" size="12"></rbx-icon>
         </button>
@@ -419,7 +428,7 @@ class ModelToolbar extends LitElement {
         <span class="name" title=${this.model.name}>${this.model.name}</span>
         <span class="sep"></span>
         ${this.#renderPicker(disabled)}
-        <span class="sep"></span>
+        ${this.scalable ? html`<span class="sep"></span>
         <div class="scale">
           <span class="scale-glyph" title="Scale"><rbx-icon name="scale" size="12"></rbx-icon></span>
           <button type="button" class="icon-btn" aria-label="Scale down"
@@ -443,7 +452,7 @@ class ModelToolbar extends LitElement {
             ?disabled=${disabled || percent === 100} @click=${() => this.#setPercent(100)}>
             <rbx-icon name="reset" size="12"></rbx-icon>
           </button>
-        </div>
+        </div>` : nothing}
         <span class="sep"></span>
         <button type="button" class="icon-btn delete" aria-label="Delete model" title="Delete model (Del)"
           ?disabled=${disabled} @click=${() => this.#emit('delete', {})}>

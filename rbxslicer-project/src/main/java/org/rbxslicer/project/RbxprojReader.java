@@ -313,7 +313,10 @@ public class RbxprojReader implements IProjectReader {
 					children.add(childModel);
 				}
 			}
-			return projectFactory.createGroup(children, groupNode.transform);
+			IProjectModel group = projectFactory.createGroup(children, groupNode.transform);
+			if (groupNode.name != null)
+				group.setModelName(groupNode.name);
+			return group;
 		}
 		throw new IllegalStateException("Unknown placement node type: " + node.getClass());
 	}

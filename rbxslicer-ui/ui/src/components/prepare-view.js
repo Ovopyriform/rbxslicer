@@ -110,8 +110,8 @@ class PrepareView extends LitElement {
   }
 
   #onExtruderChange(e) {
-    const { index, extruder } = e.detail;
-    return this.#editModel('setProjectModelExtruder', () => bridge.setProjectModelExtruder(index, extruder));
+    const { index, part, extruder } = e.detail;
+    return this.#editModel('setProjectModelExtruder', () => bridge.setProjectModelExtruder(index, extruder, part));
   }
 
   #onScaleChange(e) {
@@ -125,8 +125,8 @@ class PrepareView extends LitElement {
   }
 
   #onDelete(e) {
-    const { index } = e.detail;
-    return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index));
+    const { index, part } = e.detail;
+    return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index, part));
   }
 
   render() {

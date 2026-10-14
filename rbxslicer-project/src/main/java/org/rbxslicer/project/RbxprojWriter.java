@@ -509,7 +509,7 @@ public class RbxprojWriter implements IProjectWriter {
 			if (childNode != null)
 				childNodes.add(childNode);
 		}
-		return new GroupPlacementNode(node.getTransform(), childNodes);
+		return new GroupPlacementNode(node.getModelName(), node.getTransform(), childNodes);
 	}
 
 	private static String sha256(Path file) throws IOException {

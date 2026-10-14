@@ -242,6 +242,7 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 
 | Field | Type | Description |
 |---|---|---|
+| `name` | string | Optional. The group's display name. Omitted when unnamed (every file written before this field existed); a reader then keeps `IProjectFactory.createGroup`'s default name |
 | `transform` | object | The group container's own placement — applied to the group as a whole, not to individual children |
 | `children` | array | Nested placement nodes — models and/or further groups |
 
