@@ -91,6 +91,14 @@ function installMock(failure) {
       case 'stopPrinterDetail':
         onSuccess('{}');
         return;
+      case 'getSlicePreview':
+        onSuccess(JSON.stringify({
+          slicedAt: 'one', extrusionsUrl: 'app://slice-preview/extrusions', travelsUrl: 'app://slice-preview/travels',
+          predictedDuration: 600, toolChanges: 0, speed: { min: 20, max: 60 },
+          layers: [{ z: 0.3, height: 0.3, extrusionEnd: 1, travelEnd: 1, seconds: 30 }],
+          typeVolumes: [10, 0, 0, 0, 0, 0], nozzles: [{ index: 0, volume: 10 }, { index: 1, volume: 0 }], reels: [],
+        }));
+        return;
       default:
         onFailure(500, `unmocked command: ${command}`);
     }
@@ -106,7 +114,7 @@ function resetAppState() {
   const probe = { addController() {}, requestUpdate() {} };
   new AppStateController(probe).update({
     status: 'idle', version: 0, printers: [], activePrinterId: null, projects: [],
-    discovery: { scanning: false, roots: [], discoveredPrinters: [] },
+    discovery: { scanning: false, roots: [], discoveredPrinters: [] }, sliceStatus: null,
   });
 }
 
@@ -861,7 +869,7 @@ describe('workspace-mode', () => {
     await el.updateComplete;
 
     expect(el.shadowRoot.querySelector('prepare-view')).to.equal(null);
-    expect(el.shadowRoot.querySelector('empty-mode[heading="Preview"]')).to.not.equal(null);
+    expect(el.shadowRoot.querySelector('preview-view')).to.not.equal(null);
   });
 
   it('collapses the tab bar to a single Status tab while Monitor is open, and names the active ' +
@@ -1095,6 +1103,37 @@ describe('workspace-mode', () => {
 
       expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(false);
       expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('preview');
+    });
+
+    it('hands the Preview tab the active project\'s slice status', async () => {
+      const el = await ready({ sliceStatus: { slicedAt: 'one', stale: true } });
+      el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id: 'preview' }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+
+      const preview = el.shadowRoot.querySelector('preview-view');
+      expect(preview.sliceStatus).to.deep.equal({ slicedAt: 'one', stale: true });
+      expect(preview.sliceBlockedReason).to.equal('');
+      await settle();
+      expect(calls.map((c) => c.command)).to.include('getSlicePreview');
+    });
+
+    it('slices from the Preview tab\'s own Slice button, and tells it why it can\'t when it can\'t', async () => {
+      const el = await ready({ projectModels: [] });
+      el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id: 'preview' }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('preview-view').sliceBlockedReason).to.contain('Add a model');
+
+      el.appState.update({ projectModels: [MODEL] });
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('preview-view').sliceBlockedReason).to.equal('');
+
+      el.shadowRoot.querySelector('preview-view').dispatchEvent(new CustomEvent('slice-request', { bubbles: true, composed: true }));
+      await settle();
+      expect(calls.map((c) => c.command)).to.include('sliceProject');
     });
 
     it('an up-to-date slice (NOT_STALE) also goes to Preview', async () => {

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 39;
+	public static final int VERSION = 40;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -536,6 +536,20 @@ public final class BridgeContract
 	 * then resolves with status {@code CANCELLED}.
 	 */
 	public static final String CMD_CANCEL_SLICE = "cancelSlice";
+
+	/**
+	 * The *active* printer's active project's cached slice, as the Preview screen's summary. No
+	 * payload. Responds with {@code {slicedAt, extrusionsUrl, travelsUrl, predictedDuration,
+	 * toolChanges, speed: {min, max}, layers: [{z, height, extrusionEnd, travelEnd, seconds}],
+	 * typeVolumes: [6 x mm3], nozzles: [{index, volume}], reels: [{extruder, name, colourHex,
+	 * volumeMm3, lengthM, grams}]}}. {@code extrusionsUrl}/{@code travelsUrl} are
+	 * {@code app://slice-preview/...} binary float32 buffers (11 and 6 floats per segment, see
+	 * {@code GcodeToolpath}); a layer's segments end at its {@code extrusionEnd}/{@code travelEnd}
+	 * count. Fails with 404 if there is no printer, no saved active project, or the project has
+	 * never been sliced. Whether the cache is out of date rides {@link #PUSH_STATE_UPDATE}'s
+	 * {@code sliceStatus} field ({@code {slicedAt, stale}}, {@code null} when there is no cache).
+	 */
+	public static final String CMD_GET_SLICE_PREVIEW = "getSlicePreview";
 
 	/**
 	 * Adds a library model to the *active* printer's active project, centred on the print volume

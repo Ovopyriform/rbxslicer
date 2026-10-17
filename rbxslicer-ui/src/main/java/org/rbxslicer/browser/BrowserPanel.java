@@ -348,6 +348,8 @@ public class BrowserPanel extends JPanel
 							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url);
 						if ("project-mesh".equals(host))
 							return new ProjectMeshResourceHandler(projectCoordinator, url);
+						if (SlicePreviewResourceHandler.HOST.equals(host))
+							return new SlicePreviewResourceHandler(projectCoordinator, url);
 						if ("model-thumbnail".equals(host))
 							return new ModelThumbnailResourceHandler(modelLibraryManager, appBridge, url);
 						return new ClasspathResourceHandler("/ui", url);

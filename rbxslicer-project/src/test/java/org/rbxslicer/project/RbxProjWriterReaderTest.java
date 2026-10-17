@@ -691,6 +691,18 @@ class RbxProjWriterReaderTest {
 	}
 
 	@Test
+	void readGcode_createsTheTempDirectoryWhenItDoesNotExistYet() throws IOException {
+		Path archive = archiveWithNoModels();
+		writer.updateGcode(archive, writeFile("out.gcode", "; layer 1"), gcodeSettings(), sampleProfile("draft"));
+		RbxprojReader freshTempReader = new RbxprojReader(projectFactory, tempDir.resolve("not-yet-created"));
+
+		Optional<Path> result = freshTempReader.readGcode(archive);
+
+		assertThat(result).isPresent();
+		assertThat(Files.readString(result.get())).isEqualTo("; layer 1");
+	}
+
+	@Test
 	void readGcode_returnsEmptyWhenNoGcodeCached() throws IOException {
 		Path archive = archiveWithNoModels();
 

@@ -15,9 +15,9 @@ import './add-project-modal.js';
 import './add-model-modal.js';
 import './add-model-library-modal.js';
 import './slice-progress-modal.js';
-import './empty-mode.js';
 import './monitor-idle-mode.js';
 import './prepare-view.js';
+import './preview-view.js';
 import '../design-system/tabs.js';
 import { cssColour } from '../design-system/css-colour.js';
 
@@ -625,6 +625,7 @@ class WorkspaceMode extends LitElement {
     const projects = this.appState.state.projects || [];
     const discovery = this.appState.state.discovery || { scanning: false, roots: [], discoveredPrinters: [] };
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+    const activeProject = projects.find((p) => p.active) ?? null;
     const monitorActive = this._monitorOpen && !!activePrinter;
 
     return html`
@@ -643,8 +644,10 @@ class WorkspaceMode extends LitElement {
                 .models=${this.appState.state.projectModels}
                 ?noProjects=${!!activePrinter && projects.length === 0}
                 @project-source-chosen=${this.#onProjectSourceChosen}></prepare-view>`
-              : html`<empty-mode icon="layers" heading="Preview"
-                  description="The sliced-layer preview isn't built yet."></empty-mode>`}
+              : html`<preview-view .printer=${activePrinter}
+                .sliceStatus=${this.appState.state.sliceStatus}
+                .sliceBlockedReason=${this.#sliceBlockedReason(activeProject)}
+                @slice-request=${() => this.#onSliceClick(activeProject?.path)}></preview-view>`}
         </div>
       </div>
 
@@ -729,6 +732,16 @@ class WorkspaceMode extends LitElement {
     `;
   }
 
+  /** Why the active project can't be sliced right now, or `''` when it can — the Slice buttons'
+   *  (Prepare's action strip, Preview's empty card and stale banner) disabled title. */
+  #sliceBlockedReason(activeProject) {
+    const state = this.appState.state;
+    if (activeProject?.state !== 'saved') return 'Select or create a saved project first';
+    if (!(state.projectModels?.length > 0)) return 'Add a model first';
+    if (state.printProfiles?.unavailable) return 'Fit a print head and choose a print profile first';
+    return '';
+  }
+
   /** The tab bar's per-view action strip. Add model is live (see the class Javadoc); the rest are
    *  always disabled with a `title` explaining why (Rule L-9's source guidance, "never hide an
    *  unavailable action"): no bridge command arranges, saves g-code, or sends a project to a
@@ -738,11 +751,7 @@ class WorkspaceMode extends LitElement {
     if (monitorActive) return '';
     if (this._view === 'prepare') {
       const canAdd = activeProject?.state === 'saved';
-      const state = this.appState.state;
-      const sliceBlocked = !canAdd ? 'Select or create a saved project first'
-        : !(state.projectModels?.length > 0) ? 'Add a model first'
-          : state.printProfiles?.unavailable ? 'Fit a print head and choose a print profile first'
-            : '';
+      const sliceBlocked = this.#sliceBlockedReason(activeProject);
       return html`
         <rbx-button variant="toolbar" ?disabled=${!canAdd}
           title=${canAdd ? 'Add a model to this project' : 'Select or create a saved project first'}

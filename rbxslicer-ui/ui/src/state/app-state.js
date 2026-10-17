@@ -34,6 +34,7 @@ const defaultState = {
   projects: [],
   printProfiles: null,
   projectModels: [],
+  sliceStatus: null,
   slice: null,
   discovery: { scanning: false, roots: [], discoveredPrinters: [] },
   printerModels: [],

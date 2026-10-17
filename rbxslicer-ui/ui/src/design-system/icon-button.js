@@ -12,7 +12,8 @@ import './rbx-icon.js';
  * Seeded with the `chrome` variant (used by the title bar's bell button), `ghost` (the material
  * detail dialog's close button), and `sidebar` (22x22 — the Workspace printers panel's collapse
  * toggle and per-printer monitor action); add more `:host([variant="..."])` blocks as later
- * increments need `viewport`/`camera`.
+ * increments need `camera`. `viewport` (32x32, hairline-bordered, inverted when `active`) is the 3D
+ * stages' tool strip button — Preview's travel toggle.
  *
  * `disabled` bakes the design source's own per-instance inline-style override (0.35 opacity,
  * default cursor — tighter than the app's general 0.5-opacity disabled convention) straight into
@@ -82,6 +83,25 @@ class IconButton extends LitElement {
     :host([variant='sidebar']) button:hover {
       background: var(--surface-3);
       color: var(--text);
+    }
+
+    :host([variant='viewport']) button {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--r-md);
+      border: var(--hairline) solid var(--border-2);
+      background: var(--surface);
+      color: var(--text-2);
+    }
+    :host([variant='viewport']) button:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    /* the design's literal #fff on --text only works in light mode; --surface is its inverse in both */
+    :host([active][variant='viewport']) button {
+      background: var(--text);
+      border-color: var(--text);
+      color: var(--surface);
     }
 
     :host([active][variant='ghost']) button,

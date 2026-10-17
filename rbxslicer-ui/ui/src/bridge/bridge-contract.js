@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 39;
+export const BRIDGE_VERSION = 40;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -541,6 +541,17 @@ export const CMD_SLICE_PROJECT = 'sliceProject';
 export const CMD_CANCEL_SLICE = 'cancelSlice';
 
 /**
+ * The *active* printer's active project's cached slice, as the Preview screen's summary — a
+ * {@link SlicePreview}. No payload. Rejects 404 (no printer, no saved active project, or never
+ * sliced). The toolpath itself is two binary float32 buffers at `extrusionsUrl`/`travelsUrl`
+ * (`app://slice-preview/…`), 11 and 6 floats per segment. Whether the cache is out of date rides
+ * `window.__appBridge.onStateUpdate`'s `sliceStatus` field.
+ *
+ * @type {string}
+ */
+export const CMD_GET_SLICE_PREVIEW = 'getSlicePreview';
+
+/**
  * Adds a library model to the *active* printer's active project, centred on the print volume —
  * the library detail dialog's "Add to project". Payload: { libraryId, modelId }. Fails with 404
  * for an unknown library/model or no active printer/project, 409 if the project has never been
@@ -860,6 +871,46 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  */
 
 /**
+ * @typedef {Object} SliceStatus
+ * @property {string} slicedAt — ISO timestamp of the cached slice; changes on every re-slice
+ * @property {boolean} stale — the project or its inputs changed since that slice
+ */
+
+/**
+ * @typedef {Object} SlicePreviewLayer
+ * @property {number} z — absolute height of the layer's top, mm
+ * @property {number} height — layer thickness, mm
+ * @property {number} extrusionEnd — extrusion segments up to and including this layer
+ * @property {number} travelEnd — travel segments up to and including this layer
+ * @property {number} seconds — predicted print time for the layer
+ */
+
+/**
+ * @typedef {Object} SlicePreviewReel
+ * @property {number} extruder — 0 is extruder E (first reel), 1 is D (second reel)
+ * @property {?string} name — the material's name, `null` if none was recorded
+ * @property {?string} colourHex — `RRGGBB` (no `#`), `null` if none was recorded
+ * @property {number} volumeMm3
+ * @property {number} lengthM — 1.75 mm filament
+ * @property {?number} grams — `null` when the material's density is unknown
+ */
+
+/**
+ * @typedef {Object} SlicePreview
+ * @property {string} slicedAt
+ * @property {string} extrusionsUrl — float32 × 11 per segment: x0 y0 z0 x1 y1 z1 width height speed(mm/s) type extruder
+ * @property {string} travelsUrl — float32 × 6 per segment: x0 y0 z0 x1 y1 z1
+ * @property {number} predictedDuration — seconds
+ * @property {number} toolChanges
+ * @property {{min: number, max: number}} speed — extrusion speeds, mm/s
+ * @property {SlicePreviewLayer[]} layers
+ * @property {number[]} typeVolumes — mm³ by type: outer wall, inner wall, infill, top/bottom, skirt, support
+ * @property {{index: number, volume: number, extruder: number}[]} nozzles — mm³ per nozzle (tool T0/T1), and
+ *   the extruder it fed (0 is E, 1 is D — a dual-material head's T0 is D, so a nozzle's number is not its reel's)
+ * @property {SlicePreviewReel[]} reels — only extruders that were used
+ */
+
+/**
  * @typedef {Object} AppState
  * @property {string} status  — e.g. 'idle'
  * @property {number} version — bridge contract version
@@ -885,6 +936,8 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   changes). `null` before hydration
  * @property {ProjectModel[]} projectModels — the active project's models, for the Prepare
  *   viewport; rides along with `projects`
+ * @property {?SliceStatus} sliceStatus — whether the active project has a cached slice and if it
+ *   is out of date; `null` when there is none. Rides along with `projects`
  * @property {?SliceProgress} slice — the running slice's progress (see {@link CMD_SLICE_PROJECT});
  *   `null` when none is running. Not hydrated at handshake
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material

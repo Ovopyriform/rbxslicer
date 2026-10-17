@@ -1,8 +1,9 @@
 # Print-bed 3D models
 
-Reference geometry for the Prepare screen's 3D viewport, ported from the legacy JavaFX print-bed
-visualisation. Files live in `ui/public/bed_models/` (Vite copies them to `/ui/bed_models/`, served
-at `app://ui/bed_models/…`); the consumer is `ui/src/components/bed-viewport.js`, with the
+Reference geometry for the Prepare and Preview screens' 3D viewports, ported from the legacy JavaFX
+print-bed visualisation. Files live in `ui/public/bed_models/` (Vite copies them to `/ui/bed_models/`,
+served at `app://ui/bed_models/…`); the consumers are `ui/src/components/bed-viewport.js` (Prepare)
+and `toolpath-viewport.js` (Preview), which both build the bed through `bed-stage.js`, with the
 asset-selection and print-volume-box logic in `bed-scene.js`.
 
 ## Legacy consumer

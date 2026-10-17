@@ -27,6 +27,7 @@ import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
+import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.data.ModelTransformData;
@@ -193,6 +194,42 @@ class SliceWorkflowTest
 
 		assertThat(second.status()).isEqualTo(SliceStatus.NOT_STALE);
 		assertThat(engine.callCount()).isEqualTo(1);
+	}
+
+	@Test
+	void isStaleIsTrueWhenNothingHasBeenSlicedYet(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		new RbxprojWriter(profileLibrary).write(project, rbxprojPath);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, new RbxprojReader(new RbxProjectFactory(), tempDir),
+				postProcessorFactory, new CountingEngine(realGcode()), null);
+
+		assertThat(workflow.isStale(project, rbxprojPath, printContext)).isTrue();
+	}
+
+	@Test
+	void isStaleIsFalseRightAfterASliceAndFlipsOnceAnOverrideOrPlacementChanges(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory,
+				new CountingEngine(realGcode()), null);
+
+		IProject project = buildProject(tempDir);
+		workflow.run(new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+		assertThat(workflow.isStale(project, rbxprojPath, printContext)).isFalse();
+
+		// an unsaved override change is judged against the live project, like run() does
+		IProject overridden = buildProject(tempDir);
+		overridden.setSettingOverrides(java.util.Map.of("infill_sparse_density", 60));
+		assertThat(workflow.isStale(overridden, rbxprojPath, printContext)).isTrue();
+
+		// a moved model is only visible once the edit is saved, because the geometry hash is read from the archive
+		IProject moved = buildProject(tempDir);
+		moved.getTopLevelModels().get(0).applyTransform(new ModelTransformData(25, 10, 0, 1, 1, 1, 0, 0, 0));
+		new RbxprojWriter(profileLibrary).write(moved, rbxprojPath);
+		assertThat(workflow.isStale(moved, rbxprojPath, printContext)).isTrue();
 	}
 
 	@Test

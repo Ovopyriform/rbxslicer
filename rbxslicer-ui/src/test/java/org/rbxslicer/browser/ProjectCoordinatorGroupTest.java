@@ -45,6 +45,7 @@ import org.rbxslicer.project.RbxprojReader;
 import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.workflow.SliceWorkflow;
@@ -67,6 +68,7 @@ class ProjectCoordinatorGroupTest
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
 	@Mock private PrintingPreferences printingPreferences;
+	@Mock private IProjectReader projectReader;
 
 	private final RbxProjectFactory factory = new RbxProjectFactory();
 	private ProjectCoordinator coordinator;
@@ -101,7 +103,7 @@ class ProjectCoordinatorGroupTest
 		}).when(projectManager).saveProject(any());
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
-				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences);
+				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences, projectReader);
 		coordinator.setStateSink(json -> {});
 	}
 

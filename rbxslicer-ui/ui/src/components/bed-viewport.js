@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
-import { bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, printVolumeBox, sameSelection, selectables } from './bed-scene.js';
+import { bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, sameSelection, selectables } from './bed-scene.js';
+import { bedKey, buildBed, createStage, disposeObject, frameBed, loadBedAssets, tintBed } from './bed-stage.js';
 import './model-toolbar.js';
 import './transform-panel.js';
 import {
@@ -166,9 +167,6 @@ class BedViewport extends LitElement {
     }
   `;
 
-  /** Token each tone is coloured from. */
-  static #TONE_TOKEN = { frame: '--model-edge', sheet: '--model-base', clips: '--model-light' };
-
   #THREE = null;
   #renderer = null;
   #scene = null;
@@ -279,10 +277,7 @@ class BedViewport extends LitElement {
 
   /** Identity of everything the scene is built from — bed variant plus volume size. */
   #keyFor(printer) {
-    const variant = bedVariant(printer);
-    const v = printer?.buildVolume;
-    if (!variant) return null;
-    return `${variant.key}|${v ? `${v.x}x${v.y}x${v.z}` : 'none'}`;
+    return bedKey(printer);
   }
 
   async #load() {
@@ -311,11 +306,7 @@ class BedViewport extends LitElement {
           import('three/addons/postprocessing/OutputPass.js'),
         ]);
       this.#addons = { EffectComposer, RenderPass, OutlinePass, OutputPass };
-      const objLoader = new OBJLoader();
-      const [objects, graphic] = await Promise.all([
-        Promise.all(variant.parts.map((p) => objLoader.loadAsync(p.url))),
-        new THREE.TextureLoader().loadAsync(variant.graphicUrl),
-      ]);
+      const { objects, graphic } = await loadBedAssets(THREE, OBJLoader, variant);
       if (signal.aborted) {
         graphic.dispose();
         return;
@@ -341,19 +332,7 @@ class BedViewport extends LitElement {
   #ensureStage(THREE, OrbitControls) {
     if (this.#renderer) return;
     const canvas = this.renderRoot.querySelector('canvas');
-
-    // Z-up, matching rbxslicer's frame — must precede camera/controls construction.
-    THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-    const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x888780, 1.15));
-    const key = new THREE.DirectionalLight(0xffffff, 0.9);
-    key.position.set(-1, -1.2, 1.6);
-    scene.add(key);
+    const { renderer, scene, camera, controls } = createStage(THREE, OrbitControls, canvas, () => this.#render());
 
     this.#outside = { uVolume: { value: new THREE.Vector3() }, uOutside: { value: new THREE.Color() } };
     this.#modelMaterial = markOutsideVolume(new THREE.MeshLambertMaterial({ flatShading: true }), this.#outside);
@@ -364,14 +343,6 @@ class BedViewport extends LitElement {
     canvas.addEventListener('pointerdown', this.#onHandleDown, { capture: true });
     canvas.addEventListener('pointermove', this.#onHandleHover);
     canvas.addEventListener('pointerleave', this.#onHandleLeave);
-
-    const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = false; // no inertia — keeps the render-on-demand loop idle
-    controls.enablePan = false;
-    controls.maxPolarAngle = Math.PI / 2 - 0.02; // never under the bed
-    controls.addEventListener('change', () => this.#render());
 
     this.#renderer = renderer;
     this.#scene = scene;
@@ -384,87 +355,19 @@ class BedViewport extends LitElement {
 
   #buildContent(THREE, variant, objects, graphic, volume) {
     this.#clearContent();
-    const group = new THREE.Group();
-    this.#tinted = [];
-
-    objects.forEach((object, i) => {
-      const { tone } = variant.parts[i];
-      const material = new THREE.MeshLambertMaterial({
-        side: THREE.DoubleSide,
-        // The sheet shares z = 0 with the decal and the frame's rim — push it back so they win.
-        polygonOffset: tone === 'sheet',
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
-      });
-      this.#tinted.push({ material, token: BedViewport.#TONE_TOKEN[tone] });
-      object.traverse((child) => {
-        if (child.isMesh) child.material = material;
-      });
-      group.add(object);
-    });
-
-    // Logo decal: the legacy image is drawn at 0.1 mm per pixel from the bed origin.
-    graphic.colorSpace = THREE.SRGBColorSpace;
-    const w = graphic.image.width * 0.1;
-    const h = graphic.image.height * 0.1;
-    const decal = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({
-        map: graphic,
-        transparent: true,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    decal.position.set(w / 2, h / 2, 0.02);
-    group.add(decal);
-
-    const box = printVolumeBox(volume);
-    this.#outside?.uVolume.value.set(...(box ? [volume.x, volume.y, volume.z] : [0, 0, 0]));
-    if (box) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(box, 3));
-      const material = new THREE.LineDashedMaterial({ dashSize: 4, gapSize: 3 });
-      this.#tinted.push({ material, token: '--text-3' });
-      const outline = new THREE.LineSegments(geometry, material);
-      outline.computeLineDistances();
-      group.add(outline);
-    }
-
+    const { group, tinted, hasVolume } = buildBed(THREE, variant, objects, graphic, volume);
+    this.#tinted = tinted;
+    this.#outside?.uVolume.value.set(...(hasVolume ? [volume.x, volume.y, volume.z] : [0, 0, 0]));
     this.#scene.add(group);
     this.#content = group;
-    this.#frame(THREE, volume);
-  }
-
-  /** Aims the orbit at the volume's floor centre and backs off to fit its bounding sphere. */
-  #frame(THREE, volume) {
-    const x = volume?.x ?? 210;
-    const y = volume?.y ?? 150;
-    const z = volume?.z ?? 100;
-    const target = new THREE.Vector3(x / 2, y / 2, z / 3);
-    const radius = Math.hypot(x, y, z) / 2;
-    const fit = (radius / Math.sin(THREE.MathUtils.degToRad(this.#camera.fov / 2))) * 1.2;
-    // Front-left, above — the front of the bed is y = 0.
-    this.#camera.position.copy(
-      new THREE.Vector3(-0.5, -1.1, 0.8).normalize().multiplyScalar(fit).add(target),
-    );
-    this.#camera.far = fit * 4;
-    this.#camera.updateProjectionMatrix();
-    this.#controls.target.copy(target);
-    this.#controls.minDistance = fit * 0.4;
-    this.#controls.maxDistance = fit * 2;
-    this.#controls.update();
+    frameBed(THREE, this.#camera, this.#controls, volume);
   }
 
   /** Re-reads the design tokens into every tinted material (also runs on a theme flip). */
   #applyColours() {
     if (!this.#THREE || !this.#tinted.length) return;
     const style = getComputedStyle(this);
-    for (const { material, token } of this.#tinted) {
-      const value = style.getPropertyValue(token).trim();
-      if (value) material.color.set(value);
-    }
+    tintBed(this.#tinted, style);
     const modelColour = style.getPropertyValue('--info').trim();
     if (modelColour) {
       this.#modelMaterial?.color.set(modelColour);
@@ -1051,14 +954,7 @@ class BedViewport extends LitElement {
   #clearContent() {
     if (!this.#content) return;
     this.#scene?.remove(this.#content);
-    this.#content.traverse((o) => {
-      o.geometry?.dispose();
-      const materials = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of materials) {
-        m?.map?.dispose();
-        m?.dispose();
-      }
-    });
+    disposeObject(this.#content);
     this.#content = null;
     this.#tinted = [];
     this.#render();

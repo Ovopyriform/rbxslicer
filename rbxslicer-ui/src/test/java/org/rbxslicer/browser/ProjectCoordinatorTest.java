@@ -47,6 +47,9 @@ import org.rbxslicer.project.RbxProject;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.data.GcodeMaterialRecord;
+import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
@@ -63,6 +66,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -87,6 +91,7 @@ class ProjectCoordinatorTest
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
 	@Mock private PrintingPreferences printingPreferences;
+	@Mock private IProjectReader projectReader;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
 	private final PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
@@ -101,7 +106,7 @@ class ProjectCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
-				sliceWorkflow, materialLibrary, printingPreferences);
+				sliceWorkflow, materialLibrary, printingPreferences, projectReader);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -1248,6 +1253,136 @@ class ProjectCoordinatorTest
 		assertThat(job.getValue().force()).isFalse();
 		assertThat(pushes).anyMatch(p -> p.contains("\"phase\":\"SLICE\"") && p.contains("0.42"));
 		assertThat(pushes).last().isEqualTo("{\"slice\":null}");
+	}
+
+	private static GcodeSettingsData cachedSlice(String slicedAt)
+	{
+		return new GcodeSettingsData(1, slicedAt, "RBX01", "RBX01-DM", "normal", "digest", "hash",
+				List.of(new GcodeMaterialRecord("pla-red", "PLA Red", "Robox", org.rbxslicer.material.MaterialType.PLA, "FF0000"),
+						new GcodeMaterialRecord("pla-blue", "PLA Blue", "Robox", org.rbxslicer.material.MaterialType.PLA, "0000FF")),
+				true, null);
+	}
+
+	private void givenSavedActiveProject(Path rbxproj)
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(rbxproj);
+		HeadState headState = mock(HeadState.class);
+		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
+		when(printerState.getHead()).thenReturn(headState);
+		when(printer.getState()).thenReturn(printerState);
+		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
+		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
+		when(discovered.getModel()).thenReturn("RBX01");
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+	}
+
+	@Test
+	void sliceStatus_isNullUntilTheProjectHasBeenSliced()
+	{
+		givenSavedActiveProject(Path.of("/tmp/a.rbxproj"));
+		when(projectReader.readGcodeSettings(any())).thenReturn(Optional.empty());
+
+		assertThat(coordinator.sliceStatusJson().isNull()).isTrue();
+	}
+
+	@Test
+	void sliceStatus_reportsWhenItWasSlicedAndWhetherTheWorkflowJudgesItStale()
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.of(cachedSlice("2026-10-17T10:00:00Z")));
+
+		when(sliceWorkflow.isStale(eq(project), eq(rbxproj), any())).thenReturn(false);
+		JsonNode fresh = coordinator.sliceStatusJson();
+		assertThat(fresh.get("slicedAt").asText()).isEqualTo("2026-10-17T10:00:00Z");
+		assertThat(fresh.get("stale").asBoolean()).isFalse();
+
+		when(sliceWorkflow.isStale(eq(project), eq(rbxproj), any())).thenReturn(true);
+		assertThat(coordinator.sliceStatusJson().get("stale").asBoolean()).isTrue();
+	}
+
+	@Test
+	void sliceStatus_ridesEveryProjectPushSoAnEditFlipsTheBanner()
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.of(cachedSlice("t1")));
+		when(sliceWorkflow.isStale(any(), any(), any())).thenReturn(true);
+
+		ArgumentCaptor<Runnable> onActivePrinterChanged = ArgumentCaptor.forClass(Runnable.class);
+		verify(panelCoordinator).addActivePrinterListener(onActivePrinterChanged.capture());
+		onActivePrinterChanged.getValue().run();
+
+		assertThat(pushes).last().asString().contains("\"sliceStatus\":{\"slicedAt\":\"t1\",\"stale\":true}");
+	}
+
+	@Test
+	void sliceStatus_countsAnUnjudgeablePrinterAsStale()
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		when(printer.getDefinition()).thenReturn(Optional.empty());
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.of(cachedSlice("t1")));
+
+		assertThat(coordinator.sliceStatusJson().get("stale").asBoolean()).isTrue();
+	}
+
+	@Test
+	void slicePreview_parsesTheCachedGcodeOncePerSliceAndServesBothSummaryAndBuffers(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		Path extracted = tempDir.resolve("a-output.gcode");
+		try (java.io.InputStream in = getClass().getResourceAsStream("/gcode/cura_2_colour_dice_robox.gcode");
+				java.io.InputStream stats = getClass().getResourceAsStream("/gcode/cura_2_colour_dice.statistics"))
+		{
+			Files.write(extracted, in.readAllBytes());
+			Files.write(extracted, stats.readAllBytes(), java.nio.file.StandardOpenOption.APPEND);
+		}
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.of(cachedSlice("t1")));
+		when(projectReader.readGcode(rbxproj)).thenAnswer(i -> Optional.of(extracted));
+
+		com.fasterxml.jackson.databind.node.ObjectNode preview = coordinator.slicePreviewJson();
+
+		assertThat(preview.get("slicedAt").asText()).isEqualTo("t1");
+		assertThat(preview.get("layers")).hasSize(50);
+		assertThat(preview.get("layers").get(49).get("z").asDouble()).isEqualTo(15.0);
+		assertThat(preview.get("layers").get(0).get("seconds").asDouble()).isGreaterThan(0);
+		assertThat(preview.get("extrusionsUrl").asText()).startsWith("app://slice-preview/extrusions?rev=");
+		// both extruders were used: each reel carries its cached material's identity, length and weight
+		assertThat(preview.get("reels")).hasSize(2);
+		assertThat(preview.get("reels").get(0).get("name").asText()).isEqualTo("PLA Red");
+		assertThat(preview.get("reels").get(0).get("colourHex").asText()).isEqualTo("FF0000");
+		assertThat(preview.get("reels").get(1).get("name").asText()).isEqualTo("PLA Blue");
+		// the dual-material head's tool 0 prints through extruder D (the second reel), tool 1 through E
+		assertThat(preview.get("nozzles").get(0).get("extruder").asInt()).isEqualTo(1);
+		assertThat(preview.get("nozzles").get(1).get("extruder").asInt()).isEqualTo(0);
+		assertThat(preview.get("reels").get(0).get("lengthM").asDouble()).isGreaterThan(0.5);
+		assertThat(preview.get("reels").get(0).get("grams").asDouble()).isGreaterThan(1.0);
+
+		byte[] extrusions = coordinator.readSlicePreviewBuffer("extrusions");
+		byte[] travels = coordinator.readSlicePreviewBuffer("travels");
+		int extrusionCount = extrusions.length / (GcodeToolpath.EXTRUSION_STRIDE * Float.BYTES);
+		assertThat(extrusions.length).isEqualTo(extrusionCount * GcodeToolpath.EXTRUSION_STRIDE * Float.BYTES);
+		assertThat(preview.get("layers").get(49).get("extrusionEnd").asInt()).isEqualTo(extrusionCount);
+		assertThat(travels.length % (GcodeToolpath.TRAVEL_STRIDE * Float.BYTES)).isZero();
+		assertThat(preview.get("layers").get(49).get("travelEnd").asInt())
+				.isEqualTo(travels.length / (GcodeToolpath.TRAVEL_STRIDE * Float.BYTES));
+
+		verify(projectReader, times(1)).readGcode(rbxproj); // one parse served all three reads
+		assertThat(Files.exists(extracted)).isFalse(); // the extracted copy is not left behind
+	}
+
+	@Test
+	void slicePreview_isNotFoundForAProjectThatWasNeverSliced_andItsBuffersAreNull()
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.slicePreviewJson()).isInstanceOf(NoSuchElementException.class);
+		assertThat(coordinator.readSlicePreviewBuffer("extrusions")).isNull();
 	}
 
 	@Test

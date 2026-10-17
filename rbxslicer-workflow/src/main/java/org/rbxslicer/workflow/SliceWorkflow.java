@@ -28,6 +28,7 @@ import org.rbxslicer.printprofile.ProfileValidator;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.RbxprojWriter;
+import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.GcodeSettingsData;
@@ -88,6 +89,30 @@ public final class SliceWorkflow
 		this.postProcessorFactory = postProcessorFactory;
 		this.engine = engine;
 		this.engineManifest = engineManifest;
+	}
+
+	/**
+	 * Whether the gcode cached in {@code rbxprojPath} no longer matches what slicing {@code project}
+	 * now would produce — the same comparison {@link #run} makes before deciding on
+	 * {@link SliceStatus#NOT_STALE}, without slicing or writing anything. Reads the geometry hash
+	 * from the saved archive, so it reflects the last save, not unsaved in-memory edits.
+	 *
+	 * @return {@code true} when nothing is cached, the cache is out of date, or the project's
+	 *         profile or archive can't be resolved/read
+	 */
+	public boolean isStale(IProject project, Path rbxprojPath, PrintContext printContext)
+	{
+		Optional<GcodeSettingsData> cached = projectReader.readGcodeSettings(rbxprojPath);
+		if (cached.isEmpty())
+			return true;
+		Optional<RbxPrintProfile> resolved = ProjectProfileCatalog.resolveSelected(
+				profileLibrary, project, project.getSelectedProfile());
+		Optional<String> geometryHash = projectReader.readGeometryHash(rbxprojPath);
+		if (resolved.isEmpty() || geometryHash.isEmpty())
+			return true;
+		GcodeSettingsData candidate = GcodeSettingsBuilder.build(
+				printContext, resolved.get(), geometryHash.get(), engineManifest);
+		return StalenessCheck.isStale(cached, candidate);
 	}
 
 	/**

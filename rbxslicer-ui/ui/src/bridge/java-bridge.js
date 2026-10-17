@@ -61,6 +61,7 @@ import {
   CMD_SET_PROJECT_MODEL_PLACEMENT,
   CMD_SLICE_PROJECT,
   CMD_CANCEL_SLICE,
+  CMD_GET_SLICE_PREVIEW,
   CMD_ADD_LIBRARY_MODEL_TO_PROJECT,
   CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
@@ -511,6 +512,12 @@ export const bridge = {
    */
   sliceProject: () => call(CMD_SLICE_PROJECT),
   cancelSlice: () => call(CMD_CANCEL_SLICE),
+  /**
+   * The active project's cached slice for the Preview screen — see {@link CMD_GET_SLICE_PREVIEW}.
+   *
+   * @returns {Promise<import('./bridge-contract.js').SlicePreview>}
+   */
+  getSlicePreview: () => call(CMD_GET_SLICE_PREVIEW),
   addLibraryModelToProject: (libraryId, modelId) => call(CMD_ADD_LIBRARY_MODEL_TO_PROJECT, { libraryId, modelId }),
   addProjectModelToLibrary: (index, libraryId) => call(CMD_ADD_PROJECT_MODEL_TO_LIBRARY, { index, libraryId }),
 

@@ -242,6 +242,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(callback);
+				case BridgeContract.CMD_GET_SLICE_PREVIEW -> handleGetSlicePreview(callback);
 				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
@@ -345,6 +346,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("projects", projectCoordinator.projectsArrayJson());
 			state.set("printProfiles", projectCoordinator.printProfilesJson());
 			state.set("projectModels", projectCoordinator.projectModelsJson());
+			state.set("sliceStatus", projectCoordinator.sliceStatusJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			callback.success(state.toString());
@@ -1716,6 +1718,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		{
 			failFromException(callback, "sliceProject", e);
 		}
+	}
+
+	/**
+	 * The active project's cached slice for the Preview screen. See
+	 * {@link BridgeContract#CMD_GET_SLICE_PREVIEW}. Parsing a large gcode file takes long enough
+	 * that it must not run on the CEF thread, hence {@link #submitPrinterIo}.
+	 */
+	public void handleGetSlicePreview(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "getSlicePreview", () -> projectCoordinator.slicePreviewJson().toString());
 	}
 
 	/** Stops a running slice. See {@link BridgeContract#CMD_CANCEL_SLICE}. */

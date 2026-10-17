@@ -1,5 +1,6 @@
 package org.rbxslicer.browser;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -29,6 +30,7 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -59,6 +61,9 @@ import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.data.GcodeMaterialRecord;
+import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
@@ -163,6 +168,15 @@ public class ProjectCoordinator extends APushCoordinator
 	private final SliceWorkflow sliceWorkflow;
 	private final MaterialLibraryManager materialLibrary;
 	private final PrintingPreferences printingPreferences;
+	private final IProjectReader projectReader;
+
+	/** The parsed gcode of one project's cached slice, keyed by where and when it was sliced. */
+	private record CachedPreview(Path path, String slicedAt, GcodeToolpath toolpath, List<GcodeMaterialRecord> materials)
+	{
+	}
+
+	/** The last slice parsed for Preview; touched only on {@link #projectIo}. */
+	private CachedPreview preview;
 
 	private final AtomicBoolean sliceRunning = new AtomicBoolean();
 	private volatile boolean sliceCancelled;
@@ -188,7 +202,7 @@ public class ProjectCoordinator extends APushCoordinator
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
-			PrintingPreferences printingPreferences)
+			PrintingPreferences printingPreferences, IProjectReader projectReader)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
@@ -198,6 +212,7 @@ public class ProjectCoordinator extends APushCoordinator
 		this.sliceWorkflow = sliceWorkflow;
 		this.materialLibrary = materialLibrary;
 		this.printingPreferences = printingPreferences;
+		this.projectReader = projectReader;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -692,6 +707,125 @@ public class ProjectCoordinator extends APushCoordinator
 			throw new IllegalStateException("Shutting down", e);
 		}
 		return result;
+	}
+
+	/**
+	 * Whether the active project has a cached slice and whether it is out of date: {@code null}
+	 * (JSON) when there is none, else {@code {slicedAt, stale}}. See
+	 * {@link BridgeContract#CMD_GET_SLICE_PREVIEW}.
+	 */
+	public JsonNode sliceStatusJson()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> sliceStatusJsonOnIo(active));
+	}
+
+	/** Must run on {@link #projectIo}. */
+	private JsonNode sliceStatusJsonOnIo(Optional<RegisteredPrinter> active)
+	{
+		IProject project = active.map(projectManager::getActiveProject).orElse(null);
+		if (project == null || project.getProjectPath() == null)
+			return MAPPER.nullNode();
+		Optional<GcodeSettingsData> cached = projectReader.readGcodeSettings(project.getProjectPath());
+		if (cached.isEmpty())
+			return MAPPER.nullNode();
+
+		boolean stale;
+		try
+		{
+			PrintContext context = PrintContext.fromRegisteredPrinter(active.get(), materialLibrary,
+					printingPreferences.isSafetyFeaturesEnabled());
+			stale = sliceWorkflow.isStale(project, project.getProjectPath(), context);
+		}
+		catch (IllegalStateException e)
+		{
+			// no head or definition to judge against right now — the cache can't be vouched for
+			stale = true;
+		}
+		ObjectNode status = MAPPER.createObjectNode();
+		status.put("slicedAt", cached.get().slicedAt());
+		status.put("stale", stale);
+		return status;
+	}
+
+	/**
+	 * The active project's cached slice as the Preview screen's summary — see
+	 * {@link SlicePreviewJson}. Parses the gcode once per slice; the binary buffers are then served
+	 * from the same parse by {@link #readSlicePreviewBuffer}.
+	 *
+	 * @throws NoSuchElementException if no printer is active, it has no saved active project, or
+	 *         that project has no cached slice
+	 */
+	public ObjectNode slicePreviewJson()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> {
+			CachedPreview cached = previewOnIo(active);
+			return SlicePreviewJson.of(cached.toolpath(), cached.materials(), cached.slicedAt());
+		});
+	}
+
+	/**
+	 * One of {@link SlicePreviewResourceHandler#EXTRUSIONS}/{@link SlicePreviewResourceHandler#TRAVELS}
+	 * as packed little-endian float32, or {@code null} if the active project has no cached slice.
+	 */
+	public byte[] readSlicePreviewBuffer(String name)
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return callOnProjectIo(() -> {
+			CachedPreview cached;
+			try
+			{
+				cached = previewOnIo(active);
+			}
+			catch (NoSuchElementException e)
+			{
+				return null;
+			}
+			return MeshBuffer.toLittleEndianFloat32(
+					SlicePreviewResourceHandler.EXTRUSIONS.equals(name) ? cached.toolpath().extrusions() : cached.toolpath().travels());
+		});
+	}
+
+	/** The parsed cached slice of the active project, re-parsed only when it was re-sliced. Must run on {@link #projectIo}. */
+	private CachedPreview previewOnIo(Optional<RegisteredPrinter> active)
+	{
+		IProject project = active.map(projectManager::getActiveProject).orElse(null);
+		if (project == null || project.getProjectPath() == null)
+			throw new NoSuchElementException("No saved active project");
+		Path path = project.getProjectPath();
+		GcodeSettingsData settings = projectReader.readGcodeSettings(path)
+				.orElseThrow(() -> new NoSuchElementException("This project has not been sliced"));
+
+		CachedPreview cached = preview;
+		if (cached != null && cached.path().equals(path) && cached.slicedAt().equals(settings.slicedAt()))
+			return cached;
+
+		Path gcode = projectReader.readGcode(path)
+				.orElseThrow(() -> new NoSuchElementException("This project has not been sliced"));
+		try (BufferedReader reader = Files.newBufferedReader(gcode))
+		{
+			GcodeToolpath toolpath = GcodeToolpath.parse(reader);
+			List<GcodeMaterialRecord> materials = settings.materials() == null ? List.of() : settings.materials();
+			cached = new CachedPreview(path, settings.slicedAt(), toolpath, materials);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		finally
+		{
+			try
+			{
+				Files.deleteIfExists(gcode);
+			}
+			catch (IOException e)
+			{
+				LOGGER.warn("Could not delete extracted gcode {}", gcode, e);
+			}
+		}
+		preview = cached;
+		return cached;
 	}
 
 	/** Asks a running {@link #slice} to stop at its next checkpoint; a no-op when idle. */
@@ -1249,6 +1383,7 @@ public class ProjectCoordinator extends APushCoordinator
 				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null)));
 		patch.set("printProfiles", printProfilesJsonOnIo(active));
 		patch.set("projectModels", projectModelsJsonOnIo(active));
+		patch.set("sliceStatus", sliceStatusJsonOnIo(active));
 		return patch.toString();
 	}
 

@@ -148,6 +148,7 @@ public class RbxprojReader implements IProjectReader {
 			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 
+			Files.createDirectories(tempDirectory);
 			Path outFile = tempDirectory.resolve(projectBaseName(rbxprojPath) + "-output.gcode");
 			Files.copy(entry, outFile, StandardCopyOption.REPLACE_EXISTING);
 			return Optional.of(outFile);
