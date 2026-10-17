@@ -157,7 +157,7 @@ public final class CuraSchemaDistiller
 		if (node.isBoolean())
 			return node.asBoolean();
 		if (node.isIntegralNumber())
-			return node.asInt();
+			return node.canConvertToInt() ? (Object) node.asInt() : (Object) node.asLong(); // asInt() would silently wrap, e.g. machine_max_feedrate_x's 299792458000
 		if (node.isFloatingPointNumber())
 			return node.asDouble();
 		if (node.isTextual())

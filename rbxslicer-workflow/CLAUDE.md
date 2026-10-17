@@ -91,7 +91,7 @@ mvn verify -Pnative                # + SliceWorkflowIT against a real CuraEngine
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.workflow` | `SliceWorkflow` (the four-phase orchestrator — PREPARE/SLICE/POSTPROCESS/WRITE), `SliceJob` (per-run inputs), `PrintContext` (hardware inputs, decoupled from live printer comms — see `PrintContext.fromRegisteredPrinter`), `SliceOutcome`/`SliceStatus`/`SlicePhase`, `ISliceEngine` (the seam to CuraEngine) + `ArcusSliceEngine` (the real implementation, over `rbxslicer-curaengine`'s `ArcusClient`) |
+| `org.rbxslicer.workflow` | `SliceWorkflow` (the four-phase orchestrator — PREPARE/SLICE/POSTPROCESS/WRITE), `SliceJob` (per-run inputs), `PrintContext` (hardware inputs, decoupled from live printer comms — see `PrintContext.fromRegisteredPrinter`), `SliceOutcome`/`SliceStatus`/`SlicePhase`, `ISliceEngine` (the seam to CuraEngine) + `ArcusSliceEngine` (the real implementation, over `rbxslicer-curaengine`'s `ArcusClient`), `SliceValidator` (PREPARE-time checks: unreadable models, models outside the print volume — `PORTING_LEDGER.md` W-25) |
 | `org.rbxslicer.workflow.settings` | `CuraSettingsAssembler` (project + resolved profile + `PrintContext` -> a fully-resolved `SliceRequest` — every setting CuraEngine's `connect` mode could look up, since that mode has no defaults fallback), `DerivedProfileSettings` (the formula-driven Cura settings the engine reads but the schema can only default — `infill_line_distance`, `wall_line_width_0`/`_x` — computed from the profile's density and line width; `PORTING_LEDGER.md` W-16), `CuraValueFormatter` (typed Cura value -> the exact wire string CuraEngine's own `Settings::get<T>` parses — confirmed against the real CuraEngine source, not guessed), `MachineSettings` (printer/nozzle hardware -> `machine_*`/`mesh_position_*` settings), `MaterialSettingsOverlay` (material -> `material_*` settings, plus the two legacy material hacks) |
 | `org.rbxslicer.workflow.postprocess` | `PostProcessorFactory` (resolved profile + `PrintContext` + project -> a fully-constructed `PostProcessor`), `JobIdGenerator` (16-digit job ids), `FileGCodeSink` (package-private `IGCodeSink` over a `Writer` — `rbxslicer-postprocessor`'s own `output.BufferedGCodeWriter` equivalent isn't exported from that module, so this module carries its own tiny copy; reach it via `PostProcessorFactory.sinkFor`) |
 | `org.rbxslicer.workflow.project` | `GcodeSettingsBuilder` (`PrintContext` + resolved profile + geometry hash -> the `GcodeSettingsData` snapshot staleness is judged against), `StalenessCheck` (pure comparison — `SliceWorkflow` supplies the cached snapshot via its injected `IProjectReader#readGcodeSettings`, and the geometry hash via `IProjectReader#readGeometryHash`; no archive access lives in this module) |
@@ -123,7 +123,11 @@ fixed, not carried forward — see `PORTING_LEDGER.md`). `PrintContextTest`, `Jo
 `PostProcessorFactoryTest` (object-to-nozzle mapping, stylus suppression) round out the unit layer.
 `SliceWorkflowIT` (native profile only, `mvn verify -Pnative`) is the one test that drives a real
 CuraEngine binary end to end — see `SLICE_WORKFLOW.md` for what it proves that the fake-engine test
-above cannot.
+above cannot. It asserts on CuraEngine's *raw* output (relative extrusion, none of Cura's own
+`G28`/`M109`/`M190` start-end block), slices every bundled head, and checks **a model prints where it was
+placed** — the test to run after touching `MachineSettings` or any mesh/placement code. Three real bugs
+were invisible for the lifetime of the earlier "some gcode came back" assertion: wrong E mode, a half-bed
+placement shift, and valveless heads that could not slice at all (`PORTING_LEDGER.md` W-12/W-17/W-19).
 
 ## Style
 

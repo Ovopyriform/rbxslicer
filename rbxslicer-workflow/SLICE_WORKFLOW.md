@@ -35,7 +35,9 @@ PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.
    says (if anything). Not stale and not `SliceJob.force()` → return `SliceOutcome.notStale`
    immediately; the engine is never invoked.
 6. `CuraSettingsAssembler.assemble` builds the full `SliceRequest` — see "Settings assembly" below.
-   No printable geometry → `SliceOutcome.failed(PREPARE, ...)`.
+7. `SliceValidator.validate` — a model whose file could not be read, or one outside the print volume
+   (less the head's Z reduction), fails PREPARE with a message per issue, before the engine runs
+   (`PORTING_LEDGER.md` W-25). No printable geometry → `SliceOutcome.failed(PREPARE, ...)`.
 
 ### 2. SLICE
 
@@ -82,7 +84,9 @@ scene's global `Settings` as its *parent*
 walks up that parent chain on a miss. So:
 
 - **Global map** = every `CuraSettingSchema` entry with a literal default (all but
-  `reset_flow_duration`, which has none) → the resolved profile's own `CuraConfigEmitter`-emitted
+  `reset_flow_duration`, which has none) → the printer definition's `curaSettings` block (Robox
+  machine defaults — relative extrusion, empty start/end gcode, no Cura heat-waits, fine meshfix;
+  `PORTING_LEDGER.md` W-17) → the resolved profile's own `CuraConfigEmitter`-emitted
   global settings → `DerivedProfileSettings` (see below) → `MachineSettings.global` (bed dimensions, `machine_extruder_count` — which
   **must** be global, since the engine reads it from `scene.settings` before constructing the
   extruder list at all) → the two material hacks (`MaterialSettingsOverlay.applyPlaCoolingHack`/
@@ -116,23 +120,21 @@ notation), and `[int]`-shaped lists by a regex tolerant of whitespace around eac
 element.
 
 **Mesh coordinate convention.** `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` and the
-`.rbxproj` format's own local frame are right-handed and `Z`-up (`X`=bed width, `Y`=bed depth,
-`Z`=height — see `rbxslicer-parent/COORDINATES.md`) — the same frame CuraEngine expects
-internally, confirmed by reading `MeshGroup.cpp`'s `mesh_position_x/y/z` handling (a plain
-`Point3LL(x, y, z)` offset, no relabeling). There is exactly one frame in this pipeline, so
-`CuraSettingsAssembler` hands each `ArcusMesh` its vertices unmodified — no axis swap, no winding
-fix. This module used to carry a `toEngineFrame` step that swapped local `Y`/`Z` (and, since
-swapping two axes mirrors the mesh, restored winding by also swapping the last two vertices of
-each triangle) to bridge an earlier `Y`-up mesh frame; that frame no longer exists, so the
-conversion has been deleted rather than kept as a no-op. `PORTING_LEDGER.md` W-09 records the
-history — real-engine testing caught both an inside-out mesh (winding) and a garbage, far-oversized
-bounding box past 32 passing unit/fake-engine tests, which is why `SliceWorkflowIT` remains the
-one test that can catch a regression of this kind (see `PORTING_LEDGER.md` W-09/W-12/W-13).
-Separately, `mesh_position_x`/`y` — copied from legacy's `Cura4PlusConfigConvertor` convention on
-the untested assumption a corner-origin mesh needs manual recentring — turned out to be
-unnecessary and actively harmful (see `PORTING_LEDGER.md` W-12): CuraEngine already places a
-single mesh group's footprint reasonably with no offset at all. That finding is independent of the
-frame change and still stands.
+`.rbxproj` format's own local frame are right-handed, `Z`-up, **front-left-corner origin** (`X`=bed
+width, `Y`=bed depth, `Z`=height — see `rbxslicer-parent/COORDINATES.md`). CuraEngine uses the same
+handedness and `Z`-up, so `CuraSettingsAssembler` hands each `ArcusMesh` its vertices unmodified — no
+axis swap, no winding fix (this module once carried a `toEngineFrame` Y/Z swap for an earlier Y-up mesh
+frame; that frame is gone and the swap was deleted — `PORTING_LEDGER.md` W-09).
+
+**But CuraEngine does not use a corner origin.** Its `MeshGroup::finalize()` shifts every mesh by
+`(machine_width/2, machine_depth/2)` unless `machine_center_is_zero` — it expects bed-centred meshes.
+`MachineSettings.global` therefore sets `mesh_position_x/y = -width/2, -depth/2`, cancelling the shift
+exactly (legacy did the same), and does **not** send `machine_nozzle_offset_x/y`, which CuraEngine would
+bake into the coordinates although the firmware applies those offsets itself. Together these make a
+model print where the project places it. Both were once believed unnecessary, on the evidence of a
+cube that happened to land mid-bed; the real-engine placement test is what showed otherwise — see
+`PORTING_LEDGER.md` W-12/W-18, and `SliceWorkflowIT.aModelPrintsWhereItWasPlaced`, the test to keep
+green when touching any of this.
 
 **Per-mesh settings.** Each `ArcusMesh` carries one setting, `extruder_nr`, from the owning leaf
 model's `IProjectModel.getExtruder()` — the direct replacement for legacy's per-mesh `-e{N}` CLI
@@ -172,6 +174,30 @@ table and each sibling's own CLAUDE.md for confirmation none of them own this co
 | `PostProcessorFactory` (head-type mapping) | `printhead.HeadType` (3 constants) | `postprocessor.settings.HeadType` (a deliberately separate 3-constant duplicate — keeps `rbxslicer-postprocessor` dependency-free) |
 | `PostProcessorFactory.buildObjectToNozzleNumberMap` | leaf model extruder assignment | tool-number → nozzle-index map |
 | `GcodeSettingsBuilder` | `PrintContext` + resolved profile + geometry hash | `GcodeSettingsData` (the staleness-comparison snapshot) |
+
+## Deliberately out of scope for now (decided, not oversights)
+
+The legacy chain also did these; the current iteration leaves them out on purpose:
+
+- **Cancelling during CuraEngine.** `ArcusClient.slice` takes no cancel signal, so Cancel is honoured
+  between phases and during post-processing but not mid-slice (legacy killed the process).
+- **Camera/timelapse trigger data** — `SliceWorkflow` always passes `PostProcessorFactory.NO_CAMERA_TRIGGER`.
+- **Time, weight and cost estimates**, **gcode preview**, and **Save G-code** — `SliceOutcome` carries the
+  data (`RoboxiserResult.getPrintJobStatistics()`) but nothing surfaces it.
+- **Auto-slice on change / background pre-slicing of the other qualities** — Slice is a manual action; the
+  `StalenessCheck` cache makes a repeat cheap.
+- **Print submission** — spooling a job, transfer to a USB or Root-attached printer, purge, bed/ambient
+  targets from the loaded materials. This is also where `FilamentScalarNeutraliser` must be called (below).
+
+## Open items found while reconciling against legacy
+
+- `travel_retract_before_outer_wall`: legacy's `false` is not a value of the schema's enum; the schema
+  default `automatic` is in force. Which option `false` should map to is undecided
+  (`rbxslicer-printprofile/PORTING_LEDGER.md`, "Legacy default layers restored").
+- The Prepare view's `brim` adhesion option sets only `adhesion_type`, while every head's profile carries
+  `brim_line_count: 0` — so choosing brim prints no brim lines. The picker needs to set the brim size.
+- Height validation ignores the raft allowance and the spiral limit (W-25).
+- `safetyFeaturesRequired` is hard-coded `true` by the UI; there is no preference for it.
 
 ## Known limits (not gaps — see `PORTING_LEDGER.md`'s closing note)
 

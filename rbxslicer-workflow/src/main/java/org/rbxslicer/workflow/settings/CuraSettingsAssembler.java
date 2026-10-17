@@ -74,6 +74,7 @@ public final class CuraSettingsAssembler
 
 		Map<String, Object> global = new LinkedHashMap<>();
 		putSchemaDefaults(global);
+		global.putAll(printContext.printer().getCuraSettings());
 		global.putAll(config.global());
 		DerivedProfileSettings.apply(global, resolvedProfile.getSettings());
 		global.putAll(MachineSettings.global(printContext.printer(), nozzleCount));

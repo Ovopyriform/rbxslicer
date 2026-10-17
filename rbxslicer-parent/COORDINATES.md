@@ -17,9 +17,13 @@ Origin at the bed's front-left corner. `Z = 0` at the bed surface. All extents n
 `[0, width] × [0, depth] × [0, height]`. Units are millimetres throughout.
 
 This is the same frame the Robox gcode/machine side already uses (`CuraGCodeParser`'s bed-bounds
-checks reject negative X/Y — see `rbxslicer-postprocessor`) and the same frame CuraEngine expects
-internally. There is exactly one mesh frame in `rbxslicer` — nothing converts between frames, and
-nothing should ever need to again.
+checks reject negative X/Y — see `rbxslicer-postprocessor`), and the same handedness and up-axis
+CuraEngine uses. There is exactly one mesh frame in `rbxslicer` — no axis conversion, ever.
+
+**One caveat about the origin, not the axes:** CuraEngine itself assumes meshes are centred on the
+bed and translates them by half the bed size. `rbxslicer-workflow` cancels that with
+`mesh_position_x/y` (see its `SLICE_WORKFLOW.md`), so nothing in `rbxslicer` outside the slice-request
+assembly needs to know it exists.
 
 ## Rotations
 

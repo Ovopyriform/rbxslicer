@@ -108,4 +108,30 @@ class CuraSchemaDistillerTest
 
 		assertThat(definitions.get("material_diameter").defaultValue()).isEqualTo(2.85);
 	}
+
+	/** Cura uses "effectively unlimited" defaults like 299792458000 — beyond 32 bits. Truncating
+	 * them wrapped to a negative max feedrate that CuraEngine's connect mode then read verbatim. */
+	@Test
+	void integerDefaultsBeyond32BitsAreKeptNotWrapped(@TempDir Path dir) throws IOException
+	{
+		Path printerDef = dir.resolve("fdmprinter.def.json");
+		Path extruderDef = dir.resolve("fdmextruder.def.json");
+		Path output = dir.resolve("cura-settings.json");
+		Files.writeString(printerDef, """
+				{ "settings": { "machine_settings": { "children": {
+				  "machine_max_feedrate_x": { "type": "float", "unit": "mm/s", "default_value": 299792458000 },
+				  "gantry_height": { "type": "float", "default_value": 99999999999 },
+				  "wall_line_count": { "type": "int", "default_value": 2 }
+				} } } }
+				""");
+		Files.writeString(extruderDef, "{ \"settings\": {} }");
+
+		CuraSchemaDistiller.distill(printerDef, extruderDef, output);
+
+		Map<String, CuraSettingDefinition> definitions = new ObjectMapper().readValue(output.toFile(),
+				new ObjectMapper().getTypeFactory().constructMapType(Map.class, String.class, CuraSettingDefinition.class));
+		assertThat(((Number) definitions.get("machine_max_feedrate_x").defaultValue()).longValue()).isEqualTo(299792458000L);
+		assertThat(((Number) definitions.get("gantry_height").defaultValue()).longValue()).isEqualTo(99999999999L);
+		assertThat(definitions.get("wall_line_count").defaultValue()).isEqualTo(2);
+	}
 }

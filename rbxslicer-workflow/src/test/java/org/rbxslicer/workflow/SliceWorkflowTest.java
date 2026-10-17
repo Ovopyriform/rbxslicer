@@ -87,6 +87,26 @@ class SliceWorkflowTest
 		assertThat(written).contains(";#Statistics:");
 	}
 
+	/**
+	 * The post processor reports gcode that leaves the bed by throwing. {@code run} promises never
+	 * to throw, so the caller (the UI's Slice button) gets a message it can show instead.
+	 */
+	@Test
+	void gcodeThatLeavesTheBedIsAFailedPostprocessOutcomeNotAThrownException(@TempDir Path tempDir) throws Exception
+	{
+		String offBed = realGcode().replaceFirst("(?m)^;LAYER:0$", ";LAYER:0\nG0 X999 Y999");
+		IProject project = buildProject(tempDir);
+		SliceJob job = new SliceJob(project, tempDir.resolve("test.rbxproj"), printContext, tempDir.resolve("work"), false);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, new RbxprojReader(new RbxProjectFactory(), tempDir),
+				postProcessorFactory, new CountingEngine(offBed), null);
+
+		SliceOutcome outcome = workflow.run(job, () -> false, noopProgress());
+
+		assertThat(outcome.status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(outcome.failedPhase()).isEqualTo(SlicePhase.POSTPROCESS);
+		assertThat(outcome.message()).contains("outside bed");
+	}
+
 	@Test
 	void secondRunWithoutForceIsNotStaleAndDoesNotInvokeTheEngineAgain(@TempDir Path tempDir) throws Exception
 	{
@@ -192,6 +212,49 @@ class SliceWorkflowTest
 
 		assertThat(outcome.status()).isEqualTo(SliceStatus.FAILED);
 		assertThat(outcome.failedPhase()).isEqualTo(SlicePhase.PREPARE);
+		assertThat(engine.callCount()).isZero();
+	}
+
+	/** Found only after a full slice before: the post processor threw on gcode off the 210 x 150 bed. */
+	@Test
+	void aModelPlacedOffTheBedFailsPrepareBeforeTheEngineRuns(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		project.getTopLevelModels().get(0).applyTransform(new ModelTransformData(400, 0, 0, 1, 1, 1, 0, 0, 0));
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, new RbxprojReader(new RbxProjectFactory(), tempDir),
+				postProcessorFactory, engine, null);
+
+		SliceOutcome outcome = workflow.run(
+				new SliceJob(project, tempDir.resolve("off.rbxproj"), printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+
+		assertThat(outcome.status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(outcome.failedPhase()).isEqualTo(SlicePhase.PREPARE);
+		assertThat(outcome.message()).contains("'cube'").contains("outside the print volume").contains("X 400.0");
+		assertThat(engine.callCount()).isZero();
+	}
+
+	/** A model whose file can't be parsed used to vanish from the print with only a log warning. */
+	@Test
+	void aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		RbxProjectFactory factory = new RbxProjectFactory();
+		Path garbage = tempDir.resolve("broken.stl");
+		Files.write(garbage, new byte[] { 1, 2, 3 });
+		IProjectModel broken = factory.createModel(garbage, "broken");
+		broken.setExtruder(0);
+		project.addModel(broken);
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, new RbxprojReader(new RbxProjectFactory(), tempDir),
+				postProcessorFactory, engine, null);
+
+		SliceOutcome outcome = workflow.run(
+				new SliceJob(project, tempDir.resolve("broken.rbxproj"), printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+
+		assertThat(outcome.status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(outcome.failedPhase()).isEqualTo(SlicePhase.PREPARE);
+		assertThat(outcome.message()).contains("'broken'").contains("could not be read");
 		assertThat(engine.callCount()).isZero();
 	}
 

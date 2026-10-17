@@ -124,6 +124,17 @@ public final class SliceWorkflow
 			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
 			return SliceOutcome.failed(SlicePhase.POSTPROCESS, "Macro expansion failed: " + e.getMessage());
 		}
+		catch (RuntimeException e)
+		{
+			// The post processor reports bad input — e.g. gcode that leaves the bed — by throwing, and
+			// a defect anywhere else is no more recoverable by the caller. Either way run() must hand
+			// back an outcome, as documented, naming the root cause rather than just the wrapper.
+			LOGGER.error("Slice workflow failed for {}", job.rbxprojPath(), e);
+			Throwable cause = e;
+			while (cause.getCause() != null)
+				cause = cause.getCause();
+			return SliceOutcome.failed(currentPhase[0], cause.getMessage() != null ? cause.getMessage() : e.toString());
+		}
 	}
 
 	private SliceOutcome runOrThrow(SliceJob job, BooleanSupplier isCancelled, DoubleConsumer progress, SlicePhase[] currentPhase)
@@ -167,6 +178,9 @@ public final class SliceWorkflow
 		String curaVersion = engineManifest != null ? engineManifest.version() : "unknown";
 		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(
 				job.project(), meshes, orderedLeaves, resolvedProfile, job.printContext(), curaVersion);
+		List<String> problems = SliceValidator.validate(job.project(), meshes, sliceRequest.meshes(), job.printContext());
+		if (!problems.isEmpty())
+			return SliceOutcome.failed(SlicePhase.PREPARE, String.join("; ", problems));
 		if (sliceRequest.meshes().isEmpty())
 			return SliceOutcome.failed(SlicePhase.PREPARE, "Project has no printable geometry");
 

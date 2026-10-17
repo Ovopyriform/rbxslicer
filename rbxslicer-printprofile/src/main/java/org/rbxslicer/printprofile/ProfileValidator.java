@@ -74,10 +74,10 @@ public final class ProfileValidator
 		checkNumberList(robox, "ejectionVolume", errors);
 		checkNumberList(robox, "partialBMinimum", errors);
 
-		Object ejectionVolume = robox.get("ejectionVolume");
-		Object partialBMinimum = robox.get("partialBMinimum");
-		if (ejectionVolume instanceof List<?> ev && partialBMinimum instanceof List<?> pb && ev.size() != pb.size())
-			errors.add("roboxSettings.ejectionVolume has " + ev.size() + " nozzles but partialBMinimum has " + pb.size());
+		int ejectionNozzles = nozzleCount(robox.get("ejectionVolume"));
+		int partialBNozzles = nozzleCount(robox.get("partialBMinimum"));
+		if (ejectionNozzles > 0 && partialBNozzles > 0 && ejectionNozzles != partialBNozzles)
+			errors.add("roboxSettings.ejectionVolume has " + ejectionNozzles + " nozzles but partialBMinimum has " + partialBNozzles);
 
 		checkUnknownKeys(settings, "settings", warnings);
 		for (Map<String, Object> perExtruder : resolved.getExtruderSettings())
@@ -150,6 +150,8 @@ public final class ProfileValidator
 	private static void checkNumberList(Map<String, Object> robox, String key, List<String> errors)
 	{
 		Object value = robox.get(key);
+		if (value instanceof Number)
+			return; // a single-nozzle unvalved head's bare scalar — one nozzle
 		if (!(value instanceof List<?> list) || list.isEmpty())
 		{
 			errors.add("roboxSettings." + key + " is missing or empty");
@@ -161,6 +163,14 @@ public final class ProfileValidator
 				errors.add("roboxSettings." + key + " has a non-numeric entry");
 				return;
 			}
+	}
+
+	/** Nozzles a per-nozzle roboxSettings value describes: a list's size, 1 for a bare number, else 0. */
+	private static int nozzleCount(Object value)
+	{
+		if (value instanceof List<?> list)
+			return list.size();
+		return value instanceof Number ? 1 : 0;
 	}
 
 	private static void checkUnknownKeys(Map<String, Object> map, String mapName, List<String> warnings)

@@ -1,6 +1,9 @@
 package org.rbxslicer.printer.definition;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -25,6 +28,14 @@ public final class RbxPrinter
 	private final int printVolumeWidthMm;
 	private final int printVolumeDepthMm;
 	private final int printVolumeHeightMm;
+	private final Map<String, Object> curaSettings;
+
+	/** A definition carrying no {@link #getCuraSettings() Cura settings}. */
+	public RbxPrinter(String id, String name, List<RbxPrinterEdition> editions, List<String> compatibleHeads,
+			int printVolumeWidthMm, int printVolumeDepthMm, int printVolumeHeightMm)
+	{
+		this(id, name, editions, compatibleHeads, printVolumeWidthMm, printVolumeDepthMm, printVolumeHeightMm, null);
+	}
 
 	@JsonCreator
 	public RbxPrinter(
@@ -34,7 +45,8 @@ public final class RbxPrinter
 			@JsonProperty("compatibleHeads") List<String> compatibleHeads,
 			@JsonProperty("printVolumeWidthMm") int printVolumeWidthMm,
 			@JsonProperty("printVolumeDepthMm") int printVolumeDepthMm,
-			@JsonProperty("printVolumeHeightMm") int printVolumeHeightMm)
+			@JsonProperty("printVolumeHeightMm") int printVolumeHeightMm,
+			@JsonProperty("curaSettings") Map<String, Object> curaSettings)
 	{
 		this.id = id;
 		this.name = name;
@@ -43,6 +55,7 @@ public final class RbxPrinter
 		this.printVolumeWidthMm = printVolumeWidthMm;
 		this.printVolumeDepthMm = printVolumeDepthMm;
 		this.printVolumeHeightMm = printVolumeHeightMm;
+		this.curaSettings = curaSettings == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(curaSettings));
 	}
 
 	/** Printer model code, e.g. {@code "RBX01"}. Matches {@code DiscoveredPrinter.getModel()}. */
@@ -60,6 +73,14 @@ public final class RbxPrinter
 	public int getPrintVolumeWidthMm() { return printVolumeWidthMm; }
 	public int getPrintVolumeDepthMm() { return printVolumeDepthMm; }
 	public int getPrintVolumeHeightMm() { return printVolumeHeightMm; }
+
+	/**
+	 * Cura machine-level settings this printer's hardware dictates, keyed by Cura setting id
+	 * (e.g. {@code relative_extrusion}, {@code machine_start_gcode}). Applied by the slice
+	 * workflow over the schema defaults and beneath the print profile. Never {@code null};
+	 * empty when the definition carries none.
+	 */
+	public Map<String, Object> getCuraSettings() { return curaSettings; }
 
 	@Override
 	public String toString()

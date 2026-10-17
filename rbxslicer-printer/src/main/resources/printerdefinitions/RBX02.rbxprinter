@@ -65,5 +65,22 @@
   "compatibleHeads" : [ "RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3" ],
   "printVolumeWidthMm" : 210,
   "printVolumeDepthMm" : 150,
-  "printVolumeHeightMm" : 100
+  "printVolumeHeightMm" : 100,
+  "curaSettings" : {
+    "relative_extrusion" : true,
+    "machine_start_gcode" : "",
+    "machine_end_gcode" : "",
+    "material_print_temp_prepend" : false,
+    "material_print_temp_wait" : false,
+    "material_bed_temp_wait" : false,
+    "machine_nozzle_temp_enabled" : false,
+    "machine_max_feedrate_x" : 500,
+    "machine_max_feedrate_y" : 500,
+    "machine_max_feedrate_z" : 90,
+    "meshfix_maximum_resolution" : 0.01,
+    "meshfix_maximum_travel_resolution" : 0.02,
+    "meshfix_maximum_deviation" : 0.01,
+    "meshfix_maximum_extrusion_area_deviation" : 2000,
+    "speed_z_hop" : 90
+  }
 }

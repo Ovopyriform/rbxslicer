@@ -123,6 +123,67 @@ carrying through:
   `ProfileValidatorTest.everyBundledProfilePassesTheFirstLayerNozzleRangeCheck`,
   `LegacyProfileMigratorTest.clampsOutOfRangeFirstLayerNozzleToZero`.
 
+## Legacy default layers restored (FIXED)
+
+The legacy pipeline never sent a profile on its own. Under every profile it layered two sets of
+defaults — Robox's fork of `Cura5/fdmprinter.def.json` and the UI defaults in
+`Cura5/print_profile_settings.json` — so any key a profile didn't set got a Robox-tuned value, not
+the engine's. The migration translated the profiles but not those layers, and `cura-settings.json`
+is the *upstream* schema, so every unset key fell to upstream's default. Found by diffing both
+legacy layers against the schema key by key; each key below was an individual decision
+(KEEP legacy), recorded here. Machine-level keys (`relative_extrusion`, start/end gcode, the heat
+flags, feedrates, `meshfix_*`, `speed_z_hop`) belong to the printer, not a print, and live in
+`.rbxprinter`'s `curaSettings` — see `rbxslicer-printer/RBXPRINTER_FORMAT.md` and
+`rbxslicer-workflow/PORTING_LEDGER.md` W-17.
+
+Added to each head's `base.rbxprintprofile` (a quality delta still wins):
+
+| Keys | Value | Heads |
+|---|---|---|
+| `infill_before_walls`, `roofing_monotonic` | `false` | all |
+| `acceleration_travel_enabled`, `jerk_travel_enabled` | `false` | all |
+| `retraction_min_travel` | `0.5` | all |
+| `skin_preshrink` / `expand_skins_expand_distance` / `gradual_infill_step_height` | `0` / `2.8` / `10` | all |
+| `bridge_settings_enabled` | `true` | all |
+| `bridge_wall_material_flow`, `bridge_skin_material_flow` (+`_2`, `_3`) | `40`, `50` (`60`, `70`) | all |
+| `bridge_skin_density_2` / `_3` | `100` / `100` | all |
+| `bridge_skin_speed_2` / `_3`, `bridge_fan_speed_2` / `_3` | `15` / `20`, `100` / `100` | all |
+| `bridge_skin_speed` | `12` | `RBX01-S2`, `RBX01-SM` (the others set it) |
+| `support_use_towers`, `support_brim_enable` | `false` | all |
+| `support_wall_count`, `support_brim_line_count`, `support_offset` | `0`, `10`, `0.2` | all |
+| `support_interface_pattern`, `gradual_support_infill_step_height` | `grid`, `10` | all |
+| `support_tree_angle` / `_branch_diameter` / `_branch_diameter_angle` | `40` / `2` / `5` | all |
+| `skirt_brim_minimal_length` | `0` | all |
+| `brim_width` | `0` | `RBX01-DM`, `RBXDV-S1`, `RBXDV-S3` |
+| `brim_line_count` | `0` | `RBXDV-S1`, `RBXDV-S3` |
+| `speed_print`, `speed_wall_x` | `40`, `30` | `RBXDV-S1`, `RBXDV-S3` |
+| `inset_direction` | `outside_in` | `RBXDV-S1` (every other head already sets `inside_out`) |
+
+**Not restored, by decision:**
+
+- `travel_retract_before_outer_wall` — legacy `false` was a boolean; the schema's setting is now an
+  enum (`automatic`/`force_retracted`/`force_not_retracted`/…) and `false` is not one of its values.
+  Which option legacy's `false` should become is **open** (left at the schema's `automatic`).
+- `cool_fan_speed_min` / `_max` / `cool_min_layer_time` — an early diff said three heads lacked them;
+  they set them per extruder in `extruderSettings`, which wins, so there was nothing to restore.
+- `support_brim_width` (only used when `support_brim_enable` is true, and it isn't).
+- Keys legacy set that CuraEngine's schema no longer has (`wall_split_middle_threshold`,
+  `wall_add_middle_threshold`, `infill_randomize_start_location`, `skin_edge_support_*`,
+  `support_tree_branch_distance`, `support_tree_collision_resolution`,
+  `support_interface_skip_height`, `brim_outside_only`, `limit_support_retractions`,
+  `wall_overhang_speed_factor`, `bridge_sparse_infill_max_density`,
+  `material_flow_dependent_temperature`, all `wireframe_*`) — nothing to send them to.
+- `wall_0_extruder_nr`, `wall_x_extruder_nr`, `support_top_distance`, `support_bottom_distance` —
+  handled by `rbxslicer-workflow` (W-13) / derived from the support gap, not defaults.
+
+**Known consequence — `brim` adhesion.** Every head now has `brim_line_count: 0` (three already
+did). The Prepare view's adhesion picker sets only `adhesion_type`, so choosing `brim` currently
+prints no brim lines on any head; before this change `RBXDV-S1`/`S3` fell through to the schema's
+20. Legacy set the brim size alongside the adhesion type. The picker needs to set
+`brim_line_count` when `brim` is chosen — not done here.
+
+**Pinned by:** `RoboxPrintDefaultsTest`.
+
 ## Dropped — confirmed no Cura counterpart anywhere (DROPPED)
 
 `smallPerimeterSpeed_mm_per_s`, `gapFillSpeed_mm_per_s`, `fillEveryNLayers`,

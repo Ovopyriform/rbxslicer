@@ -28,6 +28,23 @@ class PostProcessorSettingsAdapterTest
 		assertThat(settings.spiralPrint()).isFalse();
 	}
 
+	/** RBXDV-S1/S3 are single-nozzle, unvalved: legacy stored one bare number, not a per-nozzle list. */
+	@Test
+	void buildsASingleNozzleSettingsFromTheBundledUnvalvedHeads()
+	{
+		PrintProfileLibraryManager manager = new PrintProfileLibraryManager(null);
+
+		for (String head : List.of("RBXDV-S1", "RBXDV-S3"))
+		{
+			PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(
+					manager.resolveEffective(head, "normal").orElseThrow());
+
+			assertThat(settings.nozzles()).as(head).hasSize(1);
+			assertThat(settings.nozzle(0).ejectionVolumeMm3()).as(head).isGreaterThan(0f);
+			assertThat(settings.nozzle(0).partialBMinimum()).as(head).isEqualTo(0.5f);
+		}
+	}
+
 	@Test
 	void readsSpiralPrintFromMagicSpiralizeSetting()
 	{

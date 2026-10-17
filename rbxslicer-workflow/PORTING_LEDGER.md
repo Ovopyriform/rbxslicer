@@ -31,16 +31,18 @@ via `RoboxKeyMapping` (`raft_base_line_width`, `raft_airgap`); `interfaceLayers`
 the real Cura settings schema directly (`cura-settings.json`), the closest and only plausible
 match. **Pinned by:** `MaterialSettingsOverlayTest.absOnDraftQualityOverridesRaftSettings`.
 
-### W-03 — ABS raft hack, normal quality: copy-paste bug (FIXED)
+### W-03 — ABS raft hack, draft quality: copy-paste bug (FIXED)
 
-Legacy (`GCodeGeneratorTask.java:214-217`): the `NORMAL`-quality branch's boolean condition reads
-`effectiveFilamentsProperty().get(0)`'s material **twice** — once for extruder 0, and again where
-extruder 1's material should have been checked (`.get(0).getMaterial()` instead of
-`.get(1).getMaterial()` in the second disjunct). ABS loaded only on extruder 1 therefore never
-triggers this branch in legacy. Not a documented/intentional quirk — an unintended copy-paste slip
-with no behavioural value worth preserving (unlike the bug-compatible quirks
+Legacy (`GCodeGeneratorTask.java:206-207`): the `DRAFT`-quality branch's boolean condition guards
+extruder 1 with `effectiveFilamentsProperty().get(1) != null` but then reads
+`effectiveFilamentsProperty().get(0).getMaterial()` — the first extruder's material again — in the
+second disjunct (line 207). ABS loaded only on extruder 1 therefore never triggers the draft raft
+tweaks in legacy. (The `NORMAL` branch at :214-215 reads `get(1)` correctly.) An unintended
+copy-paste slip with no behavioural value worth preserving (unlike the bug-compatible quirks
 `rbxslicer-postprocessor`'s ledger pins against real golden output). Fixed here: both extruders are
-checked correctly. **Pinned by:**
+checked correctly for both qualities. *(An earlier version of this row, and
+`MaterialSettingsOverlay.applyAbsRaftHack`'s javadoc, placed the bug in the `NORMAL` branch; the
+behaviour implemented was always the correct one.)* **Pinned by:**
 `MaterialSettingsOverlayTest.absHackChecksBothExtrudersUnlikeTheLegacyCopyPasteBug`.
 
 ### W-04 — Stylus-head nozzle-open/close suppression (CHANGED)
@@ -173,25 +175,36 @@ that becomes `gcode/output.gcode`, while the sink is still open. **Pinned by:**
 `SliceWorkflowTest.firstRunSlicesAndWritesGcodeIntoTheArchive` (asserts the extracted gcode
 contains `;#Statistics:`).
 
-### W-12 — `mesh_position_x`/`y` (DROPPED — real-engine testing showed it isn't needed)
+### W-12 — `mesh_position_x`/`y` (FIXED — dropping it was a mistake; restored)
 
 Legacy's `Cura4PlusConfigConvertor` sets `mesh_position_x/y = -(machine_width/2), -(machine_depth/2)`
-(`openautomaker-base/.../slicer/Cura4PlusConfigConvertor.java:68-155`), which an early version of
-`MachineSettings.global` copied on the (untested) assumption that CuraEngine needs this to place a
-corner-origin mesh sensibly on a `machine_center_is_zero=false` bed. Real-engine testing showed
-this assumption was simply wrong for this module's pipeline: with no `mesh_position` override at
-all, a single mesh group's bed footprint already landed at a reasonable position on the bed
-(centered-ish, comfortably inside `[0, machine_width] x [0, machine_depth]`); adding the
-half-width/half-depth offset on top pushed it toward — and, combined with W-09's axis bug still
-present at the time, off — the bed corner. This is very likely because legacy's own STL export
-pre-centered each mesh around its own local origin before ever writing the file (a step this
-module's mesh pipeline does not replicate — see `rbxslicer-mesh`'s CLAUDE.md), making legacy's
-negative offset correct for *that* input shape and simply inapplicable to this module's
-corner-origin (`0` to bounding-box-size) mesh vertices. Dropped entirely rather than guessing a
-replacement formula: `MachineSettings.global` no longer sets `mesh_position_x`/`y` at all, leaving
-CuraEngine's own (apparently sufficient) placement in effect. **Pinned by:** `SliceWorkflowIT` —
-the bounding box in the real captured gcode is checked implicitly by the post-processor's own bed-
-bounds validation, which only passes when the object is actually on the bed.
+(`openautomaker-base/.../slicer/Cura4PlusConfigConvertor.java:68-155`). This module first copied it,
+then **dropped it** on the evidence of one real-engine slice: a cube placed at the bed corner came
+out "reasonably centered-ish, comfortably inside" the bed, which was read as proof the offset was
+unnecessary (and explained away as legacy pre-centring its STLs).
+
+**That reading was wrong.** CuraEngine's `MeshGroup::finalize()` translates every mesh by
+`(machine_width/2, machine_depth/2)` whenever `machine_center_is_zero` is false — it assumes meshes
+arrive centred on the bed, not in this reactor's front-left-corner frame
+(`rbxslicer-parent/COORDINATES.md`). The corner cube only looked sane because a 20 mm cube at
+`[0,20]` happens to be pushed to roughly mid-bed. Measured against the real engine once placement was
+varied (cube spanning `[x,x+20] x [y,y+20]`, Cura's own `;MINX…` header):
+
+| Placed at | Printed at | Result |
+|---|---|---|
+| `[95,115] x [65,85]` (bed centre — the Prepare view's default) | ≈ `[182,206] x [132,156]` | **post-processor throws** `Y value outside bed: 155.115` |
+| `[5,25] x [5,25]` (front-left) | ≈ `[92,120] x [72,100]` | "succeeds" — printed mid-bed, nowhere near where placed |
+| `[185,205] x [125,145]` | ≈ `[276,296] x [196,216]` | **throws** `X value outside bed: 295.125` |
+
+So the Prepare view's model placement did not control where anything printed, and a model centred
+the way the UI centres it could not be sliced at all. (The shift was `+(91,71)` rather than
+`+(105,75)` because of a second defect — nozzle offsets, W-18.)
+
+**Fix:** `MachineSettings.global` sets `mesh_position_x/y = -width/2, -depth/2`, cancelling the
+engine's shift exactly, as legacy did. **Pinned by:**
+`CuraSettingsAssemblerTest.meshPositionCancelsCuraEnginesBedCentreShift` and, the test that would
+have caught it, `SliceWorkflowIT.aModelPrintsWhereItWasPlaced` (three placements, real engine,
+asserts Cura's reported bounding box is centred on the cube).
 
 ### W-13 — Per-feature extruder assignment for single-extruder projects (NEW)
 
@@ -261,7 +274,7 @@ is a documented contract for the future one, not something wired in automaticall
 `MaterialSettingsOverlayTest` (unity no-op, flow-leaf scaling, layer-0/travel/jerk exclusion,
 override-vs-default resolution order), `CuraSettingsAssemblerTest.perExtruderCalibrationScalarsAreIndependentPerExtruder`.
 
-### W-16 — Formula-derived Cura settings (FIXED — `infill_line_distance`, `wall_line_width_0`/`_x`)
+### W-16 — Formula-derived Cura settings (FIXED, with deliberate changes — `infill_line_distance`, `wall_line_width_0`/`_x`)
 
 **Legacy:** `slicermapping.dat` mapped `infill_line_distance` from `fillDensity_normalised` and
 `fillExtrusionWidth_mm` (`:?0->-1:[…:*100`), and `wall_line_width`/`_0`/`_x` from the perimeter
@@ -273,11 +286,147 @@ their distilled-schema literal default (`infill_line_distance` 2, `wall_line_wid
 for every profile — surfaced when the Prepare view's infill/line-width overrides turned out to have
 no effect on the engine request.
 
+**Not a faithful port, on purpose.** Legacy never actually derived `wall_line_width_0`/`_x` from
+the profile: no bundled profile sets the outer/inner perimeter widths, so legacy sent the UI default
+`0.4` for both whatever `wall_line_width` was. Following `wall_line_width` is a change. Likewise the
+pattern multiplier in `infill_line_distance` (×2 grid, ×3 cubic…) is Cura's own formula and legacy's
+mapping lacked it, and at 0% density this yields `0` where legacy yielded `-1`. The bundled
+profiles all use `lines`, so today's output matches legacy except for the wall widths.
+
 **Fix:** `DerivedProfileSettings` computes them from the merged global settings (Cura's own
 `infill_line_distance` formula; the wall widths follow `wall_line_width`), leaving any key the
 profile sets itself untouched. **Baseline slices change** — see `SLICE_WORKFLOW.md`'s "Formula-derived
 settings". **Pinned by:** `DerivedProfileSettingsTest`,
 `CuraSettingsAssemblerTest.profileDensityAndWallWidthReachTheEngineSettingsItActuallyReads`.
+
+### W-17 — Robox machine defaults (FIXED — CuraEngine's own defaults corrupt a Robox print)
+
+**Legacy:** `CuraDefaultSettingsEditor` loaded Robox's own fork of `Cura5/fdmprinter.def.json`
+(`openautomaker-test-environment/.../print-profiles/Cura5/fdmprinter.def.json`) rather than
+upstream's, and that fork changed a set of machine-level defaults.
+
+**Gap:** this module's settings floor is the distilled *upstream* schema (`cura-settings.json`),
+so none of those changes reached the engine. Confirmed against a real CuraEngine slice, not just by
+reading defaults: absolute extrusion (a running E total, where firmware and the post-processor read
+per-move amounts), Cura's own `G28`/`G1 Z15`/prime start block and park/`M84` end block running
+around the Robox `before_print`/`after_print` macros, and `M109 S245` heat-and-waits.
+`SliceWorkflowIT` passed throughout because it asserted only that *some* gcode came back.
+
+**Fix:** a `curaSettings` block on the `.rbxprinter` hardware definition (new optional field,
+`rbxslicer-printer/RBXPRINTER_FORMAT.md` "Cura settings"), applied by `CuraSettingsAssembler`
+over the schema defaults and under the print profile. Each key was reviewed individually against
+legacy: `relative_extrusion`, empty start/end gcode, the four temperature prepend/wait/enabled
+flags, `machine_max_feedrate_x/y/z`, the four `meshfix_*` resolutions, `speed_z_hop`. The finer
+legacy `meshfix_*` values are kept deliberately; a later iteration may coarsen them per print
+profile (the layering allows it).
+
+Related schema bug found on the way: `CuraSchemaDistiller` narrowed integer defaults to 32 bits,
+turning upstream's `299792458000` into `-855252720` for `machine_max_feedrate_x/y/z/e` (and
+`gantry_height`). Fixed in the distiller and the committed `cura-settings.json` regenerated; a
+negative max feedrate was reaching the engine verbatim.
+
+**Pinned by:** `CuraSettingsAssemblerTest.bundledPrinterDefinitionOverridesCuraMachineDefaultsThatWouldCorruptARoboxPrint`,
+`.printProfileOverridesThePrinterDefinitionsCuraSettings`,
+`.everyCuraSettingInTheBundledPrinterDefinitionsIsKnownToTheSchema`; `RbxPrinterJsonTest`;
+`CuraSchemaDistillerTest.integerDefaultsBeyond32BitsAreKeptNotWrapped`. `SliceWorkflowIT` now
+asserts on CuraEngine's *raw* output (no `G28`/`M109`/`M190`/`G1 Z15`, relative-extrusion mode, no
+running-total E word) and was confirmed to fail with the block removed.
+
+### W-18 — Nozzle offsets are not sent to CuraEngine (FIXED)
+
+`MachineSettings.perExtruder` sent `machine_nozzle_offset_x/y` from the head definition
+(`RBX01-SM` nozzle 0: `14`/`4`). CuraEngine bakes those into every coordinate it writes, so that
+nozzle's output sat 14 mm left and 4 mm in front of where the model was placed. Legacy's converter
+never mentions nozzle offsets: Robox applies its calibrated per-head offsets in firmware, and
+`rbxslicer-postprocessor` has no offset logic, so baking them into the gcode would apply them twice.
+Found alongside W-12 — it is the `91`-not-`105` in that row's table. No longer sent (the schema's `0`
+applies). **Pinned by:** `CuraSettingsAssemblerTest.nozzleOffsetsAreNotSentToCuraEngine` and
+`SliceWorkflowIT.aModelPrintsWhereItWasPlaced`.
+
+### W-19 — Valveless heads could not be sliced (FIXED)
+
+`RBXDV-S1`/`S3` (single-nozzle, `valves: NOT_FITTED`) store `roboxSettings.ejectionVolume` and
+`partialBMinimum` as a bare number rather than a per-nozzle list. `ProfileValidator` documented that
+shape as valid (`checkNozzleIndexRange`) yet rejected it in `checkNumberList`, and
+`PostProcessorSettingsAdapter.requireNumberList` rejected it too — so *every* slice for those two heads
+failed in PREPARE with `ejectionVolume is missing or empty`. Nothing noticed: no test sliced them (the
+validator test that appeared to cover scalars passed either way, since the list error also made the
+result invalid). Both now treat a bare number as a one-nozzle list, and a scalar/list nozzle-count
+disagreement is still an error. Confirmed on the real engine that the valveless post-processing path
+works end to end (`RBXDV-S3`: every unretract is rewritten to exactly the profile's `ejectionVolume`).
+**Pinned by:** `ProfileValidatorTest.aBareScalarEjectionVolumeIsValidForASingleNozzleHead`,
+`.aScalarAndAListDisagreeingOnNozzleCountIsRejected`, `.everyBundledProfileValidates`;
+`PostProcessorSettingsAdapterTest.buildsASingleNozzleSettingsFromTheBundledUnvalvedHeads`;
+`SliceWorkflowIT.everyBundledHeadSlicesAtNormalQuality`.
+
+### W-20 — `SliceWorkflow.run` now really never throws (FIXED)
+
+The post processor reports bad input — notably gcode that leaves the bed — by throwing a
+`RuntimeException`, which `run()` did not catch, contradicting its documented contract that every
+failure becomes a `SliceOutcome`. Any `RuntimeException` is now a `FAILED` outcome in the phase it
+occurred in, carrying the root cause's message (e.g. `Layer 0, line 39: Y value outside bed: 155.115`).
+**Pinned by:** `SliceWorkflowTest.gcodeThatLeavesTheBedIsAFailedPostprocessOutcomeNotAThrownException`.
+
+### W-21 — `material_diameter` is the reel's real diameter (CHANGED — confirmed harmless)
+
+Legacy told Cura the filament was `1.128` mm (a 1 mm² cross-section — the "volumetric trick",
+`AbstractSlicerConfigWriter.java:112`); this module sends the reel's real `1.75`. With volumetric E
+that changes only how Cura converts *millimetre* quantities to volume — chiefly retraction: the
+default `retraction_amount` of 6.5 mm becomes 15.6 mm³ instead of legacy's 6.5 mm³. Measured on the real
+engine across `RBX01-SM`, `RBXDV-S1` and `RBXDV-S3`: **the post-processed gcode is byte-identical
+regardless of diameter** (apart from timestamps and `TIME_ELAPSED` noise). The post processor uses
+Cura's retracts only as markers — on valved heads each is deleted and replaced by a nozzle close, on
+valveless heads each is rewritten to exactly `±ejectionVolume`. Not pinned by a test (the invariant
+lives in `rbxslicer-postprocessor`'s golden rungs); recorded so it is not re-investigated.
+
+### W-22 — `machine_extruder_count` follows the head's nozzle count (CHANGED — confirmed harmless)
+
+Legacy ended up with `1` on the two-nozzle single-material heads (`RBX01-SM`/`S2`) because the profile's
+value overwrote the head's; this module applies the nozzle count after the profile, giving `2`.
+Slicing `RBX01-SM` and `RBXDV-S1` both ways on the real engine produced identical gcode apart from one
+header comment. Left as is.
+
+### W-23 — ABS raft hack is keyed on the profile id (KEPT — legacy parity)
+
+`applyAbsRaftHack` fires only for profiles whose id is `draft`/`normal`. An early read flagged this as a
+gap for user profiles "derived from" those, but a profile has no parent/quality link (it is
+id/name/head/settings only), and legacy gated the hack on the UI's quality enum, which a custom profile
+never matched either. The hack also runs after project overrides, but no override key it touches is
+user-editable. No change.
+
+### W-24 — Support-gap and support-interface formulas (DEFERRED — unreachable)
+
+Legacy computed `support_z_distance`/`support_top_distance`/`support_bottom_distance` (layer count ×
+layer height, or 0 with the gap off) and the support interface height/pattern/line-distance family from
+profile inputs. Every bundled profile has `supportGapEnabled: false` (already zeroed by
+`CuraConfigEmitter`), nothing sets `support_interface_enable` (schema default `false`), and the Prepare
+view exposes neither — so there is no input that reaches them. Same reasoning as `rbxslicer-printprofile`'s
+"Deferred" section: build them when a profile or UI control actually reaches them.
+
+### W-25 — Slice-time validation (NEW — replaces part of legacy `modelIsSuitable`)
+
+Legacy refused to slice when any model was off the bed or too tall for the head
+(`GCodeGeneratorManager.modelIsSuitable`). This module had no equivalent: an off-bed model was found
+only after a full slice, when the post processor threw on out-of-bounds gcode (W-20), and a model whose
+file could not be parsed was dropped from the print with only a log warning
+(`ProjectMeshLoader`'s "skip what can't load"). `SliceValidator` now runs in PREPARE, after the request
+is assembled and before CuraEngine is invoked, and fails with one message per issue:
+
+- a leaf model whose geometry did not load ("could not be read, so it would be missing from the print");
+- a placed mesh whose bounding box leaves `[0,width] x [0,depth] x [0,height - head.zReductionMm]`, naming
+  the offending axes and the limits (0.05 mm slack — the UI clamps flush to a wall).
+
+**Deliberately not checked** (legacy allowed these when slicing and blocked only *printing*, which belongs
+to the not-yet-built print path): no reel loaded for a used extruder (a virtual printer legitimately has
+empty reels, and legacy sliced for a preview with "no filament"), and a filled material on a head that
+is not hardened (the virtual reel picker already enforces it, and the backend refuses a violating write).
+**Not yet checked:** legacy's extra height allowance for a raft (`raftOffset`) and for spiral prints —
+model height is checked against the head only, so a tall model with a raft passes validation and is left
+to the engine/post processor. The Prepare view clamps to the printer's volume without the head's
+`zReductionMm`, so a model placed flush to the top on `RBXDV-S1`/`S3` (4 mm) will now be refused here
+rather than clamped; aligning the UI clamp is a follow-up.
+**Pinned by:** `SliceValidatorTest` (5), `SliceWorkflowTest.aModelPlacedOffTheBedFailsPrepareBeforeTheEngineRuns`,
+`.aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut`.
 
 ## Module status: complete for its stated scope
 

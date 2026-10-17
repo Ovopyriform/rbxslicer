@@ -40,6 +40,10 @@ defect fixed along the way.
   per-nozzle Cura definition files.
 - **`roboxSettings`** — settings with no Cura counterpart at all, consumed directly by
   `rbxslicer-postprocessor` via `PostProcessorSettingsAdapter`. Never emitted into a Cura config.
+  `ejectionVolume` and `partialBMinimum` are per-nozzle: a list on the two-nozzle valved heads, a bare
+  number on the single-nozzle unvalved ones (`RBXDV-S1`/`S3`) — both shapes are valid and must agree on
+  nozzle count (a bare number counts as one). Until `rbxslicer-workflow` W-19 the validator and the
+  post-processor adapter accepted only the list form, so those two heads could not be sliced.
   `firstLayerNozzle` is a 0-indexed **Robox nozzle index** (`0` to `ejectionVolume`'s
   length/1-for-a-scalar minus one) — not a Cura extruder index; the two vocabularies can diverge,
   e.g. `RBX01-SM` has two physical nozzles (valid `firstLayerNozzle`: `0`/`1`) sharing a single

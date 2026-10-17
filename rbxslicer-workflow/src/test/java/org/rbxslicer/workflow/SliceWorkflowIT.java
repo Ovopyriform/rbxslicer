@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rbxslicer.curaengine.CuraEngineDistribution;
 import org.rbxslicer.curaengine.CuraEngineManifest;
+import org.rbxslicer.curaengine.arcus.SliceResult;
 import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.material.MaterialLibraryManager;
@@ -41,39 +42,144 @@ class SliceWorkflowIT
 	@Test
 	void realCuraEngineSlicesARealCubeIntoARealRbxproj(@TempDir Path tempDir) throws Exception
 	{
+		SlicedCube sliced = slice(tempDir, "RBX01-SM", "draft");
+
+		assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(sliced.outcome().roboxiserResult().isSuccess()).isTrue();
+		assertThat(sliced.robox()).contains("G1");
+		assertThat(sliced.robox()).contains(";#Statistics:");
+		assertCuraEmittedRoboxCompatibleOutput(sliced.rawCura());
+	}
+
+	/**
+	 * Every bundled head, not just the one the test above uses: the unvalved RBXDV heads store a
+	 * bare-scalar {@code ejectionVolume} that profile validation and the post-processor adapter
+	 * both used to reject, so they could not slice at all — and nothing noticed, because no test
+	 * sliced them.
+	 */
+	@Test
+	void everyBundledHeadSlicesAtNormalQuality(@TempDir Path tempDir) throws Exception
+	{
+		for (String headId : java.util.List.of("RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3"))
+		{
+			SlicedCube sliced = slice(Files.createDirectories(tempDir.resolve(headId)), headId, "normal");
+
+			assertThat(sliced.outcome().status()).as("%s: %s", headId, sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+			assertThat(sliced.robox()).as(headId).contains(";#Statistics:");
+			assertCuraEmittedRoboxCompatibleOutput(sliced.rawCura());
+		}
+	}
+
+	/**
+	 * Where a model is placed in the project is where it prints. CuraEngine shifts meshes by half
+	 * the bed and bakes in nozzle offsets unless told otherwise, so this places a cube centred on
+	 * the bed (the Prepare view's default), and in both far corners, and checks Cura's own reported
+	 * bounding box is centred on the cube — before the fix the centred cube printed ~90 mm away,
+	 * off the bed, and the corner cube landed mid-bed.
+	 */
+	@Test
+	void aModelPrintsWhereItWasPlaced(@TempDir Path tempDir) throws Exception
+	{
+		double[][] placements = { { 95, 65 }, { 5, 5 }, { 185, 125 } }; // cube spans [x, x+20] x [y, y+20]
+		for (double[] at : placements)
+		{
+			SlicedCube sliced = slice(Files.createDirectories(tempDir.resolve("at" + (int) at[0])), "RBX01-SM", "normal", at[0], at[1]);
+
+			assertThat(sliced.outcome().status()).as("cube at %s,%s: %s", at[0], at[1], sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+			assertThat(curaBounds(sliced.rawCura(), "X")).as("cube at %s,%s: X", at[0], at[1]).isCloseTo(at[0] + 10, org.assertj.core.data.Offset.offset(1.0));
+			assertThat(curaBounds(sliced.rawCura(), "Y")).as("cube at %s,%s: Y", at[0], at[1]).isCloseTo(at[1] + 10, org.assertj.core.data.Offset.offset(1.0));
+		}
+	}
+
+	/** Midpoint of Cura's {@code ;MIN<axis>}/{@code ;MAX<axis>} header — the skirt is symmetric, so this is the model's centre. */
+	private static double curaBounds(String rawCura, String axis)
+	{
+		double min = Double.NaN;
+		double max = Double.NaN;
+		for (String line : rawCura.lines().limit(40).toList())
+		{
+			if (line.startsWith(";MIN" + axis + ":"))
+				min = Double.parseDouble(line.substring(6));
+			if (line.startsWith(";MAX" + axis + ":"))
+				max = Double.parseDouble(line.substring(6));
+		}
+		assertThat(min).as("Cura header ;MIN%s", axis).isNotNaN();
+		assertThat(max).as("Cura header ;MAX%s", axis).isNotNaN();
+		return (min + max) / 2;
+	}
+
+	/** One run of the real pipeline: the outcome, CuraEngine's raw gcode, and the final Robox gcode. */
+	private record SlicedCube(SliceOutcome outcome, String rawCura, String robox)
+	{
+	}
+
+	private SlicedCube slice(Path dir, String headId, String qualityId) throws Exception
+	{
+		return slice(dir, headId, qualityId, 95, 65); // centred on the 210x150 bed, the Prepare view's default
+	}
+
+	/** {@code (x, y)} is where the cube's local origin is placed — the cube spans {@code [x, x+20] x [y, y+20]}. */
+	private SlicedCube slice(Path dir, String headId, String qualityId, double x, double y) throws Exception
+	{
 		assertThat(CuraEngineDistribution.isAvailable())
 				.as("rbxslicer-curaengine natives-<classifier> must be on the test classpath — see this module's CLAUDE.md")
 				.isTrue();
 
-		IProject project = buildProject(tempDir);
-		Path rbxprojPath = tempDir.resolve("cube.rbxproj");
+		IProject project = buildProject(dir, x, y);
+		project.setSelectedProfile(new ProfileRef(headId, qualityId));
+		Path rbxprojPath = dir.resolve("cube.rbxproj");
 
 		RbxPrinter printer = new PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
-		RbxPrintHead head = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();
+		RbxPrintHead head = new PrintHeadLibraryManager(null).findById(headId).orElseThrow();
 		RbxMaterial material = new MaterialLibraryManager(null).getMaterials().stream().findFirst().orElseThrow();
 		PrintContext printContext = new PrintContext("RBX01", printer, head,
 				java.util.Arrays.asList(material, null), true, false, false);
 
 		CuraEngineManifest manifest = CuraEngineDistribution.manifest();
-		ISliceEngine engine = ArcusSliceEngine.resolveDefault();
-		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		ISliceEngine realEngine = ArcusSliceEngine.resolveDefault();
+		// CuraEngine's own output, before post-processing — what the machine settings actually changed
+		String[] rawCuraGcode = { null };
+		ISliceEngine engine = (request, progress) ->
+		{
+			SliceResult result = realEngine.slice(request, progress);
+			rawCuraGcode[0] = result.gcode();
+			return result;
+		};
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), dir);
 		SliceWorkflow workflow = new SliceWorkflow(new PrintProfileLibraryManager(null), reader,
 				new PostProcessorFactory(new MacroExpander(new MacroLibrary())), engine, manifest);
 
-		SliceJob job = new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false);
-		SliceOutcome outcome = workflow.run(job, () -> false, percent -> { });
+		SliceOutcome outcome = workflow.run(new SliceJob(project, rbxprojPath, printContext, dir.resolve("work"), false),
+				() -> false, percent -> { });
 
-		assertThat(outcome.status()).as(outcome.message()).isEqualTo(SliceStatus.SUCCEEDED);
-		assertThat(outcome.roboxiserResult().isSuccess()).isTrue();
-
-		Path extractedGcode = reader.readGcode(rbxprojPath).orElseThrow();
-		String gcode = Files.readString(extractedGcode);
-
-		assertThat(gcode).contains("G1");
-		assertThat(gcode).contains(";#Statistics:");
+		String robox = outcome.status() == SliceStatus.SUCCEEDED ? Files.readString(reader.readGcode(rbxprojPath).orElseThrow()) : "";
+		return new SlicedCube(outcome, rawCuraGcode[0], robox);
 	}
 
-	private IProject buildProject(Path tempDir) throws Exception
+	/**
+	 * CuraEngine's own output — before post-processing — has to be what Robox expects: the Robox
+	 * {@code before_print}/{@code after_print} macros own homing and heating (so Cura must not
+	 * add its own start/end gcode or M109/M190 waits), and firmware plus the post-processor read
+	 * E as a per-move amount (so extrusion must be relative, not a running total).
+	 */
+	private static void assertCuraEmittedRoboxCompatibleOutput(String raw)
+	{
+		assertThat(raw).as("raw CuraEngine gcode").isNotBlank();
+
+		assertThat(raw.lines().map(String::strip).filter(line -> line.matches("(G28|M109|M190)\\b.*|G1 Z15\\b.*")))
+				.as("homing/heat-wait lines from Cura's own start/end gcode or temperature prepend")
+				.isEmpty();
+		assertThat(raw).as("relative extrusion mode switched on").contains("M83");
+
+		// absolute E would climb to the job's total volume (thousands of mm^3 for this cube)
+		java.util.regex.Matcher extrusion = java.util.regex.Pattern.compile("^G1 .*\\bE(-?\\d+(?:\\.\\d+)?)", java.util.regex.Pattern.MULTILINE).matcher(raw);
+		double largestMove = 0;
+		while (extrusion.find())
+			largestMove = Math.max(largestMove, Math.abs(Double.parseDouble(extrusion.group(1))));
+		assertThat(largestMove).as("largest single E word — a running total means absolute extrusion").isLessThan(100.0);
+	}
+
+	private IProject buildProject(Path tempDir, double x, double y) throws Exception
 	{
 		Path stlPath = tempDir.resolve("cube.stl");
 		Files.write(stlPath, binaryStlCube(20f));
@@ -86,7 +192,7 @@ class SliceWorkflowIT
 
 		IProjectModel model = factory.createModel(stlPath, "cube");
 		model.setExtruder(0);
-		model.applyTransform(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		model.applyTransform(new ModelTransformData(x, y, 0, 1, 1, 1, 0, 0, 0));
 		project.addModel(model);
 
 		return project;

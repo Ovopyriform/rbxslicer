@@ -75,6 +75,99 @@ class CuraSettingsAssemblerTest
 		assertThat(draft.globalSettings().get("wall_line_width_x")).isEqualTo("0.8");
 	}
 
+	/**
+	 * Robox's {@code before_print}/{@code after_print} macros own heating and homing, and its
+	 * firmware and the post-processor read E/D as per-move amounts — CuraEngine's own defaults
+	 * (Ultimaker start/end gcode, M109/M190, absolute E) would corrupt a print.
+	 */
+	@Test
+	void bundledPrinterDefinitionOverridesCuraMachineDefaultsThatWouldCorruptARoboxPrint(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		Map<String, String> global = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test").globalSettings();
+
+		assertThat(global).containsEntry("relative_extrusion", "true");
+		assertThat(global).containsEntry("machine_start_gcode", "").containsEntry("machine_end_gcode", "");
+		assertThat(global).containsEntry("material_print_temp_prepend", "false")
+				.containsEntry("material_print_temp_wait", "false")
+				.containsEntry("material_bed_temp_wait", "false")
+				.containsEntry("machine_nozzle_temp_enabled", "false");
+		assertThat(global).containsEntry("machine_max_feedrate_x", "500").containsEntry("machine_max_feedrate_z", "90");
+		assertThat(global).containsEntry("meshfix_maximum_resolution", "0.01");
+	}
+
+	@Test
+	void printProfileOverridesThePrinterDefinitionsCuraSettings(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		RbxPrinter withClashingLayerHeight = new RbxPrinter(printer.getId(), printer.getName(), printer.getEditions(),
+				printer.getCompatibleHeads(), printer.getPrintVolumeWidthMm(), printer.getPrintVolumeDepthMm(),
+				printer.getPrintVolumeHeightMm(), Map.of("layer_height", 0.99));
+		PrintContext context = new PrintContext("RBX01", withClashingLayerHeight, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		Map<String, String> global = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test").globalSettings();
+
+		// the profile is the more specific layer: a later draft profile can coarsen meshfix etc. this way
+		assertThat(global.get("layer_height")).isNotEqualTo("0.99").isEqualTo(String.valueOf(resolved.getSettings().get("layer_height")));
+	}
+
+	@Test
+	void everyCuraSettingInTheBundledPrinterDefinitionsIsKnownToTheSchema()
+	{
+		for (RbxPrinter bundled : new PrinterDefinitionLibrary().getAll())
+			for (String key : bundled.getCuraSettings().keySet())
+				assertThat(CuraSettingSchema.get(key)).as("%s.curaSettings key %s", bundled.getId(), key).isPresent();
+	}
+
+	/**
+	 * CuraEngine shifts every mesh by (machine_width/2, machine_depth/2) unless the machine is
+	 * centre-origin, but this reactor's meshes are in bed-corner coordinates — so the shift is
+	 * cancelled, or a model prints half a bed away from where it was placed.
+	 */
+	@Test
+	void meshPositionCancelsCuraEnginesBedCentreShift(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		Map<String, String> global = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test").globalSettings();
+
+		assertThat(global).containsEntry("machine_center_is_zero", "false");
+		assertThat(Double.parseDouble(global.get("mesh_position_x"))).isEqualTo(-printer.getPrintVolumeWidthMm() / 2.0);
+		assertThat(Double.parseDouble(global.get("mesh_position_y"))).isEqualTo(-printer.getPrintVolumeDepthMm() / 2.0);
+	}
+
+	/** Robox applies its calibrated nozzle offsets in firmware; Cura baking them in shifts the print. */
+	@Test
+	void nozzleOffsetsAreNotSentToCuraEngine(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
+
+		assertThat(head.getNozzles().get(0).getDefaultXOffsetMm()).as("fixture: this head really has an offset").isNotZero();
+		for (ArcusExtruderSettings extruder : request.extruders())
+		{
+			assertThat(extruder.settings()).doesNotContainKeys("machine_nozzle_offset_x", "machine_nozzle_offset_y");
+			assertThat(request.globalSettings().get("machine_nozzle_offset_x")).isEqualTo("0");
+		}
+	}
+
 	@Test
 	void machineExtruderCountLandsInGlobalNotPerExtruder(@TempDir Path tempDir) throws Exception
 	{

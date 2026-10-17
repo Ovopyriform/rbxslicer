@@ -35,7 +35,7 @@ other two models:
 
 ## Field reference
 
-### `RbxPrinter` — 7 fields, constructor order (`RbxPrinter.java:30-37`)
+### `RbxPrinter` — 8 fields, constructor order (the `@JsonCreator` constructor in `RbxPrinter.java`)
 
 | Field | JSON type | Unit | Description |
 |---|---|---|---|
@@ -46,6 +46,7 @@ other two models:
 | `printVolumeWidthMm` | integer | mm | → Cura `machine_width`. |
 | `printVolumeDepthMm` | integer | mm | → Cura `machine_depth`. |
 | `printVolumeHeightMm` | integer | mm | → Cura `machine_height`. |
+| `curaSettings` | object (optional) | — | Cura machine-level settings this hardware dictates, keyed by Cura's own setting id — see "Cura settings" below. Absent parses to an empty map, never `null`. |
 
 ### `RbxPrinterEdition` — 2 fields, constructor order
 
@@ -53,6 +54,35 @@ other two models:
 |---|---|---|
 | `typeCode` | string | Two-letter regional/SKU code, e.g. `"BK"`, `"KS"`, `"SW"`. |
 | `name` | string | e.g. `"Robox (UK)"`. |
+
+## Cura settings
+
+`curaSettings` holds the settings that are properties of the *machine*, not of a print: values
+`CuraEngine`'s defaults get wrong for a Robox, keyed by Cura's own ids exactly as
+`.rbxprintprofile` does (see `RBXPRINTPROFILE_FORMAT.md`). JSON types carry through (`true`, `90`,
+`0.01`, `""`); `rbxslicer-workflow`'s `CuraValueFormatter` types them off the schema at slice time.
+Every key must exist in the distilled Cura schema — `CuraSettingsAssemblerTest` fails otherwise.
+
+**Layering.** `CuraSettingsAssembler` applies the block over the schema defaults and *under* the
+print profile, so a profile may still override any of these keys (a draft profile can coarsen the
+`meshfix_*` values, for instance). Machine geometry (`machine_width`/`_depth`/`_height`, extruder
+count, gcode flavor) is not in this block — `MachineSettings.global` derives it and is applied last.
+
+The bundled set (all three models share it — legacy had a single `fdmprinter.def.json` for every
+model) carries, with the reason each differs from CuraEngine's default:
+
+| Keys | Value | Why |
+|---|---|---|
+| `relative_extrusion` | `true` | Robox firmware and `rbxslicer-postprocessor` read E/D as per-move amounts; Cura defaults to a running total. |
+| `machine_start_gcode`, `machine_end_gcode` | `""` | Cura's defaults (`G28`, `G1 Z15`, prime, park, `M84`) would run around — and corrupt — the Robox `before_print`/`after_print` macros, which own homing and heating. |
+| `material_print_temp_prepend`, `material_print_temp_wait`, `material_bed_temp_wait`, `machine_nozzle_temp_enabled` | `false` | Same: Cura would add its own `M109`/`M190` heat-and-wait. |
+| `machine_max_feedrate_x` / `_y` / `_z` | `500` / `500` / `90` | Legacy values; the distilled upstream default is effectively unlimited. (`_e` stays unlimited, as in legacy.) |
+| `meshfix_maximum_resolution` / `_travel_resolution` / `_deviation` / `_extrusion_area_deviation` | `0.01` / `0.02` / `0.01` / `2000` | Legacy values — much finer than Cura's defaults (0.5 / 1.0 / 0.025 / 50000), at the cost of larger, slower gcode. A later iteration may coarsen these in the draft print profile. |
+| `speed_z_hop` | `90` | Legacy value (Cura: 10). |
+
+Every value above was a deliberate per-key decision against legacy's `Cura5/fdmprinter.def.json`;
+`rbxslicer-workflow/PORTING_LEDGER.md` W-17 records the reasoning, and `SliceWorkflowIT` proves
+the effect against a real CuraEngine.
 
 ## No user-override layer
 
@@ -117,7 +147,10 @@ this to know what to load):
 Both are committed to source control, produced once by `LegacyPrinterMigrator` from the legacy
 `.roboxprinter` catalog in `openautomaker-test-environment/env/app/openautomaker/printers/`, and not
 regenerated at build or run time. If the legacy catalog changes, re-run the migrator and commit the
-new output — don't hand-edit the generated files except to fix a one-off data bug.
+new output — don't hand-edit the generated files except to fix a one-off data bug. **The
+`curaSettings` block is hand-authored and the migrator knows nothing about it** (the legacy
+`.roboxprinter` format has no such field): re-running the migrator drops it, so re-add it from git
+history afterwards.
 
 All three definitions share the identical `compatibleHeads` list
 (`RBX01-SM`, `RBX01-DM`, `RBX01-S2`, `RBXDV-S1`, `RBXDV-S3`); RBX01 and RBX02 share the identical
@@ -150,6 +183,7 @@ needed (contrast `RBXPRINTHEAD_FORMAT.md`'s legacy mapping).
 | Consumer | What it reads |
 |---|---|
 | `rbxslicer-workflow`'s `MachineSettings.global` | `printVolumeWidthMm`/`DepthMm`/`HeightMm` → Cura `machine_width`/`_depth`/`_height` |
+| `rbxslicer-workflow`'s `CuraSettingsAssembler.assemble` | `curaSettings` → the global Cura settings map, between schema defaults and the print profile |
 | `rbxslicer-workflow`'s `PostProcessorFactory.create` | Same three dimensions → `PrinterInfo` for `rbxslicer-postprocessor` |
 | `rbxslicer-printer`'s `PrinterStatePoll.resolveHead` | `compatibleHeads` → `HeadState.isCompatible()` — the only runtime consumer of that field |
 | `PrinterDefinitionLibrary` / `LegacyPrinterMigrator` | `id`, as lookup key and filename stem |

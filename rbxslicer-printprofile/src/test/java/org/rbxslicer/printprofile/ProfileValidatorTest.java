@@ -179,6 +179,42 @@ class ProfileValidatorTest
 		assertThat(result.errors()).anyMatch(e -> e.contains("firstLayerNozzle") && e.contains("nozzle count 1"));
 	}
 
+	/** The old range-check test above passes even if a scalar is wholly rejected — this one can't. */
+	@Test
+	void aBareScalarEjectionVolumeIsValidForASingleNozzleHead()
+	{
+		Map<String, Object> robox = completeRoboxSettings();
+		robox.put("ejectionVolume", 24.6);
+		robox.put("partialBMinimum", 50);
+		robox.put("firstLayerNozzle", 0);
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(completeSettings(), robox));
+
+		assertThat(result.errors()).isEmpty();
+	}
+
+	@Test
+	void aScalarAndAListDisagreeingOnNozzleCountIsRejected()
+	{
+		Map<String, Object> robox = completeRoboxSettings();
+		robox.put("ejectionVolume", 24.6);
+		robox.put("partialBMinimum", List.of(50, 50));
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(profile(completeSettings(), robox));
+
+		assertThat(result.errors()).anyMatch(e -> e.contains("1 nozzles but partialBMinimum has 2"));
+	}
+
+	@Test
+	void everyBundledProfileValidates()
+	{
+		PrintProfileLibraryManager library = new PrintProfileLibraryManager(null);
+		for (String head : List.of("RBX01-DM", "RBX01-S2", "RBX01-SM", "RBXDV-S1", "RBXDV-S3"))
+			for (String quality : List.of("draft", "normal", "fine"))
+				assertThat(ProfileValidator.validate(library.resolveEffective(head, quality).orElseThrow()).errors())
+						.as("%s/%s", head, quality).isEmpty();
+	}
+
 	@Test
 	void missingMachineExtruderCountSkipsTheRangeCheckEntirely()
 	{

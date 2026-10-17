@@ -102,6 +102,8 @@ public final class PostProcessorSettingsAdapter
 	private static List<Number> requireNumberList(Map<String, Object> robox, String key, RbxPrintProfile profile)
 	{
 		Object value = robox.get(key);
+		if (value instanceof Number scalar)
+			return List.of(scalar); // a single-nozzle unvalved head stores one bare number, not a list
 		if (!(value instanceof List<?> list) || list.isEmpty())
 			throw new IllegalStateException("Profile '" + profile.getHeadType() + "/" + profile.getId()
 					+ "' is missing required roboxSettings." + key);

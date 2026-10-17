@@ -161,9 +161,9 @@ public final class MaterialSettingsOverlay
 	/**
 	 * Legacy raft hack ({@code GCodeGeneratorTask.java:205-217}): ABS on either reel overrides
 	 * raft settings for {@code draft}/{@code normal} quality prints. <b>Fixed, not ported
-	 * bug-compatibly:</b> legacy's normal-quality branch checks
+	 * bug-compatibly:</b> legacy's draft-quality branch checks
 	 * {@code effectiveFilamentsProperty().get(0)}'s material twice
-	 * (line 214 re-reads extruder 0 instead of extruder 1) — an unintended copy-paste bug with no
+	 * (line 207 re-reads extruder 0 instead of extruder 1) — an unintended copy-paste bug with no
 	 * behavioural value worth preserving (unlike the documented bug-compatible quirks in
 	 * {@code rbxslicer-postprocessor}'s ledger, which are pinned against real golden output); this
 	 * overlay checks both extruders correctly.
