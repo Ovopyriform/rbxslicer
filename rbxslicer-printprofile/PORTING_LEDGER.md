@@ -161,9 +161,11 @@ Added to each head's `base.rbxprintprofile` (a quality delta still wins):
 
 **Not restored, by decision:**
 
-- `travel_retract_before_outer_wall` — legacy `false` was a boolean; the schema's setting is now an
-  enum (`automatic`/`force_retracted`/`force_not_retracted`/…) and `false` is not one of its values.
-  Which option legacy's `false` should become is **open** (left at the schema's `automatic`).
+- `travel_retract_before_outer_wall` — legacy `false` was a boolean ("don't force a retract before an
+  outer wall"); the schema's setting is now an enum (`automatic`/`force_retracted`/`force_not_retracted`/
+  `force_not_retracted_from_infill`). **Decided: `false` maps to `automatic`** (the schema default, so no
+  profile entry is needed); a legacy `true` would be `force_retracted`. `force_not_retracted` is not the
+  equivalent — it forbids retracts, where `false` only stopped forcing them.
 - `cool_fan_speed_min` / `_max` / `cool_min_layer_time` — an early diff said three heads lacked them;
   they set them per extruder in `extruderSettings`, which wins, so there was nothing to restore.
 - `support_brim_width` (only used when `support_brim_enable` is true, and it isn't).

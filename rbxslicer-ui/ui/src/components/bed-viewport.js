@@ -280,7 +280,7 @@ class BedViewport extends LitElement {
   /** Identity of everything the scene is built from — bed variant plus volume size. */
   #keyFor(printer) {
     const variant = bedVariant(printer);
-    const v = printer?.printVolume;
+    const v = printer?.buildVolume;
     if (!variant) return null;
     return `${variant.key}|${v ? `${v.x}x${v.y}x${v.z}` : 'none'}`;
   }
@@ -296,7 +296,7 @@ class BedViewport extends LitElement {
       if (this._state !== 'empty') this._state = 'empty';
       return;
     }
-    const volume = this.printer.printVolume;
+    const volume = this.printer.buildVolume;
     if (this._state !== 'loading') this._state = 'loading';
 
     try {
@@ -931,7 +931,7 @@ class BedViewport extends LitElement {
       const field = RING_ANGLE[drag.axis];
       p[field] = wrapDegrees(drag.base[field] + ringSweepDegrees(drag.centre, drag.start, now, drag.faces));
     }
-    this._live = applyFittedPlacement(this.#THREE, mesh, p, this.printer?.printVolume);
+    this._live = applyFittedPlacement(this.#THREE, mesh, p, this.printer?.buildVolume);
     this.#render();
   }
 
@@ -1121,7 +1121,7 @@ class BedViewport extends LitElement {
     if (!this._selected || !mesh) return;
     const scratch = mesh.clone(); // shares the geometry; posing it leaves the real mesh alone
     scratch.userData = {};
-    const placement = applyFittedPlacement(this.#THREE, scratch, e.detail, this.printer?.printVolume);
+    const placement = applyFittedPlacement(this.#THREE, scratch, e.detail, this.printer?.buildVolume);
     const current = this.#currentPlacement();
     if (current && Object.keys(placement).every((k) => placement[k] === current[k])) return; // clamped back to where it is
     this.dispatchEvent(new CustomEvent('model-placement-change', {

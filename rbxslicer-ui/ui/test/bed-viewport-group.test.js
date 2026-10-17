@@ -15,7 +15,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import '../src/components/bed-viewport.js';
 import { applyFittedPlacement, placementOf, worldBounds } from '../src/components/transform-handles.js';
 
-const PRINTER = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 } };
+const PRINTER = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 }, buildVolume: { x: 210, y: 150, z: 100 } };
 
 const PART_A = 'app://project-mesh/a';
 const PART_B = 'app://project-mesh/b';

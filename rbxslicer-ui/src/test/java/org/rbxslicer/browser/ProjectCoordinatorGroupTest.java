@@ -33,8 +33,10 @@ import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
@@ -64,6 +66,7 @@ class ProjectCoordinatorGroupTest
 	@Mock private PrinterState printerState;
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
+	@Mock private PrintingPreferences printingPreferences;
 
 	private final RbxProjectFactory factory = new RbxProjectFactory();
 	private ProjectCoordinator coordinator;
@@ -83,6 +86,7 @@ class ProjectCoordinatorGroupTest
 		when(reel0.getEepromState()).thenReturn(EEPROMState.PROGRAMMED);
 		when(printerState.getReel0()).thenReturn(reel0);
 		when(printer.getState()).thenReturn(printerState);
+		when(printerState.getHead()).thenReturn(new HeadState(EEPROMState.NOT_PRESENT, null, null, false, null));
 		when(printer.getIdentity()).thenReturn("printer-a");
 		RbxPrinter definition = mock(RbxPrinter.class);
 		when(definition.getPrintVolumeWidthMm()).thenReturn(210);
@@ -97,7 +101,7 @@ class ProjectCoordinatorGroupTest
 		}).when(projectManager).saveProject(any());
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
-				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary);
+				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences);
 		coordinator.setStateSink(json -> {});
 	}
 

@@ -36,7 +36,7 @@ PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.
    immediately; the engine is never invoked.
 6. `CuraSettingsAssembler.assemble` builds the full `SliceRequest` — see "Settings assembly" below.
 7. `SliceValidator.validate` — a model whose file could not be read, or one outside the print volume
-   (less the head's Z reduction), fails PREPARE with a message per issue, before the engine runs
+   (less the head's Z reduction and, with a raft or spiralize, the height that adds), fails PREPARE with a message per issue, before the engine runs
    (`PORTING_LEDGER.md` W-25). No printable geometry → `SliceOutcome.failed(PREPARE, ...)`.
 
 ### 2. SLICE
@@ -189,15 +189,14 @@ The legacy chain also did these; the current iteration leaves them out on purpos
 - **Print submission** — spooling a job, transfer to a USB or Root-attached printer, purge, bed/ambient
   targets from the loaded materials. This is also where `FilamentScalarNeutraliser` must be called (below).
 
-## Open items found while reconciling against legacy
+## Safety features
 
-- `travel_retract_before_outer_wall`: legacy's `false` is not a value of the schema's enum; the schema
-  default `automatic` is in force. Which option `false` should map to is undecided
-  (`rbxslicer-printprofile/PORTING_LEDGER.md`, "Legacy default layers restored").
-- The Prepare view's `brim` adhesion option sets only `adhesion_type`, while every head's profile carries
-  `brim_line_count: 0` — so choosing brim prints no brim lines. The picker needs to set the brim size.
-- Height validation ignores the raft allowance and the spiral limit (W-25).
-- `safetyFeaturesRequired` is hard-coded `true` by the UI; there is no preference for it.
+`PrintContext.safetyFeaturesRequired` is the user's "Safety features enabled" preference
+(`rbxslicer-printer`'s `PrintingPreferences`, default on), read by the UI per slice. It picks the
+`#S`/`#U` macro variant for `before_print`/`after_print`, but the bundled set has no `#U` variant of
+either, so it changes only the `; Printed with safety features ON/OFF` header comment and the cached
+snapshot's staleness check, not the print itself. It matters for the maintenance macros the Monitor
+runs (`MonitorCoordinator`), which do have `#U` variants.
 
 ## Known limits (not gaps — see `PORTING_LEDGER.md`'s closing note)
 

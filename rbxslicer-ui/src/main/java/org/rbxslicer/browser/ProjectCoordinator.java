@@ -43,6 +43,7 @@ import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
@@ -120,8 +121,8 @@ import jakarta.inject.Singleton;
  * workflow rewrites the {@code .rbxproj} itself and must be serialised against every other save
  * of it, which is exactly what that thread already does. Only one slice runs at a time; its
  * progress reaches the UI as the push's {@code slice} field ({@code null} when idle). Safety
- * features are always required ({@link PrintContext#safetyFeaturesRequired()}) — the legacy
- * default; no preference backs it yet.
+ * features follow {@link PrintingPreferences#isSafetyFeaturesEnabled()}
+ * ({@link PrintContext#safetyFeaturesRequired()}).
  *
  * <p><b>Threading.</b> Code on {@link #projectIo} must never call back into
  * {@link PrinterPanelCoordinator}: its {@code synchronized} {@code selectPrinter} runs the
@@ -161,6 +162,7 @@ public class ProjectCoordinator extends APushCoordinator
 	private final IProjectFactory projectFactory;
 	private final SliceWorkflow sliceWorkflow;
 	private final MaterialLibraryManager materialLibrary;
+	private final PrintingPreferences printingPreferences;
 
 	private final AtomicBoolean sliceRunning = new AtomicBoolean();
 	private volatile boolean sliceCancelled;
@@ -185,7 +187,8 @@ public class ProjectCoordinator extends APushCoordinator
 	@Inject
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
-			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary)
+			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
+			PrintingPreferences printingPreferences)
 	{
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
@@ -194,6 +197,7 @@ public class ProjectCoordinator extends APushCoordinator
 		this.projectFactory = projectFactory;
 		this.sliceWorkflow = sliceWorkflow;
 		this.materialLibrary = materialLibrary;
+		this.printingPreferences = printingPreferences;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -313,6 +317,7 @@ public class ProjectCoordinator extends APushCoordinator
 				else
 					updated.put(key, value);
 			}
+			PrintSettings.syncBrimLines(profile, changes, updated);
 
 			ProfileValidator.ValidationResult validation =
 				ProfileValidator.validate(ProjectProfileCatalog.applyOverrides(profile, updated));
@@ -446,7 +451,7 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * Uniformly rescales a top-level model of the active project and saves. The world-space
 	 * bottom-centre of the placed model (centre x/y, min z) stays where it was, so a model resting
-	 * on the bed keeps resting on it — unless the larger model would then poke out of the print
+	 * on the bed keeps resting on it — unless the larger model would then poke out of the build
 	 * volume, in which case it is shifted back inside (see {@link #fitToVolume}).
 	 * See {@link BridgeContract#CMD_SET_PROJECT_MODEL_SCALE}.
 	 *
@@ -458,7 +463,7 @@ public class ProjectCoordinator extends APushCoordinator
 		if (!(scale >= MIN_MODEL_SCALE && scale <= MAX_MODEL_SCALE))
 			throw new IllegalArgumentException("scale must be between " + MIN_MODEL_SCALE + " and " + MAX_MODEL_SCALE);
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		double[] volume = active.map(ProjectCoordinator::printVolume).orElse(null);
+		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
@@ -483,7 +488,7 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * Places and orients a top-level model of the active project and saves. The model keeps its
 	 * scale; its world bounding-box bottom-centre (centre x, centre y, min z) lands on
-	 * {@code (x, y, z)}, moved the least needed to keep the whole box inside the printer's print
+	 * {@code (x, y, z)}, moved the least needed to keep the whole box inside the printer's build
 	 * volume (see {@link #fitToVolume}). See {@link BridgeContract#CMD_SET_PROJECT_MODEL_PLACEMENT}.
 	 *
 	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
@@ -501,7 +506,7 @@ public class ProjectCoordinator extends APushCoordinator
 			if (angle < -180 || angle > 180)
 				throw new IllegalArgumentException("angles must be between -180 and 180");
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		double[] volume = active.map(ProjectCoordinator::printVolume).orElse(null);
+		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
 		runOnProjectIo(() -> {
 			IProject project = active.map(projectManager::getActiveProject).orElse(null);
 			IProjectModel model = topLevelModel(active, index);
@@ -574,13 +579,14 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 	}
 
-	/** The active printer's print volume {@code {width, depth, height}} in mm, or {@code null} when it isn't known. */
-	private static double[] printVolume(RegisteredPrinter printer)
+	/**
+	 * The volume the active printer's models may occupy {@code {width, depth, height}} in mm — the
+	 * print volume less the fitted head's Z reduction, see {@link PrinterJson#buildVolume} — or
+	 * {@code null} when it isn't known.
+	 */
+	private static double[] buildVolume(RegisteredPrinter printer)
 	{
-		return printer.getDefinition()
-				.map(d -> new double[] { d.getPrintVolumeWidthMm(), d.getPrintVolumeDepthMm(), d.getPrintVolumeHeightMm() })
-				.filter(v -> v[0] > 0 && v[1] > 0 && v[2] > 0)
-				.orElse(null);
+		return PrinterJson.buildVolume(printer);
 	}
 
 	/**
@@ -705,7 +711,8 @@ public class ProjectCoordinator extends APushCoordinator
 		if (project.getTopLevelModels().isEmpty())
 			throw new IllegalStateException("Add a model before slicing");
 
-		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary, true);
+		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary,
+				printingPreferences.isSafetyFeaturesEnabled());
 		Path workDir = Files.createTempDirectory("rbxslicer-slice");
 		int[] lastPercent = { -1 };
 		try

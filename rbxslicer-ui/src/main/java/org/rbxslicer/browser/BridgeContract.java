@@ -700,14 +700,16 @@ public final class BridgeContract
 
 	/**
 	 * Reads the Settings &gt; Printing page's preferences. Payload: {@code {} }. Responds with
-	 * {@code { enforceHardenedHeadForFilled } } — whether a filled (abrasive) material may only be
-	 * chosen for a hardened print head (default {@code true}).
+	 * {@code { enforceHardenedHeadForFilled, safetyFeaturesEnabled } } — whether a filled
+	 * (abrasive) material may only be chosen for a hardened print head, and whether safety
+	 * features are enabled when macros are resolved (maintenance commands such as Remove head; a
+	 * slice's gcode is the same either way). Both default {@code true}.
 	 */
 	public static final String CMD_GET_PRINTING_PREFERENCES = "getPrintingPreferences";
 
 	/**
-	 * Sets one printing preference. Payload: {@code { enforceHardenedHeadForFilled } } (boolean).
-	 * Responds with the refreshed {@link #CMD_GET_PRINTING_PREFERENCES} shape.
+	 * Sets printing preferences. Payload: {@code { enforceHardenedHeadForFilled?, safetyFeaturesEnabled? } }
+	 * — each a boolean, at least one present; fails with 400 otherwise. Responds with the refreshed {@link #CMD_GET_PRINTING_PREFERENCES} shape.
 	 */
 	public static final String CMD_SET_PRINTING_PREFERENCE = "setPrintingPreference";
 

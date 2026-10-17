@@ -178,7 +178,8 @@ public final class SliceWorkflow
 		String curaVersion = engineManifest != null ? engineManifest.version() : "unknown";
 		SliceRequest sliceRequest = CuraSettingsAssembler.assemble(
 				job.project(), meshes, orderedLeaves, resolvedProfile, job.printContext(), curaVersion);
-		List<String> problems = SliceValidator.validate(job.project(), meshes, sliceRequest.meshes(), job.printContext());
+		List<String> problems = SliceValidator.validate(job.project(), meshes, sliceRequest.meshes(), job.printContext(),
+				sliceRequest.globalSettings());
 		if (!problems.isEmpty())
 			return SliceOutcome.failed(SlicePhase.PREPARE, String.join("; ", problems));
 		if (sliceRequest.meshes().isEmpty())

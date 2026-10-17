@@ -180,17 +180,24 @@ public class PrinterDiscoveryCoordinator extends APushCoordinator
 				.orElseThrow(() -> new java.util.NoSuchElementException("No printer selected"));
 	}
 
-	/** The Settings &gt; Printing page's data: {@code { enforceHardenedHeadForFilled } }. */
+	/** The Settings &gt; Printing page's data: {@code { enforceHardenedHeadForFilled, safetyFeaturesEnabled } }. */
 	public ObjectNode printingPreferencesJson()
 	{
-		return MAPPER.createObjectNode().put("enforceHardenedHeadForFilled",
-				printingPreferences.isEnforceHardenedHeadForFilled());
+		return MAPPER.createObjectNode()
+				.put("enforceHardenedHeadForFilled", printingPreferences.isEnforceHardenedHeadForFilled())
+				.put("safetyFeaturesEnabled", printingPreferences.isSafetyFeaturesEnabled());
 	}
 
 	/** Persists whether a filled material requires a hardened print head. */
 	public void setEnforceHardenedHeadForFilled(boolean enforce)
 	{
 		printingPreferences.setEnforceHardenedHeadForFilled(enforce);
+	}
+
+	/** Persists whether safety features are enabled when macros are resolved. */
+	public void setSafetyFeaturesEnabled(boolean enabled)
+	{
+		printingPreferences.setSafetyFeaturesEnabled(enabled);
 	}
 
 	// -------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
@@ -71,6 +72,7 @@ public class MonitorCoordinator extends APushCoordinator
 	private final PrinterSubsystem subsystem;
 	private final MaterialLibraryManager materials;
 	private final MacroExpander macros;
+	private final PrintingPreferences printingPreferences;
 
 	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterStateTick = this::pushIfActive;
 	private final Runnable onActivePrinterChanged = this::pushActivePrinterDetail;
@@ -81,10 +83,11 @@ public class MonitorCoordinator extends APushCoordinator
 
 	@Inject
 	public MonitorCoordinator(PrinterPanelCoordinator panelCoordinator, PrinterSubsystem subsystem,
-			MaterialLibraryManager materials, MacroExpander macros)
+			MaterialLibraryManager materials, MacroExpander macros, PrintingPreferences printingPreferences)
 	{
 		this.materials = materials;
 		this.macros = macros;
+		this.printingPreferences = printingPreferences;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
 	}
@@ -168,7 +171,8 @@ public class MonitorCoordinator extends APushCoordinator
 	 * <p>The macro is expanded for the printer's own model and attached head, so a head with its
 	 * own variant (e.g. {@code RBXDV-S1}, which has no {@code T0}) gets that variant. A printer
 	 * whose model hasn't been read yet, or with no head fitted, expands with the library's
-	 * defaults. Flags match the legacy {@code homeAllAxes}: no nozzle or safety requirement.
+	 * defaults. Flags match the legacy {@code homeAllAxes}: no nozzle requirement; the safety flag is
+	 * the {@linkplain PrintingPreferences#isSafetyFeaturesEnabled() safety-features preference}.
 	 *
 	 * @throws NoSuchElementException if no printer is currently active
 	 * @throws IllegalStateException if the printer isn't connected, isn't idle, rejected the job,
@@ -315,7 +319,7 @@ public class MonitorCoordinator extends APushCoordinator
 		List<String> lines = macros.expand(macro.getMacroBaseName(),
 				model == null || model.isBlank() ? null : model,
 				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
-				false, false, false);
+				false, false, printingPreferences.isSafetyFeaturesEnabled());
 
 		await(subsystem.runMacroJob(printer, macro.getMacroJobId(), lines));
 		pushIfActive(printer, printer.getState());
@@ -346,8 +350,8 @@ public class MonitorCoordinator extends APushCoordinator
 	 * blocks until the printer acknowledged the job start, and the removal keeps running
 	 * afterwards, visible as the printer's running job id.
 	 *
-	 * <p>Flags match the legacy {@code removeHead}: nozzle 0 in use, no safety-features
-	 * requirement (rbxslicer has no safety preference yet, as for {@link #homeAll}).
+	 * <p>Flags match the legacy {@code removeHead}: nozzle 0 in use, safety features per the
+	 * {@linkplain PrintingPreferences#isSafetyFeaturesEnabled() preference} (as for {@link #homeAll}).
 	 *
 	 * @throws NoSuchElementException if no printer is currently active
 	 * @throws IllegalStateException if no head is fitted, or the printer isn't connected, isn't
@@ -366,7 +370,7 @@ public class MonitorCoordinator extends APushCoordinator
 		List<String> lines = macros.expand(macro.getMacroBaseName(),
 				model == null || model.isBlank() ? null : model,
 				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
-				true, false, false);
+				true, false, printingPreferences.isSafetyFeaturesEnabled());
 
 		await(subsystem.runMacroJob(printer, macro.getMacroJobId(), lines));
 		pushIfActive(printer, printer.getState());

@@ -32,6 +32,7 @@ import org.rbxslicer.macro.MacroLibrary;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.Heater;
@@ -60,6 +61,7 @@ class MonitorCoordinatorTest
 	@Mock private PrinterPanelCoordinator panelCoordinator;
 	@Mock private PrinterSubsystem subsystem;
 	@Mock private RegisteredPrinter printer;
+	@Mock private PrintingPreferences printingPreferences;
 
 	/** The real bundled macro set — homeAll's whole point is which variant a given head resolves to. */
 	private final MacroExpander macroExpander = new MacroExpander(new MacroLibrary());
@@ -75,8 +77,9 @@ class MonitorCoordinatorTest
 		lenient().when(printer.getLights()).thenReturn(Optional.empty());
 		lenient().when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 		lenient().when(panelCoordinator.activePrinterId()).thenReturn("0001");
+		lenient().when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(true);
 
-		coordinator = new MonitorCoordinator(panelCoordinator, subsystem, null, macroExpander);
+		coordinator = new MonitorCoordinator(panelCoordinator, subsystem, null, macroExpander, printingPreferences);
 		coordinator.setStateSink(pushes::add);
 	}
 
@@ -130,6 +133,66 @@ class MonitorCoordinatorTest
 		ArgumentCaptor<List<String>> lines = lines();
 		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
 		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G28 Z"));
+	}
+
+	@Test
+	void removeHead_withSafetyFeaturesEnabled_usesTheSafeDoorOpenVariant() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.removeHead();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G37") && !l.startsWith("G37 S"));
+		assertThat(lines.getValue()).noneMatch(l -> l.startsWith("G37 S"));
+	}
+
+	@Test
+	void removeHead_withSafetyFeaturesDisabled_usesTheUnsafeVariant() throws Exception
+	{
+		when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(false);
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.removeHead();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getValue()).anyMatch(l -> l.startsWith("G37 S"));
+	}
+
+	@Test
+	void removeHead_readsThePreferenceEachTime_soAToggleTakesEffectWithoutARestart() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.removeHead();
+		when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(false);
+		coordinator.removeHead();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem, org.mockito.Mockito.times(2)).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getAllValues().get(0)).noneMatch(l -> l.startsWith("G37 S"));
+		assertThat(lines.getAllValues().get(1)).anyMatch(l -> l.startsWith("G37 S"));
+	}
+
+	@Test
+	void homeAll_stampsTheSafetyPreferenceIntoTheMacroHeader() throws Exception
+	{
+		stubPrinter("RBX01", "RBX01-SM");
+		when(subsystem.runMacroJob(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+		coordinator.homeAll();
+		when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(false);
+		coordinator.homeAll();
+
+		ArgumentCaptor<List<String>> lines = lines();
+		verify(subsystem, org.mockito.Mockito.times(2)).runMacroJob(eq(printer), any(), lines.capture());
+		assertThat(lines.getAllValues().get(0)).contains("; Printed with safety features ON");
+		assertThat(lines.getAllValues().get(1)).contains("; Printed with safety features OFF");
 	}
 
 	@Test
@@ -203,7 +266,7 @@ class MonitorCoordinatorTest
 	private MonitorCoordinator coordinatorWithMaterials()
 	{
 		MonitorCoordinator c = new MonitorCoordinator(panelCoordinator, subsystem, new MaterialLibraryManager(null),
-				macroExpander);
+				macroExpander, printingPreferences);
 		c.setStateSink(pushes::add);
 		return c;
 	}

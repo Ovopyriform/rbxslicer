@@ -19,7 +19,7 @@ describe('prepare-view', () => {
   });
 
   it('hands the active printer to the bed viewport', async () => {
-    const printer = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 } };
+    const printer = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 }, buildVolume: { x: 210, y: 150, z: 100 } };
     const el = await fixture(html`<prepare-view .printer=${printer}></prepare-view>`);
     expect(el.shadowRoot.querySelector('bed-viewport').printer).to.equal(printer);
   });

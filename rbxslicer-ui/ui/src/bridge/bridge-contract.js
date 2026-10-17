@@ -798,8 +798,8 @@ export const CMD_SET_VIRTUAL_REEL = 'setVirtualReel';
 export const CMD_GET_PRINTING_PREFERENCES = 'getPrintingPreferences';
 
 /**
- * Sets one printing preference. Payload: { enforceHardenedHeadForFilled } (boolean). Responds
- * with the refreshed {@link PrintingPreferences}.
+ * Sets printing preferences. Payload: { enforceHardenedHeadForFilled?, safetyFeaturesEnabled? }
+ * — each a boolean, at least one present. Responds with the refreshed {@link PrintingPreferences}.
  *
  * @type {string}
  */
@@ -809,6 +809,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @typedef {Object} PrintingPreferences
  * @property {boolean} enforceHardenedHeadForFilled — whether a filled (abrasive) material may
  *   only be chosen for a hardened print head (default true)
+ * @property {boolean} safetyFeaturesEnabled — whether safety features are enabled when macros are
+ *   resolved: maintenance commands such as Remove head use the safe variant. A slice's gcode is the
+ *   same either way (default true)
  */
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────
@@ -1130,6 +1133,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   head picker's filter); empty if no hardware definition resolves
  * @property {?{x: number, y: number, z: number}} printVolume — the model's print volume (the
  *   head's travel) in mm, from its hardware definition; `null` if no definition resolves
+ * @property {?{x: number, y: number, z: number}} buildVolume — where a model may sit, in mm: the
+ *   print volume less the fitted head's Z reduction (the limit a slice enforces); equals
+ *   `printVolume` while no head resolves, `null` if no definition resolves
  * @property {'USB'|'NETWORK'|'VIRTUAL'} connectionType
  * @property {'offline'|'error'|'connecting'|'idle'|'busy'|'heating'|'printing'|'paused'} status —
  *   precedence within a connected printer is paused > printing > heating > busy > idle (the most

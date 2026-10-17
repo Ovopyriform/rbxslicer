@@ -44,4 +44,20 @@ class PrintingPreferencesTest
 
 		assertThat(newPreferences().isEnforceHardenedHeadForFilled()).isFalse();
 	}
+
+	@Test
+	void isSafetyFeaturesEnabled_freshNode_defaultsToTrue()
+	{
+		assertThat(newPreferences().isSafetyFeaturesEnabled()).isTrue();
+	}
+
+	@Test
+	void setSafetyFeaturesEnabled_false_survivesANewInstanceWithoutTouchingTheHardenedPreference()
+	{
+		newPreferences().setSafetyFeaturesEnabled(false);
+
+		PrintingPreferences reopened = newPreferences();
+		assertThat(reopened.isSafetyFeaturesEnabled()).isFalse();
+		assertThat(reopened.isEnforceHardenedHeadForFilled()).isTrue();
+	}
 }

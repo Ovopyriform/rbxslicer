@@ -12,6 +12,8 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
+import org.rbxslicer.printer.manager.RegisteredPrinter;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
@@ -30,6 +32,8 @@ import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printhead.ValveType;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit test for {@link PrinterJson}'s pure mapping functions.
@@ -386,6 +390,41 @@ class PrinterJsonTest
 		assertThat(volume.get("x").asInt()).isEqualTo(300);
 		assertThat(volume.get("y").asInt()).isEqualTo(210);
 		assertThat(volume.get("z").asInt()).isEqualTo(400);
+	}
+
+	/** A mocked printer with a 210 x 150 x 100 definition and {@code headTypeCode} fitted (or no head resolved). */
+	private static RegisteredPrinter printerWithHead(String headTypeCode)
+	{
+		RegisteredPrinter printer = mock(RegisteredPrinter.class);
+		PrinterState state = mock(PrinterState.class);
+		when(printer.getDefinition()).thenReturn(Optional.of(
+				new RbxPrinter("RBX01", "Robox", List.of(), List.of(), 210, 150, 100)));
+		when(printer.getState()).thenReturn(state);
+		when(state.getHead()).thenReturn(new HeadState(EEPROMState.PROGRAMMED, headTypeCode, "uid", true,
+				headTypeCode == null ? null : new PrintHeadLibraryManager(null).findById(headTypeCode).orElseThrow()));
+		return printer;
+	}
+
+	@Test
+	void buildVolumeTakesTheFittedHeadsZReductionOffTheHeight()
+	{
+		assertThat(PrinterJson.buildVolume(printerWithHead("RBXDV-S1"))).containsExactly(210, 150, 96);
+		assertThat(PrinterJson.buildVolume(printerWithHead("RBX01-SM"))).containsExactly(210, 150, 100);
+	}
+
+	@Test
+	void buildVolumeAppliesNoReductionWhileNoHeadResolves()
+	{
+		assertThat(PrinterJson.buildVolume(printerWithHead(null))).containsExactly(210, 150, 100);
+	}
+
+	@Test
+	void buildVolumeIsNullWithoutADefinition()
+	{
+		RegisteredPrinter printer = mock(RegisteredPrinter.class);
+		when(printer.getDefinition()).thenReturn(Optional.empty());
+
+		assertThat(PrinterJson.buildVolume(printer)).isNull();
 	}
 
 	// ── printerStateJson / heaterStateJson / headStateJson / reelStateJson ────

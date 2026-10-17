@@ -9,9 +9,10 @@ import org.apache.logging.log4j.Logger;
 import jakarta.inject.Singleton;
 
 /**
- * User-facing printing preferences — currently just whether a filled (abrasive) material may only
- * be loaded on a printer whose head is hardened (see
- * {@link PrinterManager#setVirtualReel(RegisteredPrinter, int, String, boolean)}).
+ * User-facing printing preferences: whether a filled (abrasive) material may only be loaded on a
+ * printer whose head is hardened (see
+ * {@link PrinterManager#setVirtualReel(RegisteredPrinter, int, String, boolean)}), and whether
+ * safety features are enabled when macros are resolved.
  *
  * <p>Backed by {@link Preferences}, following the same schema-versioned, own-node pattern as
  * {@link ConnectivityPreferences}.
@@ -25,6 +26,7 @@ public class PrintingPreferences
 	private static final String PREF_NODE = "/org/rbxslicer/printing";
 	private static final String KEY_SCHEMA = "schema";
 	private static final String KEY_ENFORCE_HARDENED = "enforceHardenedHeadForFilled";
+	private static final String KEY_SAFETY_FEATURES = "safetyFeaturesEnabled";
 
 	private final Preferences prefs;
 
@@ -53,6 +55,22 @@ public class PrintingPreferences
 	public void setEnforceHardenedHeadForFilled(boolean enforce)
 	{
 		prefs.putBoolean(KEY_ENFORCE_HARDENED, enforce);
+		flush();
+	}
+
+	/**
+	 * Whether safety features are enabled. Chooses between the safe and the unsafe ({@code #U})
+	 * variant of a macro wherever one is resolved. Defaults to {@code true}.
+	 */
+	public boolean isSafetyFeaturesEnabled()
+	{
+		return prefs.getBoolean(KEY_SAFETY_FEATURES, true);
+	}
+
+	/** Persists whether safety features are enabled. */
+	public void setSafetyFeaturesEnabled(boolean enabled)
+	{
+		prefs.putBoolean(KEY_SAFETY_FEATURES, enabled);
 		flush();
 	}
 

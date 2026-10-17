@@ -420,13 +420,18 @@ is assembled and before CuraEngine is invoked, and fails with one message per is
 to the not-yet-built print path): no reel loaded for a used extruder (a virtual printer legitimately has
 empty reels, and legacy sliced for a preview with "no filament"), and a filled material on a head that
 is not hardened (the virtual reel picker already enforces it, and the backend refuses a violating write).
-**Not yet checked:** legacy's extra height allowance for a raft (`raftOffset`) and for spiral prints —
-model height is checked against the head only, so a tall model with a raft passes validation and is left
-to the engine/post processor. The Prepare view clamps to the printer's volume without the head's
-`zReductionMm`, so a model placed flush to the top on `RBXDV-S1`/`S3` (4 mm) will now be refused here
-rather than clamped; aligning the UI clamp is a follow-up.
+**Raft and spiral allowance:** the height limit also reserves what the print adds above the model — for
+`adhesion_type=raft`, `raft_base_thickness` + interface layers x thickness + surface layers x thickness +
+`raft_airgap`; for `magic_spiralize`, one `layer_height`. Read from the settings actually sent to the engine,
+so the ABS raft hack's changed air gap counts. **CHANGED from legacy:** `modelIsSuitable` computed the raft sum
+with hard-coded 0.28/0.27 layer thicknesses and a flat 0.5 mm for spiral (with a TODO to derive it); measured
+against the real engine, the raft lifts the top by that sum to within a layer of rounding, and a spiral ends
+at most a layer above the model. `SliceWorkflowIT.aRaftLiftsThePrintByTheValidatorsAllowance` pins the raft
+claim. The Prepare view uses the same limit: `rbxslicer-ui`'s `PrinterJson#buildVolume`
+(print volume less the fitted head's `zReductionMm`) drives its volume box, clamp and out-of-bounds tint, so a
+model can't be placed above what this check allows on `RBXDV-S1`/`S3` (4 mm).
 **Pinned by:** `SliceValidatorTest` (5), `SliceWorkflowTest.aModelPlacedOffTheBedFailsPrepareBeforeTheEngineRuns`,
-`.aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut`.
+`.aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut`, `.aRaftReservesHeightSoATallModelFailsPrepareOnlyWithTheRaft`, `SliceWorkflowIT.aRaftLiftsThePrintByTheValidatorsAllowance`.
 
 ## Module status: complete for its stated scope
 

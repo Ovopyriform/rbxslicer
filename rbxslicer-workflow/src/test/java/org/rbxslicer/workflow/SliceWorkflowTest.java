@@ -234,6 +234,29 @@ class SliceWorkflowTest
 		assertThat(engine.callCount()).isZero();
 	}
 
+	/** The raft lifts the print, so a model that fits the 100 mm volume on its own can overshoot with one. */
+	@Test
+	void aRaftReservesHeightSoATallModelFailsPrepareOnlyWithTheRaft(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = buildProject(tempDir);
+		project.getTopLevelModels().get(0).applyTransform(new ModelTransformData(0, 0, 99.5, 1, 1, 1, 0, 0, 0)); // a flat triangle: top at 99.5
+		CountingEngine engine = new CountingEngine(realGcode());
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, new RbxprojReader(new RbxProjectFactory(), tempDir),
+				postProcessorFactory, engine, null);
+
+		SliceOutcome withoutRaft = workflow.run(
+				new SliceJob(project, tempDir.resolve("tall.rbxproj"), printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+		assertThat(withoutRaft.message()).doesNotContain("outside the print volume");
+
+		project.setSettingOverrides(java.util.Map.of("adhesion_type", "raft"));
+		SliceOutcome withRaft = workflow.run(
+				new SliceJob(project, tempDir.resolve("tall.rbxproj"), printContext, tempDir.resolve("work2"), false), () -> false, noopProgress());
+
+		assertThat(withRaft.status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(withRaft.failedPhase()).isEqualTo(SlicePhase.PREPARE);
+		assertThat(withRaft.message()).contains("'cube'").contains("raft").contains("Z ");
+	}
+
 	/** A model whose file can't be parsed used to vanish from the print with only a log warning. */
 	@Test
 	void aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut(@TempDir Path tempDir) throws Exception

@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import '../src/components/bed-viewport.js';
 
-const PRINTER = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 } };
+const PRINTER = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 }, buildVolume: { x: 210, y: 150, z: 100 } };
 // A 40 mm cube standing on the bed, centred under the orbit target.
 const MODEL = { index: 0, name: 'cube', meshUrl: 'app://project-mesh/cube', extruder: 0, transform: { x: 105, y: 75, z: 20 } };
 
@@ -92,6 +92,24 @@ describe('bed-viewport body drag', () => {
     expect(p.z).to.equal(0); // …along the bed only
     expect([p.turn, p.lean, p.twist]).to.deep.equal([0, 0, 0]);
     expect(el._selected).to.not.equal(null);
+  });
+
+  it('keeps a model inside the build volume, which a head with a Z reduction makes shorter than the print volume', async () => {
+    const { el, canvas, at } = await mounted();
+    el.printer = { ...PRINTER, buildVolume: { x: 210, y: 150, z: 96 } }; // a 4 mm Z reduction
+    await el.updateComplete;
+    canvas.dispatchEvent(new PointerEvent('pointerdown', at()));
+    window.dispatchEvent(new PointerEvent('pointerup', at()));
+    await el.updateComplete;
+    const placed = [];
+    el.addEventListener('model-placement-change', (e) => placed.push(e.detail));
+
+    // typed value: raise the 40 mm cube's floor to 90 mm — past the 96 mm limit, inside the 100 mm print volume
+    const panel = el.shadowRoot.querySelector('transform-panel');
+    panel.dispatchEvent(new CustomEvent('placement-change', { detail: { ...panel.placement, z: 90 }, bubbles: true, composed: true }));
+
+    expect(placed).to.have.length(1);
+    expect(placed[0].z).to.equal(56); // 96 - 40, not 100 - 40
   });
 
   it('only selects when the pointer does not move', async () => {

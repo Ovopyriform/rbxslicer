@@ -2026,14 +2026,28 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleSetPrintingPreference(JsonNode msg, CefQueryCallback callback)
 	{
 		JsonNode enforce = msg.path("enforceHardenedHeadForFilled");
-		if (!enforce.isBoolean())
+		JsonNode safety = msg.path("safetyFeaturesEnabled");
+		if (enforce.isMissingNode() && safety.isMissingNode())
+		{
+			callback.failure(400, "'enforceHardenedHeadForFilled' or 'safetyFeaturesEnabled' is required");
+			return;
+		}
+		if (!enforce.isMissingNode() && !enforce.isBoolean())
 		{
 			callback.failure(400, "'enforceHardenedHeadForFilled' must be a boolean");
 			return;
 		}
+		if (!safety.isMissingNode() && !safety.isBoolean())
+		{
+			callback.failure(400, "'safetyFeaturesEnabled' must be a boolean");
+			return;
+		}
 		submitPrinterIo(callback, "setPrintingPreference", () ->
 		{
-			printerDiscoveryCoordinator.setEnforceHardenedHeadForFilled(enforce.asBoolean());
+			if (enforce.isBoolean())
+				printerDiscoveryCoordinator.setEnforceHardenedHeadForFilled(enforce.asBoolean());
+			if (safety.isBoolean())
+				printerDiscoveryCoordinator.setSafetyFeaturesEnabled(safety.asBoolean());
 			return printerDiscoveryCoordinator.printingPreferencesJson().toString();
 		});
 	}

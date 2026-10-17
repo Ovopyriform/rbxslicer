@@ -81,6 +81,7 @@ class SettingsMode extends LitElement {
     _errorMessage: { state: true },
     /** @type {?boolean} null until loaded */
     _enforceHardened: { state: true },
+    _safetyFeatures: { state: true },
     _printingError: { state: true },
     _pendingId: { state: true },
     _writeError: { state: true },
@@ -200,6 +201,7 @@ class SettingsMode extends LitElement {
     this._pendingId = null;
     this._writeError = '';
     this._enforceHardened = null;
+    this._safetyFeatures = null;
     this._printingError = '';
   }
 
@@ -231,12 +233,16 @@ class SettingsMode extends LitElement {
 
   async _loadPrinting() {
     try {
-      this._enforceHardened = (await bridge.getPrintingPreferences()).enforceHardenedHeadForFilled;
+      const prefs = await bridge.getPrintingPreferences();
+      this._enforceHardened = prefs.enforceHardenedHeadForFilled;
+      this._safetyFeatures = prefs.safetyFeaturesEnabled;
     } catch (err) {
       console.error('getPrintingPreferences failed:', err);
       // Dev mode (Vite server, no live Java) — show the default rather than an error.
-      if (window.location.hostname === 'localhost') this._enforceHardened = true;
-      else this._printingError = err.message;
+      if (window.location.hostname === 'localhost') {
+        this._enforceHardened = true;
+        this._safetyFeatures = true;
+      } else this._printingError = err.message;
     }
   }
 
@@ -245,6 +251,17 @@ class SettingsMode extends LitElement {
     this._printingError = '';
     try {
       this._enforceHardened = (await bridge.setEnforceHardenedHeadForFilled(enforce)).enforceHardenedHeadForFilled;
+    } catch (err) {
+      console.error('setPrintingPreference failed:', err);
+      this._printingError = err.message;
+    }
+  }
+
+  /** @param {boolean} enabled */
+  async #onSafetyFeatures(enabled) {
+    this._printingError = '';
+    try {
+      this._safetyFeatures = (await bridge.setSafetyFeaturesEnabled(enabled)).safetyFeaturesEnabled;
     } catch (err) {
       console.error('setPrintingPreference failed:', err);
       this._printingError = err.message;
@@ -330,6 +347,19 @@ class SettingsMode extends LitElement {
           <span class="note">
             Carbon- and glass-filled filaments wear a standard nozzle. When on, they can't be chosen
             for a virtual printer unless its head is hardened.
+          </span>
+        </settings-row>
+        <settings-row label="Safety features enabled">
+          <rbx-toggle
+            ?checked=${this._safetyFeatures !== false}
+            ?disabled=${this._safetyFeatures === null}
+            label="Safety features enabled"
+            @toggle-change=${(e) => this.#onSafetyFeatures(e.detail.checked)}
+          ></rbx-toggle>
+          <span class="note">
+            Applies to maintenance commands such as Remove head, which open the door. When off they use
+            the unsafe variant and unlock it without the usual safety check. It does not change what
+            slicing produces.
           </span>
         </settings-row>
       </settings-section>

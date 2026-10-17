@@ -34,6 +34,7 @@ import org.rbxslicer.workflow.SlicePhase;
 import org.rbxslicer.workflow.SliceStatus;
 import org.rbxslicer.workflow.SliceWorkflow;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
@@ -85,6 +86,7 @@ class ProjectCoordinatorTest
 	@Mock private PrinterState printerState;
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
+	@Mock private PrintingPreferences printingPreferences;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
 	private final PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
@@ -99,7 +101,7 @@ class ProjectCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
-				sliceWorkflow, materialLibrary);
+				sliceWorkflow, materialLibrary, printingPreferences);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -494,6 +496,52 @@ class ProjectCoordinatorTest
 		coordinator.setPrintSettings(clear);
 
 		assertThat(real.getSettingOverrides()).containsOnlyKeys("support_enable");
+	}
+
+	/** Every bundled profile carries brim_line_count 0, so brim alone would print nothing. */
+	@Test
+	void setPrintSettings_choosingBrim_alsoSetsTheDefaultBrimLines()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+
+		coordinator.setPrintSettings(Map.of("adhesion_type", "brim"));
+
+		assertThat(real.getSettingOverrides())
+				.containsEntry("adhesion_type", "brim")
+				.containsEntry("brim_line_count", 5)
+				.hasSize(2);
+		assertThat(pushes.get(pushes.size() - 1)).contains("\"brim_line_count\":{\"value\":5,\"profileValue\":0}");
+	}
+
+	@Test
+	void setPrintSettings_leavingBrim_dropsTheBrimLines()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+		coordinator.setPrintSettings(Map.of("adhesion_type", "brim"));
+
+		coordinator.setPrintSettings(Map.of("adhesion_type", "raft"));
+		assertThat(real.getSettingOverrides()).containsOnlyKeys("adhesion_type");
+
+		coordinator.setPrintSettings(Map.of("adhesion_type", "brim"));
+		Map<String, Object> reset = new LinkedHashMap<>();
+		reset.put("adhesion_type", null); // what "Reset all" and the adhesion reset send
+		coordinator.setPrintSettings(reset);
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_anExplicitBrimLineCount_winsOverTheDefault()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+
+		coordinator.setPrintSettings(Map.of("adhesion_type", "brim", "brim_line_count", 8));
+
+		assertThat(real.getSettingOverrides()).containsEntry("brim_line_count", 8);
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("brim_line_count", 9)))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
@@ -984,6 +1032,15 @@ class ProjectCoordinatorTest
 
 	private void withPrintVolume(int width, int depth, int height)
 	{
+		withPrintVolume(width, depth, height, null);
+	}
+
+	/** {@code headTypeCode} is the fitted head (its Z reduction shortens the build volume), or {@code null} for none resolved. */
+	private void withPrintVolume(int width, int depth, int height, String headTypeCode)
+	{
+		when(printer.getState()).thenReturn(printerState);
+		when(printerState.getHead()).thenReturn(new HeadState(EEPROMState.PROGRAMMED, headTypeCode, "uid", true,
+				headTypeCode == null ? null : new PrintHeadLibraryManager(null).findById(headTypeCode).orElseThrow()));
 		RbxPrinter definition = mock(RbxPrinter.class);
 		when(definition.getPrintVolumeWidthMm()).thenReturn(width);
 		when(definition.getPrintVolumeDepthMm()).thenReturn(depth);
@@ -1010,6 +1067,29 @@ class ProjectCoordinatorTest
 		assertThat((double) b.maxX()).isCloseTo(100.0, within(1e-3)); // against the right wall
 		assertThat((double) b.minY()).isCloseTo(0.0, within(1e-3)); // against the front wall
 		assertThat((double) b.maxZ()).isCloseTo(50.0, within(1e-3)); // against the ceiling
+	}
+
+	/** RBXDV-S1 prints 4 mm lower; a slice refuses anything above that, so the clamp must agree. */
+	@Test
+	void setModelPlacement_clampsToTheBuildVolume_whichTheHeadsZReductionShortens(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50, "RBXDV-S1");
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 40, 30, 999, 0, 0, 0);
+
+		assertThat((double) worldBounds(dir.resolve("tri.stl"), appliedTo(leaf)).maxZ()).isCloseTo(46.0, within(1e-3));
+	}
+
+	@Test
+	void setModelPlacement_aHeadWithNoZReduction_reachesTheFullHeight(@TempDir Path dir) throws IOException
+	{
+		withPrintVolume(100, 60, 50, "RBX01-SM");
+		IProjectModel leaf = placedLeaf(dir, new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+
+		coordinator.setModelPlacement(0, 40, 30, 999, 0, 0, 0);
+
+		assertThat((double) worldBounds(dir.resolve("tri.stl"), appliedTo(leaf)).maxZ()).isCloseTo(50.0, within(1e-3));
 	}
 
 	@Test
@@ -1168,6 +1248,32 @@ class ProjectCoordinatorTest
 		assertThat(job.getValue().force()).isFalse();
 		assertThat(pushes).anyMatch(p -> p.contains("\"phase\":\"SLICE\"") && p.contains("0.42"));
 		assertThat(pushes).last().isEqualTo("{\"slice\":null}");
+	}
+
+	@Test
+	void slice_carriesTheSafetyFeaturesPreferenceIntoThePrintContext() throws Exception
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
+		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
+		HeadState headState = mock(HeadState.class);
+		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
+		when(printerState.getHead()).thenReturn(headState);
+		when(printer.getState()).thenReturn(printerState);
+		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
+		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
+		when(discovered.getModel()).thenReturn("RBX01");
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+		ArgumentCaptor<SliceJob> job = ArgumentCaptor.forClass(SliceJob.class);
+		when(sliceWorkflow.run(job.capture(), any(), any())).thenReturn(SliceOutcome.cancelled(SlicePhase.SLICE));
+
+		when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(true);
+		coordinator.slice().get();
+		when(printingPreferences.isSafetyFeaturesEnabled()).thenReturn(false);
+		coordinator.slice().get();
+
+		assertThat(job.getAllValues()).extracting(j -> j.printContext().safetyFeaturesRequired())
+				.containsExactly(true, false);
 	}
 
 	@Test

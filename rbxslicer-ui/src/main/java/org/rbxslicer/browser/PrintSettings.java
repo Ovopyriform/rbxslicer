@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * project ({@code IProject#getSettingOverrides}), with the type and range each accepts.
  *
  * <p>Deliberately a whitelist, not "any key in the schema": the panel only knows how to edit these
- * nine, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
+ * ten, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
  * own slider ranges. Thickness controls store <em>counts</em> ({@code wall_line_count},
  * {@code bottom_layers}) because CuraEngine reads those, not {@code wall_thickness}/
  * {@code bottom_thickness}, which Cura's frontend derives them from — the UI does that
@@ -25,6 +25,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  */
 final class PrintSettings
 {
+	/**
+	 * Brim lines applied when the user picks the {@code brim} adhesion. Legacy's brim slider ran
+	 * 0 to {@link #MAX_BRIM_LINES} lines (its override was named {@code brimWidth_mm} but mapped to
+	 * {@code brim_line_count}); Robox's profiles all carry 0, so a bare {@code adhesion_type=brim}
+	 * prints no brim. 5 lines (about 1.8 mm) holds corners and small footprints without eating much
+	 * of the 150 x 100 mm bed.
+	 */
+	static final int DEFAULT_BRIM_LINES = 5;
+	static final int MAX_BRIM_LINES = 8;
+
 	private enum Kind { FLOAT, INT, BOOL, ENUM }
 
 	private record Spec(Kind kind, double min, double max, Set<String> choices)
@@ -47,6 +57,7 @@ final class PrintSettings
 		SPECS.put("wall_line_width", Spec.number(Kind.FLOAT, 0.1, 2.0));
 		SPECS.put("bottom_layers", Spec.number(Kind.INT, 0, 60));
 		SPECS.put("smooth_spiralized_contours", new Spec(Kind.BOOL, 0, 0, null));
+		SPECS.put("brim_line_count", Spec.number(Kind.INT, 0, MAX_BRIM_LINES));
 	}
 
 	private PrintSettings()
@@ -102,6 +113,34 @@ final class PrintSettings
 				}
 				return value;
 		}
+	}
+
+	/**
+	 * Keeps {@code brim_line_count} in step with a change of {@code adhesion_type}, so the one
+	 * adhesion picker is enough: choosing {@code brim} on a profile with no brim lines overrides the
+	 * count to {@link #DEFAULT_BRIM_LINES}; choosing anything else, or clearing the adhesion
+	 * override, drops a count override that no longer applies. Does nothing when the caller set the
+	 * count itself or didn't touch the adhesion.
+	 *
+	 * @param profile the selected profile alone, without overrides
+	 * @param changes the caller's requested changes, as received
+	 * @param updated the overrides after applying {@code changes}; edited in place
+	 */
+	static void syncBrimLines(RbxPrintProfile profile, Map<String, Object> changes, Map<String, Object> updated)
+	{
+		if (!changes.containsKey("adhesion_type") || changes.containsKey("brim_line_count"))
+			return;
+
+		Object adhesion = updated.containsKey("adhesion_type") ? updated.get("adhesion_type") : valueOf(profile, "adhesion_type");
+		if (!"brim".equals(adhesion))
+		{
+			updated.remove("brim_line_count");
+			return;
+		}
+		Object profileLines = valueOf(profile, "brim_line_count");
+		boolean profileHasBrim = profileLines instanceof Number lines && lines.intValue() > 0;
+		if (!profileHasBrim)
+			updated.put("brim_line_count", DEFAULT_BRIM_LINES);
 	}
 
 	/** {@code profile}'s value for {@code key}, else the schema's default — what Cura would use. */

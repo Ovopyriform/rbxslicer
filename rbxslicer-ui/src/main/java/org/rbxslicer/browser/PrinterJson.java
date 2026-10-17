@@ -149,7 +149,26 @@ final class PrinterJson
 		// The head's travel, for the Monitor scene — null until a definition resolves.
 		json.set("printVolume", p.getDefinition().<JsonNode>map(PrinterJson::printVolumeJson)
 				.orElseGet(MAPPER::nullNode));
+		// Where a model may sit: the print volume less the fitted head's Z reduction — null until a definition resolves.
+		double[] build = buildVolume(p);
+		json.set("buildVolume", build == null ? MAPPER.nullNode()
+				: MAPPER.createObjectNode().put("x", build[0]).put("y", build[1]).put("z", build[2]));
 		return json;
+	}
+
+	/**
+	 * The volume models may occupy, {@code {width, depth, height}} in mm: the definition's print
+	 * volume with the fitted head's {@code zReductionMm} taken off the height — the same limit
+	 * {@code rbxslicer-workflow}'s {@code SliceValidator} enforces. No reduction applies while no head
+	 * resolves. {@code null} when no definition resolves or a dimension isn't positive.
+	 */
+	static double[] buildVolume(RegisteredPrinter p)
+	{
+		return p.getDefinition()
+				.map(d -> new double[] { d.getPrintVolumeWidthMm(), d.getPrintVolumeDepthMm(),
+						d.getPrintVolumeHeightMm() - p.getState().getHead().getHead().map(RbxPrintHead::getZReductionMm).orElse(0f) })
+				.filter(v -> v[0] > 0 && v[1] > 0 && v[2] > 0)
+				.orElse(null);
 	}
 
 	/** The definition's print volume as {@code {x, y, z}} in mm. */

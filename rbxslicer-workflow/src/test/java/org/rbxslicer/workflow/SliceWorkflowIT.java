@@ -108,8 +108,70 @@ class SliceWorkflowIT
 		return (min + max) / 2;
 	}
 
+	/**
+	 * The Prepare view's brim pick stores {@code adhesion_type=brim} plus a {@code brim_line_count}
+	 * override; the profiles' own count is 0, which prints no brim. Pins that the engine honours the
+	 * count, i.e. that the override is what puts the lines on the bed.
+	 */
+	@Test
+	void aBrimOverrideAddsBrimLines(@TempDir Path tempDir) throws Exception
+	{
+		SlicedCube noLines = slice(Files.createDirectories(tempDir.resolve("none")), "RBX01-SM", "normal", 95, 65,
+				java.util.Map.of("adhesion_type", "brim"));
+		SlicedCube fiveLines = slice(Files.createDirectories(tempDir.resolve("five")), "RBX01-SM", "normal", 95, 65,
+				java.util.Map.of("adhesion_type", "brim", "brim_line_count", 5));
+
+		assertThat(noLines.outcome().status()).as(noLines.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(fiveLines.outcome().status()).as(fiveLines.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(extrusionMovesIn(fiveLines.rawCura(), "SKIRT"))
+				.as("skirt/brim extrusion moves with 5 brim lines vs. none")
+				.isGreaterThan(extrusionMovesIn(noLines.rawCura(), "SKIRT"));
+	}
+
+	/**
+	 * {@code SliceValidator} reserves height for a raft, so that must be how far the engine really
+	 * lifts the print: the raw gcode's top has to land within a layer of the cube's top plus the
+	 * allowance computed from the very settings that were sent.
+	 */
+	@Test
+	void aRaftLiftsThePrintByTheValidatorsAllowance(@TempDir Path tempDir) throws Exception
+	{
+		for (String quality : new String[] { "draft", "normal", "fine" })
+		{
+			SlicedCube raft = slice(Files.createDirectories(tempDir.resolve(quality)), "RBX01-SM", quality, 95, 65,
+					java.util.Map.of("adhesion_type", "raft"));
+			assertThat(raft.outcome().status()).as(raft.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+			double allowance = SliceValidator.heightAllowance(raft.settings());
+			double layer = Double.parseDouble(raft.settings().get("layer_height")); // the engine rounds the top to a whole layer
+
+			assertThat(allowance).as(quality + " allowance").isGreaterThan(0.5);
+			assertThat(maxZ(raft.rawCura())).as(quality + " top of the raft print")
+					.isCloseTo(20 + allowance, org.assertj.core.api.Assertions.within(layer + 0.01));
+		}
+	}
+
+	private static double maxZ(String raw)
+	{
+		return raw.lines().filter(l -> l.startsWith(";MAXZ:")).mapToDouble(l -> Double.parseDouble(l.substring(6))).findFirst().orElseThrow();
+	}
+
+	/** Extruding moves between {@code ;TYPE:<type>} and the next {@code ;TYPE:} marker, over the whole job. */
+	private static long extrusionMovesIn(String raw, String type)
+	{
+		long moves = 0;
+		boolean inType = false;
+		for (String line : raw.split("\n"))
+		{
+			if (line.startsWith(";TYPE:"))
+				inType = line.equals(";TYPE:" + type);
+			else if (inType && line.matches("G1 .*\\bE-?\\d.*"))
+				moves++;
+		}
+		return moves;
+	}
+
 	/** One run of the real pipeline: the outcome, CuraEngine's raw gcode, and the final Robox gcode. */
-	private record SlicedCube(SliceOutcome outcome, String rawCura, String robox)
+	private record SlicedCube(SliceOutcome outcome, String rawCura, String robox, java.util.Map<String, String> settings)
 	{
 	}
 
@@ -121,12 +183,19 @@ class SliceWorkflowIT
 	/** {@code (x, y)} is where the cube's local origin is placed — the cube spans {@code [x, x+20] x [y, y+20]}. */
 	private SlicedCube slice(Path dir, String headId, String qualityId, double x, double y) throws Exception
 	{
+		return slice(dir, headId, qualityId, x, y, java.util.Map.of());
+	}
+
+	private SlicedCube slice(Path dir, String headId, String qualityId, double x, double y,
+			java.util.Map<String, Object> overrides) throws Exception
+	{
 		assertThat(CuraEngineDistribution.isAvailable())
 				.as("rbxslicer-curaengine natives-<classifier> must be on the test classpath — see this module's CLAUDE.md")
 				.isTrue();
 
 		IProject project = buildProject(dir, x, y);
 		project.setSelectedProfile(new ProfileRef(headId, qualityId));
+		project.setSettingOverrides(overrides);
 		Path rbxprojPath = dir.resolve("cube.rbxproj");
 
 		RbxPrinter printer = new PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
@@ -139,8 +208,10 @@ class SliceWorkflowIT
 		ISliceEngine realEngine = ArcusSliceEngine.resolveDefault();
 		// CuraEngine's own output, before post-processing — what the machine settings actually changed
 		String[] rawCuraGcode = { null };
+		java.util.Map<String, String> sentSettings = new java.util.HashMap<>();
 		ISliceEngine engine = (request, progress) ->
 		{
+			sentSettings.putAll(request.globalSettings());
 			SliceResult result = realEngine.slice(request, progress);
 			rawCuraGcode[0] = result.gcode();
 			return result;
@@ -153,7 +224,7 @@ class SliceWorkflowIT
 				() -> false, percent -> { });
 
 		String robox = outcome.status() == SliceStatus.SUCCEEDED ? Files.readString(reader.readGcode(rbxprojPath).orElseThrow()) : "";
-		return new SlicedCube(outcome, rawCuraGcode[0], robox);
+		return new SlicedCube(outcome, rawCuraGcode[0], robox, sentSettings);
 	}
 
 	/**

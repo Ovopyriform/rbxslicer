@@ -645,4 +645,11 @@ export const bridge = {
    */
   setEnforceHardenedHeadForFilled: (enforceHardenedHeadForFilled) =>
     call(CMD_SET_PRINTING_PREFERENCE, { enforceHardenedHeadForFilled }),
+
+  /**
+   * @param {boolean} safetyFeaturesEnabled
+   * @returns {Promise<import('./bridge-contract.js').PrintingPreferences>}
+   */
+  setSafetyFeaturesEnabled: (safetyFeaturesEnabled) =>
+    call(CMD_SET_PRINTING_PREFERENCE, { safetyFeaturesEnabled }),
 };
