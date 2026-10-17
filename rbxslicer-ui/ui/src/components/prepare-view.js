@@ -1,10 +1,9 @@
 import { LitElement, html, css } from 'lit';
-import '../design-system/side-panel-section.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
 import './printer-head-section.js';
 import './printer-materials-section.js';
-import './print-quality-section.js';
+import './print-settings-section.js';
 import './bed-viewport.js';
 import { bridge } from '../bridge/java-bridge.js';
 
@@ -16,17 +15,19 @@ import { bridge } from '../bridge/java-bridge.js';
  * panel on the right. Ported from `ui_kits/rbxslicer/Prepare.jsx`'s layout. The stage is a real
  * `<bed-viewport>` (the active printer's bed plus its print volume as a dashed outline — see
  * `BED_MODELS.md`); a model can be selected there and edited through its floating toolbar — see
- * "Model edits" below. There is still no slicer settings write path behind the rest.
+ * "Model edits" below.
  *
  * The Print head and Materials sections are real and identical to the Monitor idle page's
  * (`printer-head-section.js`/`printer-materials-section.js`, fed by the active printer's
- * `PrinterSummary`). Deliberately absent, because the pieces they'd show don't exist yet:
+ * `PrinterSummary`). They stay fixed at the top of the panel; below them the Print settings
+ * (`print-settings-section.js`, fed by `printProfiles` — profile picker plus the overridable
+ * settings) scroll in a region with no scrollbar, and a round button at its edge jumps to the end
+ * that isn't in view, as in the design. The button has a hairline border rather than the design's
+ * drop shadow: `--shadow-md` isn't a design token and the product has exactly two real shadows.
+ * Deliberately absent, because the pieces they'd show don't exist yet:
  * - No tool strip (move/rotate/scale…), orient gizmo, or `ViewportInfo` overlay (a selected model's
  *   move/rotate grab handles and Move/Rotate details panel are real, in `bed-viewport.js`) — `Viewport.jsx` is
  *   itself a static SVG mock in the design source, not a real renderer to port.
- * - Quality is the real `print-quality-section` (the print profile picker for the fitted head,
- *   fed by `printProfiles`) — but only the picker; the layer-height `Slider` isn't built.
- * - No `Slider`/`Toggle`/`Select` in Strength/Build — there is no write path behind any of them.
  *
  * **Model edits.** `<bed-viewport>` re-emits `model-extruder-change` `{index, extruder}`,
  * `model-scale-change` `{index, scale}` (from its toolbar) and `model-placement-change`
@@ -60,6 +61,8 @@ class PrepareView extends LitElement {
     noProjects: { type: Boolean },
     _busy: { state: true },
     _error: { state: true },
+    /** The settings scroller's overflow: `over` = content taller than the region, `atEnd` = scrolled to the bottom. */
+    _scroll: { state: true },
   };
 
   static styles = css`
@@ -88,14 +91,56 @@ class PrepareView extends LitElement {
     }
 
     .side {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
       border-left: var(--hairline) solid var(--border);
       background: var(--surface);
-      overflow-y: auto;
+      overflow: hidden;
     }
 
-    .note {
-      font-size: var(--fs-12);
-      color: var(--text-3);
+    .settings {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .scroller {
+      height: 100%;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    .scroll-button {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: var(--hairline) solid var(--border);
+      border-radius: 50%;
+      background: var(--surface);
+      color: var(--text-2);
+      cursor: pointer;
+    }
+    .scroll-button:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+    .scroll-button.down {
+      bottom: 8px;
+    }
+    .scroll-button.up {
+      top: 8px;
+    }
+    .scroll-button.up rbx-icon {
+      transform: rotate(180deg);
     }
 
     .viewport {
@@ -170,6 +215,47 @@ class PrepareView extends LitElement {
     this.noProjects = false;
     this._busy = false;
     this._error = '';
+    this._scroll = { over: false, atEnd: false };
+  }
+
+  #resizeObserver = new ResizeObserver(() => this.#measure());
+
+  firstUpdated() {
+    const scroller = this.shadowRoot.querySelector('.scroller');
+    this.#resizeObserver.observe(scroller);
+    if (scroller.firstElementChild) this.#resizeObserver.observe(scroller.firstElementChild);
+    this.#measure();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#resizeObserver.disconnect();
+  }
+
+  #measure() {
+    const el = this.shadowRoot?.querySelector('.scroller');
+    if (!el) return;
+    const over = el.scrollHeight > el.clientHeight + 1;
+    const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    if (over !== this._scroll.over || atEnd !== this._scroll.atEnd) this._scroll = { over, atEnd };
+  }
+
+  #scrollTo(down) {
+    const el = this.shadowRoot.querySelector('.scroller');
+    el.scrollTo({ top: down ? el.scrollHeight : 0, behavior: 'smooth' });
+  }
+
+  #renderScrollButton() {
+    const { over, atEnd } = this._scroll;
+    if (!over) return '';
+    const down = !atEnd;
+    const label = down ? 'Scroll to bottom' : 'Scroll to top';
+    return html`
+      <button type="button" class="scroll-button ${down ? 'down' : 'up'}" aria-label=${label} title=${label}
+        @click=${() => this.#scrollTo(down)}>
+        <rbx-icon name="chevronDown" size="14"></rbx-icon>
+      </button>
+    `;
   }
 
   /** One write at a time; a failure is shown under the toolbar until the next attempt. */
@@ -257,9 +343,12 @@ class PrepareView extends LitElement {
       <div class="side" ?inert=${this.noProjects}>
         <printer-head-section .printer=${this.printer}></printer-head-section>
         <printer-materials-section .printer=${this.printer}></printer-materials-section>
-        <print-quality-section .state=${this.printProfiles}></print-quality-section>
-        <side-panel-section title="Strength"><div class="note">Not built yet.</div></side-panel-section>
-        <side-panel-section title="Build" last><div class="note">Not built yet.</div></side-panel-section>
+        <div class="settings">
+          <div class="scroller" @scroll=${this.#measure}>
+            <print-settings-section .state=${this.printProfiles}></print-settings-section>
+          </div>
+          ${this.#renderScrollButton()}
+        </div>
       </div>
     `;
   }

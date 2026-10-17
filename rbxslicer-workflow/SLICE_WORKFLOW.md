@@ -14,7 +14,9 @@ PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.
 ### 1. PREPARE
 
 1. `ProjectProfileCatalog.resolveSelected` resolves `project.getSelectedProfile()` against the
-   profile library — base + quality delta (or a project-local delta).
+   profile library — base + quality delta (or a project-local delta) + the project's
+   `settingOverrides` (the Prepare view's per-setting edits; see `rbxslicer-project`'s
+   `RBXPROJ_FORMAT.md`).
 2. `ProfileValidator.validate` on the resolved profile — a required-key failure aborts here, before
    anything is written.
 3. `RbxprojWriter.write(project, rbxprojPath)` — persists the project's *current* state
@@ -25,8 +27,10 @@ PREPARE 0-10%, SLICE 10-60%, POSTPROCESS 60-95%, WRITE 95-100% (`PORTING_LEDGER.
    `ProjectArchiveFacts`'s javadoc). This `write` call never touches `gcode/` — only
    `updateGcode` (phase 4) does — so a previously cached slice survives it untouched.
 4. `IProjectReader.readGeometryHash` reads the just-written archive; `GcodeSettingsBuilder.build`
-   assembles the full candidate `GcodeSettingsData` snapshot (printer/head/profile ids, geometry
-   hash, per-extruder material provenance, engine version, safety-features flag).
+   assembles the full candidate `GcodeSettingsData` snapshot (printer/head/profile ids, a
+   `ProfileDigest` of the resolved profile — so an edited profile or changed override is stale even
+   with the same profile id — geometry hash, per-extruder material provenance, engine version,
+   safety-features flag).
 5. `StalenessCheck.isStale` compares the candidate against whatever `gcode/settings.json` already
    says (if anything). Not stale and not `SliceJob.force()` → return `SliceOutcome.notStale`
    immediately; the engine is never invoked.
@@ -79,7 +83,7 @@ walks up that parent chain on a miss. So:
 
 - **Global map** = every `CuraSettingSchema` entry with a literal default (all but
   `reset_flow_duration`, which has none) → the resolved profile's own `CuraConfigEmitter`-emitted
-  global settings → `MachineSettings.global` (bed dimensions, `machine_extruder_count` — which
+  global settings → `DerivedProfileSettings` (see below) → `MachineSettings.global` (bed dimensions, `machine_extruder_count` — which
   **must** be global, since the engine reads it from `scene.settings` before constructing the
   extruder list at all) → the two material hacks (`MaterialSettingsOverlay.applyPlaCoolingHack`/
   `applyAbsRaftHack`) → `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` (see
@@ -88,6 +92,20 @@ walks up that parent chain on a miss. So:
   `extruderSettings[i]`, `MachineSettings.perExtruder` (nozzle size/offset/id), and
   `MaterialSettingsOverlay.perExtruder` (diameter/flow/temperatures) for that extruder's material.
   Nothing here duplicates the schema defaults — they're already reachable via the parent chain.
+
+**Formula-derived settings.** Cura's own frontend computes some settings from others by formula, but
+the distilled schema can only carry a literal default for them and CuraEngine's `connect` mode only
+ever reads them. Left alone they sit at that default whatever the profile says: the 20% and 40%
+profiles both sliced with `infill_line_distance` 2 mm, and a `wall_line_width` of 0.6 still printed
+0.4 mm walls (`wall_line_width_0`/`_x` default 0.4). The legacy `slicermapping.dat` DSL computed
+these from the Robox profile keys; `.rbxprintprofile` stores Cura's own ids instead and nothing took
+over the arithmetic — found while wiring the Prepare view's per-setting overrides, which could not
+otherwise have any effect. `DerivedProfileSettings` now derives `infill_line_distance` (Cura's
+formula: 0 at 0% density, else `infill_line_width * 100 / density` scaled by the pattern's lines per
+repeat) and `wall_line_width_0`/`_x` (= `wall_line_width`) from the merged global map, unless the
+resolved profile sets that key itself. **This changes baseline slices**: draft/normal/fine now
+actually differ in infill spacing, and walls follow the profile's width. Other formula-valued Cura
+settings are not derived — add them there if a profile starts relying on their source keys.
 
 **Value formatting** (`CuraValueFormatter`) is typed off `CuraSettingSchema`, not the Java runtime
 type of the value alone (a JSON-sourced `Integer/Double` can't reliably distinguish

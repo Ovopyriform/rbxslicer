@@ -1,0 +1,454 @@
+/**
+ * print-settings-section tests (Rule TE-1): the Prepare screen's Print settings panel offers the
+ * fitted head's profiles and the overridable settings as pushed by Java, never flips a value
+ * itself — every change is a bridge call — and snaps back with the refusal when Java rejects one.
+ *
+ * Run: cd ui && npm test
+ */
+
+import { html, fixture, expect, aTimeout } from '@open-wc/testing';
+import '../src/components/print-settings-section.js';
+
+/** One overridable setting as `printProfiles.settings` carries it. */
+const S = (value, profileValue = value) => ({ value, profileValue });
+
+const SETTINGS = (over = {}) => ({
+  layer_height: S(0.2),
+  infill_sparse_density: S(30),
+  wall_line_count: S(3),
+  support_enable: S(false),
+  adhesion_type: S('skirt'),
+  magic_spiralize: S(false),
+  wall_line_width: S(0.4),
+  bottom_layers: S(3),
+  smooth_spiralized_contours: S(true),
+  ...over,
+});
+
+const STATE = (over) => ({
+  headType: 'RBX01-DM',
+  selectedId: 'normal',
+  options: [
+    { id: 'draft', name: 'Draft', origin: 'DEFAULT' },
+    { id: 'normal', name: 'Normal', origin: 'DEFAULT' },
+    { id: 'fine', name: 'Fine', origin: 'DEFAULT' },
+  ],
+  settings: SETTINGS(),
+  nozzleCount: 2,
+  wallNozzleDiameter: 0.4,
+  unavailable: null,
+  ...over,
+});
+
+function installMock(reply, calls = []) {
+  window.javaCall = ({ request, onSuccess, onFailure }) => {
+    const msg = JSON.parse(request);
+    calls.push(msg);
+    if (reply instanceof Error) onFailure(400, reply.message);
+    else onSuccess('{}');
+  };
+  return calls;
+}
+
+const profileSelect = (el) => el.shadowRoot.querySelector('select#profile');
+const sections = (el) => [...el.shadowRoot.querySelectorAll('side-panel-section')];
+const sectionTitles = (el) => sections(el).map((s) => s.title);
+const section = (el, title) => sections(el).find((s) => s.title === title);
+const slider = (el, label) => [...el.shadowRoot.querySelectorAll('rbx-slider')].find((s) => s.label === label);
+const settle = async (el) => { await aTimeout(10); await el.updateComplete; };
+
+const choose = async (el, value) => {
+  profileSelect(el).value = value;
+  profileSelect(el).dispatchEvent(new Event('change'));
+  await settle(el);
+};
+
+/** Moves a slider and releases it, the way the pointer would (change events, then commit). */
+const dragTo = async (el, label, value) => {
+  const s = slider(el, label);
+  s.dispatchEvent(new CustomEvent('slider-change', { detail: { value }, bubbles: true, composed: true }));
+  await el.updateComplete;
+  s.dispatchEvent(new CustomEvent('slider-commit', { detail: { value }, bubbles: true, composed: true }));
+  await settle(el);
+};
+
+const sent = (calls) => calls.map((c) => [c.command, c.overrides ?? c.id]);
+
+describe('print-settings-section', () => {
+  afterEach(() => { delete window.javaCall; });
+
+  describe('profile picker', () => {
+    it('lists the head\'s profiles by name with the project\'s selection chosen', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      expect([...profileSelect(el).options].map((o) => o.textContent.trim())).to.deep.equal(['Draft', 'Normal', 'Fine']);
+      expect(profileSelect(el).value).to.equal('normal');
+      expect(profileSelect(el).disabled).to.equal(false);
+    });
+
+    for (const [unavailable, text] of [
+      ['noProject', 'Open a project to choose a profile'],
+      ['noHead', 'Fit a print head to choose a profile'],
+      ['noProfiles', 'No profiles for the fitted print head'],
+      ['noPrinter', 'Select a printer to choose a profile'],
+    ]) {
+      it(`is disabled and says why when ${unavailable}`, async () => {
+        const el = await fixture(html`<print-settings-section
+          .state=${STATE({ unavailable, options: [], selectedId: undefined, settings: undefined })}></print-settings-section>`);
+
+        expect(profileSelect(el).disabled).to.equal(true);
+        expect(profileSelect(el).title).to.equal(text);
+        expect(el.shadowRoot.querySelector('.note').textContent).to.equal(text);
+        expect(sectionTitles(el)).to.deep.equal(['Print settings']);
+      });
+    }
+
+    it('is disabled as "no printer" before any state has arrived', async () => {
+      const el = await fixture(html`<print-settings-section></print-settings-section>`);
+
+      expect(profileSelect(el).disabled).to.equal(true);
+    });
+
+    it('asks Java to select the chosen profile', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await choose(el, 'fine');
+
+      expect(sent(calls)).to.deep.equal([['setPrintProfile', 'fine']]);
+    });
+
+    it('snaps back to the pushed selection and shows the refusal when Java rejects the choice', async () => {
+      installMock(new Error('Profile \'fine\' is not available for head RBX01-DM'));
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await choose(el, 'fine');
+
+      expect(profileSelect(el).value).to.equal('normal');
+      expect(el.shadowRoot.querySelector('.error').textContent).to.contain('not available');
+    });
+  });
+
+  describe('regular mode', () => {
+    it('shows Quality, Strength and Build after the Print settings block, closing with Build', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      expect(sectionTitles(el)).to.deep.equal(['Print settings', 'Quality', 'Strength', 'Build']);
+      expect(sections(el).map((s) => Boolean(s.last))).to.deep.equal([false, false, false, true]);
+    });
+
+    it('shows the layer height, infill and wall thickness with their units', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      expect(slider(el, 'Layer height').display).to.equal('0.20 mm');
+      expect(slider(el, 'Infill').display).to.equal('30%');
+      // 3 walls x 0.4 mm lines, from the counts Cura stores
+      expect(slider(el, 'Wall thickness').display).to.equal('1.2 mm');
+    });
+
+    it('offers walls up to 2.4 mm in whole lines', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+      const walls = slider(el, 'Wall thickness');
+
+      expect([walls.min, walls.max, walls.step]).to.deep.equal([1, 6, 1]);
+    });
+
+    it('shows Supports as off and Adhesion as the profile\'s, marking the profile option', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+      const build = section(el, 'Build');
+
+      expect(build.querySelector('rbx-toggle').checked).to.equal(false);
+      const adhesion = build.querySelector('select#adhesion');
+      expect(adhesion.value).to.equal('skirt');
+      expect([...adhesion.options].map((o) => o.textContent.trim())).to.deep.equal(['None', 'Skirt (profile)', 'Brim', 'Raft']);
+    });
+
+    it('does not show the spiral-only controls', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      expect(slider(el, 'Wall line width')).to.equal(undefined);
+      expect(slider(el, 'Bottom thickness')).to.equal(undefined);
+    });
+
+    it('writes a dragged slider once, on release, as the Cura setting', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await dragTo(el, 'Infill', 45);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { infill_sparse_density: 45 }]]);
+    });
+
+    it('previews a dragged value without writing until the slider is released', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      slider(el, 'Infill').dispatchEvent(new CustomEvent('slider-change', { detail: { value: 50 }, bubbles: true, composed: true }));
+      await el.updateComplete;
+
+      expect(slider(el, 'Infill').value).to.equal(50);
+      expect(slider(el, 'Infill').display).to.equal('50%');
+      expect(calls).to.deep.equal([]);
+    });
+
+    it('writes wall thickness as a line count', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await dragTo(el, 'Wall thickness', 5);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { wall_line_count: 5 }]]);
+    });
+
+    it('writes the supports toggle and the adhesion choice', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+      const build = section(el, 'Build');
+
+      build.querySelector('rbx-toggle').dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: true }, bubbles: true, composed: true }));
+      await settle(el);
+      build.querySelector('select#adhesion').value = 'brim';
+      build.querySelector('select#adhesion').dispatchEvent(new Event('change'));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([
+        ['setPrintSettings', { support_enable: true }],
+        ['setPrintSettings', { adhesion_type: 'brim' }],
+      ]);
+    });
+
+    it('layer height alone writes only layer height in regular mode', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await dragTo(el, 'Layer height', 0.1);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { layer_height: 0.1 }]]);
+    });
+  });
+
+  describe('changes from the profile', () => {
+    const CHANGED = STATE({
+      settings: SETTINGS({
+        layer_height: S(0.15, 0.2),
+        infill_sparse_density: S(45, 30),
+        support_enable: S(true, false),
+      }),
+    });
+
+    it('hides the changed line while nothing differs from the profile', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('counts the changed settings of the current mode', async () => {
+      const el = await fixture(html`<print-settings-section .state=${CHANGED}></print-settings-section>`);
+
+      const line = el.shadowRoot.querySelector('.changed');
+      expect(line.classList.contains('visible')).to.equal(true);
+      expect(line.querySelector('.text').textContent).to.equal('3 settings changed from profile');
+    });
+
+    it('says "1 setting" for a single change', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ layer_height: S(0.15, 0.2) }) })}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
+    });
+
+    it('does not count spiral-only changes while in regular mode', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ bottom_layers: S(6, 3), smooth_spiralized_contours: S(false, true) }) })}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('marks each changed control against the profile value', async () => {
+      const el = await fixture(html`<print-settings-section .state=${CHANGED}></print-settings-section>`);
+
+      expect(slider(el, 'Layer height').profileValue).to.equal(0.2);
+      expect(slider(el, 'Layer height').profileDisplay).to.equal('0.20 mm');
+      expect(slider(el, 'Infill').profileDisplay).to.equal('30%');
+      expect(section(el, 'Build').querySelector('.dot').title).to.equal('Changed from profile (off)');
+    });
+
+    it('resets a single setting by clearing just that override', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${CHANGED}></print-settings-section>`);
+
+      slider(el, 'Infill').dispatchEvent(new CustomEvent('slider-reset', { detail: { profileValue: 30 }, bubbles: true, composed: true }));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { infill_sparse_density: null }]]);
+    });
+
+    it('"Reset all" clears every setting of the current mode, but not the spiralize mode', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${CHANGED}></print-settings-section>`);
+
+      el.shadowRoot.querySelector('.changed button').click();
+      await settle(el);
+
+      expect(calls).to.have.length(1);
+      expect(calls[0].overrides).to.deep.equal({
+        layer_height: null, infill_sparse_density: null, wall_line_count: null, support_enable: null, adhesion_type: null,
+      });
+    });
+  });
+
+  describe('spiral mode', () => {
+    const SPIRAL = (over = {}, stateOver = {}) => STATE({
+      settings: SETTINGS({ magic_spiralize: S(true, false), ...over }),
+      ...stateOver,
+    });
+
+    it('turns the Spiralize toggle on and writes it', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      const toggle = section(el, 'Print settings').querySelector('rbx-toggle');
+      expect(toggle.checked).to.equal(false);
+      toggle.dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: true }, bubbles: true, composed: true }));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { magic_spiralize: true }]]);
+    });
+
+    it('swaps Strength for Shape and keeps Quality and Build', async () => {
+      const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+
+      expect(sectionTitles(el)).to.deep.equal(['Print settings', 'Quality', 'Shape', 'Build']);
+      expect(section(el, 'Print settings').querySelector('rbx-toggle').checked).to.equal(true);
+    });
+
+    it('explains what is off while spiralizing and drops the Supports toggle', async () => {
+      const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+      const build = section(el, 'Build');
+
+      expect(build.querySelector('.note').textContent).to.contain('Infill, top layers and supports are off');
+      expect(build.querySelector('rbx-toggle')).to.equal(null);
+      expect(slider(el, 'Infill')).to.equal(undefined);
+    });
+
+    it('shows bottom thickness as layers x layer height, capped at 3 mm', async () => {
+      const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+      const bottom = slider(el, 'Bottom thickness');
+
+      expect(bottom.display).to.equal('0.60 mm'); // 3 x 0.2
+      expect([bottom.min, bottom.max]).to.deep.equal([0, 15]); // floor(3 / 0.2)
+    });
+
+    it('writes bottom thickness as a layer count', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+
+      await dragTo(el, 'Bottom thickness', 6);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { bottom_layers: 6 }]]);
+    });
+
+    it('re-snaps the bottom layers in the same write when the layer height changes, keeping its thickness', async () => {
+      const calls = installMock({});
+      // 4 layers of 0.2 mm = 0.8 mm; at 0.3 mm layers that needs ceil(0.8 / 0.3) = 3 layers
+      const el = await fixture(html`<print-settings-section
+        .state=${SPIRAL({ bottom_layers: S(4, 4) })}></print-settings-section>`);
+
+      await dragTo(el, 'Layer height', 0.3);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { layer_height: 0.3, bottom_layers: 3 }]]);
+    });
+
+    it('caps the re-snapped bottom at 3 mm', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section
+        .state=${SPIRAL({ bottom_layers: S(15, 15) })}></print-settings-section>`);
+
+      await dragTo(el, 'Layer height', 0.25); // 3 mm of 0.2 -> still 3 mm at most: floor(3 / 0.25) = 12
+
+      expect(calls[0].overrides.bottom_layers).to.equal(12);
+    });
+
+    it('sizes the wall line width slider from the wall nozzle, widened to include the profile value', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${SPIRAL({ wall_line_width: S(0.4) }, { wallNozzleDiameter: 0.4 })}></print-settings-section>`);
+      const width = slider(el, 'Wall line width');
+
+      expect([width.min, width.max]).to.deep.equal([0.3, 0.6]);
+      expect(width.marks).to.deep.equal(['0.30', '0.60']);
+
+      // a profile whose lines are wider than 1.5x the nozzle still has to fit its own tick
+      const wide = await fixture(html`<print-settings-section
+        .state=${SPIRAL({ wall_line_width: S(0.8) }, { wallNozzleDiameter: 0.3 })}></print-settings-section>`);
+      expect(slider(wide, 'Wall line width').max).to.equal(0.8);
+    });
+
+    it('writes the wall line width rounded to the slider\'s 0.01 mm', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+
+      await dragTo(el, 'Wall line width', 0.4500001);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { wall_line_width: 0.45 }]]);
+    });
+
+    it('offers the wall nozzle only on a multi-nozzle head, and never lets it change', async () => {
+      const dual = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+      const picker = section(dual, 'Shape').querySelector('select[aria-label="Wall nozzle"]');
+      expect(picker.disabled).to.equal(true);
+      expect(picker.title).to.contain('isn\'t supported yet');
+      expect(picker.options[0].textContent).to.equal('0.4 mm');
+
+      const single = await fixture(html`<print-settings-section
+        .state=${SPIRAL({}, { nozzleCount: 1 })}></print-settings-section>`);
+      expect(section(single, 'Shape').querySelector('select[aria-label="Wall nozzle"]')).to.equal(null);
+    });
+
+    it('counts spiral changes, including the wall line width', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${SPIRAL({ wall_line_width: S(0.5, 0.4), smooth_spiralized_contours: S(false, true) })}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('2 settings changed from profile');
+    });
+  });
+
+  describe('failures', () => {
+    it('snaps a dragged slider back and shows the refusal when Java rejects the write', async () => {
+      installMock(new Error('Settings rejected: settings.layer_height is missing or not numeric'));
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      await dragTo(el, 'Layer height', 0.1);
+
+      expect(slider(el, 'Layer height').value).to.equal(0.2);
+      expect(el.shadowRoot.querySelector('.error').textContent).to.contain('Settings rejected');
+    });
+
+    it('drops a previewed value when a push lands', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+      slider(el, 'Infill').dispatchEvent(new CustomEvent('slider-change', { detail: { value: 50 }, bubbles: true, composed: true }));
+      await el.updateComplete;
+
+      el.state = STATE({ settings: SETTINGS({ infill_sparse_density: S(50, 30) }) });
+      await el.updateComplete;
+
+      expect(slider(el, 'Infill').value).to.equal(50); // now the pushed value, not the preview
+      expect(slider(el, 'Infill').profileValue).to.equal(30);
+    });
+
+    it('is a single write at a time: controls are disabled while one is in flight', async () => {
+      let finish;
+      window.javaCall = ({ onSuccess }) => { finish = () => onSuccess('{}'); };
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+
+      dragTo(el, 'Infill', 45);
+      await aTimeout(10);
+      await el.updateComplete;
+
+      expect(slider(el, 'Infill').disabled).to.equal(true);
+      expect(profileSelect(el).disabled).to.equal(true);
+      finish();
+      await settle(el);
+      expect(slider(el, 'Infill').disabled).to.equal(false);
+    });
+  });
+});

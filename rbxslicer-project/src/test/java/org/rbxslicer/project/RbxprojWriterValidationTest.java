@@ -98,4 +98,29 @@ class RbxprojWriterValidationTest {
 
 		assertThat(tempDir.resolve("unknown-head.rbxproj")).exists();
 	}
+
+	@Test
+	void write_rejectsSettingOverridesThatRemoveARequiredKey() {
+		Map<String, Object> overrides = new HashMap<>();
+		overrides.put("layer_height", null);
+		when(project.getProfiles()).thenReturn(List.of());
+		when(project.getSelectedProfile()).thenReturn(new org.rbxslicer.project.data.ProfileRef(HEAD, "normal"));
+		when(project.getSettingOverrides()).thenReturn(overrides);
+
+		assertThatThrownBy(() -> validatingWriter.write(project, tempDir.resolve("bad-overrides.rbxproj")))
+				.isInstanceOf(IOException.class)
+				.hasMessageContaining("Setting overrides")
+				.hasMessageContaining("layer_height");
+	}
+
+	@Test
+	void write_acceptsValidSettingOverrides() throws IOException {
+		when(project.getProfiles()).thenReturn(List.of());
+		when(project.getSelectedProfile()).thenReturn(new org.rbxslicer.project.data.ProfileRef(HEAD, "normal"));
+		when(project.getSettingOverrides()).thenReturn(Map.of("layer_height", 0.12, "infill_sparse_density", 45));
+
+		validatingWriter.write(project, tempDir.resolve("good-overrides.rbxproj"));
+
+		assertThat(tempDir.resolve("good-overrides.rbxproj")).exists();
+	}
 }

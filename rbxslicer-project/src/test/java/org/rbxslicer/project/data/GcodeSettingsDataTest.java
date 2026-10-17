@@ -17,7 +17,7 @@ class GcodeSettingsDataTest {
 
 	private static GcodeSettingsData sample() {
 		return new GcodeSettingsData(1, "2026-08-16T09:14:00Z", "RBX01", "RBX01-DM", "P7F3A9C21D4E8B6",
-				"sha256:4a1f", Arrays.asList(
+				"sha256:profile", "sha256:4a1f", Arrays.asList(
 						new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox", MaterialType.PLA, "F0F0F0"),
 						null),
 				true, new EngineInfo("5.13.0", "a3f9c21"));
@@ -49,7 +49,7 @@ class GcodeSettingsDataTest {
 	void isStaleAgainst_falseWhenOnlyTimestampDiffers() {
 		GcodeSettingsData original = sample();
 		GcodeSettingsData sameInputsLaterTimestamp = new GcodeSettingsData(original.version(), "2026-08-17T00:00:00Z",
-				original.printerModelId(), original.headTypeCode(), original.profileId(), original.geometryHash(),
+				original.printerModelId(), original.headTypeCode(), original.profileId(), original.profileDigest(), original.geometryHash(),
 				original.materials(), original.safetyFeaturesRequired(), original.engine());
 
 		assertThat(original.isStaleAgainst(sameInputsLaterTimestamp)).isFalse();
@@ -59,7 +59,7 @@ class GcodeSettingsDataTest {
 	void isStaleAgainst_trueWhenGeometryHashDiffers() {
 		GcodeSettingsData original = sample();
 		GcodeSettingsData movedModel = new GcodeSettingsData(original.version(), original.slicedAt(),
-				original.printerModelId(), original.headTypeCode(), original.profileId(), "sha256:different",
+				original.printerModelId(), original.headTypeCode(), original.profileId(), original.profileDigest(), "sha256:different",
 				original.materials(), original.safetyFeaturesRequired(), original.engine());
 
 		assertThat(original.isStaleAgainst(movedModel)).isTrue();
@@ -69,9 +69,29 @@ class GcodeSettingsDataTest {
 	void isStaleAgainst_trueWhenProfileIdDiffers() {
 		GcodeSettingsData original = sample();
 		GcodeSettingsData switchedProfile = new GcodeSettingsData(original.version(), original.slicedAt(),
-				original.printerModelId(), original.headTypeCode(), "P0000000000000", original.geometryHash(),
+				original.printerModelId(), original.headTypeCode(), "P0000000000000", original.profileDigest(), original.geometryHash(),
 				original.materials(), original.safetyFeaturesRequired(), original.engine());
 
 		assertThat(original.isStaleAgainst(switchedProfile)).isTrue();
+	}
+
+	@Test
+	void isStaleAgainst_trueWhenProfileDigestDiffers_evenIfProfileIdIsTheSame() {
+		GcodeSettingsData original = sample();
+		GcodeSettingsData editedProfile = new GcodeSettingsData(original.version(), original.slicedAt(),
+				original.printerModelId(), original.headTypeCode(), original.profileId(), "sha256:edited",
+				original.geometryHash(), original.materials(), original.safetyFeaturesRequired(), original.engine());
+
+		assertThat(original.isStaleAgainst(editedProfile)).isTrue();
+	}
+
+	@Test
+	void isStaleAgainst_trueForACacheWrittenBeforeTheDigestExisted() throws Exception {
+		GcodeSettingsData current = sample();
+		String legacyJson = mapper.writeValueAsString(current).replaceAll("\"profileDigest\"\\s*:\\s*\"[^\"]*\",?", "");
+		GcodeSettingsData legacy = mapper.readValue(legacyJson, GcodeSettingsData.class);
+
+		assertThat(legacy.profileDigest()).isNull();
+		assertThat(legacy.isStaleAgainst(current)).isTrue();
 	}
 }

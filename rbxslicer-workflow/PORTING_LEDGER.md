@@ -261,6 +261,24 @@ is a documented contract for the future one, not something wired in automaticall
 `MaterialSettingsOverlayTest` (unity no-op, flow-leaf scaling, layer-0/travel/jerk exclusion,
 override-vs-default resolution order), `CuraSettingsAssemblerTest.perExtruderCalibrationScalarsAreIndependentPerExtruder`.
 
+### W-16 — Formula-derived Cura settings (FIXED — `infill_line_distance`, `wall_line_width_0`/`_x`)
+
+**Legacy:** `slicermapping.dat` mapped `infill_line_distance` from `fillDensity_normalised` and
+`fillExtrusionWidth_mm` (`:?0->-1:[…:*100`), and `wall_line_width`/`_0`/`_x` from the perimeter
+widths — so the density and line widths a profile set reached the engine.
+
+**Gap:** `.rbxprintprofile` stores Cura's own ids and `slicermapping.dat`'s DSL was not carried
+forward, so nothing computed the formula-driven settings CuraEngine actually reads. They stayed at
+their distilled-schema literal default (`infill_line_distance` 2, `wall_line_width_0`/`_x` 0.4)
+for every profile — surfaced when the Prepare view's infill/line-width overrides turned out to have
+no effect on the engine request.
+
+**Fix:** `DerivedProfileSettings` computes them from the merged global settings (Cura's own
+`infill_line_distance` formula; the wall widths follow `wall_line_width`), leaving any key the
+profile sets itself untouched. **Baseline slices change** — see `SLICE_WORKFLOW.md`'s "Formula-derived
+settings". **Pinned by:** `DerivedProfileSettingsTest`,
+`CuraSettingsAssemblerTest.profileDensityAndWallWidthReachTheEngineSettingsItActuallyReads`.
+
 ## Module status: complete for its stated scope
 
 Per the approved plan's milestones (M1-M5): mesh/geometry, settings assembly, engine drive,

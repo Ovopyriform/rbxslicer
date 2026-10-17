@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -126,5 +127,35 @@ class ProjectProfileCatalogTest {
 	@Test
 	void resolveSelected_nullRefResolvesEmpty() {
 		assertThat(ProjectProfileCatalog.resolveSelected(library, project, null)).isEmpty();
+	}
+
+	@Test
+	void resolveSelected_appliesSettingOverridesOverTheSelectedProfile() {
+		when(project.getSettingOverrides()).thenReturn(Map.of("layer_height", 0.15, "support_enable", true));
+
+		RbxPrintProfile resolved = ProjectProfileCatalog.resolveSelected(library, project, new ProfileRef(HEAD, "fine")).orElseThrow();
+
+		assertThat(resolved.getId()).isEqualTo("fine");
+		assertThat(resolved.getSettings()).containsEntry("layer_height", 0.15).containsEntry("support_enable", true);
+		// untouched settings still come from fine's own merge, not the overrides
+		assertThat(resolved.getSettings()).containsKey("wall_line_count");
+	}
+
+	@Test
+	void resolveSelectedIgnoringOverrides_isTheValueAnOverrideRevertsTo() {
+		RbxPrintProfile fine = ProjectProfileCatalog.resolveSelected(library, project, new ProfileRef(HEAD, "fine")).orElseThrow();
+		when(project.getSettingOverrides()).thenReturn(Map.of("layer_height", 0.15));
+
+		RbxPrintProfile ignoring = ProjectProfileCatalog.resolveSelectedIgnoringOverrides(library, project, new ProfileRef(HEAD, "fine")).orElseThrow();
+
+		assertThat(ignoring.getSettings()).isEqualTo(fine.getSettings());
+	}
+
+	@Test
+	void resolveSelected_withNoOverridesReturnsTheSameValuesAsBefore() {
+		RbxPrintProfile withCall = ProjectProfileCatalog.resolveSelected(library, project, new ProfileRef(HEAD, "draft")).orElseThrow();
+		RbxPrintProfile ignoring = ProjectProfileCatalog.resolveSelectedIgnoringOverrides(library, project, new ProfileRef(HEAD, "draft")).orElseThrow();
+
+		assertThat(withCall).isEqualTo(ignoring);
 	}
 }

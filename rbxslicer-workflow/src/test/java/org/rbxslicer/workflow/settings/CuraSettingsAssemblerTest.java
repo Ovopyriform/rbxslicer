@@ -57,6 +57,25 @@ class CuraSettingsAssemblerTest
 	}
 
 	@Test
+	void profileDensityAndWallWidthReachTheEngineSettingsItActuallyReads(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		SliceRequest draft = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes),
+				profileLibrary.resolveEffective("RBX01-SM", "draft").orElseThrow(), context, "test");
+		SliceRequest fine = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes),
+				profileLibrary.resolveEffective("RBX01-SM", "fine").orElseThrow(), context, "test");
+
+		// draft is 20% density at 0.8 mm lines, fine is 40% at the base's infill width — they must differ
+		assertThat(Double.parseDouble(draft.globalSettings().get("infill_line_distance"))).isEqualTo(4.0, org.assertj.core.api.Assertions.within(1e-9));
+		assertThat(draft.globalSettings().get("infill_line_distance")).isNotEqualTo(fine.globalSettings().get("infill_line_distance"));
+		assertThat(draft.globalSettings().get("wall_line_width_0")).isEqualTo(draft.globalSettings().get("wall_line_width")).isEqualTo("0.8");
+		assertThat(draft.globalSettings().get("wall_line_width_x")).isEqualTo("0.8");
+	}
+
+	@Test
 	void machineExtruderCountLandsInGlobalNotPerExtruder(@TempDir Path tempDir) throws Exception
 	{
 		IProject project = oneModelProject(tempDir);

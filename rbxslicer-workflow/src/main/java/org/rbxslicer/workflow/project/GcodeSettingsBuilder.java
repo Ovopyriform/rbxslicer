@@ -7,6 +7,7 @@ import java.util.List;
 import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.ProfileDigest;
 import org.rbxslicer.project.RbxprojFile;
 import org.rbxslicer.project.data.EngineInfo;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
@@ -49,6 +50,7 @@ public final class GcodeSettingsBuilder
 				printContext.printerModelId(),
 				printContext.head().getId(),
 				resolvedProfile.getId(),
+				ProfileDigest.of(resolvedProfile),
 				geometryHash,
 				materials,
 				printContext.safetyFeaturesRequired(),

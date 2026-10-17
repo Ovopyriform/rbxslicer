@@ -908,7 +908,7 @@ class RbxProjWriterReaderTest {
 
 	private GcodeSettingsData gcodeSettings() {
 		return new GcodeSettingsData(RbxprojFile.GCODE_SETTINGS_VERSION, "2026-08-16T09:00:00Z",
-				"RBX01", "RBX01-DM", "draft", "sha256:test", List.of(), false,
+				"RBX01", "RBX01-DM", "draft", "sha256:profile", "sha256:test", List.of(), false,
 				new EngineInfo("5.13.0", "abc123"));
 	}
 

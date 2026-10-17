@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 38;
+	public static final int VERSION = 39;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -452,6 +452,21 @@ public final class BridgeContract
 	 * the new head has it, else {@code normal}).
 	 */
 	public static final String CMD_SET_PRINT_PROFILE = "setPrintProfile";
+
+	/**
+	 * Sets or clears per-setting overrides of the selected print profile (the Prepare view's Print
+	 * settings panel) on the <b>active</b> printer's active project and saves. Payload:
+	 * {@code { overrides: { <cura setting id>: value | null } } } — only the ids listed in
+	 * {@link #PUSH_STATE_UPDATE}'s {@code printProfiles.settings} are accepted; {@code null}
+	 * clears that override, and a value equal to the selected profile's own is dropped rather than
+	 * stored. Thickness controls are sent as counts ({@code wall_line_count}, {@code bottom_layers}).
+	 * Fails with 404 if no printer is active or it has no active project, 409 if no head is fitted
+	 * or no profile is selected, 400 for an unknown id, a wrong type, an out-of-range value, or
+	 * overrides that leave the profile invalid. All-or-nothing. Responds with {@code {} }; the
+	 * refreshed {@code printProfiles} reaches the panel by push. Overrides are cleared host-side
+	 * whenever the selected profile or the fitted head changes.
+	 */
+	public static final String CMD_SET_PRINT_SETTINGS = "setPrintSettings";
 
 	/**
 	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and adds the

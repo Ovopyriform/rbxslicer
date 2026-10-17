@@ -2,7 +2,9 @@ package org.rbxslicer.project;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printprofile.RbxPrintProfile;
@@ -22,6 +24,7 @@ public final class RbxProject implements IProject
 	private ProfileRef selectedProfile;
 	private List<MaterialType> recommendedMaterials = new ArrayList<>();
 	private List<RbxPrintProfile> profiles = new ArrayList<>();
+	private Map<String, Object> settingOverrides = new LinkedHashMap<>();
 	private final List<IProjectModel> topLevelModels = new ArrayList<>();
 
 	@Override
@@ -94,6 +97,18 @@ public final class RbxProject implements IProject
 	public void setProfiles(List<RbxPrintProfile> profiles)
 	{
 		this.profiles = profiles != null ? profiles : new ArrayList<>();
+	}
+
+	@Override
+	public Map<String, Object> getSettingOverrides()
+	{
+		return settingOverrides;
+	}
+
+	@Override
+	public void setSettingOverrides(Map<String, Object> settingOverrides)
+	{
+		this.settingOverrides = settingOverrides != null ? new LinkedHashMap<>(settingOverrides) : new LinkedHashMap<>();
 	}
 
 	@Override

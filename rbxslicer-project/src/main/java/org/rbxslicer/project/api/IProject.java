@@ -2,6 +2,7 @@ package org.rbxslicer.project.api;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printprofile.RbxPrintProfile;
@@ -41,6 +42,14 @@ public interface IProject {
 	List<RbxPrintProfile> getProfiles();
 
 	void setProfiles(List<RbxPrintProfile> profiles);
+
+	/**
+	 * Sparse Cura-setting overrides layered on top of {@link #getSelectedProfile()} when this
+	 * project is sliced, keyed by Cura setting id. Never {@code null}, empty if none.
+	 */
+	Map<String, Object> getSettingOverrides();
+
+	void setSettingOverrides(Map<String, Object> settingOverrides);
 
 	/**
 	 * Returns all top-level items placed directly on the print bed.

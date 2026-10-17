@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 38;
+export const BRIDGE_VERSION = 39;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -448,6 +448,23 @@ export const CMD_SET_ACTIVE_PROJECT = 'setActiveProject';
 export const CMD_SET_PRINT_PROFILE = 'setPrintProfile';
 
 /**
+ * Sets or clears per-setting overrides of the selected print profile (the Prepare view's Print
+ * settings panel) on the *active* printer's active project and saves. Payload:
+ * { overrides: { <cura setting id>: value | null } } — only the ids in
+ * `printProfiles.settings` are accepted; `null` clears that override, and a value equal to the
+ * profile's own is dropped rather than stored. Thickness controls are sent as counts
+ * (`wall_line_count`, `bottom_layers`). Fails with 404 if no printer is active or it has no active
+ * project, 409 if no head is fitted or no profile is selected, 400 for an unknown id, a wrong
+ * type, an out-of-range value, or overrides that leave the profile invalid. All-or-nothing.
+ * Responds with {}; the refreshed `printProfiles` reaches the panel via
+ * `window.__appBridge.onStateUpdate`. Java clears the overrides whenever the selected profile or
+ * the fitted head changes.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PRINT_SETTINGS = 'setPrintSettings';
+
+/**
  * Opens a native file chooser restricted to `.stl`/`.obj` files and adds the selection to the
  * *active* printer's active project, centred on the print volume — the "From file" branch of the
  * Prepare view's "Add model" action. No payload. Fails with 404 if no printer or active project,
@@ -584,7 +601,18 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  */
 
 /**
- * The Prepare view's Quality picker state, for the active printer's active project.
+ * One overridable print setting: `value` is what the next slice will use, `profileValue` what the
+ * selected profile alone gives (what a reset returns to). Numbers/booleans/strings in the type
+ * Cura stores them in (`wall_line_count` and `bottom_layers` are integers).
+ *
+ * @typedef {Object} PrintSetting
+ * @property {number|boolean|string} value
+ * @property {number|boolean|string} profileValue
+ */
+
+/**
+ * The Prepare view's Print settings panel state (profile picker + overridable settings), for the
+ * active printer's active project.
  *
  * @typedef {Object} PrintProfileState
  * @property {?string} headType — fitted head type code the options belong to; absent when
@@ -592,6 +620,13 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * @property {?string} selectedId — the project's selected profile id (Java keeps it valid for
  *   `headType`, so it is among `options` whenever the picker is usable)
  * @property {PrintProfileOption[]} options
+ * @property {Object<string, PrintSetting>} [settings] — by Cura setting id: `layer_height`,
+ *   `infill_sparse_density`, `wall_line_count`, `support_enable`, `adhesion_type`,
+ *   `magic_spiralize`, `wall_line_width`, `bottom_layers`, `smooth_spiralized_contours`. Present
+ *   whenever a profile is selected for the fitted head
+ * @property {number} [nozzleCount] — nozzles on the fitted head (0 if its definition is unknown)
+ * @property {?number} [wallNozzleDiameter] — mm, the nozzle the profile prints walls with; the
+ *   wall line width slider is relative to it. `null` when the head's definition is unknown
  * @property {?('noPrinter'|'noProject'|'noHead'|'noProfiles')} unavailable — why the picker is
  *   unusable; `null` when it is usable
  */

@@ -6,8 +6,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
@@ -47,7 +49,10 @@ import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printprofile.PrintProfileEntry;
+import org.rbxslicer.printhead.Nozzle;
+import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printprofile.ProfileValidator;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.api.IProject;
@@ -98,6 +103,11 @@ import jakarta.inject.Singleton;
  * selection against the fitted head ({@link #reconcileSelectedProfile}: keep the same id if the
  * head has it, else {@code normal}, else the first option) and saves the project if it changed;
  * a head swap is detected from the active printer's state ticks and pushes the same way.
+ *
+ * <p><b>Print setting overrides.</b> The Print settings panel's per-setting edits are the active
+ * project's {@link IProject#getSettingOverrides()} — a sparse map layered over the selected
+ * profile (see {@link PrintSettings} for the whitelist and {@link #setPrintSettings}). They are
+ * head- and profile-specific, so picking another profile or a head swap clears them.
  *
  * <p><b>Models.</b> {@link #addModelFromFile} adds a mesh file to the active project, centred on
  * the printer's print volume and resting on the bed, and saves the archive. The push carries
@@ -247,12 +257,76 @@ public class ProjectCoordinator extends APushCoordinator
 			if (!offered)
 				throw new IllegalArgumentException("Profile '" + id + "' is not available for head " + headType);
 			project.setSelectedProfile(new ProfileRef(headType, id));
+			project.setSettingOverrides(Map.of());
 			try
 			{
 				saveIfPersisted(project);
 			}
 			catch (IOException e)
 			{
+				throw new UncheckedIOException(e);
+			}
+		});
+		pushProjects();
+	}
+
+	/**
+	 * Sets or clears overrides of the selected print profile's settings on the active project and
+	 * saves. See {@link BridgeContract#CMD_SET_PRINT_SETTINGS}. A {@code null} value clears that
+	 * override; a value equal to the profile's own is dropped rather than stored, so an override
+	 * always means "differs from the profile". All-or-nothing: on any failure the project is left
+	 * as it was.
+	 *
+	 * @throws NoSuchElementException   if no printer is active, or it has no active project
+	 * @throws IllegalStateException    if no head is fitted or the selected profile can't be resolved
+	 * @throws IllegalArgumentException if a key isn't overridable, a value is out of range, or the
+	 *                                  profile with the overrides applied fails validation
+	 */
+	public void setPrintSettings(Map<String, Object> changes)
+	{
+		RegisteredPrinter printer = panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		runOnProjectIo(() -> {
+			IProject project = projectManager.getActiveProject(printer);
+			if (project == null)
+				throw new NoSuchElementException("No active project");
+			if (headTypeOf(printer) == null)
+				throw new IllegalStateException("No print head fitted");
+			RbxPrintProfile profile = ProjectProfileCatalog
+					.resolveSelectedIgnoringOverrides(profileLibrary, project, project.getSelectedProfile())
+					.orElseThrow(() -> new IllegalStateException("No print profile selected"));
+
+			Map<String, Object> previous = project.getSettingOverrides();
+			Map<String, Object> updated = new LinkedHashMap<>(previous);
+			for (Map.Entry<String, Object> change : changes.entrySet())
+			{
+				String key = change.getKey();
+				if (change.getValue() == null)
+				{
+					PrintSettings.requireKnown(key);
+					updated.remove(key);
+					continue;
+				}
+				Object value = PrintSettings.normalise(key, change.getValue());
+				if (PrintSettings.sameValue(value, PrintSettings.valueOf(profile, key)))
+					updated.remove(key);
+				else
+					updated.put(key, value);
+			}
+
+			ProfileValidator.ValidationResult validation =
+				ProfileValidator.validate(ProjectProfileCatalog.applyOverrides(profile, updated));
+			if (!validation.isValid())
+				throw new IllegalArgumentException("Settings rejected: " + String.join("; ", validation.errors()));
+
+			project.setSettingOverrides(updated);
+			try
+			{
+				saveIfPersisted(project);
+			}
+			catch (IOException e)
+			{
+				project.setSettingOverrides(previous);
 				throw new UncheckedIOException(e);
 			}
 		});
@@ -1193,6 +1267,7 @@ public class ProjectCoordinator extends APushCoordinator
 			return;
 
 		project.setSelectedProfile(new ProfileRef(headType, chosen));
+		project.setSettingOverrides(Map.of()); // head- and profile-specific: stale once either changes
 		try
 		{
 			saveIfPersisted(project);
@@ -1222,8 +1297,9 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * {@code { headType, selectedId, options: [{id, name, origin}], unavailable }} where
 	 * {@code unavailable} is {@code null} when the picker is usable, else {@code "noPrinter"},
-	 * {@code "noProject"}, {@code "noHead"} or {@code "noProfiles"}. Must run on
-	 * {@link #projectIo}.
+	 * {@code "noProject"}, {@code "noHead"} or {@code "noProfiles"}. With a resolvable selection it
+	 * also carries the Print settings panel's {@code settings}, {@code nozzleCount} and
+	 * {@code wallNozzleDiameter} (see {@link #putSettings}). Must run on {@link #projectIo}.
 	 */
 	private ObjectNode printProfilesJsonOnIo(Optional<RegisteredPrinter> active)
 	{
@@ -1254,12 +1330,45 @@ public class ProjectCoordinator extends APushCoordinator
 				}
 				ProfileRef selected = project.getSelectedProfile();
 				if (selected != null && headType.equals(selected.headType()))
+				{
 					json.put("selectedId", selected.id());
+					putSettings(json, printer, project, selected);
+				}
 				unavailable = options.isEmpty() ? "noProfiles" : null;
 			}
 		}
 		json.put("unavailable", unavailable);
 		return json;
+	}
+
+	/**
+	 * Adds the Print settings panel's data to {@code json}: {@code settings} (see
+	 * {@link PrintSettings#toJson}), the fitted head's {@code nozzleCount}, and
+	 * {@code wallNozzleDiameter} — the diameter of the nozzle the profile prints walls with
+	 * ({@code wall_extruder_nr}, clamped to the head's nozzles), which the wall line width slider
+	 * is relative to. {@code null} when the head's definition isn't known. Must run on
+	 * {@link #projectIo}.
+	 */
+	private void putSettings(ObjectNode json, RegisteredPrinter printer, IProject project, ProfileRef selected)
+	{
+		Optional<RbxPrintProfile> profileOnly =
+			ProjectProfileCatalog.resolveSelectedIgnoringOverrides(profileLibrary, project, selected);
+		if (profileOnly.isEmpty())
+			return;
+		RbxPrintProfile effective = ProjectProfileCatalog.applyOverrides(profileOnly.get(), project.getSettingOverrides());
+		json.set("settings", PrintSettings.toJson(MAPPER, effective, profileOnly.get()));
+
+		PrinterState state = printer.getState();
+		HeadState head = state == null ? null : state.getHead();
+		List<Nozzle> nozzles = head == null ? List.of() : head.getHead().map(RbxPrintHead::getNozzles).orElse(List.of());
+		json.put("nozzleCount", nozzles.size());
+		if (nozzles.isEmpty())
+		{
+			json.putNull("wallNozzleDiameter");
+			return;
+		}
+		int wallExtruder = effective.getSettings().get("wall_extruder_nr") instanceof Number n ? n.intValue() : 0;
+		json.put("wallNozzleDiameter", nozzles.get(Math.max(0, Math.min(wallExtruder, nozzles.size() - 1))).getDiameterMm());
 	}
 
 	/** The fitted head's type code, or {@code null} unless a head's EEPROM is programmed. */

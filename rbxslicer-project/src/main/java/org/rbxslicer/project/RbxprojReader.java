@@ -92,6 +92,7 @@ public class RbxprojReader implements IProjectReader {
 			project.setPrinterModelId(metadata.printerModelId);
 			project.setSelectedProfile(metadata.selectedProfile);
 			project.setRecommendedMaterials(metadata.recommendedMaterials);
+			project.setSettingOverrides(metadata.settingOverrides);
 			project.setProfiles(profiles);
 
 			for (PlacementNode root : placements.placements) {

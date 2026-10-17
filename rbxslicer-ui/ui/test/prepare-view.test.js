@@ -1,9 +1,9 @@
 /**
  * prepare-view structural tests (Rule TE-1).
  *
- * `<prepare-view>` has no props, no bridge, no state — it's a pure layout shell. These tests
- * assert the observable structure the design's `Prepare.jsx` calls for (a stage + a five-section
- * side panel), not CSS values.
+ * `<prepare-view>` is mostly a layout shell. These tests assert the observable structure the
+ * design's `Prepare.jsx` calls for (a stage + a side panel of fixed head/materials sections over a
+ * scrolling Print settings region), not CSS values.
  *
  * Run: cd ui && npm test
  */
@@ -24,19 +24,17 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('bed-viewport').printer).to.equal(printer);
   });
 
-  it('renders Strength and Build placeholders, titled to match the design source', async () => {
+  it('renders the Print settings panel in the scrolling region below Print head and Materials', async () => {
     const el = await fixture(html`<prepare-view></prepare-view>`);
-    const sections = [...el.shadowRoot.querySelectorAll('side-panel-section')];
-    expect(sections.map((s) => s.title)).to.deep.equal(['Strength', 'Build']);
+    const tags = [...el.shadowRoot.querySelector('.side').children].map((c) => c.localName + (c.className ? `.${c.className}` : ''));
+    expect(tags).to.deep.equal(['printer-head-section', 'printer-materials-section', 'div.settings']);
+    expect(el.shadowRoot.querySelector('.settings .scroller print-settings-section')).to.not.equal(null);
   });
 
-  it('renders the Quality section between Materials and Strength', async () => {
-    const el = await fixture(html`<prepare-view></prepare-view>`);
-    const tags = [...el.shadowRoot.querySelector('.side').children].map((c) => c.localName);
-    expect(tags).to.deep.equal([
-      'printer-head-section', 'printer-materials-section', 'print-quality-section',
-      'side-panel-section', 'side-panel-section',
-    ]);
+  it('hands the print profile state to the Print settings panel', async () => {
+    const printProfiles = { headType: 'RBX01-DM', selectedId: 'normal', options: [], unavailable: null };
+    const el = await fixture(html`<prepare-view .printProfiles=${printProfiles}></prepare-view>`);
+    expect(el.shadowRoot.querySelector('print-settings-section').state).to.equal(printProfiles);
   });
 
   it('shows the shared Print head and Materials sections first once a printer is active', async () => {
@@ -52,13 +50,35 @@ describe('prepare-view', () => {
     expect(head.shadowRoot.querySelector('side-panel-section')).to.equal(null);
   });
 
-  it('marks only the last section as `last`, closing its hairline border', async () => {
-    const el = await fixture(html`<prepare-view></prepare-view>`);
-    const sections = [...el.shadowRoot.querySelectorAll('side-panel-section')];
-    expect(sections.slice(0, -1).every((s) => !s.last)).to.equal(true);
-    expect(sections.at(-1).last).to.equal(true);
-  });
 
+
+  describe('settings scroll region', () => {
+    const tallState = { headType: 'RBX01-DM', selectedId: 'normal', options: [{ id: 'normal', name: 'Normal' }], unavailable: 'noHead' };
+
+    it('shows no scroll button while the settings fit', async () => {
+      const el = await fixture(html`<prepare-view style="height: 900px; width: 900px"></prepare-view>`);
+      expect(el.shadowRoot.querySelector('.scroll-button')).to.equal(null);
+    });
+
+    it('offers "Scroll to bottom" when the settings overflow, and "Scroll to top" once at the end', async () => {
+      const el = await fixture(html`<prepare-view .printProfiles=${tallState} style="height: 900px; width: 900px"></prepare-view>`);
+      const scroller = el.shadowRoot.querySelector('.scroller');
+      const filler = document.createElement('div');
+      filler.style.height = '2000px';
+      scroller.append(filler); // stands in for a tall panel
+      scroller.dispatchEvent(new Event('scroll'));
+      await el.updateComplete;
+
+      const down = el.shadowRoot.querySelector('.scroll-button');
+      expect(down.getAttribute('aria-label')).to.equal('Scroll to bottom');
+
+      scroller.scrollTop = scroller.scrollHeight;
+      scroller.dispatchEvent(new Event('scroll'));
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.scroll-button').getAttribute('aria-label')).to.equal('Scroll to top');
+    });
+  });
 
   describe('no projects', () => {
     it('shows no overlay by default and leaves the stage and panel live', async () => {

@@ -2,6 +2,7 @@ package org.rbxslicer.project;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -50,16 +51,28 @@ public final class ProjectProfileCatalog {
 	}
 
 	/**
-	 * Resolve {@code ref} against the head's base profile — the two-layer chain of element A:
-	 * head base → delta. {@code ref.id()} is looked up first among {@code project}'s own profiles
-	 * (a {@code PROJECT} entry is purely additive and never shadows a library id, so no ambiguity
-	 * arises from checking project profiles first), falling back to
-	 * {@link PrintProfileLibraryManager#resolveEffective(String, String)} for a bundled quality or
-	 * user library profile.
+	 * Resolve {@code ref} the way a slice needs it: the head's base profile, then the selected
+	 * profile's delta, then {@code project}'s {@link IProject#getSettingOverrides() setting
+	 * overrides} on top. See {@link #resolveSelectedIgnoringOverrides} for the first two layers.
 	 *
 	 * @return empty if the head has no known base profile, or {@code ref}'s id resolves nowhere
 	 */
 	public static Optional<RbxPrintProfile> resolveSelected(PrintProfileLibraryManager library, IProject project, ProfileRef ref) {
+		return resolveSelectedIgnoringOverrides(library, project, ref)
+				.map(profile -> applyOverrides(profile, project.getSettingOverrides()));
+	}
+
+	/**
+	 * Resolve {@code ref} against the head's base profile, ignoring the project's setting
+	 * overrides — the value each overridden setting reverts to. {@code ref.id()} is looked up
+	 * first among {@code project}'s own profiles (a {@code PROJECT} entry is purely additive and
+	 * never shadows a library id, so no ambiguity arises from checking project profiles first),
+	 * falling back to {@link PrintProfileLibraryManager#resolveEffective(String, String)} for a
+	 * bundled quality or user library profile.
+	 *
+	 * @return empty if the head has no known base profile, or {@code ref}'s id resolves nowhere
+	 */
+	public static Optional<RbxPrintProfile> resolveSelectedIgnoringOverrides(PrintProfileLibraryManager library, IProject project, ProfileRef ref) {
 		if (ref == null)
 			return Optional.empty();
 
@@ -76,5 +89,17 @@ public final class ProjectProfileCatalog {
 			return Optional.of(ProfileResolver.resolve(base.get(), projectDelta.get()));
 
 		return library.resolveEffective(ref.headType(), ref.id());
+	}
+
+	/**
+	 * {@code profile} with {@code overrides} merged over its global {@code settings}; the id and
+	 * name are unchanged. {@code profile} itself when there are no overrides.
+	 */
+	public static RbxPrintProfile applyOverrides(RbxPrintProfile profile, Map<String, Object> overrides) {
+		if (overrides == null || overrides.isEmpty())
+			return profile;
+
+		RbxPrintProfile delta = new RbxPrintProfile(profile.getId(), profile.getName(), profile.getHeadType(), overrides, null, null);
+		return ProfileResolver.resolve(profile, delta);
 	}
 }

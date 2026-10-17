@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -233,6 +234,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_OPEN_PROJECT -> handleOpenProject(msg, callback);
 				case BridgeContract.CMD_SET_ACTIVE_PROJECT -> handleSetActiveProject(msg, callback);
 				case BridgeContract.CMD_SET_PRINT_PROFILE -> handleSetPrintProfile(msg, callback);
+				case BridgeContract.CMD_SET_PRINT_SETTINGS -> handleSetPrintSettings(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_EXTRUDER -> handleSetProjectModelExtruder(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
@@ -1549,6 +1551,37 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			if (id == null || id.isBlank())
 				throw new IllegalArgumentException("id is required");
 			projectCoordinator.setPrintProfile(id);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Sets or clears print setting overrides. See {@link BridgeContract#CMD_SET_PRINT_SETTINGS}. The
+	 * refreshed panel state reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetPrintSettings(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode overrides = msg.get("overrides");
+		submitPrinterIo(callback, "setPrintSettings", () ->
+		{
+			if (overrides == null || !overrides.isObject())
+				throw new IllegalArgumentException("overrides is required");
+			Map<String, Object> changes = new LinkedHashMap<>();
+			for (Map.Entry<String, JsonNode> field : overrides.properties())
+			{
+				JsonNode value = field.getValue();
+				if (value.isNull())
+					changes.put(field.getKey(), null);
+				else if (value.isBoolean())
+					changes.put(field.getKey(), value.booleanValue());
+				else if (value.isNumber())
+					changes.put(field.getKey(), value.numberValue());
+				else if (value.isTextual())
+					changes.put(field.getKey(), value.textValue());
+				else
+					throw new IllegalArgumentException("'" + field.getKey() + "' must be a number, boolean, string or null");
+			}
+			projectCoordinator.setPrintSettings(changes);
 			return "{}";
 		});
 	}

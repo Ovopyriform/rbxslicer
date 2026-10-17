@@ -14,9 +14,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  *
  * <p>A {@code record} rather than a plain class specifically so {@link #equals(Object)} is
  * available for free — staleness detection is "does a freshly built record equal this one",
- * excluding {@link #slicedAt}. {@code profileId} plus the resolved profile document stored
- * alongside is what determines equality of the settings that actually matter; {@code slicedAt} is
- * a timestamp, not an input.
+ * excluding {@link #slicedAt}. {@code profileId} names the selected profile, but not what the
+ * slice actually used: {@code profileDigest} ({@link org.rbxslicer.project.ProfileDigest}) covers
+ * the resolved settings, so a change to a project profile or to the project's setting overrides
+ * is stale even though the id is unchanged. A cache written before the digest existed has a
+ * {@code null} one and so always reads as stale. {@code slicedAt} is a timestamp, not an input.
  */
 public record GcodeSettingsData(
 		int version,
@@ -24,6 +26,7 @@ public record GcodeSettingsData(
 		String printerModelId,
 		String headTypeCode,
 		String profileId,
+		String profileDigest,
 		String geometryHash,
 		List<GcodeMaterialRecord> materials,
 		boolean safetyFeaturesRequired,
@@ -36,6 +39,7 @@ public record GcodeSettingsData(
 			@JsonProperty("printerModelId") String printerModelId,
 			@JsonProperty("headTypeCode") String headTypeCode,
 			@JsonProperty("profileId") String profileId,
+			@JsonProperty("profileDigest") String profileDigest,
 			@JsonProperty("geometryHash") String geometryHash,
 			@JsonProperty("materials") List<GcodeMaterialRecord> materials,
 			@JsonProperty("safetyFeaturesRequired") boolean safetyFeaturesRequired,
@@ -46,6 +50,7 @@ public record GcodeSettingsData(
 		this.printerModelId = printerModelId;
 		this.headTypeCode = headTypeCode;
 		this.profileId = profileId;
+		this.profileDigest = profileDigest;
 		this.geometryHash = geometryHash;
 		this.materials = materials != null ? materials : new ArrayList<>();
 		this.safetyFeaturesRequired = safetyFeaturesRequired;
@@ -64,6 +69,6 @@ public record GcodeSettingsData(
 	private GcodeSettingsData withoutTimestamp()
 	{
 		return new GcodeSettingsData(version, null, printerModelId, headTypeCode, profileId,
-				geometryHash, materials, safetyFeaturesRequired, engine);
+				profileDigest, geometryHash, materials, safetyFeaturesRequired, engine);
 	}
 }

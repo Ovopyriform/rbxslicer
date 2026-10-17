@@ -75,6 +75,7 @@ public final class CuraSettingsAssembler
 		Map<String, Object> global = new LinkedHashMap<>();
 		putSchemaDefaults(global);
 		global.putAll(config.global());
+		DerivedProfileSettings.apply(global, resolvedProfile.getSettings());
 		global.putAll(MachineSettings.global(printContext.printer(), nozzleCount));
 		RbxMaterial[] materials = printContext.materialsByExtruder().toArray(new RbxMaterial[0]);
 		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);

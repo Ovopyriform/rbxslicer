@@ -132,6 +132,50 @@ class SliceWorkflowTest
 	}
 
 	@Test
+	void changingASettingOverrideKeepingTheSameProfileIdReSlicesWithTheNewValue(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		CountingEngine engine = new CountingEngine(realGcode());
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
+
+		IProject project = buildProject(tempDir);
+		project.setSettingOverrides(java.util.Map.of("infill_sparse_density", 35));
+		SliceOutcome first = workflow.run(new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+		assertThat(first.status()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(engine.lastRequest().globalSettings()).containsEntry("infill_sparse_density", "35");
+
+		// same profile id ("normal"), different override: the cached slice must not be reused
+		IProject edited = buildProject(tempDir);
+		edited.setSettingOverrides(java.util.Map.of("infill_sparse_density", 60));
+		SliceOutcome second = workflow.run(new SliceJob(edited, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+
+		assertThat(second.status()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(engine.callCount()).isEqualTo(2);
+		assertThat(engine.lastRequest().globalSettings()).containsEntry("infill_sparse_density", "60");
+	}
+
+	@Test
+	void anUnchangedOverrideStillReportsNotStale(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxprojPath = tempDir.resolve("test.rbxproj");
+		CountingEngine engine = new CountingEngine(realGcode());
+		RbxprojReader reader = new RbxprojReader(new RbxProjectFactory(), tempDir);
+		SliceWorkflow workflow = new SliceWorkflow(profileLibrary, reader, postProcessorFactory, engine, null);
+
+		IProject project = buildProject(tempDir);
+		project.setSettingOverrides(java.util.Map.of("infill_sparse_density", 35));
+		workflow.run(new SliceJob(project, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+
+		IProject sameAgain = buildProject(tempDir);
+		sameAgain.setSettingOverrides(java.util.Map.of("infill_sparse_density", 35));
+		SliceOutcome second = workflow.run(new SliceJob(sameAgain, rbxprojPath, printContext, tempDir.resolve("work"), false), () -> false, noopProgress());
+
+		assertThat(second.status()).isEqualTo(SliceStatus.NOT_STALE);
+		assertThat(engine.callCount()).isEqualTo(1);
+	}
+
+	@Test
 	void aProjectWithNoModelsFailsPrepareWithoutInvokingTheEngine(@TempDir Path tempDir)
 	{
 		IProject project = new RbxProjectFactory().create();
@@ -207,6 +251,7 @@ class SliceWorkflowTest
 	{
 		private final String gcode;
 		private final AtomicInteger calls = new AtomicInteger();
+		private SliceRequest lastRequest;
 
 		CountingEngine(String gcode)
 		{
@@ -217,6 +262,7 @@ class SliceWorkflowTest
 		public SliceResult slice(SliceRequest request, DoubleConsumer progressListener)
 		{
 			calls.incrementAndGet();
+			lastRequest = request;
 			progressListener.accept(1.0);
 			return new SliceResult(gcode, null, 0);
 		}
@@ -224,6 +270,11 @@ class SliceWorkflowTest
 		int callCount()
 		{
 			return calls.get();
+		}
+
+		SliceRequest lastRequest()
+		{
+			return lastRequest;
 		}
 	}
 }

@@ -129,7 +129,7 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("existing.rbxproj");
 		Files.createFile(path);
 		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Existing", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Existing", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 
 		manager.registerExistingProject(path, printerA);
 		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
@@ -198,9 +198,9 @@ class ProjectManagerTest {
 		Path pathTwo = tempDir.resolve("two.rbxproj");
 		Files.createFile(pathTwo);
 		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(pathOne, printerA);
 		manager.registerExistingProject(pathTwo, printerA);
 		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);
@@ -223,7 +223,7 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("good.rbxproj");
 		Files.createFile(path);
 		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Good", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Good", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(path, printerA);
 		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
 		when(projectReader.read(path)).thenReturn(project);
@@ -232,7 +232,7 @@ class ProjectManagerTest {
 		Path badPath = tempDir.resolve("bad.rbxproj");
 		Files.createFile(badPath);
 		when(projectReader.readMetadata(badPath)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Bad", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Bad", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(badPath, printerA);
 		ProjectSummary badSummary = manager.getProjectsForPrinter(printerA).get(1);
 		when(projectReader.read(badPath)).thenReturn(null);
@@ -249,9 +249,9 @@ class ProjectManagerTest {
 		Path pathTwo = tempDir.resolve("two.rbxproj");
 		Files.createFile(pathTwo);
 		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(pathOne, printerA);
 		manager.registerExistingProject(pathTwo, printerA);
 		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);
@@ -273,7 +273,7 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("only.rbxproj");
 		Files.createFile(path);
 		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Only", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Only", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(path, printerA);
 		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
 		when(projectReader.read(path)).thenReturn(project);
@@ -292,9 +292,9 @@ class ProjectManagerTest {
 		Path pathTwo = tempDir.resolve("two.rbxproj");
 		Files.createFile(pathTwo);
 		when(projectReader.readMetadata(pathOne)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		when(projectReader.readMetadata(pathTwo)).thenReturn(Optional.of(
-				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null)));
+				new ProjectMetadata(2, "Two", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
 		manager.registerExistingProject(pathOne, printerA);
 		manager.registerExistingProject(pathTwo, printerA);
 		ProjectSummary summaryOne = manager.getProjectsForPrinter(printerA).get(0);

@@ -129,4 +129,34 @@ class RbxProjectRoundTripTest {
 			}
 		}
 	}
+
+	@Test
+	void settingOverridesSurviveAWriteReadRoundTrip(@TempDir Path tempDir) throws Exception {
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setPrinterModelId("RBX01");
+		project.setSettingOverrides(java.util.Map.of("layer_height", 0.12, "support_enable", true, "bottom_layers", 4));
+
+		Path rbxprojPath = tempDir.resolve("overrides.rbxproj");
+		new RbxprojWriter().write(project, rbxprojPath);
+		IProject loaded = new RbxprojReader(factory, tempDir).read(rbxprojPath);
+
+		assertThat(loaded.getSettingOverrides())
+				.containsEntry("layer_height", 0.12)
+				.containsEntry("support_enable", true)
+				.containsEntry("bottom_layers", 4)
+				.hasSize(3);
+	}
+
+	@Test
+	void aProjectWithNoOverridesReadsBackWithAnEmptyMap(@TempDir Path tempDir) throws Exception {
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setPrinterModelId("RBX01");
+
+		Path rbxprojPath = tempDir.resolve("plain.rbxproj");
+		new RbxprojWriter().write(project, rbxprojPath);
+
+		assertThat(new RbxprojReader(factory, tempDir).read(rbxprojPath).getSettingOverrides()).isEmpty();
+	}
 }

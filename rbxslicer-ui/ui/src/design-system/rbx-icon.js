@@ -26,6 +26,7 @@ const PATHS = {
   minus: '<path d="M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   scale: '<path d="M3 13L13 3M9 3h4v4M7 13H3v-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   reset: '<path d="M13 8a5 5 0 11-9-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M7 2v3H4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  refresh: '<path d="M2.8 9.9A5.5 5.5 0 0 1 9.9 2.8M13.2 6.1A5.5 5.5 0 0 1 6.1 13.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M7.8 3.8L9.9 2.8 8.9 0.8M8.2 12.2L6.1 13.2 7.1 15.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.8v4M9.2 6.8v4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   chevronDown: '<path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   // starFilled is deliberately fill-based (design-sourced, assets/icons/star-filled.svg) — every

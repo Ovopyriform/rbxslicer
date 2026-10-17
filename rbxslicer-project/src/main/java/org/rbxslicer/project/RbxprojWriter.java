@@ -440,7 +440,8 @@ public class RbxprojWriter implements IProjectWriter {
 
 	/**
 	 * Validate each of {@code project}'s own profiles, resolved against its head's base profile
-	 * from {@link #profileLibrary}, against {@link ProfileValidator}. A profile naming a head type
+	 * from {@link #profileLibrary}, against {@link ProfileValidator} — and, when the project has
+	 * setting overrides, the selected profile with those overrides applied. A profile naming a head type
 	 * with no known base is skipped — there is nothing to resolve it against, and referential
 	 * integrity of {@code selectedProfile} is a separate, read-time concern (see {@code RbxprojReader}).
 	 *
@@ -458,6 +459,18 @@ public class RbxprojWriter implements IProjectWriter {
 				throw new IOException("Profile '" + profile.getHeadType() + "/" + profile.getId()
 						+ "' failed validation: " + String.join("; ", result.errors()));
 		}
+
+		if (project.getSettingOverrides().isEmpty())
+			return;
+
+		Optional<RbxPrintProfile> effective = ProjectProfileCatalog.resolveSelected(profileLibrary, project, project.getSelectedProfile());
+		if (effective.isEmpty())
+			return;
+
+		ProfileValidator.ValidationResult result = ProfileValidator.validate(effective.get());
+		if (!result.isValid())
+			throw new IOException("Setting overrides on profile '" + effective.get().getHeadType() + "/"
+					+ effective.get().getId() + "' failed validation: " + String.join("; ", result.errors()));
 	}
 
 	/**
@@ -473,7 +486,8 @@ public class RbxprojWriter implements IProjectWriter {
 				Instant.now().toString(),
 				project.getPrinterModelId(),
 				project.getSelectedProfile(),
-				project.getRecommendedMaterials());
+				project.getRecommendedMaterials(),
+				project.getSettingOverrides());
 	}
 
 	/**

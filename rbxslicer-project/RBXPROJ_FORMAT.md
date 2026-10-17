@@ -79,7 +79,8 @@ predated `rbxslicer-printprofile`'s Cura-native settings model and duplicated it
   "lastModified": "2026-08-16T10:00:00Z",
   "printerModelId": "RBX01",
   "selectedProfile": { "headType": "RBX01-DM", "id": "P7F3A9C21D4E8B6" },
-  "recommendedMaterials": ["PLA", "PTG"]
+  "recommendedMaterials": ["PLA", "PTG"],
+  "settingOverrides": { "layer_height": 0.15, "support_enable": true }
 }
 ```
 
@@ -93,6 +94,7 @@ predated `rbxslicer-printprofile`'s Cura-native settings model and duplicated it
 | `printerModelId` | string | `org.rbxslicer.printer.definition.RbxPrinter` id this project is defined against, e.g. `"RBX01"`. Bundled-only, immutable — the most stable reference in the reactor. Bed coordinates in `placements.json` are meaningless without knowing which bed (RBX10 is 300×210×400mm vs. RBX01/RBX02's 210×150×100mm) |
 | `selectedProfile` | object, nullable | `{headType, id}` reference to the profile currently active in the UI — may name a profile in this project's own `profiles/`, or a bundled/user profile in the print profile library. `null` if none selected yet |
 | `recommendedMaterials` | array of string, optional | Advisory-only `org.rbxslicer.material.MaterialType` wire codes (e.g. `"PLA"`, `"PTG"`) this project prints well in. Not an extruder assignment — see `gcode/settings.json`'s `materials` for what a project was actually sliced with. Typed as the material *family* rather than a specific `RbxMaterial` id deliberately: a closed enum needs no library lookup and is portable by construction, unlike a material id which may be user-minted (`U…`, per-installation) or silently shadowed by a user override. Omitted (not `[]`) when the author set none |
+| `settingOverrides` | object, optional | Sparse Cura-setting overrides the user applied on top of `selectedProfile` in the Prepare view, keyed by Cura setting id with JSON-native values (`{"layer_height": 0.15, "support_enable": true}`). Resolved as a third layer after the profile — see "Resolution" below. Additive to version 2: an archive without it reads as no overrides, and no version bump was needed. Omitted when empty. Cleared by the UI when the selected profile or the fitted head type changes (the values are head-specific) |
 
 **Deliberately not stored here:** a printer *serial number* or `RegisteredPrinter.getIdentity()`
 (machine-local unit identity — belongs in `PreferencesProjectRegistryStore`'s
@@ -136,11 +138,21 @@ they never shadow a library profile, and the shadow-vs-default question that
 
 The id is used verbatim as the archive entry name: `profiles/<id>.rbxprintprofile`.
 
-### Resolution — two layers, not three
+### Resolution — two profile layers, then the project's overrides
 
 ```
-head base (draft/normal/fine's own base)  →  project delta
+head base  →  selected profile's delta  →  project.json's settingOverrides
 ```
+
+The first two layers are the profile chain below. The third, `project.json`'s `settingOverrides`,
+is deliberately **not** a profile: it is a sparse map layered over whichever profile is selected —
+library or project-local — and it is what the Prepare view's per-setting "changed from profile"
+indicator and reset are measured against. (A `P…` profile can't serve that role: it is a delta
+over `base` with no pointer to the quality it was tweaked from, so "reset to profile" would have
+nothing to reset to.) `ProjectProfileCatalog.resolveSelected` applies all three layers;
+`resolveSelectedIgnoringOverrides` stops after the second. Overrides only touch global
+`settings`, and an explicit `null` removes a key exactly as in a delta (the writer's validation
+then rejects the result if the key was required).
 
 A project profile is a **sibling** of `draft`/`normal`/`fine`, not a layer stacked on top of one
 of them. `ProfileResolver.resolve(base, projectDelta)` — unchanged, no new merge semantics:
@@ -369,6 +381,7 @@ actually perform the comparison it prescribed.
   "printerModelId": "RBX01",
   "headTypeCode": "RBX01-DM",
   "profileId": "P7F3A9C21D4E8B6",
+  "profileDigest": "sha256:9c0e1d7a...",
   "geometryHash": "sha256:4a1f2b9c...",
   "materials": [
     { "materialId": "RBX-PLA-NT001", "name": "PLA Natural", "brand": "Robox", "materialType": "PLA", "colourHex": "F0F0F0" },
@@ -386,6 +399,7 @@ actually perform the comparison it prescribed.
 | `printerModelId` | string | The `RbxPrinter` id sliced for |
 | `headTypeCode` | string | The `RbxPrintHead` id (fitted head) sliced for |
 | `profileId` | string | The profile id (project-local or library) resolved and sliced with |
+| `profileDigest` | string | `sha256:<hex>` over the *resolved* profile's `settings`/`extruderSettings`/`roboxSettings` (`ProfileDigest.of`, keys sorted), including the project's `settingOverrides`. `profileId` alone cannot see an edited project profile or a changed override, so this is what makes those stale. A cache written before this field existed has none and always reads as stale — it re-slices once |
 | `geometryHash` | string | `sha256:<hex>` — see "Geometry hashing" below |
 | `materials` | array, positional by extruder | Provenance snapshot of the material loaded per extruder at slice time — id plus display fields, `null` for an unassigned extruder. A snapshot, not a live `RbxMaterial` reference, because the same id can resolve to a different material elsewhere (a user override shadowing a bundled id) or nowhere at all (a `U…` user-minted id on another machine) |
 | `safetyFeaturesRequired` | bool | The macro-resolver safety-axis preference active at slice time — an app preference, not project state, but it does change emitted gcode so it belongs in a staleness record |
@@ -480,7 +494,7 @@ writer.write(project, Path.of("MyProject.rbxproj"));
 
 // After slicing — replace this project's single cached slice
 GcodeSettingsData snapshot = new GcodeSettingsData(1, Instant.now().toString(), "RBX01", "RBX01-DM",
-        "P7F3A9C21D4E8B6", geometryHash, materials, safetyFeaturesRequired, engineInfo);
+        "P7F3A9C21D4E8B6", ProfileDigest.of(resolvedProfile), geometryHash, materials, safetyFeaturesRequired, engineInfo);
 writer.updateGcode(Path.of("MyProject.rbxproj"), Path.of("output.gcode"), snapshot, resolvedProfile);
 
 // Add a single model file to an existing archive without a full re-save
@@ -557,8 +571,12 @@ background thread.
 // project's own, base excluded (it's the merge target, not a selectable option)
 List<PrintProfileEntry> options = ProjectProfileCatalog.forHead(printProfileLibrary, project, "RBX01-DM");
 
-// Resolve a selectedProfile reference end-to-end, whether it names a project-local or library profile
+// Resolve a selectedProfile reference end-to-end, whether it names a project-local or library
+// profile, with the project's settingOverrides applied on top — what a slice uses
 Optional<RbxPrintProfile> effective = ProjectProfileCatalog.resolveSelected(printProfileLibrary, project, project.getSelectedProfile());
+
+// The same without the overrides — the value each overridden setting reverts to
+Optional<RbxPrintProfile> profileOnly = ProjectProfileCatalog.resolveSelectedIgnoringOverrides(printProfileLibrary, project, project.getSelectedProfile());
 ```
 
 Deliberately stateless — takes the library and project as parameters rather than holding onto

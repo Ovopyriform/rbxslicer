@@ -53,6 +53,7 @@ import {
   CMD_OPEN_PROJECT,
   CMD_SET_ACTIVE_PROJECT,
   CMD_SET_PRINT_PROFILE,
+  CMD_SET_PRINT_SETTINGS,
   CMD_ADD_PROJECT_MODEL_FROM_FILE,
   CMD_SET_PROJECT_MODEL_EXTRUDER,
   CMD_SET_PROJECT_MODEL_SCALE,
@@ -480,6 +481,11 @@ export const bridge = {
    */
   setActiveProject: (path) => call(CMD_SET_ACTIVE_PROJECT, { path }),
   setPrintProfile: (id) => call(CMD_SET_PRINT_PROFILE, { id }),
+  /**
+   * Sets (`value`) or clears (`null`) per-setting overrides of the selected print profile; see
+   * {@link CMD_SET_PRINT_SETTINGS}. One call may carry several keys and is all-or-nothing.
+   */
+  setPrintSettings: (overrides) => call(CMD_SET_PRINT_SETTINGS, { overrides }),
   addProjectModelFromFile: () => call(CMD_ADD_PROJECT_MODEL_FROM_FILE),
   /**
    * Assigns the active project's top-level model `index` to extruder 0/1 — or, with a `part`, one

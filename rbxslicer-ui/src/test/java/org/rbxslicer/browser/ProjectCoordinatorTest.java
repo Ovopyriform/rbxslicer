@@ -3,8 +3,11 @@ package org.rbxslicer.browser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.time.Duration;
@@ -36,8 +39,10 @@ import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.printer.definition.RbxPrinter;
+import org.rbxslicer.project.RbxProject;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
@@ -54,6 +59,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -369,6 +375,243 @@ class ProjectCoordinatorTest
 
 		withActiveProject(null, null);
 		assertThatThrownBy(() -> coordinator.setPrintProfile("fine")).isInstanceOf(IllegalStateException.class);
+	}
+
+	// -------------------------------------------------------------------------
+	// Print setting overrides (Prepare view's Print settings panel)
+	// -------------------------------------------------------------------------
+
+	/** A real in-memory project (not the mock) so overrides round-trip through its getter/setter. */
+	private RbxProject withRealProject(String headType, String profileId, Path path)
+	{
+		RbxProject real = new RbxProject();
+		real.setSelectedProfile(new ProfileRef(headType, profileId));
+		real.setProjectPath(path);
+		when(projectManager.getActiveProject(printer)).thenReturn(real);
+		return real;
+	}
+
+	private void fitHeadWithDefinition(String typeCode)
+	{
+		when(printer.getState()).thenReturn(printerState);
+		when(printerState.getHead()).thenReturn(new HeadState(EEPROMState.PROGRAMMED, typeCode, "uid", true,
+				new PrintHeadLibraryManager(null).findById(typeCode).orElseThrow()));
+	}
+
+	@Test
+	void printProfiles_carriesEachOverridableSettingWithItsValueAndTheProfilesOwn()
+	{
+		fitHeadWithDefinition("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "draft", null);
+		real.setSettingOverrides(Map.of("layer_height", 0.15));
+
+		JsonNode settings = coordinator.printProfilesJson().get("settings");
+
+		assertThat(settings.get("layer_height").get("value").asDouble()).isEqualTo(0.15);
+		assertThat(settings.get("layer_height").get("profileValue").asDouble()).isEqualTo(0.3); // draft
+		assertThat(settings.get("infill_sparse_density").get("value").asDouble()).isEqualTo(20.0); // draft
+		// the bundled profiles never set support_enable — the profile value is Cura's own default
+		assertThat(settings.get("support_enable").get("profileValue").asBoolean()).isFalse();
+		assertThat(settings.get("smooth_spiralized_contours").get("profileValue").asBoolean()).isTrue();
+		assertThat(settings.get("wall_line_count").get("value").isInt()).isTrue();
+		assertThat(settings.get("adhesion_type").get("value").asText()).isEqualTo("skirt");
+	}
+
+	@Test
+	void printProfiles_reportsTheFittedHeadsNozzles()
+	{
+		fitHeadWithDefinition("RBX01-DM");
+		withRealProject("RBX01-DM", "normal", null);
+
+		JsonNode json = coordinator.printProfilesJson();
+
+		assertThat(json.get("nozzleCount").asInt()).isEqualTo(2);
+		assertThat(json.get("wallNozzleDiameter").asDouble()).isEqualTo(0.4, within(1e-6));
+	}
+
+	@Test
+	void printProfiles_withAHeadDefinitionUnknown_hasNoWallNozzleDiameter()
+	{
+		fitHead("RBX01-DM"); // programmed, but no resolved definition
+		withRealProject("RBX01-DM", "normal", null);
+
+		JsonNode json = coordinator.printProfilesJson();
+
+		assertThat(json.get("nozzleCount").asInt()).isZero();
+		assertThat(json.get("wallNozzleDiameter").isNull()).isTrue();
+		assertThat(json.has("settings")).isTrue();
+	}
+
+	@Test
+	void printProfiles_withNoSelectedProfileForTheHead_hasNoSettings()
+	{
+		fitHead("RBX01-DM");
+		withActiveProject(null, null);
+
+		assertThat(coordinator.printProfilesJson().has("settings")).isFalse();
+	}
+
+	@Test
+	void setPrintSettings_storesTheOverrides_savesAndPushes() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "draft", Path.of("/tmp/a.rbxproj"));
+
+		coordinator.setPrintSettings(Map.of("layer_height", 0.15, "infill_sparse_density", 45, "support_enable", true));
+
+		assertThat(real.getSettingOverrides())
+				.containsEntry("layer_height", 0.15)
+				.containsEntry("infill_sparse_density", 45.0) // a JSON 45 is stored as the float Cura expects
+				.containsEntry("support_enable", true)
+				.hasSize(3);
+		verify(projectManager).saveProject(real);
+		assertThat(pushes).isNotEmpty();
+		assertThat(pushes.get(pushes.size() - 1)).contains("\"layer_height\":{\"value\":0.15,\"profileValue\":0.3}");
+	}
+
+	@Test
+	void setPrintSettings_dropsAValueEqualToTheProfilesOwn() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+		real.setSettingOverrides(Map.of("infill_sparse_density", 45.0));
+
+		// normal's infill is 30.0; an int 30 from JSON must still count as equal
+		coordinator.setPrintSettings(Map.of("infill_sparse_density", 30));
+
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_withANullValue_clearsThatOverrideOnly()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+		real.setSettingOverrides(Map.of("layer_height", 0.15, "support_enable", true));
+		Map<String, Object> clear = new LinkedHashMap<>();
+		clear.put("layer_height", null);
+
+		coordinator.setPrintSettings(clear);
+
+		assertThat(real.getSettingOverrides()).containsOnlyKeys("support_enable");
+	}
+
+	@Test
+	void setPrintSettings_rejectsAKeyThatIsNotOverridable()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("machine_nozzle_size", 0.8)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("machine_nozzle_size");
+		Map<String, Object> clearUnknown = new LinkedHashMap<>();
+		clearUnknown.put("bogus", null); // clearing an unknown key is still a caller bug
+		assertThatThrownBy(() -> coordinator.setPrintSettings(clearUnknown))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("bogus");
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_rejectsWrongTypesAndOutOfRangeValues()
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+
+		for (Map<String, Object> bad : List.of(
+				Map.<String, Object>of("layer_height", 0.01),            // below the slider's range
+				Map.<String, Object>of("layer_height", 5),               // above it
+				Map.<String, Object>of("layer_height", "0.2"),           // not a number
+				Map.<String, Object>of("infill_sparse_density", 101),
+				Map.<String, Object>of("wall_line_count", 2.5),          // not whole
+				Map.<String, Object>of("wall_line_count", 0),
+				Map.<String, Object>of("support_enable", 1),            // not a boolean
+				Map.<String, Object>of("adhesion_type", "glue")))
+			assertThatThrownBy(() -> coordinator.setPrintSettings(bad))
+					.as(bad.toString())
+					.isInstanceOf(IllegalArgumentException.class);
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_isAllOrNothing() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+		Map<String, Object> mixed = new LinkedHashMap<>();
+		mixed.put("layer_height", 0.15); // valid
+		mixed.put("infill_sparse_density", 500); // not
+
+		assertThatThrownBy(() -> coordinator.setPrintSettings(mixed)).isInstanceOf(IllegalArgumentException.class);
+
+		assertThat(real.getSettingOverrides()).isEmpty();
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
+	void setPrintSettings_whenTheSaveFails_restoresThePreviousOverrides() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+		real.setSettingOverrides(Map.of("support_enable", true));
+		doThrow(new IOException("disk full")).when(projectManager).saveProject(real);
+
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("layer_height", 0.15)))
+				.isInstanceOf(UncheckedIOException.class);
+
+		assertThat(real.getSettingOverrides()).containsOnlyKeys("support_enable");
+	}
+
+	@Test
+	void setPrintSettings_withoutAProject_orAHead_failsDistinctly()
+	{
+		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("layer_height", 0.15)))
+				.isInstanceOf(NoSuchElementException.class);
+
+		withRealProject("RBX01-DM", "normal", null); // a project, but no programmed head
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("layer_height", 0.15)))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void setPrintProfile_clearsTheOverrides() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+		real.setSettingOverrides(Map.of("layer_height", 0.15));
+
+		coordinator.setPrintProfile("fine");
+
+		assertThat(real.getSettingOverrides()).isEmpty();
+		assertThat(real.getSelectedProfile()).isEqualTo(new ProfileRef("RBX01-DM", "fine"));
+	}
+
+	@Test
+	void aHeadSwap_clearsTheOverrides_becauseTheyWereMadeForTheOldHead() throws IOException
+	{
+		fitHead("RBXDV-S1");
+		RbxProject real = withRealProject("RBX01-DM", "fine", Path.of("/tmp/a.rbxproj"));
+		real.setSettingOverrides(Map.of("wall_line_width", 0.45));
+
+		firePush();
+
+		assertThat(real.getSelectedProfile()).isEqualTo(new ProfileRef("RBXDV-S1", "fine"));
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void aPushWithAnUnchangedHeadAndProfile_keepsTheOverrides() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "fine", Path.of("/tmp/a.rbxproj"));
+		real.setSettingOverrides(Map.of("wall_line_width", 0.45));
+
+		firePush();
+
+		assertThat(real.getSettingOverrides()).containsEntry("wall_line_width", 0.45);
+		verify(projectManager, never()).saveProject(any());
 	}
 
 	/**

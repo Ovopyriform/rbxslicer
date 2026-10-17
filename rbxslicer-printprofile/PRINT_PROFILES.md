@@ -150,6 +150,51 @@ below base (`skin_line_width: 0.3`, `roofing_line_width: 0.2`, `support_line_wid
 `wall_line_width` stays at base's `0.35`. Same cooling-dwell tightening pattern as `RBX01-DM`'s
 fine delta (`cool_min_layer_time_fan_speed_max: 30`, per-extruder `cool_min_layer_time: 25`).
 
+### Using the coarse (0.8mm) nozzle more — open idea, not implemented
+
+Captured for later; nothing below is applied or tested. The suggestions come from reading the
+legacy `Cura5` profiles only — no test slices were run, and the post-processor/workflow routing in
+the first caveat below was not traced.
+
+**Current state.** In the bundled set the 0.8mm nozzle is never used: every `*_extruder_nr` is
+`0` at every quality. Legacy was different — `Cura5/RBX01-SM/Draft.roboxprofile` (and `S2`)
+routed perimeters, inner/outer perimeters, skin and infill to nozzle `1`
+(`perimeterNozzle`/`fillNozzle`/`skinNozzle`/`outerPerimeterNozzle`/`innerPerimeterNozzle=1`)
+with 0.8mm widths. Migration clamped those `1 → 0` because `machine_extruder_count` is `1` (see
+`PORTING_LEDGER.md`, "Nozzle/extruder index validity"). So the Draft delta above keeps its
+`0.8` line widths but drives them from the **0.3mm** nozzle — almost certainly not intended, and
+worth resolving before any of the suggestions below.
+
+**Caveats to settle first.**
+- Does a Cura `*_extruder_nr` of `1` reach the coarse nozzle at all, given
+  `machine_extruder_count: 1` / `extruders_enabled_count: 2`? Legacy's nozzle index and Cura's
+  extruder index are different number spaces; the clamp may need replacing with an explicit
+  extruder-to-nozzle mapping rather than reverting to `1`. Check `ToolAssignment` in
+  `rbxslicer-postprocessor` and `MachineSettings` in `rbxslicer-workflow`.
+- Every nozzle switch costs a valve close/open plus the head move for the nozzle offset, with
+  ooze/stringing risk. Prefer splits that switch rarely (infill vs. shell) over interleaving both
+  nozzles in one layer. `maxClosesBeforeNozzleReselect` (`10`) is the existing wear guard.
+
+**Suggestions, highest payoff first.**
+1. **Normal: infill on 0.8mm.** `infill_extruder_nr` → coarse, `infill_line_width` → `0.8`. Infill
+   is hidden, so surface quality is unchanged. Pair with Cura's `infill_sparse_thickness` (in the
+   schema, unset by every bundled profile) so the thick nozzle lays fewer, taller infill layers.
+   Not the Robox-only `infillLayerThickness` — that is display/estimation only
+   (`PostProcessorSettingsAdapter`) and does not change slicing. CuraEngine prints each combined
+   infill pass at the *top* layer of its group, after the walls of the layers below it already
+   exist, so the nozzle never crosses unprinted wall height.
+2. **Normal/Fine: interior solid infill on 0.8mm**, keeping perimeters and top/bottom skin on
+   0.3mm.
+3. **Draft: support on 0.8mm.** Legacy had `supportNozzle` commented out. `support_extruder_nr` →
+   coarse with a wide `support_line_width` (~`0.8`); keep the support interface on 0.3mm.
+4. **Draft: first layer and brim/raft on 0.8mm.** Legacy had `firstLayerNozzle=1` and
+   `adhesion_extruder_nr=1` commented out — find out why (first-layer adhesion or Z offset?)
+   before re-enabling.
+5. **Fine: infill only on 0.8mm.** Optional; per-layer switching may cost more than it saves.
+
+Any change here edits the committed `base`/`draft`/`fine` files by hand (or the migrator's
+`clampIndices` step), so log it in `PORTING_LEDGER.md` as a deliberate divergence from legacy.
+
 ---
 
 ## `RBXDV-S1` — SingleX Experimental

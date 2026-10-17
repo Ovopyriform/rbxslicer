@@ -1,7 +1,9 @@
 package org.rbxslicer.project.data;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.rbxslicer.material.MaterialType;
 
@@ -39,6 +41,13 @@ public class ProjectMetadata {
 	 */
 	public final List<MaterialType> recommendedMaterials;
 
+	/**
+	 * Sparse Cura-setting overrides the user has applied on top of {@link #selectedProfile},
+	 * keyed by Cura setting id (JSON-native typed values). Resolved as a third layer after the
+	 * profile — see {@code RBXPROJ_FORMAT.md}. Empty (not {@code null}) when there are none.
+	 */
+	public final Map<String, Object> settingOverrides;
+
 	@JsonCreator
 	public ProjectMetadata(
 			@JsonProperty("version") int version,
@@ -46,12 +55,14 @@ public class ProjectMetadata {
 			@JsonProperty("lastModified") String lastModified,
 			@JsonProperty("printerModelId") String printerModelId,
 			@JsonProperty("selectedProfile") ProfileRef selectedProfile,
-			@JsonProperty("recommendedMaterials") List<MaterialType> recommendedMaterials) {
+			@JsonProperty("recommendedMaterials") List<MaterialType> recommendedMaterials,
+			@JsonProperty("settingOverrides") Map<String, Object> settingOverrides) {
 		this.version = version;
 		this.projectName = projectName;
 		this.lastModified = lastModified;
 		this.printerModelId = printerModelId;
 		this.selectedProfile = selectedProfile;
 		this.recommendedMaterials = recommendedMaterials != null ? recommendedMaterials : new ArrayList<>();
+		this.settingOverrides = settingOverrides != null ? new LinkedHashMap<>(settingOverrides) : new LinkedHashMap<>();
 	}
 }
