@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * project ({@code IProject#getSettingOverrides}), with the type and range each accepts.
  *
  * <p>Deliberately a whitelist, not "any key in the schema": the panel only knows how to edit these
- * eleven, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
+ * twelve, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
  * own slider ranges. Thickness controls store <em>counts</em> ({@code wall_line_count},
  * {@code bottom_layers}) because CuraEngine reads those, not {@code wall_thickness}/
  * {@code bottom_thickness}, which Cura's frontend derives them from — the UI does that
@@ -52,6 +52,7 @@ final class PrintSettings
 		SPECS.put("infill_sparse_density", Spec.number(Kind.FLOAT, 0, 100));
 		SPECS.put("wall_line_count", Spec.number(Kind.INT, 1, 20));
 		SPECS.put("support_enable", new Spec(Kind.BOOL, 0, 0, null));
+		SPECS.put("support_structure", new Spec(Kind.ENUM, 0, 0, Set.of("normal", "tree")));
 		SPECS.put("adhesion_type", new Spec(Kind.ENUM, 0, 0, Set.of("none", "skirt", "brim", "raft")));
 		SPECS.put("magic_spiralize", new Spec(Kind.BOOL, 0, 0, null));
 		SPECS.put("wall_line_width", Spec.number(Kind.FLOAT, 0.1, 2.0));

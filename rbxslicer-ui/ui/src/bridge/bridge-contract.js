@@ -632,7 +632,7 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  *   `headType`, so it is among `options` whenever the picker is usable)
  * @property {PrintProfileOption[]} options
  * @property {Object<string, PrintSetting>} [settings] — by Cura setting id: `layer_height`,
- *   `infill_sparse_density`, `wall_line_count`, `support_enable`, `adhesion_type`,
+ *   `infill_sparse_density`, `wall_line_count`, `support_enable`, `support_structure`, `adhesion_type`,
  *   `magic_spiralize`, `wall_line_width`, `bottom_layers`, `smooth_spiralized_contours`,
  *   `wall_extruder_nr`. Present
  *   whenever a profile is selected for the fitted head

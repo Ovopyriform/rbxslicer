@@ -22,8 +22,21 @@ const ADHESION = [
   ['raft', 'Raft'],
 ];
 
+/** The Supports picker's choices: "none" is `support_enable` off, the rest are `support_structure`. */
+const SUPPORTS = [
+  ['none', 'None'],
+  ['normal', 'Normal'],
+  ['tree', 'Tree'],
+];
+
+/**
+ * `support` is not a Cura id: the Supports picker folds `support_enable` and `support_structure`
+ * into one choice, so it counts as one setting and resets both.
+ */
+const SUPPORT_KEYS = ['support_enable', 'support_structure'];
+
 /** Cura ids a "N settings changed" count and "Reset all" cover, per mode (spiralize itself is the mode). */
-const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support_enable', 'adhesion_type'];
+const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type'];
 const SPIRAL_KEYS = ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
@@ -59,7 +72,7 @@ const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.ab
  * names; the **Wall nozzle** picker exists only on a single-material head with two nozzle sizes
  * (`state.wallNozzles`, one diameter per nozzle) and chooses the nozzle the whole spiralised print
  * uses — the host reroutes bottom, wall and skirt to it (`rbxslicer-workflow`'s
- * `WholePrintNozzle`). A native `<select>` is used for the profile and adhesion pickers — the documented
+ * `WholePrintNozzle`). A native `<select>` is used for the profile, supports and adhesion pickers — the documented
  * `Select.jsx` exception (see rbxslicer-ui/CLAUDE.md).
  *
  * With nothing to choose (no printer / project / head / profiles) the picker is disabled with the
@@ -209,11 +222,20 @@ class PrintSettingsSection extends LitElement {
   // ---- state access -------------------------------------------------------------------------
 
   #value(key) {
+    if (key === 'support') return this.#supportChoice('value');
     return this.state?.settings?.[key]?.value;
   }
 
   #profileValue(key) {
+    if (key === 'support') return this.#supportChoice('profileValue');
     return this.state?.settings?.[key]?.profileValue;
+  }
+
+  /** The Supports picker's choice, from `support_enable` and `support_structure` (`field`: `value` or `profileValue`). */
+  #supportChoice(field) {
+    const settings = this.state?.settings;
+    if (!settings?.support_enable?.[field]) return 'none';
+    return settings.support_structure?.[field] ?? 'normal';
   }
 
   #modified(key) {
@@ -247,7 +269,8 @@ class PrintSettingsSection extends LitElement {
   }
 
   #clear(...keys) {
-    return this.#set(Object.fromEntries(keys.map((k) => [k, null])));
+    const ids = keys.flatMap((k) => (k === 'support' ? SUPPORT_KEYS : [k]));
+    return this.#set(Object.fromEntries(ids.map((k) => [k, null])));
   }
 
   #onProfile(e) {
@@ -260,6 +283,11 @@ class PrintSettingsSection extends LitElement {
         throw err;
       }
     });
+  }
+
+  #onSupports(choice) {
+    if (choice === 'none') return this.#set({ support_enable: false, support_structure: null });
+    return this.#set({ support_enable: true, support_structure: choice });
   }
 
   #preview(name, value) {
@@ -321,6 +349,25 @@ class PrintSettingsSection extends LitElement {
         <label>${label}${this.#dot(this.#modified(key), profile ? 'on' : 'off')}</label>
         <rbx-toggle ?checked=${this.#value(key)} label=${label} ?disabled=${this._busy}
           @toggle-change=${(e) => this.#set({ [key]: e.detail.checked })}></rbx-toggle>
+      </div>
+    `;
+  }
+
+  #supportsRow() {
+    const value = this.#value('support');
+    const profile = this.#profileValue('support');
+    const modified = this.#modified('support');
+    return html`
+      <div class="row">
+        <label for="supports">Supports</label>
+        <div class="control">
+          ${this.#dot(modified, profile)}
+          <select id="supports" class=${modified ? 'modified' : ''} ?disabled=${this._busy}
+            @change=${(e) => this.#onSupports(e.target.value)}>
+            ${SUPPORTS.map(([id, name]) => html`
+              <option value=${id} ?selected=${id === value}>${id === profile ? `${name} (profile)` : name}</option>`)}
+          </select>
+        </div>
       </div>
     `;
   }
@@ -398,7 +445,7 @@ class PrintSettingsSection extends LitElement {
         })}
       </side-panel-section>
       <side-panel-section title="Build" last>
-        ${this.#toggleRow('Supports', 'support_enable')}
+        ${this.#supportsRow()}
         ${this.#adhesionRow()}
       </side-panel-section>
     `;

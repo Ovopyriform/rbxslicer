@@ -17,6 +17,7 @@ const SETTINGS = (over = {}) => ({
   infill_sparse_density: S(30),
   wall_line_count: S(3),
   support_enable: S(false),
+  support_structure: S('normal'),
   adhesion_type: S('skirt'),
   magic_spiralize: S(false),
   wall_line_width: S(0.4),
@@ -159,7 +160,9 @@ describe('print-settings-section', () => {
       const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
       const build = section(el, 'Build');
 
-      expect(build.querySelector('rbx-toggle').checked).to.equal(false);
+      const supports = build.querySelector('select#supports');
+      expect(supports.value).to.equal('none');
+      expect([...supports.options].map((o) => o.textContent.trim())).to.deep.equal(['None (profile)', 'Normal', 'Tree']);
       const adhesion = build.querySelector('select#adhesion');
       expect(adhesion.value).to.equal('skirt');
       expect([...adhesion.options].map((o) => o.textContent.trim())).to.deep.equal(['None', 'Skirt (profile)', 'Brim', 'Raft']);
@@ -202,21 +205,44 @@ describe('print-settings-section', () => {
       expect(sent(calls)).to.deep.equal([['setPrintSettings', { wall_line_count: 5 }]]);
     });
 
-    it('writes the supports toggle and the adhesion choice', async () => {
+    it('writes the supports choice and the adhesion choice', async () => {
       const calls = installMock({});
       const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
       const build = section(el, 'Build');
 
-      build.querySelector('rbx-toggle').dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: true }, bubbles: true, composed: true }));
+      build.querySelector('select#supports').value = 'tree';
+      build.querySelector('select#supports').dispatchEvent(new Event('change'));
       await settle(el);
       build.querySelector('select#adhesion').value = 'brim';
       build.querySelector('select#adhesion').dispatchEvent(new Event('change'));
       await settle(el);
 
       expect(sent(calls)).to.deep.equal([
-        ['setPrintSettings', { support_enable: true }],
+        ['setPrintSettings', { support_enable: true, support_structure: 'tree' }],
         ['setPrintSettings', { adhesion_type: 'brim' }],
       ]);
+    });
+
+    it('lists none and each support structure, showing the one pushed back', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ support_enable: S(true, false), support_structure: S('tree', 'normal') }) })}></print-settings-section>`);
+      const select = section(el, 'Build').querySelector('select#supports');
+
+      expect([...select.options].map((o) => o.value)).to.deep.equal(['none', 'normal', 'tree']);
+      expect(select.value).to.equal('tree');
+    });
+
+    it('choosing none turns supports off and drops any structure override', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ support_enable: S(true, false) }) })}></print-settings-section>`);
+      const select = section(el, 'Build').querySelector('select#supports');
+
+      select.value = 'none';
+      select.dispatchEvent(new Event('change'));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { support_enable: false, support_structure: null }]]);
     });
 
     it('layer height alone writes only layer height in regular mode', async () => {
@@ -272,7 +298,7 @@ describe('print-settings-section', () => {
       expect(slider(el, 'Layer height').profileValue).to.equal(0.2);
       expect(slider(el, 'Layer height').profileDisplay).to.equal('0.20 mm');
       expect(slider(el, 'Infill').profileDisplay).to.equal('30%');
-      expect(section(el, 'Build').querySelector('.dot').title).to.equal('Changed from profile (off)');
+      expect(section(el, 'Build').querySelector('.dot').title).to.equal('Changed from profile (none)');
     });
 
     it('resets a single setting by clearing just that override', async () => {
@@ -294,7 +320,8 @@ describe('print-settings-section', () => {
 
       expect(calls).to.have.length(1);
       expect(calls[0].overrides).to.deep.equal({
-        layer_height: null, infill_sparse_density: null, wall_line_count: null, support_enable: null, adhesion_type: null,
+        layer_height: null, infill_sparse_density: null, wall_line_count: null, support_enable: null, support_structure: null,
+        adhesion_type: null,
       });
     });
   });

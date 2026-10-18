@@ -653,6 +653,7 @@ class ProjectCoordinatorTest
 				Map.<String, Object>of("wall_line_count", 2.5),          // not whole
 				Map.<String, Object>of("wall_line_count", 0),
 				Map.<String, Object>of("support_enable", 1),            // not a boolean
+				Map.<String, Object>of("support_structure", "grid"),     // neither normal nor tree
 				Map.<String, Object>of("adhesion_type", "glue")))
 			assertThatThrownBy(() -> coordinator.setPrintSettings(bad))
 					.as(bad.toString())
