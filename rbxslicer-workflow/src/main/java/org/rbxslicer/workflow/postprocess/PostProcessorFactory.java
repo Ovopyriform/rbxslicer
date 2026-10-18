@@ -4,6 +4,7 @@ import java.io.Writer;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import org.rbxslicer.postprocessor.IGCodeSink;
 
@@ -23,6 +24,7 @@ import org.rbxslicer.printprofile.postprocessor.PostProcessorSettingsAdapter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.workflow.PrintContext;
+import org.rbxslicer.workflow.settings.WholePrintNozzle;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -68,7 +70,8 @@ public final class PostProcessorFactory
 			List<IProjectModel> orderedLeaves, String printJobUUID, CameraTriggerInfo cameraTriggerInfo)
 	{
 		RbxPrintHead head = printContext.head();
-		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(resolvedProfile);
+		PostProcessorSettings settings = PostProcessorSettingsAdapter.toPostProcessorSettings(
+				WholePrintNozzle.route(resolvedProfile, head));
 		PostProcessorFeatureSet featureSet = buildFeatureSet(head);
 		org.rbxslicer.postprocessor.settings.HeadType headType = mapHeadType(head.getType());
 		@SuppressWarnings("null")
@@ -76,7 +79,8 @@ public final class PostProcessorFactory
 		PrinterInfo printerInfo = new PrinterInfo(
 				printContext.printer().getPrintVolumeWidthMm(), printContext.printer().getPrintVolumeDepthMm(),
 				printContext.printer().getPrintVolumeHeightMm(), printContext.eFitted(), printContext.dFitted());
-		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(orderedLeaves, head);
+		Map<Integer, Integer> objectToNozzleNumberMap = buildObjectToNozzleNumberMap(orderedLeaves, head,
+				WholePrintNozzle.of(resolvedProfile, head));
 		IMacroSource macroSource = new MacroSourceAdapter(macroExpander, printContext.printerModelId());
 
 		return new PostProcessor(printJobUUID, project.getProjectName(), resolvedProfile.getName(), featureSet,
@@ -103,10 +107,18 @@ public final class PostProcessorFactory
 	 */
 	static Map<Integer, Integer> buildObjectToNozzleNumberMap(List<IProjectModel> orderedLeaves, RbxPrintHead head)
 	{
+		return buildObjectToNozzleNumberMap(orderedLeaves, head, OptionalInt.empty());
+	}
+
+	/** As above, but every object prints with {@code wholePrintNozzle} when the print is routed to one (see {@link WholePrintNozzle}). */
+	static Map<Integer, Integer> buildObjectToNozzleNumberMap(List<IProjectModel> orderedLeaves, RbxPrintHead head,
+			OptionalInt wholePrintNozzle)
+	{
 		Map<Integer, Integer> map = new LinkedHashMap<>();
 		for (int i = 0; i < orderedLeaves.size(); i++)
 		{
-			map.put(i, PrintContext.nozzleIndexForExtruder(head, orderedLeaves.get(i).getExtruder()));
+			int leafNozzle = PrintContext.nozzleIndexForExtruder(head, orderedLeaves.get(i).getExtruder());
+			map.put(i, wholePrintNozzle.orElse(leafNozzle));
 		}
 		return map;
 	}

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import org.rbxslicer.curaengine.arcus.ArcusExtruderSettings;
 import org.rbxslicer.curaengine.arcus.ArcusMesh;
@@ -72,7 +73,8 @@ public final class CuraSettingsAssembler
 			String curaVersion)
 	{
 		int nozzleCount = printContext.head().getNozzles().size();
-		CuraConfig config = CuraConfigEmitter.emit(resolvedProfile);
+		OptionalInt wholePrintNozzle = WholePrintNozzle.of(resolvedProfile, printContext.head());
+		CuraConfig config = CuraConfigEmitter.emit(WholePrintNozzle.route(resolvedProfile, printContext.head()));
 
 		Map<String, Object> global = new LinkedHashMap<>();
 		putSchemaDefaults(global);
@@ -84,7 +86,7 @@ public final class CuraSettingsAssembler
 		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);
 		MaterialSettingsOverlay.applyAbsRaftHack(global, resolvedProfile.getId(), materials);
 		followMeshExtruderOnDualMaterialHead(global, printContext.head());
-		forceSingleExtruderIfUnambiguous(global, orderedLeaves, printContext.head());
+		forceSingleExtruderIfUnambiguous(global, orderedLeaves, printContext.head(), wholePrintNozzle);
 
 		List<ArcusExtruderSettings> extruders = new ArrayList<>(nozzleCount);
 		for (int i = 0; i < nozzleCount; i++)
@@ -105,7 +107,7 @@ public final class CuraSettingsAssembler
 			extruders.add(new ArcusExtruderSettings(i, formatAll(perExtruder)));
 		}
 
-		List<ArcusMesh> arcusMeshes = collectMeshes(project, meshes, printContext.head());
+		List<ArcusMesh> arcusMeshes = collectMeshes(project, meshes, printContext.head(), wholePrintNozzle);
 
 		return new SliceRequest(arcusMeshes, formatAll(global), extruders, curaVersion);
 	}
@@ -157,11 +159,11 @@ public final class CuraSettingsAssembler
 	 * {@code *_extruder_nr} before a slice ever reaches this method).
 	 */
 	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, List<IProjectModel> orderedLeaves,
-			RbxPrintHead head)
+			RbxPrintHead head, OptionalInt wholePrintNozzle)
 	{
 		java.util.Set<Integer> extrudersInUse = new java.util.LinkedHashSet<>();
 		for (IProjectModel leaf : orderedLeaves)
-			extrudersInUse.add(PrintContext.nozzleIndexForExtruder(head, leaf.getExtruder()));
+			extrudersInUse.add(nozzleFor(head, leaf, wholePrintNozzle));
 
 		if (extrudersInUse.size() != 1)
 			return;
@@ -198,6 +200,12 @@ public final class CuraSettingsAssembler
 			global.put(key, -1);
 	}
 
+	/** The nozzle a leaf prints with: the whole-print nozzle when the print is routed to one, else its extruder's. */
+	private static int nozzleFor(RbxPrintHead head, IProjectModel leaf, OptionalInt wholePrintNozzle)
+	{
+		return wholePrintNozzle.orElseGet(() -> PrintContext.nozzleIndexForExtruder(head, leaf.getExtruder()));
+	}
+
 	/** Every schema entry with a literal (non-{@code null}) default — see {@link CuraSettingSchema}. */
 	private static void putSchemaDefaults(Map<String, Object> global)
 	{
@@ -229,16 +237,17 @@ public final class CuraSettingsAssembler
 	 * CuraEngine's own frame (right-handed, {@code Z}-up; see
 	 * {@code rbxslicer-parent/COORDINATES.md}).
 	 */
-	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head)
+	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head,
+			OptionalInt wholePrintNozzle)
 	{
 		List<ArcusMesh> out = new ArrayList<>();
 		for (IProjectModel root : project.getTopLevelModels())
-			collectMeshes(root, meshes, head, List.of(), out);
+			collectMeshes(root, meshes, head, wholePrintNozzle, List.of(), out);
 		return out;
 	}
 
 	private static void collectMeshes(IProjectModel node, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head,
-			List<ModelTransformData> ancestorsInnerToOuter, List<ArcusMesh> out)
+			OptionalInt wholePrintNozzle, List<ModelTransformData> ancestorsInnerToOuter, List<ArcusMesh> out)
 	{
 		if (!node.getChildren().isEmpty())
 		{
@@ -246,7 +255,7 @@ public final class CuraSettingsAssembler
 			withThisGroup.add(node.getTransform());
 			withThisGroup.addAll(ancestorsInnerToOuter);
 			for (IProjectModel child : node.getChildren())
-				collectMeshes(child, meshes, head, withThisGroup, out);
+				collectMeshes(child, meshes, head, wholePrintNozzle, withThisGroup, out);
 			return;
 		}
 
@@ -259,7 +268,7 @@ public final class CuraSettingsAssembler
 			placed = MeshTransform.apply(placed, ancestorTransform);
 
 		Map<String, String> meshSettings = Map.of("extruder_nr",
-				Integer.toString(PrintContext.nozzleIndexForExtruder(head, node.getExtruder())));
+				Integer.toString(nozzleFor(head, node, wholePrintNozzle)));
 		out.add(new ArcusMesh(node.getModelName() != null ? node.getModelName() : "model-" + out.size(),
 				placed.vertices(), meshSettings));
 	}

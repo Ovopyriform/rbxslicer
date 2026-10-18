@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * project ({@code IProject#getSettingOverrides}), with the type and range each accepts.
  *
  * <p>Deliberately a whitelist, not "any key in the schema": the panel only knows how to edit these
- * ten, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
+ * eleven, and a value outside its sliders' range is a bug in the caller. Ranges are the design's
  * own slider ranges. Thickness controls store <em>counts</em> ({@code wall_line_count},
  * {@code bottom_layers}) because CuraEngine reads those, not {@code wall_thickness}/
  * {@code bottom_thickness}, which Cura's frontend derives them from — the UI does that
@@ -58,6 +58,9 @@ final class PrintSettings
 		SPECS.put("bottom_layers", Spec.number(Kind.INT, 0, 60));
 		SPECS.put("smooth_spiralized_contours", new Spec(Kind.BOOL, 0, 0, null));
 		SPECS.put("brim_line_count", Spec.number(Kind.INT, 0, MAX_BRIM_LINES));
+		// the nozzle a spiralised print on a single-material head prints with (0 = fine, 1 = coarse);
+		// whether the fitted head has that nozzle is the profile validator's call
+		SPECS.put("wall_extruder_nr", Spec.number(Kind.INT, 0, 1));
 	}
 
 	private PrintSettings()
@@ -141,6 +144,55 @@ final class PrintSettings
 		boolean profileHasBrim = profileLines instanceof Number lines && lines.intValue() > 0;
 		if (!profileHasBrim)
 			updated.put("brim_line_count", DEFAULT_BRIM_LINES);
+	}
+
+	/**
+	 * Drops a {@code wall_extruder_nr} override when spiralize is switched off. The nozzle choice
+	 * only exists in the spiralised view, and nothing reroutes the rest of the print for a plain
+	 * print, so a leftover override would put just the walls on the other nozzle. Does nothing when
+	 * the caller set the nozzle itself or didn't touch spiralize.
+	 *
+	 * @param profile the selected profile alone, without overrides
+	 * @param changes the caller's requested changes, as received
+	 * @param updated the overrides after applying {@code changes}; edited in place
+	 */
+	static void syncWallNozzle(RbxPrintProfile profile, Map<String, Object> changes, Map<String, Object> updated)
+	{
+		if (!changes.containsKey("magic_spiralize") || changes.containsKey("wall_extruder_nr"))
+			return;
+
+		Object spiral = updated.containsKey("magic_spiralize") ? updated.get("magic_spiralize") : valueOf(profile, "magic_spiralize");
+		if (Boolean.TRUE.equals(spiral))
+			return;
+		// the width override came with the nozzle choice (see syncWallLineWidth): it goes with it
+		if (updated.remove("wall_extruder_nr") != null && !changes.containsKey("wall_line_width"))
+			updated.remove("wall_line_width");
+	}
+
+	/**
+	 * Gives the wall line width a default to suit a newly chosen wall nozzle: that nozzle's
+	 * diameter, or the profile's own width when the nozzle is the one the profile prints walls
+	 * with. Does nothing when the caller set the width itself or didn't choose a nozzle; an index
+	 * the head doesn't have is left for validation to reject.
+	 *
+	 * @param profile   the selected profile alone, without overrides
+	 * @param changes   the caller's requested changes, as received
+	 * @param updated   the overrides after applying {@code changes}; edited in place
+	 * @param nozzleMms the fitted head's nozzle diameters, in nozzle order
+	 */
+	static void syncWallLineWidth(RbxPrintProfile profile, Map<String, Object> changes, Map<String, Object> updated,
+			List<Double> nozzleMms)
+	{
+		if (!(changes.get("wall_extruder_nr") instanceof Number chosen) || changes.containsKey("wall_line_width"))
+			return;
+		int nozzle = chosen.intValue();
+		if (nozzle < 0 || nozzle >= nozzleMms.size())
+			return;
+
+		if (valueOf(profile, "wall_extruder_nr") instanceof Number own && own.intValue() == nozzle)
+			updated.remove("wall_line_width");
+		else
+			updated.put("wall_line_width", Math.round(nozzleMms.get(nozzle) * 100) / 100.0);
 	}
 
 	/** {@code profile}'s value for {@code key}, else the schema's default — what Cura would use. */

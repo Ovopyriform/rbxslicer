@@ -166,11 +166,19 @@ with 0.8mm widths. Migration clamped those `1 → 0` because `machine_extruder_c
 worth resolving before any of the suggestions below.
 
 **Caveats to settle first.**
-- Does a Cura `*_extruder_nr` of `1` reach the coarse nozzle at all, given
-  `machine_extruder_count: 1` / `extruders_enabled_count: 2`? Legacy's nozzle index and Cura's
-  extruder index are different number spaces; the clamp may need replacing with an explicit
-  extruder-to-nozzle mapping rather than reverting to `1`. Check `ToolAssignment` in
-  `rbxslicer-postprocessor` and `MachineSettings` in `rbxslicer-workflow`.
+- ~~Does a Cura `*_extruder_nr` of `1` reach the coarse nozzle at all, given
+  `machine_extruder_count: 1` / `extruders_enabled_count: 2`?~~ **Settled for one case:** yes.
+  `rbxslicer-workflow`'s `MachineSettings` sends the head's *nozzle* count as
+  `machine_extruder_count` (so CuraEngine really has two trains, train 1 = the 0.8 mm nozzle, and
+  this file's `1` is a valid index), and for a single-material head `rbxslicer-postprocessor`
+  ignores Cura's `T` words and picks the tool from `fillNozzle`/`perimeterNozzle`/
+  `firstLayerNozzle` (`ToolAssignment`, task-based mode). A *spiralised* print can be sent through
+  either nozzle that way — `WholePrintNozzle`, driven by the Prepare view's Wall nozzle picker, and
+  pinned by `SliceWorkflowIT#aSpiralisedPrintOnTheSingleMaterialHeadUsesOnlyTheChosenNozzle`.
+  The bundled profiles themselves are still untouched (every `*_extruder_nr` stays `0`), and the
+  mixed-nozzle suggestions below remain unbuilt and unrun. `ProfileValidator` counts
+  `extruders_enabled_count` toward the valid extruder range, so a `1` no longer fails validation
+  here; the migrator's `1 → 0` clamp is a separate step and is unchanged.
 - Every nozzle switch costs a valve close/open plus the head move for the nozzle offset, with
   ooze/stringing risk. Prefer splits that switch rarely (infill vs. shell) over interleaving both
   nozzles in one layer. `maxClosesBeforeNozzleReselect` (`10`) is the existing wear guard.

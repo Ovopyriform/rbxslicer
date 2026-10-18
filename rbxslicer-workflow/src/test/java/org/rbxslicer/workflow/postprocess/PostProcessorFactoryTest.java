@@ -47,6 +47,21 @@ class PostProcessorFactoryTest
 	}
 
 	@Test
+	void aPrintRoutedToOneNozzleSendsEveryObjectThroughIt(@TempDir Path tempDir) throws Exception
+	{
+		RbxPrintHead singleMaterialHead = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();
+		Path stl = tempDir.resolve("a.stl");
+		Files.write(stl, binaryStlTriangle());
+		IProjectModel model = new RbxProjectFactory().createModel(stl, "a");
+		model.setExtruder(0);
+
+		Map<Integer, Integer> map = PostProcessorFactory.buildObjectToNozzleNumberMap(
+				List.of(model, model), singleMaterialHead, java.util.OptionalInt.of(1));
+
+		assertThat(map).containsExactly(Map.entry(0, 1), Map.entry(1, 1));
+	}
+
+	@Test
 	void enablesTheThreeLiveFeaturesForANonStylusHead() throws Exception
 	{
 		RbxPrintHead singleMaterialHead = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();

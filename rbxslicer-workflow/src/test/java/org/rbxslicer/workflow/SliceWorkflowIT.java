@@ -169,6 +169,58 @@ class SliceWorkflowIT
 	}
 
 	/**
+	 * A spiralised print on the single-material head prints entirely with the nozzle the project
+	 * chose: CuraEngine's own output selects only that train, and the post-processor's tool changes
+	 * (which for this head come from the profile, not from Cura) never touch the other nozzle. Pins
+	 * the whole route — bottom layers, wall and skirt, plus the first layer.
+	 */
+	@Test
+	void aSpiralisedPrintOnTheSingleMaterialHeadUsesOnlyTheChosenNozzle(@TempDir Path tempDir) throws Exception
+	{
+		for (int nozzle = 0; nozzle < 2; nozzle++)
+		{
+			SlicedCube sliced = slice(Files.createDirectories(tempDir.resolve("nozzle" + nozzle)), "RBX01-SM", "normal", 95, 65,
+					java.util.Map.of("magic_spiralize", true, "wall_extruder_nr", nozzle));
+			assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+
+			// CuraEngine only emits a T word when it leaves its default extruder, so train 0 shows no T0 at all
+			assertThat(toolSelects(sliced.rawCura())).as("tools CuraEngine selected, nozzle " + nozzle)
+					.doesNotContain("T" + (1 - nozzle));
+			if (nozzle == 1)
+				assertThat(toolSelects(sliced.rawCura())).containsExactly("T1");
+			// from the first layer on: the before_print macro purges both nozzles whatever the print uses
+			String printBody = sliced.robox().substring(sliced.robox().indexOf(";LAYER:0"));
+			assertThat(extrudingMovesUnderTool(printBody, "T" + (1 - nozzle))).as("extruding moves on the other nozzle, nozzle " + nozzle)
+					.isZero();
+			assertThat(extrudingMovesUnderTool(printBody, "T" + nozzle)).as("extruding moves on the chosen nozzle")
+					.isGreaterThan(100);
+		}
+	}
+
+	/** Extruding moves ({@code E} or {@code D} word) made while {@code tool} is the selected tool. */
+	private static long extrudingMovesUnderTool(String gcode, String tool)
+	{
+		long moves = 0;
+		String current = null;
+		for (String line : gcode.split("\n"))
+		{
+			String code = line.split(";", 2)[0].strip();
+			if (code.matches("T\\d+"))
+				current = code;
+			else if (tool.equals(current) && code.matches("G1 .*\\b[ED]-?\\d.*"))
+				moves++;
+		}
+		return moves;
+	}
+
+	/** The distinct tool-select words ({@code T0}, {@code T1}) in {@code gcode}, comments stripped. */
+	private static java.util.Set<String> toolSelects(String gcode)
+	{
+		return gcode.lines().map(l -> l.split(";", 2)[0].strip()).filter(l -> l.matches("T\\d+"))
+				.collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
+	}
+
+	/**
 	 * {@code SliceValidator} reserves height for a raft, so that must be how far the engine really
 	 * lifts the print: the raw gcode's top has to land within a layer of the cube's top plus the
 	 * allowance computed from the very settings that were sent.

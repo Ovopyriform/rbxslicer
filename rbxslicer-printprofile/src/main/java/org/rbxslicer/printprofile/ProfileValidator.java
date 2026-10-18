@@ -91,8 +91,9 @@ public final class ProfileValidator
 
 	/**
 	 * Every {@code extruder}/{@code optional_extruder}-typed setting present in {@code settings}
-	 * must resolve to a valid extruder index for this profile's own declared
-	 * {@code machine_extruder_count} — {@code 0} to {@code machine_extruder_count - 1}, or
+	 * must resolve to a valid extruder index for this profile's own declared extruder count
+	 * ({@code machine_extruder_count}, or {@code extruders_enabled_count} if larger) — {@code 0} to
+	 * {@code count - 1}, or
 	 * {@code -1} ({@code optional_extruder}'s "unset — use the mesh's own extruder" sentinel,
 	 * never valid for a plain {@code extruder}-typed key). Skipped entirely if
 	 * {@code machine_extruder_count} itself isn't present as a number — that's already reported by
@@ -103,7 +104,12 @@ public final class ProfileValidator
 	{
 		if (!(settings.get("machine_extruder_count") instanceof Number countNumber))
 			return;
+		// The single-material heads model their fine and coarse nozzle as two Cura extruders on one
+		// physical extruder: machine_extruder_count is 1 but extruders_enabled_count is 2, and both
+		// nozzles are addressable (rbxslicer-workflow sends the nozzle count as machine_extruder_count).
 		int extruderCount = countNumber.intValue();
+		if (settings.get("extruders_enabled_count") instanceof Number enabledNumber)
+			extruderCount = Math.max(extruderCount, enabledNumber.intValue());
 
 		for (String id : CuraSettingSchema.allSettingIds())
 		{

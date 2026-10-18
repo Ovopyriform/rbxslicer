@@ -325,6 +325,33 @@ class CuraSettingsAssemblerTest
 	}
 
 	/**
+	 * A spiralised print on the single-material head can be sent through its coarse nozzle: every
+	 * feature and the mesh itself must name train 1, or CuraEngine pins the bottom layers, skirt or
+	 * the mesh's own extruder back on the fine nozzle.
+	 */
+	@Test
+	void spiralisedPrintOnTheCoarseNozzleRoutesEveryFeatureAndTheMeshToThatTrain(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile coarse = org.rbxslicer.project.ProjectProfileCatalog.applyOverrides(
+				profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow(),
+				Map.of("magic_spiralize", true, "wall_extruder_nr", 1));
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), coarse, context, "test");
+
+		assertThat(request.meshes().get(0).settings()).containsEntry("extruder_nr", "1");
+		for (String key : List.of("wall_extruder_nr", "wall_0_extruder_nr", "wall_x_extruder_nr", "infill_extruder_nr",
+				"top_bottom_extruder_nr", "roofing_extruder_nr", "support_extruder_nr", "adhesion_extruder_nr"))
+			assertThat(request.globalSettings()).as(key).containsEntry(key, "1");
+		// train 1 is the head's 0.8 mm nozzle
+		assertThat(Double.parseDouble(request.extruders().get(1).settings().get("machine_nozzle_size")))
+				.isEqualTo(0.8, org.assertj.core.api.Assertions.within(1e-6));
+	}
+
+	/**
 	 * Dual extruder, dual nozzle: nozzle 0 is D and nozzle 1 is E, and a nozzle index is the Cura
 	 * extruder train — so a model on extruder 0 (E) must slice as train 1 and one on extruder 1 (D) as
 	 * train 0, with walls/skin/infill following each mesh rather than pinned to one nozzle.

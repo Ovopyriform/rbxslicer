@@ -437,6 +437,26 @@ class ProjectCoordinatorTest
 	}
 
 	@Test
+	void printProfiles_offersTheWallNozzleOnlyOnASingleMaterialHeadWithTwoNozzleSizes()
+	{
+		fitHeadWithDefinition("RBX01-SM");
+		withRealProject("RBX01-SM", "normal", null);
+		JsonNode single = coordinator.printProfilesJson().get("wallNozzles");
+		assertThat(single).hasSize(2);
+		assertThat(single.get(0).asDouble()).isEqualTo(0.3, within(1e-6));
+		assertThat(single.get(1).asDouble()).isEqualTo(0.8, within(1e-6));
+
+		// two nozzles, but on two extruders — each model picks its own, so there is no wall nozzle to choose
+		fitHeadWithDefinition("RBX01-DM");
+		withRealProject("RBX01-DM", "normal", null);
+		assertThat(coordinator.printProfilesJson().get("wallNozzles")).isEmpty();
+
+		fitHeadWithDefinition("RBXDV-S3");
+		withRealProject("RBXDV-S3", "normal", null);
+		assertThat(coordinator.printProfilesJson().get("wallNozzles")).isEmpty();
+	}
+
+	@Test
 	void printProfiles_withAHeadDefinitionUnknown_hasNoWallNozzleDiameter()
 	{
 		fitHead("RBX01-DM"); // programmed, but no resolved definition
@@ -533,6 +553,59 @@ class ProjectCoordinatorTest
 		Map<String, Object> reset = new LinkedHashMap<>();
 		reset.put("adhesion_type", null); // what "Reset all" and the adhesion reset send
 		coordinator.setPrintSettings(reset);
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_choosingTheCoarseWallNozzle_isKeptOnlyWhileSpiralizing()
+	{
+		fitHeadWithDefinition("RBX01-SM");
+		RbxProject real = withRealProject("RBX01-SM", "normal", null);
+
+		coordinator.setPrintSettings(Map.of("magic_spiralize", true, "wall_extruder_nr", 1));
+		assertThat(real.getSettingOverrides())
+				.containsEntry("magic_spiralize", true)
+				.containsEntry("wall_extruder_nr", 1);
+		assertThat(coordinator.printProfilesJson().get("wallNozzleDiameter").asDouble()).isEqualTo(0.8, within(1e-6));
+
+		// spiralize off: a leftover override would print only the walls on the coarse nozzle
+		coordinator.setPrintSettings(Map.of("magic_spiralize", false));
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_choosingAWallNozzle_setsTheLineWidthToSuitIt()
+	{
+		fitHeadWithDefinition("RBX01-SM");
+		RbxProject real = withRealProject("RBX01-SM", "normal", null);
+
+		// the profile's 0.35 mm line is for the fine nozzle; the coarse one gets its own diameter
+		coordinator.setPrintSettings(Map.of("magic_spiralize", true, "wall_extruder_nr", 1));
+		assertThat(real.getSettingOverrides()).containsEntry("wall_extruder_nr", 1);
+		assertThat((double) real.getSettingOverrides().get("wall_line_width")).isEqualTo(0.8, within(1e-9));
+
+		// back to the profile's nozzle: both overrides go, and the width is the profile's again
+		coordinator.setPrintSettings(Map.of("wall_extruder_nr", 0));
+		assertThat(real.getSettingOverrides()).doesNotContainKeys("wall_extruder_nr", "wall_line_width");
+
+		// a width sent with the nozzle wins over the default
+		coordinator.setPrintSettings(Map.of("wall_extruder_nr", 1, "wall_line_width", 0.6));
+		assertThat((double) real.getSettingOverrides().get("wall_line_width")).isEqualTo(0.6, within(1e-9));
+
+		// spiralize off takes the nozzle's width with it
+		coordinator.setPrintSettings(Map.of("magic_spiralize", false));
+		assertThat(real.getSettingOverrides()).doesNotContainKeys("wall_extruder_nr", "wall_line_width");
+	}
+
+	@Test
+	void setPrintSettings_aWallNozzleTheHeadDoesNotHave_isRejected()
+	{
+		fitHeadWithDefinition("RBXDV-S3"); // one nozzle
+		RbxProject real = withRealProject("RBXDV-S3", "normal", null);
+
+		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("wall_extruder_nr", 1)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("wall_extruder_nr");
 		assertThat(real.getSettingOverrides()).isEmpty();
 	}
 

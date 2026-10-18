@@ -633,11 +633,15 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * @property {PrintProfileOption[]} options
  * @property {Object<string, PrintSetting>} [settings] — by Cura setting id: `layer_height`,
  *   `infill_sparse_density`, `wall_line_count`, `support_enable`, `adhesion_type`,
- *   `magic_spiralize`, `wall_line_width`, `bottom_layers`, `smooth_spiralized_contours`. Present
+ *   `magic_spiralize`, `wall_line_width`, `bottom_layers`, `smooth_spiralized_contours`,
+ *   `wall_extruder_nr`. Present
  *   whenever a profile is selected for the fitted head
  * @property {number} [nozzleCount] — nozzles on the fitted head (0 if its definition is unknown)
  * @property {?number} [wallNozzleDiameter] — mm, the nozzle the profile prints walls with; the
  *   wall line width slider is relative to it. `null` when the head's definition is unknown
+ * @property {number[]} [wallNozzles] — mm, every nozzle's diameter in nozzle order, when the
+ *   spiralised print's nozzle can be chosen (`wall_extruder_nr` indexes it): only a
+ *   single-material head with two nozzle sizes on its one extruder. Empty otherwise
  * @property {?('noPrinter'|'noProject'|'noHead'|'noProfiles')} unavailable — why the picker is
  *   unusable; `null` when it is usable
  */

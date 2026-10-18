@@ -52,6 +52,7 @@ import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.printprofile.PrintProfileEntry;
+import org.rbxslicer.printhead.HeadType;
 import org.rbxslicer.printhead.Nozzle;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
@@ -333,6 +334,8 @@ public class ProjectCoordinator extends APushCoordinator
 					updated.put(key, value);
 			}
 			PrintSettings.syncBrimLines(profile, changes, updated);
+			PrintSettings.syncWallNozzle(profile, changes, updated);
+			PrintSettings.syncWallLineWidth(profile, changes, updated, nozzleDiametersOf(printer));
 
 			ProfileValidator.ValidationResult validation =
 				ProfileValidator.validate(ProjectProfileCatalog.applyOverrides(profile, updated));
@@ -1445,8 +1448,8 @@ public class ProjectCoordinator extends APushCoordinator
 	 * {@code { headType, selectedId, options: [{id, name, origin}], unavailable }} where
 	 * {@code unavailable} is {@code null} when the picker is usable, else {@code "noPrinter"},
 	 * {@code "noProject"}, {@code "noHead"} or {@code "noProfiles"}. With a resolvable selection it
-	 * also carries the Print settings panel's {@code settings}, {@code nozzleCount} and
-	 * {@code wallNozzleDiameter} (see {@link #putSettings}). Must run on {@link #projectIo}.
+	 * also carries the Print settings panel's {@code settings}, {@code nozzleCount},
+	 * {@code wallNozzleDiameter} and {@code wallNozzles} (see {@link #putSettings}). Must run on {@link #projectIo}.
 	 */
 	private ObjectNode printProfilesJsonOnIo(Optional<RegisteredPrinter> active)
 	{
@@ -1493,8 +1496,10 @@ public class ProjectCoordinator extends APushCoordinator
 	 * {@link PrintSettings#toJson}), the fitted head's {@code nozzleCount}, and
 	 * {@code wallNozzleDiameter} — the diameter of the nozzle the profile prints walls with
 	 * ({@code wall_extruder_nr}, clamped to the head's nozzles), which the wall line width slider
-	 * is relative to. {@code null} when the head's definition isn't known. Must run on
-	 * {@link #projectIo}.
+	 * is relative to. {@code null} when the head's definition isn't known. {@code wallNozzles} lists
+	 * every nozzle's diameter, in nozzle order, when the walls' nozzle can be chosen — only a
+	 * single-material head with two nozzle sizes on its one extruder — and is empty otherwise. Must
+	 * run on {@link #projectIo}.
 	 */
 	private void putSettings(ObjectNode json, RegisteredPrinter printer, IProject project, ProfileRef selected)
 	{
@@ -1507,8 +1512,12 @@ public class ProjectCoordinator extends APushCoordinator
 
 		PrinterState state = printer.getState();
 		HeadState head = state == null ? null : state.getHead();
-		List<Nozzle> nozzles = head == null ? List.of() : head.getHead().map(RbxPrintHead::getNozzles).orElse(List.of());
+		Optional<RbxPrintHead> definition = head == null ? Optional.empty() : head.getHead();
+		List<Nozzle> nozzles = definition.map(RbxPrintHead::getNozzles).orElse(List.of());
 		json.put("nozzleCount", nozzles.size());
+		ArrayNode wallNozzles = json.putArray("wallNozzles");
+		if (definition.isPresent() && definition.get().getType() == HeadType.SINGLE_MATERIAL_HEAD && nozzles.size() > 1)
+			nozzles.forEach(nozzle -> wallNozzles.add(nozzle.getDiameterMm()));
 		if (nozzles.isEmpty())
 		{
 			json.putNull("wallNozzleDiameter");
@@ -1516,6 +1525,16 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 		int wallExtruder = effective.getSettings().get("wall_extruder_nr") instanceof Number n ? n.intValue() : 0;
 		json.put("wallNozzleDiameter", nozzles.get(Math.max(0, Math.min(wallExtruder, nozzles.size() - 1))).getDiameterMm());
+	}
+
+	/** The fitted head's nozzle diameters in nozzle order; empty when its definition isn't known. */
+	private List<Double> nozzleDiametersOf(RegisteredPrinter printer)
+	{
+		PrinterState state = printer.getState();
+		HeadState head = state == null ? null : state.getHead();
+		Optional<RbxPrintHead> definition = head == null ? Optional.empty() : head.getHead();
+		return definition.map(RbxPrintHead::getNozzles).orElse(List.of()).stream()
+				.map(nozzle -> (double) nozzle.getDiameterMm()).toList();
 	}
 
 	/** The fitted head's type code, or {@code null} unless a head's EEPROM is programmed. */

@@ -22,6 +22,7 @@ const SETTINGS = (over = {}) => ({
   wall_line_width: S(0.4),
   bottom_layers: S(3),
   smooth_spiralized_contours: S(true),
+  wall_extruder_nr: S(0),
   ...over,
 });
 
@@ -36,6 +37,7 @@ const STATE = (over) => ({
   settings: SETTINGS(),
   nozzleCount: 2,
   wallNozzleDiameter: 0.4,
+  wallNozzles: [],
   unavailable: null,
   ...over,
 });
@@ -392,16 +394,54 @@ describe('print-settings-section', () => {
       expect(sent(calls)).to.deep.equal([['setPrintSettings', { wall_line_width: 0.45 }]]);
     });
 
-    it('offers the wall nozzle only on a multi-nozzle head, and never lets it change', async () => {
-      const dual = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
-      const picker = section(dual, 'Shape').querySelector('select[aria-label="Wall nozzle"]');
-      expect(picker.disabled).to.equal(true);
-      expect(picker.title).to.contain('isn\'t supported yet');
-      expect(picker.options[0].textContent).to.equal('0.4 mm');
+    describe('wall nozzle', () => {
+      const SINGLE = { headType: 'RBX01-SM', nozzleCount: 2, wallNozzles: [0.3, 0.8], wallNozzleDiameter: 0.3 };
+      const picker = (el) => section(el, 'Shape').querySelector('select[aria-label="Wall nozzle"]');
 
-      const single = await fixture(html`<print-settings-section
-        .state=${SPIRAL({}, { nozzleCount: 1 })}></print-settings-section>`);
-      expect(section(single, 'Shape').querySelector('select[aria-label="Wall nozzle"]')).to.equal(null);
+      it('is offered only where the head lets the print choose its nozzle', async () => {
+        // two nozzles on two extruders (dual material): each model picks its own, nothing to choose here
+        const dual = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
+        expect(picker(dual)).to.equal(null);
+
+        const single = await fixture(html`<print-settings-section .state=${SPIRAL({}, SINGLE)}></print-settings-section>`);
+        expect(picker(single)).to.not.equal(null);
+        expect(picker(single).disabled).to.equal(false);
+        expect([...picker(single).options].map((o) => o.textContent)).to.deep.equal(['0.3 mm (profile)', '0.8 mm']);
+        expect(picker(single).value).to.equal('0');
+
+        const regular = await fixture(html`<print-settings-section
+          .state=${STATE({ ...SINGLE })}></print-settings-section>`);
+        expect(section(regular, 'Quality')).to.not.equal(undefined);
+        expect(regular.shadowRoot.querySelector('select[aria-label="Wall nozzle"]')).to.equal(null);
+      });
+
+      it('writes the chosen nozzle index and shows the one that was pushed back', async () => {
+        const calls = installMock({});
+        const el = await fixture(html`<print-settings-section .state=${SPIRAL({}, SINGLE)}></print-settings-section>`);
+
+        picker(el).value = '1';
+        picker(el).dispatchEvent(new Event('change'));
+        await settle(el);
+        expect(sent(calls)).to.deep.equal([['setPrintSettings', { wall_extruder_nr: 1 }]]);
+
+        // nothing flips locally: the pushed state decides what is shown, and the profile's own pick is marked
+        el.state = SPIRAL({ wall_extruder_nr: S(1, 0) }, { ...SINGLE, wallNozzleDiameter: 0.8 });
+        await el.updateComplete;
+        expect(picker(el).value).to.equal('1');
+        expect(picker(el).classList.contains('modified')).to.equal(true);
+        expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
+      });
+
+      it('is reset along with the other spiral settings', async () => {
+        const calls = installMock({});
+        const el = await fixture(html`<print-settings-section
+          .state=${SPIRAL({ wall_extruder_nr: S(1, 0) }, SINGLE)}></print-settings-section>`);
+
+        el.shadowRoot.querySelector('.changed button').click();
+        await settle(el);
+
+        expect(sent(calls)[0][1]).to.include({ wall_extruder_nr: null });
+      });
     });
 
     it('counts spiral changes, including the wall line width', async () => {

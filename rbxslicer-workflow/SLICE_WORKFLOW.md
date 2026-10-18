@@ -175,6 +175,38 @@ table and each sibling's own CLAUDE.md for confirmation none of them own this co
 | `PostProcessorFactory.buildObjectToNozzleNumberMap` | leaf model extruder assignment | tool-number → nozzle-index map |
 | `GcodeSettingsBuilder` | `PrintContext` + resolved profile + geometry hash | `GcodeSettingsData` (the staleness-comparison snapshot) |
 
+## One nozzle for a whole spiralised print (`WholePrintNozzle`)
+
+`RBX01-S2`/`RBX01-SM` carry a fine (0.3 mm) and a coarse (0.8 mm) nozzle on one extruder, modelled
+as two Cura extruders (`MachineSettings.global` sends the nozzle count as `machine_extruder_count`,
+whatever the profile's own `machine_extruder_count: 1` says; train 1 is the coarse nozzle). The
+bundled profiles route every feature to nozzle 0. For a **spiralised** print the Prepare view's Wall
+nozzle picker overrides `wall_extruder_nr`, and `WholePrintNozzle` makes the whole print follow it,
+because two stages each read their own copy of the routing and neither follows `wall_extruder_nr`
+alone:
+
+- **CuraEngine:** `route` points every extruder-typed profile setting at the nozzle, and
+  `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` and each mesh's `extruder_nr` use it
+  instead of the model's reel-derived nozzle (left alone, `forceSingleExtruderIfUnambiguous` would pin
+  every feature back to nozzle 0 — it exists to stop a schema-defaulted key naming a different train).
+- **Post-processor:** a single-material head runs in task-based mode, which ignores Cura's `T` words
+  and picks the tool per section from `fillNozzle` (infill/skin/skirt), `perimeterNozzle`,
+  `supportNozzle`, and `firstLayerNozzle` for all of layer 0. `PostProcessorSettingsAdapter` reads
+  those from `infill_extruder_nr`, `wall_extruder_nr`, … and `roboxSettings.firstLayerNozzle`, so
+  `route` rewrites all of them; `PostProcessorFactory`'s object→nozzle map follows too.
+
+Not rerouted: any other head (a dual-material head's two nozzles are two extruders and follow each
+model's reel), a one-nozzle head, a print that isn't spiralised (the profile's own assignment
+stands), or a `wall_extruder_nr` the head has no nozzle for. `SliceWorkflowIT`
+`aSpiralisedPrintOnTheSingleMaterialHeadUsesOnlyTheChosenNozzle` pins it against the real engine:
+no extruding move on the other nozzle, either way round.
+
+**Known leftover:** layer 0 still opens with an empty `T0` tool node (fan + the travel to the first
+point, no extrusion) before switching to the chosen nozzle. It is `ToolAssignment`'s orphan-section
+fallback (`requiredToolNumber = 0` when no earlier section fixes the tool), legacy-faithful and
+independent of the nozzle choice; with the coarse nozzle chosen it costs one needless `T0`→`T1`
+change at the start. Not changed here — it sits in the golden-diffed post-processor.
+
 ## Deliberately out of scope for now (decided, not oversights)
 
 The legacy chain also did these; the current iteration leaves them out on purpose:

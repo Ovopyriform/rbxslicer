@@ -24,7 +24,7 @@ const ADHESION = [
 
 /** Cura ids a "N settings changed" count and "Reset all" cover, per mode (spiralize itself is the mode). */
 const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support_enable', 'adhesion_type'];
-const SPIRAL_KEYS = ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width'];
+const SPIRAL_KEYS = ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
 const MAX_WALL_THICKNESS = 2.4;
@@ -56,10 +56,10 @@ const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.ab
  * thickness, as the design does.
  *
  * Deltas from the design: the profiles are the real per-head list, not "Standard 0.2"-style
- * names; the **Wall nozzle** picker is shown but permanently disabled — nozzle-to-extruder
- * routing for the two-nozzle single-material heads isn't resolved (see
- * `rbxslicer-printprofile/PRINT_PROFILES.md`, "Using the coarse nozzle"), so the host doesn't
- * offer it. A native `<select>` is used for the profile and adhesion pickers — the documented
+ * names; the **Wall nozzle** picker exists only on a single-material head with two nozzle sizes
+ * (`state.wallNozzles`, one diameter per nozzle) and chooses the nozzle the whole spiralised print
+ * uses — the host reroutes bottom, wall and skirt to it (`rbxslicer-workflow`'s
+ * `WholePrintNozzle`). A native `<select>` is used for the profile and adhesion pickers — the documented
  * `Select.jsx` exception (see rbxslicer-ui/CLAUDE.md).
  *
  * With nothing to choose (no printer / project / head / profiles) the picker is disabled with the
@@ -344,13 +344,21 @@ class PrintSettingsSection extends LitElement {
     `;
   }
 
-  #wallNozzleRow(nozzle) {
+  #wallNozzleRow(nozzles) {
+    const value = this.#value('wall_extruder_nr');
+    const profile = this.#profileValue('wall_extruder_nr');
+    const modified = this.#modified('wall_extruder_nr');
     return html`
       <div class="row">
-        <span class="row-label stacked">Wall nozzle<span class="sub">Whole print uses this nozzle</span></span>
-        <select disabled title="Choosing the wall nozzle isn't supported yet" aria-label="Wall nozzle">
-          <option>${nozzle == null ? '—' : mm1(nozzle)}</option>
-        </select>
+        <span class="row-label">Wall nozzle</span>
+        <div class="control">
+          ${this.#dot(modified, mm1(nozzles[profile] ?? nozzles[0]))}
+          <select class=${modified ? 'modified' : ''} aria-label="Wall nozzle" ?disabled=${this._busy}
+            @change=${(e) => this.#set({ wall_extruder_nr: Number(e.target.value) })}>
+            ${nozzles.map((diameter, index) => html`
+              <option value=${index} ?selected=${index === value}>${index === profile ? `${mm1(diameter)} (profile)` : mm1(diameter)}</option>`)}
+          </select>
+        </div>
       </div>
     `;
   }
@@ -397,12 +405,12 @@ class PrintSettingsSection extends LitElement {
   }
 
   #spiralSections() {
-    const nozzleCount = this.state.nozzleCount ?? 0;
+    const wallNozzles = this.state.wallNozzles ?? [];
     const nozzle = this.state.wallNozzleDiameter ?? null;
     return html`
       <side-panel-section title="Quality">${this.#layerHeight()}</side-panel-section>
       <side-panel-section title="Shape">
-        ${nozzleCount > 1 ? this.#wallNozzleRow(nozzle) : nothing}
+        ${wallNozzles.length > 1 ? this.#wallNozzleRow(wallNozzles) : nothing}
         ${this.#wallLineWidth(nozzle ?? this.#profileValue('wall_line_width'))}
         ${this.#thicknessSlider({
           label: 'Bottom thickness', name: 'bottom', key: 'bottom_layers', unitKey: 'layer_height',

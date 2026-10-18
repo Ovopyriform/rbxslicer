@@ -122,6 +122,23 @@ class ProfileValidatorTest
 	}
 
 	@Test
+	void extrudersEnabledCountWidensTheValidRange()
+	{
+		// The single-material heads ship machine_extruder_count 1 with extruders_enabled_count 2: the
+		// coarse nozzle is a second Cura extruder on the one physical extruder, so index 1 is reachable.
+		Map<String, Object> settings = completeSettings();
+		settings.put("machine_extruder_count", 1);
+		settings.put("extruders_enabled_count", 2);
+		settings.put("wall_extruder_nr", 1);
+
+		assertThat(ProfileValidator.validate(profile(settings, completeRoboxSettings())).isValid()).isTrue();
+
+		settings.put("wall_extruder_nr", 2);
+		assertThat(ProfileValidator.validate(profile(settings, completeRoboxSettings())).errors())
+				.anyMatch(e -> e.contains("wall_extruder_nr"));
+	}
+
+	@Test
 	void negativeExtruderNrIsAnErrorUnlessOptionalExtruderMinusOne()
 	{
 		// support_extruder_nr is schema type "extruder" (not "optional_extruder") — -1 is only a
