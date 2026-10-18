@@ -766,8 +766,8 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * One of {@link SlicePreviewResourceHandler#EXTRUSIONS}/{@link SlicePreviewResourceHandler#TRAVELS}
-	 * as packed little-endian float32, or {@code null} if the active project has no cached slice.
+	 * One of {@link SlicePreviewResourceHandler#EXTRUSIONS}/{@link SlicePreviewResourceHandler#TRAVELS}/
+	 * {@link SlicePreviewResourceHandler#TIMELINE} as packed little-endian float32, or {@code null} if the active project has no cached slice.
 	 */
 	public byte[] readSlicePreviewBuffer(String name)
 	{
@@ -782,8 +782,13 @@ public class ProjectCoordinator extends APushCoordinator
 			{
 				return null;
 			}
-			return MeshBuffer.toLittleEndianFloat32(
-					SlicePreviewResourceHandler.EXTRUSIONS.equals(name) ? cached.toolpath().extrusions() : cached.toolpath().travels());
+			float[] buffer = switch (name)
+			{
+				case SlicePreviewResourceHandler.EXTRUSIONS -> cached.toolpath().extrusions();
+				case SlicePreviewResourceHandler.TIMELINE -> cached.toolpath().timeline();
+				default -> cached.toolpath().travels();
+			};
+			return MeshBuffer.toLittleEndianFloat32(buffer);
 		});
 	}
 

@@ -8,7 +8,9 @@ import '../design-system/segmented-control.js';
 import '../design-system/side-panel-section.js';
 import { cssColour } from '../design-system/css-colour.js';
 import './layer-scrubber.js';
+import './toolpath-timeline.js';
 import './toolpath-viewport.js';
+import { DEFAULT_PLAYBACK_SPEED, advance, formatClock, layerAt, skippableWaits } from './toolpath-playback.js';
 import { TYPE_LABELS, TYPE_TOKENS, SPEED_TOKENS } from './toolpath-colours.js';
 import { formatDuration, formatFilament, formatGrams, formatLength } from './preview-format.js';
 import { bridge } from '../bridge/java-bridge.js';
@@ -25,6 +27,12 @@ const COLOUR_MODES = [
 
 /** Kept across mounts (switching to Prepare and back, or to another project) — a session preference, not saved. */
 let rememberedColorBy = 'type';
+let rememberedSpeed = DEFAULT_PLAYBACK_SPEED;
+/** Off by default: watching a print is mostly about the moves, so playback jumps over the stops unless asked not to. */
+let rememberedIncludeWaits = false;
+
+/** The longest a frame may advance the clock by: a backgrounded tab must not leap through the print on return. */
+const MAX_FRAME_SECONDS = 0.25;
 
 /**
  * `<preview-view>` — the Preview screen: the sliced toolpath in 3D on the left, a 320px panel on
@@ -38,6 +46,16 @@ let rememberedColorBy = 'type';
  * toolpath itself. A stale slice still shows, under an "out of date" banner. With no slice there
  * is a centred card with a Slice button — it fires `slice-request` rather than calling the bridge
  * (Rule B-5/L-7), and `workspace-mode.js` runs the same flow as its own Slice button.
+ *
+ * **Playback** (net-new — the design has none): the tool strip's play button switches the stage
+ * into a replay of the print on the print-time estimate's own clock (`toolpath-playback.js`,
+ * `toolpath-timeline.js`, and `<toolpath-viewport .time>` drawing it with a cone for the head).
+ * This view owns the clock: a `requestAnimationFrame` loop that runs only while playing,
+ * `advance()`s `_time` by real time × the chosen speed (jumping over the stops unless "Include
+ * waits" is on) and follows the layer the clock is in — so the layer scrubber moves with it, and
+ * dragging that jumps the clock to the start of the layer it picks. Switching it on starts
+ * paused, from the beginning of the layer being shown — or of the print when that is the top
+ * layer, which is only what the screen opens on. A new slice ends playback.
  *
  * **Deltas from the design:** the "Speed at layer" readout (the toolpath has per-segment speeds,
  * not one per layer), the 0.4/0.8 mm nozzle descriptions and the "At layer" nozzle row (the sliced
@@ -60,6 +78,11 @@ class PreviewView extends LitElement {
     _layer: { state: true },
     _colorBy: { state: true },
     _showTravel: { state: true },
+    _playback: { state: true },
+    _playing: { state: true },
+    _time: { state: true },
+    _speed: { state: true },
+    _includeWaits: { state: true },
   };
 
   static styles = css`
@@ -106,16 +129,28 @@ class PreviewView extends LitElement {
       z-index: 2;
     }
 
-    .info {
+    /* the readout, and the playback bar under it when it is on; clear of the layer scrubber */
+    .dock {
       position: absolute;
       left: 16px;
+      right: 88px;
       bottom: 16px;
       z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .dock toolpath-timeline {
+      align-self: stretch;
+    }
+
+    .info {
       display: flex;
       flex-wrap: wrap;
       gap: 4px 16px;
       width: fit-content;
-      max-width: calc(100% - 104px);
+      max-width: 100%;
       padding: 8px 12px;
       box-sizing: border-box;
       font-size: var(--fs-11);
@@ -301,6 +336,21 @@ class PreviewView extends LitElement {
     this._layer = 0;
     this._colorBy = rememberedColorBy;
     this._showTravel = false;
+    this._playback = false;
+    this._playing = false;
+    this._time = 0;
+    this._speed = rememberedSpeed;
+    this._includeWaits = rememberedIncludeWaits;
+  }
+
+  #frameRequest = 0;
+  #lastFrame = 0;
+  #stopsFor = null; // `{waits, stops}`: skippableWaits() of the preview's waits, kept while they are the same array
+  #stopsSource = null;
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#stopLoop();
   }
 
   /** Marks the loading state in the same update as the status change that causes it. */
@@ -309,6 +359,7 @@ class PreviewView extends LitElement {
     const slicedAt = this.sliceStatus?.slicedAt ?? null;
     if (slicedAt === this.#fetchedFor) return;
     if (slicedAt === null) {
+      this.#endPlayback();
       this._preview = null;
       this._loading = false;
       this._error = '';
@@ -330,6 +381,7 @@ class PreviewView extends LitElement {
     try {
       const preview = await bridge.getSlicePreview();
       if (generation !== this.#fetchGeneration) return;
+      this.#endPlayback(); // its clock belonged to the last slice
       this._preview = preview;
       this._layer = Math.max(preview.layers.length - 1, 0); // a new slice opens on its top layer
       this._error = '';
@@ -340,6 +392,101 @@ class PreviewView extends LitElement {
     } finally {
       if (generation === this.#fetchGeneration) this._loading = false;
     }
+  }
+
+  /** The stops playback jumps over, or none when it is to play them out. */
+  #stops() {
+    if (this._includeWaits) return [];
+    const waits = this._preview?.waits ?? [];
+    if (this.#stopsSource !== waits) {
+      this.#stopsSource = waits;
+      this.#stopsFor = skippableWaits(waits);
+    }
+    return this.#stopsFor;
+  }
+
+  #stopLoop() {
+    cancelAnimationFrame(this.#frameRequest);
+    this.#frameRequest = 0;
+  }
+
+  #endPlayback() {
+    this.#stopLoop();
+    this._playback = false;
+    this._playing = false;
+    this._time = 0;
+  }
+
+  #togglePlayback() {
+    if (this._playback) {
+      this.#endPlayback();
+      return;
+    }
+    const layers = this._preview.layers;
+    // opens on the top layer by default, which is not a choice to play only that one
+    const atTop = this._layer >= layers.length - 1;
+    this._time = atTop ? 0 : layers[this._layer].timeStart;
+    this._layer = layerAt(layers, this._time);
+    this._playback = true;
+  }
+
+  #play() {
+    this._playing = true;
+    this.#lastFrame = performance.now();
+    this.#frameRequest = requestAnimationFrame(this.#step);
+  }
+
+  #pause() {
+    this._playing = false;
+    this.#stopLoop();
+  }
+
+  #togglePlaying() {
+    if (this._playing) {
+      this.#pause();
+      return;
+    }
+    if (this._time >= this._preview.duration) this.#seek(0); // play again from the top
+    this.#play();
+  }
+
+  #restart() {
+    this.#seek(0);
+    this.#stopLoop();
+    this.#play();
+  }
+
+  #seek(time) {
+    this._time = time;
+    this._layer = layerAt(this._preview.layers, time);
+  }
+
+  #step = (now) => {
+    const elapsed = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
+    this.#lastFrame = now;
+    const end = this._preview.duration;
+    this.#seek(advance(this._time, elapsed, this._speed, this.#stops(), end));
+    if (this._time >= end) {
+      this.#pause();
+      return;
+    }
+    this.#frameRequest = requestAnimationFrame(this.#step);
+  };
+
+  #setSpeed(e) {
+    this._speed = e.detail.speed;
+    rememberedSpeed = this._speed;
+  }
+
+  #setIncludeWaits(e) {
+    this._includeWaits = e.detail.value;
+    rememberedIncludeWaits = this._includeWaits;
+  }
+
+  /** Dragging the layer scrubber: the layer, and in playback the clock with it. */
+  #setLayer(e) {
+    this._layer = e.detail.layer;
+    if (this._playback) this._time = this._preview.layers[this._layer].timeStart;
   }
 
   #requestSlice() {
@@ -385,7 +532,20 @@ class PreviewView extends LitElement {
         <span>Layer <strong>${this._layer + 1} / ${layers.length}</strong></span>
         <span>Z: <strong>${layer.z.toFixed(2)} mm</strong></span>
         <span>Time at layer: <strong>${formatDuration(layer.seconds)}</strong></span>
+        ${this._playback ? html`<span>Print time: <strong>${formatClock(this._time)} / ${formatClock(this._preview.duration)}</strong></span>` : ''}
       </div>
+    `;
+  }
+
+  #renderTimeline() {
+    if (!this._playback) return '';
+    const layer = this.#layerInfo().layer;
+    return html`
+      <toolpath-timeline .start=${layer.timeStart} .end=${layer.timeEnd} .time=${this._time} .waits=${this._preview.waits ?? []}
+        .playing=${this._playing} .speed=${this._speed} .includeWaits=${this._includeWaits}
+        @playback-toggle=${this.#togglePlaying} @playback-restart=${this.#restart}
+        @time-change=${(e) => this.#seek(e.detail.time)} @speed-change=${this.#setSpeed}
+        @include-waits-change=${this.#setIncludeWaits}></toolpath-timeline>
     `;
   }
 
@@ -491,15 +651,21 @@ class PreviewView extends LitElement {
       <div class="stage">
         <div class="canvas">
           <toolpath-viewport .printer=${this.printer} .preview=${showPreview ? preview : null}
-            .layer=${this._layer} .colorBy=${this._colorBy} .showTravel=${this._showTravel}></toolpath-viewport>
+            .layer=${this._layer} .colorBy=${this._colorBy} .showTravel=${this._showTravel}
+            .time=${this._playback ? this._time : null}></toolpath-viewport>
           ${showPreview ? html`
             <div class="tools">
               <icon-button variant="viewport" icon="travel" label="Travel moves" ?active=${this._showTravel}
                 @click=${() => { this._showTravel = !this._showTravel; }}></icon-button>
+              <icon-button variant="viewport" icon="play" label="Toolpath playback" ?active=${this._playback}
+                @click=${this.#togglePlayback}></icon-button>
             </div>
             <layer-scrubber .count=${preview.layers.length} .value=${this._layer}
-              @layer-change=${(e) => { this._layer = e.detail.layer; }}></layer-scrubber>
-            ${this.#renderInfo()}` : ''}
+              @layer-change=${this.#setLayer}></layer-scrubber>
+            <div class="dock">
+              ${this.#renderInfo()}
+              ${this.#renderTimeline()}
+            </div>` : ''}
           ${showPreview && this.sliceStatus.stale ? html`
             <div class="banner" role="status">
               Out of date — slice again to update the preview

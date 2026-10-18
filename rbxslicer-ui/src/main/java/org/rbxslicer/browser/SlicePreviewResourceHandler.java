@@ -16,9 +16,9 @@ import org.cef.network.CefRequest;
 import org.cef.network.CefResponse;
 
 /**
- * Serves {@code app://slice-preview/extrusions} and {@code app://slice-preview/travels} — the
- * active project's sliced toolpath as packed little-endian float32 (see {@link GcodeToolpath}'s
- * strides), for the Preview viewport. The query string ({@code ?rev=<slicedAt>}) only busts the
+ * Serves {@code app://slice-preview/extrusions}, {@code /travels} and {@code /timeline} — the
+ * active project's sliced toolpath, and when each segment runs, as packed little-endian float32
+ * (see {@link GcodeToolpath}'s strides), for the Preview viewport. The query string ({@code ?rev=<slicedAt>}) only busts the
  * browser's cache between slices and is ignored here. A sibling of
  * {@link ProjectMeshResourceHandler}, with the same {@code open}-blocks-then-{@code Continue()}
  * shape and the same CORS header; the read goes through
@@ -34,6 +34,7 @@ class SlicePreviewResourceHandler extends CefResourceHandlerAdapter
 	static final String URL_PREFIX = "app://" + HOST + "/";
 	static final String EXTRUSIONS = "extrusions";
 	static final String TRAVELS = "travels";
+	static final String TIMELINE = "timeline";
 
 	private final ProjectCoordinator projectCoordinator;
 	private final String requestUrl;
@@ -79,14 +80,14 @@ class SlicePreviewResourceHandler extends CefResourceHandlerAdapter
 		return projectCoordinator.readSlicePreviewBuffer(name);
 	}
 
-	/** {@link #EXTRUSIONS} or {@link #TRAVELS}, or {@code null} for any other path. */
+	/** {@link #EXTRUSIONS}, {@link #TRAVELS} or {@link #TIMELINE}, or {@code null} for any other path. */
 	static String bufferName(String requestUrl)
 	{
 		String raw = URI.create(requestUrl).getRawPath();
 		if (raw == null || raw.length() < 2)
 			return null;
 		String name = raw.substring(1);
-		return name.equals(EXTRUSIONS) || name.equals(TRAVELS) ? name : null;
+		return name.equals(EXTRUSIONS) || name.equals(TRAVELS) || name.equals(TIMELINE) ? name : null;
 	}
 
 	@Override

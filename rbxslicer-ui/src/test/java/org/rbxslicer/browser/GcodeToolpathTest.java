@@ -151,6 +151,106 @@ class GcodeToolpathTest
 		assertThat(second.travelEnd()).isEqualTo(2);
 	}
 
+	/** The real file with its statistics block appended, as the Preview reads it. */
+	private static GcodeToolpath parseRealDice() throws IOException
+	{
+		try (InputStream gcode = GcodeToolpathTest.class.getResourceAsStream("/gcode/cura_2_colour_dice_robox.gcode");
+				InputStream stats = GcodeToolpathTest.class.getResourceAsStream("/gcode/cura_2_colour_dice.statistics");
+				BufferedReader reader = new BufferedReader(new InputStreamReader(
+						new SequenceInputStream(gcode, stats), StandardCharsets.UTF_8)))
+		{
+			return GcodeToolpath.parse(reader);
+		}
+	}
+
+	@Test
+	void theTimelineSpansExactlyWhatThePrintTimeEstimateSaysLayerByLayer() throws IOException
+	{
+		GcodeToolpath path = parseRealDice();
+
+		GcodeToolpath.Layer previous = null;
+		for (int i = 0; i < path.layers().size(); i++)
+		{
+			GcodeToolpath.Layer layer = path.layers().get(i);
+			assertThat(layer.timeStart()).as("layer %d starts where the last ended", i)
+					.isCloseTo(previous == null ? 0 : previous.timeEnd(), within(1e-9));
+			assertThat(layer.timeEnd() - layer.timeStart()).as("layer %d length", i)
+					.isCloseTo(SlicePreviewJson.secondsOfLayer(path.statistics(), i), within(1e-6));
+			previous = layer;
+		}
+		assertThat(path.duration()).isCloseTo(path.statistics().getPredictedDuration(), within(1e-6));
+	}
+
+	@Test
+	void everySegmentRunsForwardInsideItsOwnLayerInPrintOrder() throws IOException
+	{
+		GcodeToolpath path = parseRealDice();
+		float[] timeline = path.timeline();
+		assertThat(timeline).hasSize(2 * (path.extrusionCount() + path.travelCount()));
+
+		int extrusion = 0;
+		int travel = 0;
+		for (GcodeToolpath.Layer layer : path.layers())
+		{
+			double length = layer.timeEnd() - layer.timeStart();
+			float lastEnd = 0;
+			for (; extrusion < layer.extrusionEnd(); extrusion++)
+			{
+				float start = timeline[2 * extrusion];
+				float end = timeline[2 * extrusion + 1];
+				assertThat(end).isGreaterThanOrEqualTo(start);
+				assertThat(start).isGreaterThanOrEqualTo(lastEnd);
+				assertThat((double) end).isLessThanOrEqualTo(length + 1e-3);
+				lastEnd = end;
+			}
+			lastEnd = 0;
+			for (; travel < layer.travelEnd(); travel++)
+			{
+				int at = 2 * (path.extrusionCount() + travel);
+				assertThat(timeline[at + 1]).isGreaterThanOrEqualTo(timeline[at]);
+				assertThat(timeline[at]).isGreaterThanOrEqualTo(lastEnd);
+				lastEnd = timeline[at + 1];
+			}
+		}
+	}
+
+	@Test
+	void theStopsAreHomingThenOneSecondPerToolChangeWithTheHeadStill() throws IOException
+	{
+		GcodeToolpath path = parseRealDice();
+
+		GcodeToolpath.Wait homing = path.waits().get(0);
+		assertThat(homing.kind()).isEqualTo(GcodeToolpath.WAIT_HOMING);
+		assertThat(homing.start()).isZero();
+		assertThat(homing.end()).isEqualTo(60.0);
+
+		long toolChanges = path.waits().stream().filter(w -> w.kind().equals(GcodeToolpath.WAIT_TOOL_CHANGE)).count();
+		assertThat(toolChanges).isGreaterThan(20);
+		path.waits().stream().filter(w -> w.kind().equals(GcodeToolpath.WAIT_TOOL_CHANGE))
+				.forEach(w -> assertThat(w.end() - w.start()).isCloseTo(1.0, within(1e-6)));
+		// the printer is told to wait for temperature all through this file; the estimate does not time it
+		path.waits().stream().filter(w -> w.kind().equals(GcodeToolpath.WAIT_HEAT))
+				.forEach(w -> assertThat(w.end()).isEqualTo(w.start()));
+		for (int i = 1; i < path.waits().size(); i++)
+			assertThat(path.waits().get(i).start()).isGreaterThanOrEqualTo(path.waits().get(i - 1).start());
+	}
+
+	@Test
+	void aDwellIsAStopAndNothingMovesDuringIt() throws IOException
+	{
+		GcodeToolpath path = parse(layer("G1 F12000 X0 Y0 Z0.3\nG1 F600 X10 Y0 E1.5\nG4 S5\nG1 F600 X20 Y0 E1.5\n"));
+
+		GcodeToolpath.Wait dwell = path.waits().stream().filter(w -> w.kind().equals(GcodeToolpath.WAIT_DWELL)).findFirst().orElseThrow();
+		assertThat(dwell.end() - dwell.start()).isCloseTo(5.0, within(1e-6));
+		float[] timeline = path.timeline();
+		assertThat(path.extrusionCount()).isEqualTo(2);
+		// no statistics, so the layer runs from 0 and the clock is the replay's own: the second
+		// extrusion starts when the dwell ends, the first has long finished
+		assertThat((double) timeline[1]).isLessThanOrEqualTo(dwell.start() + 1e-3);
+		assertThat((double) timeline[2]).isCloseTo(dwell.end(), within(1e-3));
+		assertThat(path.duration()).isCloseTo(path.layers().get(0).timeEnd(), within(1e-9));
+	}
+
 	@Test
 	void featureTypesMapToTheirColourSlots() throws IOException
 	{

@@ -39,7 +39,10 @@ final class SlicePreviewJson
 				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
 		json.put("travelsUrl", SlicePreviewResourceHandler.URL_PREFIX + SlicePreviewResourceHandler.TRAVELS
 				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
+		json.put("timelineUrl", SlicePreviewResourceHandler.URL_PREFIX + SlicePreviewResourceHandler.TIMELINE
+				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
 		json.put("predictedDuration", stats.getPredictedDuration());
+		json.put("duration", path.duration());
 		json.put("toolChanges", path.toolChanges());
 		json.putObject("speed").put("min", path.minSpeed()).put("max", path.maxSpeed());
 
@@ -53,8 +56,14 @@ final class SlicePreviewJson
 					.put("height", layer.height())
 					.put("extrusionEnd", layer.extrusionEnd())
 					.put("travelEnd", layer.travelEnd())
+					.put("timeStart", layer.timeStart())
+					.put("timeEnd", layer.timeEnd())
 					.put("seconds", secondsOfLayer(stats, i));
 		}
+
+		ArrayNode waits = json.putArray("waits");
+		for (GcodeToolpath.Wait wait : path.waits())
+			waits.addObject().put("start", wait.start()).put("end", wait.end()).put("kind", wait.kind());
 
 		ArrayNode typeVolumes = json.putArray("typeVolumes");
 		for (double volume : path.volumeByType())
@@ -93,7 +102,7 @@ final class SlicePreviewJson
 	}
 
 	/** Predicted seconds for one layer: the extruder-dependent and -independent parts summed. */
-	private static double secondsOfLayer(PrintJobStatistics stats, int layer)
+	static double secondsOfLayer(PrintJobStatistics stats, int layer)
 	{
 		return valueOf(stats.getLayerNumberToPredictedDuration_E_FeedrateDependent(), layer)
 				+ valueOf(stats.getLayerNumberToPredictedDuration_D_FeedrateDependent(), layer)

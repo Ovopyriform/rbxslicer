@@ -1370,7 +1370,16 @@ class ProjectCoordinatorTest
 		assertThat(preview.get("layers").get(49).get("travelEnd").asInt())
 				.isEqualTo(travels.length / (GcodeToolpath.TRAVEL_STRIDE * Float.BYTES));
 
-		verify(projectReader, times(1)).readGcode(rbxproj); // one parse served all three reads
+		// the playback clock: two floats per segment, and the print ends when the estimate says it does
+		byte[] timeline = coordinator.readSlicePreviewBuffer("timeline");
+		assertThat(timeline.length).isEqualTo(2 * Float.BYTES * (extrusions.length / (GcodeToolpath.EXTRUSION_STRIDE * Float.BYTES)
+				+ travels.length / (GcodeToolpath.TRAVEL_STRIDE * Float.BYTES)));
+		assertThat(preview.get("timelineUrl").asText()).startsWith("app://slice-preview/timeline?rev=");
+		assertThat(preview.get("duration").asDouble()).isCloseTo(preview.get("predictedDuration").asDouble(),
+				org.assertj.core.data.Offset.offset(1e-6));
+		assertThat(preview.get("waits").get(0).get("kind").asText()).isEqualTo("homing");
+
+		verify(projectReader, times(1)).readGcode(rbxproj); // one parse served all four reads
 		assertThat(Files.exists(extracted)).isFalse(); // the extracted copy is not left behind
 	}
 

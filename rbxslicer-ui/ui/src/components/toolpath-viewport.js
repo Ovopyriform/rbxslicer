@@ -4,6 +4,11 @@ import { bedKey, buildBed, createStage, disposeObject, frameBed, loadBedAssets, 
 import {
   EXTRUSION_STRIDE, SPEED_TOKENS, TYPE_TOKENS, colourExtrusions, parseCssColour,
 } from './toolpath-colours.js';
+import { locate } from './toolpath-playback.js';
+
+/** The print head cone: apex (the nozzle tip) at the origin, opening upwards along +Z. Millimetres. */
+const CONE_RADIUS = 2.4;
+const CONE_HEIGHT = 8;
 
 /**
  * Draws every extrusion as a box in the shader from its two end points, so the toolpath is one
@@ -86,8 +91,14 @@ async function fetchFloats(url) {
  * changes, and does nothing when only other fields change. `layer` is an index into
  * `preview.layers`; every layer up to and including it is drawn.
  *
- * three.js is loaded on demand (Rule L-8) and rendering is on demand — orbit, resize, a new layer
- * or a colour change — never a loop.
+ * With `time` set (seconds on the print clock) it shows the print as it was at that moment instead:
+ * everything finished up to then, the extrusion in progress grown to where the head has got to, and
+ * a cone for the print head — see `toolpath-playback.js`. The timeline buffer
+ * (`preview.timelineUrl`) is fetched the first time that is asked for, not up front. `layer` is
+ * ignored then; the clock decides the layer. `time` of `null` is the static view above.
+ *
+ * three.js is loaded on demand (Rule L-8) and rendering is on demand — orbit, resize, a new layer,
+ * a colour change or a new `time` — never a loop of its own.
  */
 class ToolpathViewport extends LitElement {
   static properties = {
@@ -100,6 +111,8 @@ class ToolpathViewport extends LitElement {
     /** @type {'type'|'reel'|'speed'} */
     colorBy: { type: String },
     showTravel: { type: Boolean },
+    /** Seconds on the print clock to show the print at; `null` for the static layer view. */
+    time: { type: Number },
     _loading: { state: true },
     _errorMessage: { state: true },
   };
@@ -137,7 +150,10 @@ class ToolpathViewport extends LitElement {
   #bed = null; // { group, tinted }
   #bedKey = null;
   #bedGeneration = 0;
-  /** The loaded toolpath: `{mesh, lines, data, key}`; `data` is kept to recolour without refetching. */
+  /**
+   * The loaded toolpath: `{mesh, lines, partial, cone, data, travels, bounds, timeline}`; `data` is
+   * kept to recolour without refetching, and `timeline` is `null` until playback first asks for it.
+   */
   #path = null;
   #pathKey = null;
   #pathGeneration = 0;
@@ -153,6 +169,7 @@ class ToolpathViewport extends LitElement {
     this.layer = undefined;
     this.colorBy = 'type';
     this.showTravel = false;
+    this.time = null;
     this._loading = false;
     this._errorMessage = '';
   }
@@ -188,7 +205,8 @@ class ToolpathViewport extends LitElement {
     if (changed.has('printer')) this.#syncBed();
     if (changed.has('preview')) this.#syncPath();
     else if (changed.has('colorBy')) this.#recolour();
-    if (changed.has('layer') || changed.has('showTravel')) this.#applyLayer();
+    if (changed.has('layer') || changed.has('showTravel') || changed.has('time')) this.#applyLayer();
+    if (changed.has('time') && this.time != null) this.#syncTimeline();
   }
 
   /**
@@ -196,12 +214,19 @@ class ToolpathViewport extends LitElement {
    * {@link layer}) and how many travel segments (the current layer's, and only while
    * {@link showTravel} is on).
    *
-   * @returns {{extrusions: number, travels: number}}
+   * In playback it also says where the head cone is and whether an extrusion is part-grown.
+   *
+   * @returns {{extrusions: number, travels: number, head: ?number[], growing: boolean}}
    */
   get drawn() {
-    if (!this.#path) return { extrusions: 0, travels: 0 };
-    const { mesh, lines } = this.#path;
-    return { extrusions: mesh.geometry.instanceCount, travels: lines.visible ? lines.geometry.drawRange.count / 2 : 0 };
+    if (!this.#path) return { extrusions: 0, travels: 0, head: null, growing: false };
+    const { mesh, lines, cone, partial } = this.#path;
+    return {
+      extrusions: mesh.geometry.instanceCount,
+      travels: lines.visible ? lines.geometry.drawRange.count / 2 : 0,
+      head: cone.visible ? cone.position.toArray() : null,
+      growing: partial.visible,
+    };
   }
 
   #loadModules() {
@@ -314,10 +339,54 @@ class ToolpathViewport extends LitElement {
     lines.frustumCulled = false;
     stage.scene.add(lines);
 
-    this.#path = { mesh, lines, data, bounds: boundsOf(data, count) };
+    // the extrusion being laid down right now: one box whose far end is the head, drawn with the same shader
+    const partialGeometry = new THREE.InstancedBufferGeometry();
+    partialGeometry.index = box.index;
+    partialGeometry.setAttribute('position', box.getAttribute('position'));
+    partialGeometry.setAttribute('normal', box.getAttribute('normal'));
+    const partialRow = new Float32Array(EXTRUSION_STRIDE);
+    const partialBuffer = new THREE.InstancedInterleavedBuffer(partialRow, EXTRUSION_STRIDE);
+    partialGeometry.setAttribute('aStart', new THREE.InterleavedBufferAttribute(partialBuffer, 3, 0));
+    partialGeometry.setAttribute('aEnd', new THREE.InterleavedBufferAttribute(partialBuffer, 3, 3));
+    partialGeometry.setAttribute('aWidth', new THREE.InterleavedBufferAttribute(partialBuffer, 1, 6));
+    partialGeometry.setAttribute('aHeight', new THREE.InterleavedBufferAttribute(partialBuffer, 1, 7));
+    partialGeometry.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Uint8Array(4), 4, true));
+    partialGeometry.instanceCount = 1;
+    const partial = new THREE.Mesh(partialGeometry, extrusionMaterial(THREE));
+    partial.frustumCulled = false;
+    partial.visible = false;
+    stage.scene.add(partial);
+
+    const coneGeometry = new THREE.ConeGeometry(CONE_RADIUS, CONE_HEIGHT, 28);
+    coneGeometry.rotateX(-Math.PI / 2); // apex down, along -Z
+    coneGeometry.translate(0, 0, CONE_HEIGHT / 2); // apex at the origin, body above it
+    const cone = new THREE.Mesh(coneGeometry, new THREE.MeshLambertMaterial());
+    cone.visible = false;
+    stage.scene.add(cone);
+
+    this.#path = { mesh, lines, partial, cone, data, travels, bounds: boundsOf(data, count), timeline: null, timelineKey: null };
     this.#frame();
-    this.#recolour();
+    this.#applyTheme(); // colours the toolpath, travel lines and head
     this.#applyLayer();
+    if (this.time != null) this.#syncTimeline();
+  }
+
+  /** Fetches the segment times the first time playback is asked for, once per loaded toolpath. */
+  async #syncTimeline() {
+    const path = this.#path;
+    const url = this.preview?.timelineUrl;
+    if (!path || path.timeline || path.timelineKey || !url) return;
+    path.timelineKey = url;
+    try {
+      const timeline = await fetchFloats(url);
+      if (this.#path !== path) return; // re-sliced or torn down meanwhile
+      path.timeline = timeline;
+      this.#applyLayer();
+    } catch (e) {
+      if (this.#path !== path) return;
+      console.error('toolpath-viewport: failed to load the timeline', e);
+      this._errorMessage = e.message || 'Failed to load the playback timeline';
+    }
   }
 
   /**
@@ -355,9 +424,9 @@ class ToolpathViewport extends LitElement {
 
   #clearPath() {
     if (!this.#path) return;
-    this.#stage?.scene.remove(this.#path.mesh, this.#path.lines);
-    disposeObject(this.#path.mesh);
-    disposeObject(this.#path.lines);
+    const { mesh, lines, partial, cone } = this.#path;
+    this.#stage?.scene.remove(mesh, lines, partial, cone);
+    for (const object of [mesh, lines, partial, cone]) disposeObject(object);
     this.#path = null;
     this.#render();
   }
@@ -378,10 +447,54 @@ class ToolpathViewport extends LitElement {
     return Math.min(Math.max(Math.trunc(wanted), 0), layers.length - 1);
   }
 
-  /** Draws extrusions up to the layer, and (optionally) only that layer's travel moves. */
+  /** Draws the toolpath as the layer or the print clock says. */
   #applyLayer() {
+    if (this.time != null && this.#path?.timeline && this.preview?.layers?.length) this.#applyTime();
+    else this.#applyStaticLayer();
+  }
+
+  /** The print at {@link time}: everything finished, the move in progress part-drawn, the cone on the head. */
+  #applyTime() {
+    const path = this.#path;
+    const layers = this.preview.layers;
+    const at = locate({ layers, extrusions: path.data, travels: path.travels, timeline: path.timeline }, this.time);
+    path.mesh.geometry.instanceCount = at.extrusions;
+
+    const first = at.layer > 0 ? layers[at.layer - 1].travelEnd : 0;
+    path.lines.visible = Boolean(this.showTravel);
+    path.lines.geometry.setDrawRange(first * 2, (at.travels - first) * 2);
+
+    this.#growExtrusion(at);
+    if (at.head) path.cone.position.set(...at.head);
+    path.cone.visible = Boolean(at.head);
+    this.#render();
+  }
+
+  /** Shows the extrusion in progress as a box from its start to the head. */
+  #growExtrusion(at) {
+    const { partial, data, mesh } = this.#path;
+    if (!at.extrusion || !at.head) {
+      partial.visible = false;
+      return;
+    }
+    const row = partial.geometry.getAttribute('aStart').data;
+    row.array.set(data.subarray(at.extrusion.index * EXTRUSION_STRIDE, (at.extrusion.index + 1) * EXTRUSION_STRIDE));
+    row.array.set(at.head, 3);
+    row.needsUpdate = true;
+    const colour = mesh.geometry.getAttribute('aColor').array;
+    const target = partial.geometry.getAttribute('aColor');
+    target.array.set(colour.subarray(at.extrusion.index * 4, at.extrusion.index * 4 + 4));
+    target.needsUpdate = true;
+    partial.visible = true;
+  }
+
+  /** Draws extrusions up to the layer, and (optionally) only that layer's travel moves. */
+  #applyStaticLayer() {
     const index = this.#layerIndex();
-    if (!this.#path || index === null) return;
+    if (!this.#path) return;
+    this.#path.partial.visible = false;
+    this.#path.cone.visible = false;
+    if (index === null) return;
     const layers = this.preview.layers;
     this.#path.mesh.geometry.instanceCount = layers[index].extrusionEnd;
     const first = index > 0 ? layers[index - 1].travelEnd : 0;
@@ -412,6 +525,7 @@ class ToolpathViewport extends LitElement {
     const attribute = this.#path.mesh.geometry.getAttribute('aColor');
     colourExtrusions(this.#path.data, attribute.count, this.colorBy, this.#palette(), this.preview.speed, attribute.array);
     attribute.needsUpdate = true;
+    if (this.#path.partial.visible) this.#applyLayer(); // the part-grown box borrows its colour from this one
     this.#render();
   }
 
@@ -421,6 +535,8 @@ class ToolpathViewport extends LitElement {
     const style = getComputedStyle(this);
     if (this.#bed) tintBed(this.#bed.tinted, style);
     if (this.#path) {
+      const head = parseCssColour(style.getPropertyValue('--text-2'));
+      if (head) this.#path.cone.material.color.setRGB(head.rgb[0] / 255, head.rgb[1] / 255, head.rgb[2] / 255, this.#THREE.SRGBColorSpace);
       const travel = parseCssColour(style.getPropertyValue('--feature-travel'));
       if (travel) {
         const [r, g, b] = travel.rgb;

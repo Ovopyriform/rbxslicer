@@ -12,4 +12,5 @@ module org.rbxslicer.postprocessor
 	exports org.rbxslicer.postprocessor.parse;
 	exports org.rbxslicer.postprocessor.verify;
 	exports org.rbxslicer.postprocessor.stats;
+	exports org.rbxslicer.postprocessor.time;
 }

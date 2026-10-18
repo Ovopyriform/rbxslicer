@@ -14,19 +14,27 @@ import { EXTRUSION_STRIDE } from '../src/components/toolpath-colours.js';
 
 const PRINTER = { identity: '0001', model: 'Robox', printVolume: { x: 210, y: 150, z: 100 }, buildVolume: { x: 210, y: 150, z: 100 } };
 
-/** Three layers: 2, 2 and 1 extrusions; 1, 2 and 1 travels. */
+/** Three 10 s layers: 2, 2 and 1 extrusions; 1, 2 and 1 travels. */
 const PREVIEW = {
   slicedAt: 'one',
   extrusionsUrl: 'app://slice-preview/extrusions?rev=one',
   travelsUrl: 'app://slice-preview/travels?rev=one',
+  timelineUrl: 'app://slice-preview/timeline?rev=one',
   speed: { min: 20, max: 60 },
   reels: [{ extruder: 0, colourHex: 'FF0000' }],
   layers: [
-    { z: 0.3, height: 0.3, extrusionEnd: 2, travelEnd: 1 },
-    { z: 0.5, height: 0.2, extrusionEnd: 4, travelEnd: 3 },
-    { z: 0.7, height: 0.2, extrusionEnd: 5, travelEnd: 4 },
+    { z: 0.3, height: 0.3, extrusionEnd: 2, travelEnd: 1, timeStart: 0, timeEnd: 10 },
+    { z: 0.5, height: 0.2, extrusionEnd: 4, travelEnd: 3, timeStart: 10, timeEnd: 20 },
+    { z: 0.7, height: 0.2, extrusionEnd: 5, travelEnd: 4, timeStart: 20, timeEnd: 30 },
   ],
 };
+
+/**
+ * When each segment runs, local to its layer, extrusions then travels: the extrusions take 1-3 s
+ * and (for the first layer's second, and the second layer's) 3-5 s into their layer; the travels
+ * are 0-1 s, 0-1 s, 5-6 s and 0-1 s.
+ */
+const TIMELINE = new Float32Array([1, 3, 3, 5, 1, 3, 3, 5, 1, 3, 0, 1, 0, 1, 5, 6, 0, 1]);
 
 /** `count` extrusions walking along +X, each 20 mm long — and a fat 4 x 3 mm, so a few pixels at the test's zoom, not a hair. */
 function extrusionBuffer(count) {
@@ -56,6 +64,7 @@ describe('toolpath-viewport', () => {
     window.fetch = async (url) => {
       if (!String(url).startsWith('app://slice-preview/')) return realFetch(url);
       fetched.push(String(url));
+      if (String(url).includes('/timeline')) return new Response(TIMELINE.buffer.slice(0));
       return String(url).includes('/extrusions') ? new Response(extrusionBuffer(5)) : new Response(new Float32Array(4 * 6).buffer);
     };
   });
@@ -179,7 +188,7 @@ describe('toolpath-viewport', () => {
     const el = await mounted();
     el.preview = null;
     await el.updateComplete;
-    expect(el.drawn).to.deep.equal({ extrusions: 0, travels: 0 });
+    expect(el.drawn).to.deep.equal({ extrusions: 0, travels: 0, head: null, growing: false });
   });
 
   it('shows what went wrong when the toolpath cannot be fetched, instead of an empty bed', async () => {
@@ -188,6 +197,92 @@ describe('toolpath-viewport', () => {
       .printer=${PRINTER} .preview=${PREVIEW}></toolpath-viewport>`);
     await waitUntil(() => el.shadowRoot.querySelector('.note'), 'no error was shown');
     expect(el.shadowRoot.querySelector('.note').textContent).to.contain('HTTP 404');
+  });
+
+  describe('playback (time set)', () => {
+    /** Mounts the static view, then switches playback on at `time` and waits for the timeline to arrive. */
+    async function playing(time, props = {}) {
+      const el = await mounted(props);
+      el.time = time;
+      await waitUntil(() => el.drawn.head !== null, 'the head never appeared');
+      await el.updateComplete;
+      return el;
+    }
+
+    const near = (actual, expected) => expect(actual).to.have.length(3) && actual.forEach((v, i) => expect(v).to.be.closeTo(expected[i], 1e-3));
+
+    it('does not fetch the timeline until playback is asked for, and then only once', async () => {
+      const el = await mounted();
+      expect(fetched.some((u) => u.includes('/timeline'))).to.equal(false);
+      expect(el.drawn.head, 'no head cone in the static view').to.equal(null);
+
+      el.time = 2;
+      await waitUntil(() => el.drawn.head !== null);
+      el.time = 4;
+      el.time = 7;
+      await el.updateComplete;
+      expect(fetched.filter((u) => u.includes('/timeline'))).to.have.length(1);
+    });
+
+    it('grows the extrusion in progress to the head, with nothing finished yet', async () => {
+      const el = await playing(2); // layer 0, 2 s in: the first extrusion (x 20 to 40) is half laid
+      expect(el.drawn.extrusions).to.equal(0);
+      expect(el.drawn.growing).to.equal(true);
+      near(el.drawn.head, [30, 70, 3]);
+    });
+
+    it('counts finished extrusions and starts the next from where the last ended', async () => {
+      const el = await playing(4);
+      expect(el.drawn.extrusions).to.equal(1);
+      expect(el.drawn.growing).to.equal(true);
+      near(el.drawn.head, [50, 70, 3]);
+    });
+
+    it('rests the head at the end of the last move while nothing is moving', async () => {
+      const el = await playing(7); // layer 0, 7 s in: both done, nothing until the layer ends
+      expect(el.drawn.extrusions).to.equal(2);
+      expect(el.drawn.growing).to.equal(false);
+      near(el.drawn.head, [60, 70, 3]);
+    });
+
+    it('plays across layers: the clock decides which layer is drawn, not the layer property', async () => {
+      const el = await playing(12, { layer: 0 });
+      expect(el.drawn.extrusions).to.equal(2);
+      near(el.drawn.head, [70, 70, 3]); // layer 1, 2 s in: its first extrusion (x 60 to 80) half laid
+
+      el.time = 30;
+      await el.updateComplete;
+      expect(el.drawn.extrusions).to.equal(5);
+      near(el.drawn.head, [120, 70, 3]);
+    });
+
+    it('draws the travels of the layer being played, up to the clock, only while travel is on', async () => {
+      const el = await playing(22, { showTravel: true });
+      expect(el.drawn.travels, 'layer 2 owns travel 3, and it ended at 1 s').to.equal(1);
+
+      el.time = 20.5; // the same travel, still running: not drawn until it is done
+      await el.updateComplete;
+      expect(el.drawn.travels).to.equal(0);
+    });
+
+    it('paints more of the extrusion as time passes, and the cone does not tint the reel colour', async () => {
+      const el = await playing(1.5, { colorBy: 'reel' });
+      el.time = 1.5;
+      await el.updateComplete;
+      const early = redPixels(el);
+      el.time = 2.9;
+      await el.updateComplete;
+      expect(redPixels(el)).to.be.greaterThan(early);
+    });
+
+    it('goes back to the static layer view when time is cleared', async () => {
+      const el = await playing(2, { layer: 1 });
+      el.time = null;
+      await el.updateComplete;
+      expect(el.drawn.head).to.equal(null);
+      expect(el.drawn.growing).to.equal(false);
+      expect(el.drawn.extrusions).to.equal(4);
+    });
   });
 
   it('says so when there is no printer', async () => {

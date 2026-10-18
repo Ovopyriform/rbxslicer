@@ -21,13 +21,16 @@ function preview(overrides = {}) {
     slicedAt: 'one',
     extrusionsUrl: 'app://slice-preview/extrusions?rev=one',
     travelsUrl: 'app://slice-preview/travels?rev=one',
+    timelineUrl: 'app://slice-preview/timeline?rev=one',
     predictedDuration: 2 * 3600 + 47 * 60,
+    duration: 147,
+    waits: [{ start: 0, end: 10, kind: 'homing' }, { start: 40, end: 41, kind: 'toolChange' }],
     toolChanges: 214,
     speed: { min: 20, max: 60 },
     layers: [
-      { z: 0.3, height: 0.3, extrusionEnd: 1, travelEnd: 1, seconds: 30 },
-      { z: 0.5, height: 0.2, extrusionEnd: 2, travelEnd: 2, seconds: 72 },
-      { z: 0.7, height: 0.2, extrusionEnd: 3, travelEnd: 3, seconds: 45 },
+      { z: 0.3, height: 0.3, extrusionEnd: 1, travelEnd: 1, seconds: 30, timeStart: 0, timeEnd: 30 },
+      { z: 0.5, height: 0.2, extrusionEnd: 2, travelEnd: 2, seconds: 72, timeStart: 30, timeEnd: 102 },
+      { z: 0.7, height: 0.2, extrusionEnd: 3, travelEnd: 3, seconds: 45, timeStart: 102, timeEnd: 147 },
     ],
     // outer wall, inner wall, infill used; no top/bottom, skirt or support
     typeVolumes: [100, 50, 25, 0, 0, 0],
@@ -135,6 +138,158 @@ describe('preview-view', () => {
       expect(text(el, '.info')[0]).to.contain('Layer 2 / 3').and.to.contain('Time at layer: 1m 12s');
       expect(el.shadowRoot.querySelector('estimate-list').rows[3].value).to.equal('1m 12s');
       expect(el.shadowRoot.querySelector('toolpath-viewport').layer).to.equal(1);
+    });
+
+    describe('playback', () => {
+      const viewport = (el) => el.shadowRoot.querySelector('toolpath-viewport');
+      const timeline = (el) => el.shadowRoot.querySelector('toolpath-timeline');
+      const scrubber = (el) => el.shadowRoot.querySelector('layer-scrubber');
+      const chooseLayer = (el, layer) => scrubber(el).dispatchEvent(
+        new CustomEvent('layer-change', { detail: { layer }, bubbles: true, composed: true }));
+      const button = (el, label) => [...el.shadowRoot.querySelectorAll('.tools icon-button')].find((b) => b.label === label);
+      /** The timeline bar's own buttons: restart, then play/pause. */
+      const bar = (el) => [...timeline(el).shadowRoot.querySelectorAll('icon-button')];
+      const fire = (el, name, detail = {}) => timeline(el).dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+
+      async function loaded() {
+        const el = await mounted({ sliceStatus: { slicedAt: 'one', stale: false } });
+        await waitUntil(() => scrubber(el), 'the preview never loaded');
+        return el;
+      }
+
+      async function playbackOn(el) {
+        button(el, 'Toolpath playback').click();
+        await el.updateComplete;
+      }
+
+      it('is off until asked for: no bar, and the viewport shows the layer view', async () => {
+        const el = await loaded();
+        expect(timeline(el)).to.equal(null);
+        expect(viewport(el).time).to.equal(null);
+        expect(button(el, 'Toolpath playback').hasAttribute('active')).to.equal(false);
+      });
+
+      it('switches on paused at the start of the print when the screen is on its top layer', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+
+        expect(timeline(el)).to.not.equal(null);
+        expect(timeline(el).playing).to.equal(false);
+        expect(viewport(el).time).to.equal(0);
+        expect(scrubber(el).value, 'the scrubber follows the clock to the first layer').to.equal(0);
+        expect(text(el, '.info')[0]).to.contain('Print time: 0:00 / 2:27');
+        expect([timeline(el).start, timeline(el).end]).to.deep.equal([0, 30]);
+      });
+
+      it('switches on at the start of the layer being looked at, when one was chosen', async () => {
+        const el = await loaded();
+        chooseLayer(el, 1);
+        await el.updateComplete;
+        await playbackOn(el);
+
+        expect(viewport(el).time).to.equal(30);
+        expect([timeline(el).start, timeline(el).end]).to.deep.equal([30, 102]);
+      });
+
+      it('plays: the clock runs, jumping the homing stop, and the layer follows it to the end of the print', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'speed-change', { speed: 100 });
+        bar(el)[1].click(); // play
+        await waitUntil(() => viewport(el).time > 10, 'the clock never started');
+        expect(timeline(el).playing).to.equal(true);
+
+        await waitUntil(() => !timeline(el).playing, 'it never reached the end', { timeout: 5000 });
+        expect(viewport(el).time).to.equal(147);
+        expect(scrubber(el).value).to.equal(2);
+      });
+
+      it('pauses where it is', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'speed-change', { speed: 1 });
+        bar(el)[1].click();
+        await waitUntil(() => viewport(el).time > 10, 'the clock never started');
+        bar(el)[1].click(); // pause
+        await el.updateComplete;
+        const paused = viewport(el).time;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(viewport(el).time).to.equal(paused);
+        expect(timeline(el).playing).to.equal(false);
+      });
+
+      it('plays the stops out in full when waits are included', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'include-waits-change', { value: true });
+        fire(el, 'speed-change', { speed: 1 });
+        bar(el)[1].click();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(viewport(el).time, 'still inside the homing stop, which is not skipped').to.be.lessThan(10);
+      });
+
+      it('seeks within the layer when the timeline is dragged', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'time-change', { time: 12.5 });
+        await el.updateComplete;
+        expect(viewport(el).time).to.equal(12.5);
+        expect(timeline(el).time).to.equal(12.5);
+      });
+
+      it('jumps the clock to the start of the layer picked on the scrubber', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        chooseLayer(el, 2);
+        await el.updateComplete;
+        expect(viewport(el).time).to.equal(102);
+        expect([timeline(el).start, timeline(el).end]).to.deep.equal([102, 147]);
+      });
+
+      it('restarts from the beginning of the print, playing', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'time-change', { time: 20 });
+        chooseLayer(el, 2);
+        await el.updateComplete;
+        fire(el, 'speed-change', { speed: 1 });
+
+        bar(el)[0].click();
+        await el.updateComplete;
+        expect(timeline(el).playing).to.equal(true);
+        expect(scrubber(el).value).to.equal(0);
+        expect(viewport(el).time).to.be.lessThan(30);
+      });
+
+      it('remembers the speed and the include-waits choice for the next time it is switched on', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'speed-change', { speed: 25 });
+        fire(el, 'include-waits-change', { value: true });
+        await playbackOn(el); // off
+        await playbackOn(el); // on again
+        expect(timeline(el).speed).to.equal(25);
+        expect(timeline(el).includeWaits).to.equal(true);
+        fire(el, 'speed-change', { speed: 10 }); // put the session defaults back for the other tests
+        fire(el, 'include-waits-change', { value: false });
+      });
+
+      it('goes back to the layer view when switched off', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        await playbackOn(el);
+        expect(timeline(el)).to.equal(null);
+        expect(viewport(el).time).to.equal(null);
+      });
+
+      it('ends when the project is re-sliced, since its clock belonged to the old slice', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        previewAnswer = preview({ slicedAt: 'two' });
+        el.sliceStatus = { slicedAt: 'two', stale: false };
+        await waitUntil(() => timeline(el) === null, 'playback carried on into the new slice');
+        expect(viewport(el).time).to.equal(null);
+      });
     });
 
     it('lists only the feature types the print used in the Type legend, plus travel', async () => {

@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.rbxslicer.postprocessor.stats.PrintJobStatistics;
+import org.rbxslicer.postprocessor.time.OutputTimeReplay;
+import org.rbxslicer.postprocessor.time.TimeAndVolumeCalc;
 
 /**
  * The renderable toolpath of one post-processed Robox gcode file: every extruded and travel
@@ -27,6 +29,17 @@ import org.rbxslicer.postprocessor.stats.PrintJobStatistics;
  * </ul>
  * Everything before the first {@code ;LAYER} (the pre-print macro) and from {@code ; Post print
  * gcode} on (the post-print macro) is ignored, except the trailing {@code ;#Statistics:} block.
+ *
+ * <p>It also times every segment, on the clock of the post-processor's own print-time estimate
+ * ({@link OutputTimeReplay}), so the Preview can play the print back. The clock runs from the
+ * start of the print and includes the stops the estimate counts — the initial homing and purge,
+ * tool changes, dwells — which are kept as {@link #waits() waits}; {@code M109}/{@code M190} heat
+ * waits are not timed by the estimate, so they appear as zero-length waits. The replay reads the
+ * <em>written</em> gcode, whose valve {@code B} values are rounded, so on valved output a layer's
+ * replayed move time can differ from the estimate's by a couple of percent: each layer's move time
+ * is therefore scaled (waits are not) to the {@code .statistics} figure for that layer, which makes
+ * every layer — and the whole print — span exactly what the estimate says. Segment times in
+ * {@link #timeline()} are relative to their layer's start, to stay precise in a float.
  */
 final class GcodeToolpath
 {
@@ -34,6 +47,14 @@ final class GcodeToolpath
 	static final int EXTRUSION_STRIDE = 11;
 	/** Floats per travel: {@code x0 y0 z0 x1 y1 z1}. */
 	static final int TRAVEL_STRIDE = 6;
+
+	/** The estimate charges homing and purge to layer 0 but to no node; the timeline puts it before the first move. */
+	static final double HOMING_AND_PURGE_S = TimeAndVolumeCalc.TIME_FOR_INITIAL_HOMING_S
+			+ TimeAndVolumeCalc.TIME_FOR_PURGE_AND_LEVELLING_S;
+	static final String WAIT_HOMING = "homing";
+	static final String WAIT_TOOL_CHANGE = "toolChange";
+	static final String WAIT_DWELL = "dwell";
+	static final String WAIT_HEAT = "heat";
 
 	static final int TYPE_OUTER_WALL = 0;
 	static final int TYPE_INNER_WALL = 1;
@@ -52,11 +73,16 @@ final class GcodeToolpath
 	private static final double MIN_LENGTH_MM = 1e-4;
 
 	/**
-	 * One layer: its absolute {@code z}, its thickness, and where its segments end in the
-	 * extrusion and travel arrays (counted in segments, not floats) — a layer's segments run from
-	 * the previous layer's end to its own.
+	 * One layer: its absolute {@code z}, its thickness, where its segments end in the extrusion and
+	 * travel arrays (counted in segments, not floats — a layer's segments run from the previous
+	 * layer's end to its own), and the span of the print clock it occupies, in seconds.
 	 */
-	record Layer(float z, float height, int extrusionEnd, int travelEnd)
+	record Layer(float z, float height, int extrusionEnd, int travelEnd, double timeStart, double timeEnd)
+	{
+	}
+
+	/** A stop in the print: the clock runs but the head does not move. {@code kind} is a {@code WAIT_*}. */
+	record Wait(double start, double end, String kind)
 	{
 	}
 
@@ -71,12 +97,13 @@ final class GcodeToolpath
 	private final float minSpeed;
 	private final float maxSpeed;
 	private final PrintJobStatistics statistics;
+	private final float[] timeline;
+	private final List<Wait> waits;
 
 	private GcodeToolpath(Builder b)
 	{
 		this.extrusions = Arrays.copyOf(b.extrusions, b.extrusionFloats);
 		this.travels = Arrays.copyOf(b.travels, b.travelFloats);
-		this.layers = List.copyOf(b.layers);
 		this.volumeByType = b.volumeByType;
 		this.volumeByTool = b.volumeByTool;
 		this.volumeByExtruder = b.volumeByExtruder;
@@ -85,6 +112,10 @@ final class GcodeToolpath
 		this.minSpeed = b.minSpeed == Float.MAX_VALUE ? 0f : b.minSpeed;
 		this.maxSpeed = b.maxSpeed;
 		this.statistics = PrintJobStatistics.importStatisticsFromGCodeFile(b.statisticsLines);
+		Builder.Timeline resolved = b.resolveTimeline(statistics);
+		this.layers = resolved.layers();
+		this.timeline = resolved.timeline();
+		this.waits = resolved.waits();
 	}
 
 	float[] extrusions()
@@ -110,6 +141,28 @@ final class GcodeToolpath
 	List<Layer> layers()
 	{
 		return layers;
+	}
+
+	/**
+	 * When each segment runs, as {@code start end} seconds <em>from the start of its layer</em>:
+	 * the extrusions first, then the travels, two floats per segment in the same order as
+	 * {@link #extrusions()} and {@link #travels()}.
+	 */
+	float[] timeline()
+	{
+		return timeline;
+	}
+
+	/** Every stop in the print, in time order. */
+	List<Wait> waits()
+	{
+		return waits;
+	}
+
+	/** The whole print on the estimate's clock, in seconds. */
+	double duration()
+	{
+		return layers.isEmpty() ? 0 : layers.get(layers.size() - 1).timeEnd();
 	}
 
 	/** Volume (mm³) extruded per {@code TYPE_*}, measured from the E/D values in the gcode. */
@@ -192,6 +245,17 @@ final class GcodeToolpath
 		int extrusionFloats;
 		int travelFloats;
 		final List<Layer> layers = new ArrayList<>();
+
+		// time, as replayed from the written gcode: layer-local seconds, scaled in resolveTimeline
+		final OutputTimeReplay replay = new OutputTimeReplay();
+		float[] extrusionTimes = new float[2 * 4096];
+		float[] travelTimes = new float[2 * 4096];
+		final List<RawWait> rawWaits = new ArrayList<>();
+		final List<Double> layerMoveSeconds = new ArrayList<>();
+		final List<Double> layerWaitSeconds = new ArrayList<>();
+		double clock;
+		double lineStart;
+		double lineEnd;
 		final List<String> statisticsLines = new ArrayList<>();
 		final double[] volumeByType = new double[TYPE_COUNT];
 		final double[] volumeByTool = new double[2];
@@ -255,12 +319,43 @@ final class GcodeToolpath
 				type = typeOf(line.substring(TYPE_PREFIX.length()));
 				return;
 			}
+			lineStart = clock;
+			lineEnd = clock;
+			if (inLayers)
+				time(replay.accept(line));
 			int semicolon = line.indexOf(';');
 			String code = (semicolon < 0 ? line : line.substring(0, semicolon)).trim();
 			if (code.isEmpty())
 				return;
 			String comment = semicolon < 0 ? "" : line.substring(semicolon);
 			acceptCommand(code, comment);
+		}
+
+		/** Advances the layer-local clock by what the line costs; a movement also sets {@link #lineStart}/{@link #lineEnd}. */
+		private void time(OutputTimeReplay.LineTime time)
+		{
+			int layer = layerMoveSeconds.size() - 1;
+			if (time.isWait())
+			{
+				String kind = switch (time.kind())
+				{
+					case DWELL -> WAIT_DWELL;
+					case HEAT -> WAIT_HEAT;
+					default -> WAIT_TOOL_CHANGE;
+				};
+				rawWaits.add(new RawWait(layer, clock, time.seconds(), kind));
+				layerWaitSeconds.set(layer, layerWaitSeconds.get(layer) + time.seconds());
+				clock += time.seconds();
+				lineStart = clock;
+				lineEnd = clock;
+			}
+			else if (time.kind() == OutputTimeReplay.Kind.MOVE)
+			{
+				lineStart = clock;
+				clock += time.seconds();
+				lineEnd = clock;
+				layerMoveSeconds.set(layer, layerMoveSeconds.get(layer) + time.seconds());
+			}
 		}
 
 		/** {@code ;# fillExtrusionWidth_mm = 0.4} and {@code ;# infillLayerThickness = 1} in the header. */
@@ -288,6 +383,9 @@ final class GcodeToolpath
 		{
 			endLayer();
 			inLayers = true;
+			clock = 0;
+			layerMoveSeconds.add(0.0);
+			layerWaitSeconds.add(0.0);
 			int heightAt = line.indexOf("height:");
 			double height = Double.NaN;
 			if (heightAt >= 0)
@@ -312,7 +410,7 @@ final class GcodeToolpath
 			if (!inLayers)
 				return;
 			layers.add(new Layer((float) layerZ, (float) layerHeight, extrusionFloats / EXTRUSION_STRIDE,
-					travelFloats / TRAVEL_STRIDE));
+					travelFloats / TRAVEL_STRIDE, 0, 0));
 			previousLayerZ = layerZ;
 			inLayers = false;
 		}
@@ -430,6 +528,11 @@ final class GcodeToolpath
 			float speed = (float) (feedMmPerMin / 60.0);
 			if (extrusionFloats + EXTRUSION_STRIDE > extrusions.length)
 				extrusions = Arrays.copyOf(extrusions, extrusions.length * 2);
+			int segment = extrusionFloats / EXTRUSION_STRIDE;
+			if (2 * segment + 2 > extrusionTimes.length)
+				extrusionTimes = Arrays.copyOf(extrusionTimes, extrusionTimes.length * 2);
+			extrusionTimes[2 * segment] = (float) lineStart;
+			extrusionTimes[2 * segment + 1] = (float) lineEnd;
 			float[] a = extrusions;
 			int o = extrusionFloats;
 			a[o] = (float) px;
@@ -459,6 +562,11 @@ final class GcodeToolpath
 		{
 			if (travelFloats + TRAVEL_STRIDE > travels.length)
 				travels = Arrays.copyOf(travels, travels.length * 2);
+			int segment = travelFloats / TRAVEL_STRIDE;
+			if (2 * segment + 2 > travelTimes.length)
+				travelTimes = Arrays.copyOf(travelTimes, travelTimes.length * 2);
+			travelTimes[2 * segment] = (float) lineStart;
+			travelTimes[2 * segment + 1] = (float) lineEnd;
 			float[] a = travels;
 			int o = travelFloats;
 			a[o] = (float) px;
@@ -474,6 +582,102 @@ final class GcodeToolpath
 		{
 			endLayer();
 			return new GcodeToolpath(this);
+		}
+
+		/** A stop as replayed: {@code layer}-local raw seconds, before the layer's move time is scaled. */
+		private record RawWait(int layer, double start, double seconds, String kind)
+		{
+		}
+
+		record Timeline(List<Layer> layers, float[] timeline, List<Wait> waits)
+		{
+		}
+
+		/** Maps layer-local raw seconds to scaled ones: moves by {@code scale}, waits as they are. Calls must be non-decreasing. */
+		private static final class Mapper
+		{
+			private final double scale;
+			private final double offset;
+			private final List<RawWait> waits;
+			private int next;
+			private double waitDone;
+
+			Mapper(double scale, double offset, List<RawWait> waits)
+			{
+				this.scale = scale;
+				this.offset = offset;
+				this.waits = waits;
+			}
+
+			double map(double raw)
+			{
+				while (next < waits.size() && waits.get(next).start() + waits.get(next).seconds() <= raw)
+				{
+					waitDone += waits.get(next).seconds();
+					next++;
+				}
+				double inside = next < waits.size() && waits.get(next).start() < raw ? raw - waits.get(next).start() : 0;
+				double waited = waitDone + inside;
+				return offset + scale * (raw - waited) + waited;
+			}
+		}
+
+		/**
+		 * Lays the replayed clock out on the estimate's: layer after layer, each as long as its
+		 * {@code .statistics} figure says (its moves scaled to fit, its stops untouched), or as long
+		 * as the replay measured when the file carries no statistics.
+		 */
+		Timeline resolveTimeline(PrintJobStatistics stats)
+		{
+			int extrusionCount = extrusionFloats / EXTRUSION_STRIDE;
+			int travelCount = travelFloats / TRAVEL_STRIDE;
+			float[] timeline = new float[2 * (extrusionCount + travelCount)];
+			List<Layer> resolved = new ArrayList<>(layers.size());
+			List<Wait> waits = new ArrayList<>();
+			int extrusion = 0;
+			int travel = 0;
+			int rawWait = 0;
+			double layerStart = 0;
+
+			for (int i = 0; i < layers.size(); i++)
+			{
+				Layer layer = layers.get(i);
+				double fixed = i == 0 ? HOMING_AND_PURGE_S : 0;
+				double move = layerMoveSeconds.get(i);
+				double stopped = layerWaitSeconds.get(i);
+				double target = SlicePreviewJson.secondsOfLayer(stats, i);
+				double scale = target > 0 && move > 0 && target - fixed - stopped > 0 ? (target - fixed - stopped) / move : 1;
+
+				List<RawWait> layerWaits = new ArrayList<>();
+				while (rawWait < rawWaits.size() && rawWaits.get(rawWait).layer() == i)
+					layerWaits.add(rawWaits.get(rawWait++));
+
+				if (i == 0)
+					waits.add(new Wait(0, HOMING_AND_PURGE_S, WAIT_HOMING));
+				Mapper stops = new Mapper(scale, fixed, layerWaits);
+				for (RawWait w : layerWaits)
+					waits.add(new Wait(layerStart + stops.map(w.start()), layerStart + stops.map(w.start() + w.seconds()), w.kind()));
+
+				Mapper extrusions = new Mapper(scale, fixed, layerWaits);
+				for (; extrusion < layer.extrusionEnd(); extrusion++)
+				{
+					timeline[2 * extrusion] = (float) extrusions.map(extrusionTimes[2 * extrusion]);
+					timeline[2 * extrusion + 1] = (float) extrusions.map(extrusionTimes[2 * extrusion + 1]);
+				}
+				Mapper travels = new Mapper(scale, fixed, layerWaits);
+				for (; travel < layer.travelEnd(); travel++)
+				{
+					int at = 2 * (extrusionCount + travel);
+					timeline[at] = (float) travels.map(travelTimes[2 * travel]);
+					timeline[at + 1] = (float) travels.map(travelTimes[2 * travel + 1]);
+				}
+
+				double length = fixed + stopped + move * scale;
+				resolved.add(new Layer(layer.z(), layer.height(), layer.extrusionEnd(), layer.travelEnd(), layerStart,
+						layerStart + length));
+				layerStart += length;
+			}
+			return new Timeline(List.copyOf(resolved), timeline, List.copyOf(waits));
 		}
 
 		private static double parseDouble(String s)

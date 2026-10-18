@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 40;
+export const BRIDGE_VERSION = 41;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -883,6 +883,18 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {number} extrusionEnd — extrusion segments up to and including this layer
  * @property {number} travelEnd — travel segments up to and including this layer
  * @property {number} seconds — predicted print time for the layer
+ * @property {number} timeStart — when the layer starts on the print clock, seconds (layer 0 starts at 0,
+ *   with the initial homing and purge as its first {@link SlicePreviewWait})
+ * @property {number} timeEnd — when it ends; `timeEnd - timeStart` is `seconds` whenever the slice carries statistics
+ */
+
+/**
+ * A stop in the print: the clock runs but the head does not move.
+ *
+ * @typedef {Object} SlicePreviewWait
+ * @property {number} start — seconds on the print clock
+ * @property {number} end — equal to `start` for a heat wait, which the print-time estimate does not time
+ * @property {'homing'|'toolChange'|'dwell'|'heat'} kind
  */
 
 /**
@@ -900,7 +912,11 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {string} slicedAt
  * @property {string} extrusionsUrl — float32 × 11 per segment: x0 y0 z0 x1 y1 z1 width height speed(mm/s) type extruder
  * @property {string} travelsUrl — float32 × 6 per segment: x0 y0 z0 x1 y1 z1
+ * @property {string} timelineUrl — float32 × 2 per segment, extrusions then travels: when it starts and ends,
+ *   seconds from the start of its own layer (`layers[i].timeStart` is that layer's origin on the print clock)
  * @property {number} predictedDuration — seconds
+ * @property {number} duration — the whole print on the playback clock: the estimate, unless the slice has no statistics
+ * @property {SlicePreviewWait[]} waits — every stop, in time order
  * @property {number} toolChanges
  * @property {{min: number, max: number}} speed — extrusion speeds, mm/s
  * @property {SlicePreviewLayer[]} layers

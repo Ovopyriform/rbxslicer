@@ -91,6 +91,29 @@ class SliceWorkflowIT
 		}
 	}
 
+	@Test
+	void dualMaterialHeadSwitchesNozzles(@TempDir Path tempDir) throws Exception
+	{
+		Path stlPath = tempDir.resolve("cube.stl");
+		Files.write(stlPath, binaryStlCube(20f));
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("IT Two");
+		project.setPrinterModelId("RBX01");
+		for (int extruder = 0; extruder < 2; extruder++)
+		{
+			IProjectModel model = factory.createModel(stlPath, "cube" + extruder);
+			model.setExtruder(extruder);
+			model.applyTransform(new ModelTransformData(40 + 80 * extruder, 65, 0, 1, 1, 1, 0, 0, 0));
+			project.addModel(model);
+		}
+
+		SlicedCube sliced = slice(tempDir, "RBX01-DM", "normal", project, java.util.Map.of(), true, true);
+		Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "dm-raw.gcode"), sliced.rawCura());
+		Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "dm-robox.gcode"), sliced.robox());
+		assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+	}
+
 	/** Midpoint of Cura's {@code ;MIN<axis>}/{@code ;MAX<axis>} header — the skirt is symmetric, so this is the model's centre. */
 	private static double curaBounds(String rawCura, String axis)
 	{
@@ -189,11 +212,16 @@ class SliceWorkflowIT
 	private SlicedCube slice(Path dir, String headId, String qualityId, double x, double y,
 			java.util.Map<String, Object> overrides) throws Exception
 	{
+		return slice(dir, headId, qualityId, buildProject(dir, x, y), overrides, true, false);
+	}
+
+	private SlicedCube slice(Path dir, String headId, String qualityId, IProject project,
+			java.util.Map<String, Object> overrides, boolean eFitted, boolean dFitted) throws Exception
+	{
 		assertThat(CuraEngineDistribution.isAvailable())
 				.as("rbxslicer-curaengine natives-<classifier> must be on the test classpath — see this module's CLAUDE.md")
 				.isTrue();
 
-		IProject project = buildProject(dir, x, y);
 		project.setSelectedProfile(new ProfileRef(headId, qualityId));
 		project.setSettingOverrides(overrides);
 		Path rbxprojPath = dir.resolve("cube.rbxproj");
@@ -202,7 +230,7 @@ class SliceWorkflowIT
 		RbxPrintHead head = new PrintHeadLibraryManager(null).findById(headId).orElseThrow();
 		RbxMaterial material = new MaterialLibraryManager(null).getMaterials().stream().findFirst().orElseThrow();
 		PrintContext printContext = new PrintContext("RBX01", printer, head,
-				java.util.Arrays.asList(material, null), true, false, false);
+				java.util.Arrays.asList(material, dFitted ? material : null), eFitted, dFitted, false);
 
 		CuraEngineManifest manifest = CuraEngineDistribution.manifest();
 		ISliceEngine realEngine = ArcusSliceEngine.resolveDefault();
