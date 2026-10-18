@@ -17,6 +17,7 @@ import org.rbxslicer.postprocessor.node.LayerNode;
 import org.rbxslicer.postprocessor.node.NodeProcessingException;
 import org.rbxslicer.postprocessor.node.SectionNode;
 import org.rbxslicer.postprocessor.node.ToolSelectNode;
+import org.rbxslicer.postprocessor.node.TravelNode;
 import org.rbxslicer.postprocessor.settings.NozzleSettings;
 
 /**
@@ -134,6 +135,39 @@ class CloseLogicTest
 		assertThat(closeStart.getExtrusion().isEInUse()).isFalse();
 		assertThat(closeStart.getNozzlePosition().getB()).isEqualTo(0.0);
 		assertThat(result.get().getNodeContainingFinalClose()).isSameAs(closeStart);
+	}
+
+	@Test
+	void overwriteClose_splitsFirstExtrusionOfLayer_usingMovementBeforeLayerAsStartPoint()
+	{
+		// A support line that opens a layer: Cura put the travel to its start before ;LAYER, so the
+		// layer tree holds nothing ahead of the extrusion that has to be split.
+		TravelNode lastTravelOfPreviousLayer = new TravelNode();
+		lastTravelOfPreviousLayer.getMovement().setX(0);
+		lastTravelOfPreviousLayer.getMovement().setY(0);
+
+		LayerNode layer = new LayerNode(3);
+		layer.setMovementBeforeLayer(lastTravelOfPreviousLayer);
+		FillSectionNode fill = new FillSectionNode();
+		layer.addChildAtEnd(fill);
+		ExtrusionNode firstOfLayer = extrusion(2.0);
+		firstOfLayer.getMovement().setX(10);
+		firstOfLayer.getMovement().setY(0);
+		fill.addChildAtEnd(firstOfLayer);
+
+		NozzleProxy nozzle = nozzle(1.0f, 0.1f);
+		nozzle.setCurrentPosition(1.0);
+		InScopeEvents inScopeEvents = new InScopeEvents(List.of(firstOfLayer), 2.0);
+
+		Optional<CloseResult> result = assertDoesNotThrowOverwrite(() -> closeLogic.overwriteClose(inScopeEvents, nozzle, false));
+
+		assertThat(result).isPresent();
+		// 1.0 of the 2.0 mm^3 is needed to close; the split falls halfway along (0,0)->(10,0).
+		assertThat(fill.getChildren()).hasSize(2);
+		ExtrusionNode remainder = (ExtrusionNode) fill.getChildren().get(0);
+		assertThat(remainder.getExtrusion().getE()).isEqualTo(1.0, org.assertj.core.data.Offset.offset(0.0001));
+		assertThat(remainder.getMovement().getX()).isEqualTo(5.0, org.assertj.core.data.Offset.offset(0.0001));
+		assertThat(remainder.getMovement().getY()).isEqualTo(0.0, org.assertj.core.data.Offset.offset(0.0001));
 	}
 
 	@Test

@@ -5,6 +5,7 @@ import java.util.LinkedList;
 import java.util.Optional;
 
 import org.rbxslicer.postprocessor.node.GCodeEventNode;
+import org.rbxslicer.postprocessor.node.LayerNode;
 import org.rbxslicer.postprocessor.node.SectionNode;
 import org.rbxslicer.postprocessor.node.iterator.IIteratorWithOrigin;
 import org.rbxslicer.postprocessor.node.provider.IExtrusionProvider;
@@ -76,7 +77,11 @@ public final class NozzleTreeSearch
 		return Optional.empty();
 	}
 
-	/** Backward tree-spanning search from {@code node}'s parent for the nearest movement node. */
+	/**
+	 * Backward tree-spanning search from {@code node}'s parent for the nearest movement node.
+	 * Falls back to the previous layer's last movement ({@link LayerNode#getMovementBeforeLayer()})
+	 * when {@code node} is the first movement in its own layer's tree.
+	 */
 	public static Optional<IMovementProvider> findPriorMovement(GCodeEventNode node)
 	{
 		Iterator<GCodeEventNode> childIterator = node.treeSpanningBackwardsIterator();
@@ -87,6 +92,16 @@ public final class NozzleTreeSearch
 			{
 				return Optional.of(movementProvider);
 			}
+		}
+
+		GCodeEventNode root = node;
+		while (root.hasParent())
+		{
+			root = root.getParent().get();
+		}
+		if (root instanceof LayerNode layerNode)
+		{
+			return layerNode.getMovementBeforeLayer();
 		}
 		return Optional.empty();
 	}

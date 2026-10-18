@@ -3,7 +3,9 @@ package org.rbxslicer.postprocessor.node;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.Locale;
+import java.util.Optional;
 
+import org.rbxslicer.postprocessor.node.provider.IMovementProvider;
 import org.rbxslicer.postprocessor.node.provider.IRenderable;
 
 /**
@@ -16,6 +18,7 @@ public class LayerNode extends GCodeEventNode implements IRenderable
 	private int layerNumber = -1;
 	private int numberOfUnrecognisedElements = 0;
 	private double layerHeight_mm = 0;
+	private IMovementProvider movementBeforeLayer = null;
 
 	public LayerNode()
 	{
@@ -54,6 +57,22 @@ public class LayerNode extends GCodeEventNode implements IRenderable
 	public double getLayerHeight_mm()
 	{
 		return layerHeight_mm;
+	}
+
+	/**
+	 * The last X/Y-positioned movement of the layer printed before this one, or empty for the
+	 * first layer. Cura emits the travel to a layer's first line before the {@code ;LAYER:<n>}
+	 * marker, so that travel is in the previous layer's tree: without this a node that is
+	 * first-in-layer has no prior position inside its own tree.
+	 */
+	public Optional<IMovementProvider> getMovementBeforeLayer()
+	{
+		return Optional.ofNullable(movementBeforeLayer);
+	}
+
+	public void setMovementBeforeLayer(IMovementProvider movementBeforeLayer)
+	{
+		this.movementBeforeLayer = movementBeforeLayer;
 	}
 
 	@Override

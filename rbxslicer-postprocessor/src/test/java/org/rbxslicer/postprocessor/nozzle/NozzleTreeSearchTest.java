@@ -7,6 +7,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.rbxslicer.postprocessor.node.ExtrusionNode;
 import org.rbxslicer.postprocessor.node.FillSectionNode;
+import org.rbxslicer.postprocessor.node.LayerNode;
+import org.rbxslicer.postprocessor.node.TravelNode;
 import org.rbxslicer.postprocessor.node.ToolSelectNode;
 import org.rbxslicer.postprocessor.node.provider.IMovementProvider;
 
@@ -50,5 +52,48 @@ class NozzleTreeSearchTest
 		Optional<IMovementProvider> result = NozzleTreeSearch.findPriorMovement(e8);
 
 		assertThat(result).containsSame(e7);
+	}
+
+	@Test
+	void findPriorMovement_firstMovementInLayer_fallsBackToMovementBeforeLayer()
+	{
+		// Cura emits the travel to a layer's first line before the ;LAYER marker, so the layer
+		// tree itself starts with an extrusion and the point it starts from is in the layer before.
+		TravelNode lastTravelOfPreviousLayer = new TravelNode();
+		LayerNode layer = new LayerNode(3);
+		layer.setMovementBeforeLayer(lastTravelOfPreviousLayer);
+		FillSectionNode fill = new FillSectionNode();
+		ExtrusionNode first = new ExtrusionNode();
+		fill.addChildAtEnd(first);
+		layer.addChildAtEnd(fill);
+
+		assertThat(NozzleTreeSearch.findPriorMovement(first)).containsSame(lastTravelOfPreviousLayer);
+	}
+
+	@Test
+	void findPriorMovement_firstMovementInFirstLayer_isEmpty()
+	{
+		LayerNode layer = new LayerNode(0);
+		FillSectionNode fill = new FillSectionNode();
+		ExtrusionNode first = new ExtrusionNode();
+		fill.addChildAtEnd(first);
+		layer.addChildAtEnd(fill);
+
+		assertThat(NozzleTreeSearch.findPriorMovement(first)).isEmpty();
+	}
+
+	@Test
+	void findPriorMovement_prefersMovementInsideTheLayerOverMovementBeforeLayer()
+	{
+		LayerNode layer = new LayerNode(3);
+		layer.setMovementBeforeLayer(new TravelNode());
+		FillSectionNode fill = new FillSectionNode();
+		ExtrusionNode earlier = new ExtrusionNode();
+		ExtrusionNode later = new ExtrusionNode();
+		fill.addChildAtEnd(earlier);
+		fill.addChildAtEnd(later);
+		layer.addChildAtEnd(fill);
+
+		assertThat(NozzleTreeSearch.findPriorMovement(later)).containsSame(earlier);
 	}
 }

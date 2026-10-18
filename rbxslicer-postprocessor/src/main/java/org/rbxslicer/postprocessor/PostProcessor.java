@@ -18,6 +18,7 @@ import org.rbxslicer.postprocessor.node.MCodeNode;
 import org.rbxslicer.postprocessor.node.SectionNode;
 import org.rbxslicer.postprocessor.node.ToolSelectNode;
 import org.rbxslicer.postprocessor.node.provider.IFeedrateProvider;
+import org.rbxslicer.postprocessor.node.provider.IMovementProvider;
 import org.rbxslicer.postprocessor.node.provider.IRenderable;
 import org.rbxslicer.postprocessor.nozzle.CloseLogic;
 import org.rbxslicer.postprocessor.nozzle.CloseUtilities;
@@ -457,6 +458,8 @@ public class PostProcessor
 
 	private LayerPostProcessResult postProcess(LayerNode layerNode, LayerPostProcessResult lastLayerParseResult)
 	{
+		linkMovementBeforeLayer(layerNode, lastLayerParseResult);
+
 		if (lastLayerParseResult.getLayerData() == null)
 		{
 			nodeRehabilitation.removeFirstUnretractWithNoRetract(layerNode);
@@ -482,6 +485,31 @@ public class PostProcessor
 		LayerPostProcessResult postProcessResult = determineLayerPostProcessResult(layerNode, lastLayerParseResult);
 		postProcessResult.setLastObjectNumber(lastObjectNumber);
 		return postProcessResult;
+	}
+
+	/**
+	 * Hands {@code layerNode} the last X/Y-positioned movement of the layer before it, so a close
+	 * that has to split the layer's first extrusion can still find the point that extrusion starts
+	 * from (see {@link LayerNode#getMovementBeforeLayer()}).
+	 */
+	private void linkMovementBeforeLayer(LayerNode layerNode, LayerPostProcessResult lastLayerParseResult)
+	{
+		LayerNode previousLayer = lastLayerParseResult.getLayerData();
+		if (previousLayer == null)
+		{
+			return;
+		}
+
+		Iterator<GCodeEventNode> backwards = previousLayer.getAbsolutelyTheLastEvent().treeSpanningBackwardsAndMeIterator();
+		while (backwards.hasNext())
+		{
+			if (backwards.next() instanceof IMovementProvider movementProvider
+					&& movementProvider.getMovement().isXSet() && movementProvider.getMovement().isYSet())
+			{
+				layerNode.setMovementBeforeLayer(movementProvider);
+				return;
+			}
+		}
 	}
 
 	/** Ported verbatim from legacy {@code PostProcessor.determineLayerPostProcessResult}. */
