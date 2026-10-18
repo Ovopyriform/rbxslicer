@@ -36,7 +36,7 @@ const SUPPORTS = [
 const SUPPORT_KEYS = ['support_enable', 'support_structure'];
 
 /** Cura ids a "N settings changed" count and "Reset all" cover, per mode (spiralize itself is the mode). */
-const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type'];
+const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type', 'ironing_enabled'];
 const SPIRAL_KEYS = ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
@@ -447,6 +447,7 @@ class PrintSettingsSection extends LitElement {
       <side-panel-section title="Build" last>
         ${this.#supportsRow()}
         ${this.#adhesionRow()}
+        ${this.#toggleRow('Ironing', 'ironing_enabled')}
       </side-panel-section>
     `;
   }

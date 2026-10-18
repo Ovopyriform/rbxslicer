@@ -366,6 +366,52 @@ distinction are the real engineering content of this module and should be ported
 Fix the `CloseResult` volume/position misreport (§15) and decide whether a close failure should
 remain fatal (current behaviour) or degrade gracefully per-retract.
 
+### Ironing on valved heads
+
+The post processor has no ironing-specific code. CuraEngine writes ironing with the same path
+config as top skin (`MeshPathConfigs.cpp`: `ironing_config` is `PrintFeatureType::Skin`), so it
+arrives as `;TYPE:SKIN` — and, because it follows the top skin in the same layer, with **no new
+`;TYPE:` marker**: the ironing moves land inside the top layer's existing `SkinSectionNode`.
+They are recognisable only by being slow (`speed_ironing`, 20 mm/s → `F1200`) and tiny (E of
+`0.00008`–`0.002` per move, `ironing_flow` × a ~0.14 mm hop). Everything below follows from the
+ordinary close/open rules in this section; nothing was added for ironing.
+
+**Case 1 — no retract between the skin and the ironing pass** (the 20 mm cube on `RBX01-SM`,
+where the hop to the first ironing line is short enough that Cura does not retract). Ironing is
+just more extrusion in the layer's one open run:
+
+- no extra valve open — the layer's `G1 B1 F150 E<replenish>` is the only one;
+- every ironing move keeps its own `E` (the extruder meters it, valve fully open at `B1`), exactly
+  like any skin line outside a close window;
+- the layer's single closing ramp spans the last `ejectionVolume` (0.8 mm³ on the bundled `RBX01-*`
+  heads) of extrusion, which is now the tail of the *ironing pass* rather than the last few skin
+  lines. Measured on the cube: ~130 `B` words in the top layer with ironing (`B1` → … → `B0`,
+  monotonic) against 8 without. Because ironing runs at a tenth of normal flow, 0.8 mm³ is ~120
+  moves, so the valve spends a visible fraction of the pass partly closed;
+- every layer below is byte-identical (comments aside) to the same slice without ironing.
+
+**Case 2 — a retract separates the skin from the ironing pass** (derived from `CloseLogic`, not
+observed on an `RBX01-*` head: a far-apart top island, or a head/profile whose retract threshold
+is lower). The skin run closes as usual, and the ironing pass is its own open→close run with its
+own `ejectionVolume` replenish. Ironing volume is small (a few mm³ for a 20 mm square top), so
+whenever the pass holds less than one `ejectionVolume` the close falls through to
+`partialOpenAndCloseAtEndOfExtrusion`: opens at
+`max(available / ejectionVolume, partialBMinimum)` — the `; Partial open B<ideal>` comment shows the
+unclamped value — and ramps linearly to `B0` over the pass. The floor means a tiny pass still opens at
+`partialBMinimum` (50% on the bundled profiles) rather than at its ideal fraction. `B` is rendered to two decimals, so the last stretch of a long ramp prints as `B0` while still
+nominally open.
+
+**Valve-less heads** (`RBXDV-S1`/`S3`) never see any of this: `rbxslicer-workflow` turns off
+`REMOVE_ALL_UNRETRACTS` and `OPEN_AND_CLOSE_NOZZLES` for them (ledger W-28), so ironing is plain
+extrusion and retracts stay retracts of `±ejectionVolume`.
+
+**Not verified:** the physical result. The volume bookkeeping is self-consistent, but whether a
+valve ramping closed over the tail (Case 1) or a half-open valve (Case 2) gives acceptable flow
+for ironing has only been judged from the gcode, never printed.
+
+**Pinned by:** `SliceWorkflowIT.ironingOnAValvedHeadExtendsTheTopLayersRunAndClosesOverItsTail`
+(real engine, `RBX01-SM`) and `.ironingSlicesOnEveryBundledHead`.
+
 ### Perimeter intersection search — `CloseUtilities.findClosestMovementNode` (`CloseUtilities.java:32-135`)
 
 Builds a probe segment of length `perimeterExtrusionWidth_mm * 1.01 * numberOfPerimeters` —

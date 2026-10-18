@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -195,6 +196,144 @@ class SliceWorkflowIT
 			assertThat(extrudingMovesUnderTool(printBody, "T" + nozzle)).as("extruding moves on the chosen nozzle")
 					.isGreaterThan(100);
 		}
+	}
+
+	/**
+	 * CuraEngine emits ironing as plain {@code ;TYPE:SKIN} at the end of the top layer, so to the
+	 * post-processor it is just more skin extrusion: no new valve open, the extruder keeps metering the
+	 * (tiny) ironing flow with the valve fully open, and the closing ramp, which spans the last
+	 * {@code ejectionVolume} of extrusion, now falls on the tail of the ironing pass. The layers below are
+	 * untouched. See {@code GCODE_POSTPROCESSING.md} "Ironing on valved heads".
+	 */
+	@Test
+	void ironingOnAValvedHeadExtendsTheTopLayersRunAndClosesOverItsTail(@TempDir Path tempDir) throws Exception
+	{
+		SlicedCube off = slice(Files.createDirectories(tempDir.resolve("off")), "RBX01-SM", "normal", 95, 65,
+				java.util.Map.of("ironing_enabled", false));
+		SlicedCube on = slice(Files.createDirectories(tempDir.resolve("on")), "RBX01-SM", "normal", 95, 65,
+				java.util.Map.of("ironing_enabled", true));
+		assertThat(off.outcome().status()).as(off.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(on.outcome().status()).as(on.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(extrusionMovesIn(on.rawCura(), "SKIN")).as("engine really ironed").isGreaterThan(extrusionMovesIn(off.rawCura(), "SKIN"));
+
+		java.util.List<String> offLines = off.robox().lines().toList();
+		java.util.List<String> onLines = on.robox().lines().toList();
+
+		// ironing is the top layer's business alone: every layer below prints exactly as without it
+		assertThat(codeBeforeLastLayer(onLines)).as("gcode below the top layer").isEqualTo(codeBeforeLastLayer(offLines));
+
+		// no retract separates the skin from the ironing pass, so it rides the run the layer already opened
+		java.util.function.Predicate<String> isOpen = line -> code(line).matches("G1 B[\\d.]+ F150\\b.*");
+		assertThat(onLines.stream().filter(isOpen).count()).as("valve opens with ironing")
+				.isEqualTo(offLines.stream().filter(isOpen).count());
+
+		java.util.List<String> offTop = topLayer(offLines);
+		java.util.List<String> onTop = topLayer(onLines);
+		java.util.function.Predicate<String> meteredByExtruder = line -> code(line).matches("G1 .*\\bE-?\\d.*");
+		assertThat(onTop.stream().filter(meteredByExtruder).count()).as("extruder-metered moves in the top layer")
+				.isGreaterThan(offTop.stream().filter(meteredByExtruder).count() + 100);
+
+		// one closing ramp, from fully open to shut, which now runs along the ironing pass instead of the last few skin lines
+		java.util.List<Double> ramp = valveWords(onTop);
+		assertThat(ramp.get(0)).as("top layer opens fully").isEqualTo(1.0);
+		for (int i = 1; i < ramp.size(); i++)
+			assertThat(ramp.get(i)).as("B at valve word %d", i).isLessThanOrEqualTo(ramp.get(i - 1));
+		assertThat(ramp.get(ramp.size() - 1)).as("valve left shut after the last ironing move").isZero();
+		assertThat(ramp.size()).as("valve words in the closing ramp").isGreaterThan(valveWords(offTop).size() + 50);
+	}
+
+	/**
+	 * Ironing has to slice and post-process on every bundled head, valved or not, single or dual
+	 * material: it is a one-line change to the engine's settings, but the extra top-layer moves are the
+	 * sort of input the nozzle close/open logic has been tripped up by before.
+	 */
+	@Test
+	void ironingSlicesOnEveryBundledHead(@TempDir Path tempDir) throws Exception
+	{
+		for (String headId : java.util.List.of("RBX01-SM", "RBX01-DM", "RBX01-S2", "RBXDV-S1", "RBXDV-S3"))
+		{
+			SlicedCube sliced = slice(Files.createDirectories(tempDir.resolve(headId)), headId, "normal", 95, 65,
+					java.util.Map.of("ironing_enabled", true));
+
+			assertThat(sliced.outcome().status()).as("%s: %s", headId, sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+			assertThat(sliced.robox()).as(headId).contains(";#Statistics:");
+		}
+	}
+
+	/**
+	 * {@code RBXDV-S1}/{@code S3} have no valves, so there is nothing for a {@code B} word to act on:
+	 * the print keeps Cura's retract/unretract moves, rewritten to exactly the profile's ejection
+	 * volume, instead of the valved heads' open/close ramps. (The head used to be post-processed as if
+	 * valved.)
+	 */
+	@Test
+	void aValvelessHeadPrintsWithPlainRetractsAndNoValveWords(@TempDir Path tempDir) throws Exception
+	{
+		for (String headId : java.util.List.of("RBXDV-S1", "RBXDV-S3"))
+		{
+			SlicedCube sliced = slice(Files.createDirectories(tempDir.resolve(headId)), headId, "normal", 95, 65,
+					java.util.Map.of("ironing_enabled", true));
+			assertThat(sliced.outcome().status()).as("%s: %s", headId, sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+
+			java.util.List<String> all = sliced.robox().lines().toList();
+			int firstLayer = IntStream.range(0, all.size()).filter(i -> all.get(i).startsWith(";LAYER:0")).findFirst().orElseThrow();
+			java.util.List<String> print = topLayerEnd(all.subList(firstLayer, all.size()));
+			assertThat(valveWords(print)).as("%s: valve words in the print itself (the macros still park the valve)", headId).isEmpty();
+
+			// a standalone E move (no X/Y) is a retract or unretract; they come in matching +/- pairs of one fixed volume
+			java.util.Set<Double> retractVolumes = new java.util.TreeSet<>();
+			java.util.regex.Pattern lone = java.util.regex.Pattern.compile("G1 (?:F[\\d.]+ )?E(-?\\d+(?:\\.\\d+)?)");
+			for (String line : print)
+			{
+				java.util.regex.Matcher m = lone.matcher(code(line));
+				if (m.matches())
+					retractVolumes.add(Double.parseDouble(m.group(1)));
+			}
+			assertThat(retractVolumes).as("%s: standalone E moves", headId).hasSize(2);
+			assertThat(retractVolumes.iterator().next()).as("%s: retract", headId).isNegative();
+			assertThat(retractVolumes.stream().mapToDouble(Double::doubleValue).sum()).as("%s: unretract undoes retract", headId).isZero();
+		}
+	}
+
+	/** {@code lines} up to the start of the {@code after_print} macro. */
+	private static java.util.List<String> topLayerEnd(java.util.List<String> lines)
+	{
+		return lines.subList(0, IntStream.range(0, lines.size()).filter(i -> lines.get(i).contains("Macro Start - after_print")).findFirst().orElseThrow());
+	}
+
+	/** The gcode on a line, its {@code ;} comment and surrounding whitespace dropped. */
+	private static String code(String line)
+	{
+		return line.split(";", 2)[0].strip();
+	}
+
+	/** The top layer's gcode, from the last {@code ;LAYER:} marker to the start of the {@code after_print} macro. */
+	private static java.util.List<String> topLayer(java.util.List<String> lines)
+	{
+		int lastLayer = IntStream.range(0, lines.size()).filter(i -> lines.get(i).startsWith(";LAYER:")).max().orElseThrow();
+		int end = IntStream.range(lastLayer, lines.size()).filter(i -> lines.get(i).contains("Macro Start - after_print")).findFirst().orElseThrow();
+		return lines.subList(lastLayer, end);
+	}
+
+	/** The value of every {@code B} word in {@code lines}, in order. */
+	private static java.util.List<Double> valveWords(java.util.List<String> lines)
+	{
+		java.util.regex.Pattern bWord = java.util.regex.Pattern.compile("\\bB(\\d+(?:\\.\\d+)?)");
+		java.util.List<Double> words = new java.util.ArrayList<>();
+		for (String line : lines)
+		{
+			java.util.regex.Matcher b = bWord.matcher(code(line));
+			if (b.find())
+				words.add(Double.parseDouble(b.group(1)));
+		}
+		return words;
+	}
+
+	/** Every non-blank, non-comment line before the last {@code ;LAYER:} marker. */
+	private static java.util.List<String> codeBeforeLastLayer(java.util.List<String> lines)
+	{
+		int lastLayer = IntStream.range(0, lines.size()).filter(i -> lines.get(i).startsWith(";LAYER:")).max().orElseThrow();
+		return lines.subList(0, lastLayer).stream().map(SliceWorkflowIT::code).filter(l -> !l.isEmpty()).toList();
 	}
 
 	/** Extruding moves ({@code E} or {@code D} word) made while {@code tool} is the selected tool. */

@@ -19,6 +19,7 @@ import org.rbxslicer.postprocessor.settings.PostProcessorSettings;
 import org.rbxslicer.postprocessor.settings.PrinterInfo;
 import org.rbxslicer.printhead.Nozzle;
 import org.rbxslicer.printhead.RbxPrintHead;
+import org.rbxslicer.printhead.ValveType;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.printprofile.postprocessor.PostProcessorSettingsAdapter;
 import org.rbxslicer.project.api.IProject;
@@ -133,6 +134,12 @@ public final class PostProcessorFactory
 	 * {@code STYLUS_HEAD}-typed head at all) exists in {@code rbxslicer-printhead}'s current
 	 * bundled default set — gating on the structural type is correct regardless of which id a
 	 * stylus head ships under.
+	 *
+	 * <p>A head with no valves ({@link ValveType#NOT_FITTED}, e.g. {@code RBXDV-S1}/{@code S3}) gets
+	 * neither {@code REMOVE_ALL_UNRETRACTS} nor {@code OPEN_AND_CLOSE_NOZZLES}, as in legacy
+	 * {@code PostProcessor}: Cura's retracts and unretracts are kept and rewritten to
+	 * {@code ±ejectionVolume} rather than replaced by {@code B} open/close ramps there is no valve to
+	 * act on.
 	 */
 	static PostProcessorFeatureSet buildFeatureSet(RbxPrintHead head)
 	{
@@ -142,6 +149,12 @@ public final class PostProcessorFactory
 
 		if (head.getType() != org.rbxslicer.printhead.HeadType.STYLUS_HEAD)
 			featureSet.enableFeature(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES);
+
+		if (head.getValves() == ValveType.NOT_FITTED)
+		{
+			featureSet.disableFeature(PostProcessorFeature.REMOVE_ALL_UNRETRACTS);
+			featureSet.disableFeature(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES);
+		}
 
 		return featureSet;
 	}

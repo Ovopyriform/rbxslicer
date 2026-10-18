@@ -484,13 +484,14 @@ class ProjectCoordinatorTest
 		fitHead("RBX01-DM");
 		RbxProject real = withRealProject("RBX01-DM", "draft", Path.of("/tmp/a.rbxproj"));
 
-		coordinator.setPrintSettings(Map.of("layer_height", 0.15, "infill_sparse_density", 45, "support_enable", true));
+		coordinator.setPrintSettings(Map.of("layer_height", 0.15, "infill_sparse_density", 45, "support_enable", true, "ironing_enabled", true));
 
 		assertThat(real.getSettingOverrides())
 				.containsEntry("layer_height", 0.15)
 				.containsEntry("infill_sparse_density", 45.0) // a JSON 45 is stored as the float Cura expects
 				.containsEntry("support_enable", true)
-				.hasSize(3);
+				.containsEntry("ironing_enabled", true)
+				.hasSize(4);
 		verify(projectManager).saveProject(real);
 		assertThat(pushes).isNotEmpty();
 		assertThat(pushes.get(pushes.size() - 1)).contains("\"layer_height\":{\"value\":0.15,\"profileValue\":0.3}");
@@ -653,6 +654,7 @@ class ProjectCoordinatorTest
 				Map.<String, Object>of("wall_line_count", 2.5),          // not whole
 				Map.<String, Object>of("wall_line_count", 0),
 				Map.<String, Object>of("support_enable", 1),            // not a boolean
+				Map.<String, Object>of("ironing_enabled", "yes"),        // not a boolean
 				Map.<String, Object>of("support_structure", "grid"),     // neither normal nor tree
 				Map.<String, Object>of("adhesion_type", "glue")))
 			assertThatThrownBy(() -> coordinator.setPrintSettings(bad))

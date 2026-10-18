@@ -453,6 +453,34 @@ uses it too.
 `.dualMaterialHeadWithOneExtruderInUsePinsEveryFeatureToItsNozzle`,
 `.singleNozzleHeadSlicesAModelAssignedToTheAbsentExtruderOnTheOnlyTrain`.
 
+### W-27 — Ironing needs no post-processor support (KEPT — confirmed on the real engine)
+
+The Prepare view's Ironing toggle sends `ironing_enabled`. CuraEngine writes ironing as ordinary
+`;TYPE:SKIN` inside the top layer, so `rbxslicer-postprocessor` handles it with its existing close/open
+rules and no code of its own; the behaviour on valved heads (one run, closing ramp lands on the ironing
+tail) is written up in `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` §6 "Ironing on valved heads".
+No legacy counterpart: the legacy UI never exposed ironing.
+**Pinned by:** `SliceWorkflowIT.ironingOnAValvedHeadExtendsTheTopLayersRunAndClosesOverItsTail`,
+`.ironingSlicesOnEveryBundledHead`. **Unverified:** how the output prints on a machine.
+
+### W-28 — Valve-less heads were post-processed as if valved (FIXED)
+
+Found while writing W-27's ironing test: `RBXDV-S1`/`S3` (`valves: NOT_FITTED`) came out with
+`G1 B1 F150 E24.6` opens and ~1800 `B`-ramped moves. `PostProcessorFactory.buildFeatureSet` enabled
+`REMOVE_ALL_UNRETRACTS` and `OPEN_AND_CLOSE_NOZZLES` for every non-stylus head and nothing in
+`rbxslicer-workflow` or `rbxslicer-postprocessor` read `RbxPrintHead#getValves()`, whereas the legacy
+`PostProcessor` force-disabled both when `valves == NOT_FITTED` (`GCODE_POSTPROCESSING.md` §6 "Valved vs
+valve-less heads"). The port's golden rung A had always exercised the right feature set by hand, so it
+never noticed, and W-19's "confirmed end to end" note was wrong about the output (it had only checked that
+slicing succeeded). Fixed: `buildFeatureSet` now disables both features for a `NOT_FITTED` head, so Cura's
+retracts/unretracts are kept and rewritten to `±ejectionVolume`. Whether the old `B` words were harmful on
+the machine was never established; they are simply no longer emitted.
+**Pinned by:** `PostProcessorFactoryTest.valvelessHeadsKeepRetractsInsteadOfOpeningAndClosingNozzles`,
+`SliceWorkflowIT.aValvelessHeadPrintsWithPlainRetractsAndNoValveWords` (real engine, both bundled
+valve-less heads: no `B` word in the print, one retract/unretract pair of equal and opposite volume).
+`PostProcessorFactoryTest.suppressesNozzleOpenCloseForStylusHeads` now builds its synthetic stylus head
+with valves fitted so it still isolates the stylus gate (a valve-less stylus head loses both features).
+
 ## Module status: complete for its stated scope
 
 Per the approved plan's milestones (M1-M5): mesh/geometry, settings assembly, engine drive,

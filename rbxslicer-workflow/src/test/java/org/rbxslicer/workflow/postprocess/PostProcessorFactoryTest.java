@@ -79,12 +79,34 @@ class PostProcessorFactoryTest
 		// No STYLUS_HEAD-typed head exists in rbxslicer-printhead's current bundled default set
 		// (see buildFeatureSet's javadoc) — built synthetically to exercise the branch.
 		RbxPrintHead stylusHead = new RbxPrintHead("SYNTHETIC-STYLUS", "Synthetic Stylus", null, HeadType.STYLUS_HEAD,
-				ValveType.NOT_FITTED, false, 0f, java.util.List.of(), java.util.List.of());
+				ValveType.FITTED, false, 0f, java.util.List.of(), java.util.List.of()); // valved, to isolate the stylus gate
 
 		PostProcessorFeatureSet featureSet = PostProcessorFactory.buildFeatureSet(stylusHead);
 
 		assertThat(featureSet.isEnabled(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES)).isFalse();
 		assertThat(featureSet.isEnabled(PostProcessorFeature.REMOVE_ALL_UNRETRACTS)).isTrue();
+	}
+
+	/**
+	 * With no valve to act on, replacing Cura's retracts with {@code B} open/close ramps is wrong; the
+	 * valve-less path keeps them as plain retract/unretract of the ejection volume. Every bundled head
+	 * with {@code valves: NOT_FITTED} must take that path.
+	 */
+	@Test
+	void valvelessHeadsKeepRetractsInsteadOfOpeningAndClosingNozzles() throws Exception
+	{
+		PrintHeadLibraryManager heads = new PrintHeadLibraryManager(null);
+		for (String id : List.of("RBXDV-S1", "RBXDV-S3"))
+		{
+			RbxPrintHead valveless = heads.findById(id).orElseThrow();
+			assertThat(valveless.getValves()).as(id).isEqualTo(ValveType.NOT_FITTED);
+
+			PostProcessorFeatureSet featureSet = PostProcessorFactory.buildFeatureSet(valveless);
+
+			assertThat(featureSet.isEnabled(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES)).as(id).isFalse();
+			assertThat(featureSet.isEnabled(PostProcessorFeature.REMOVE_ALL_UNRETRACTS)).as(id).isFalse();
+			assertThat(featureSet.isEnabled(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS)).as(id).isTrue();
+		}
 	}
 
 	private static byte[] binaryStlTriangle()

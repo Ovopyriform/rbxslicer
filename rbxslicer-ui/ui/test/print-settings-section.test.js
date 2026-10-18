@@ -19,6 +19,7 @@ const SETTINGS = (over = {}) => ({
   support_enable: S(false),
   support_structure: S('normal'),
   adhesion_type: S('skirt'),
+  ironing_enabled: S(false),
   magic_spiralize: S(false),
   wall_line_width: S(0.4),
   bottom_layers: S(3),
@@ -223,6 +224,24 @@ describe('print-settings-section', () => {
       ]);
     });
 
+    it('writes the ironing toggle in the Build section', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE()}></print-settings-section>`);
+      const toggle = [...section(el, 'Build').querySelectorAll('rbx-toggle')].find((x) => x.label === 'Ironing');
+
+      toggle.dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: true }, bubbles: true, composed: true }));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { ironing_enabled: true }]]);
+    });
+
+    it('has no ironing toggle while spiralizing, which has no top surface to iron', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ magic_spiralize: S(true, false) }) })}></print-settings-section>`);
+
+      expect([...el.shadowRoot.querySelectorAll('rbx-toggle')].map((x) => x.label)).to.not.include('Ironing');
+    });
+
     it('lists none and each support structure, showing the one pushed back', async () => {
       const el = await fixture(html`<print-settings-section
         .state=${STATE({ settings: SETTINGS({ support_enable: S(true, false), support_structure: S('tree', 'normal') }) })}></print-settings-section>`);
@@ -261,6 +280,7 @@ describe('print-settings-section', () => {
         layer_height: S(0.15, 0.2),
         infill_sparse_density: S(45, 30),
         support_enable: S(true, false),
+        ironing_enabled: S(true, false),
       }),
     });
 
@@ -275,7 +295,7 @@ describe('print-settings-section', () => {
 
       const line = el.shadowRoot.querySelector('.changed');
       expect(line.classList.contains('visible')).to.equal(true);
-      expect(line.querySelector('.text').textContent).to.equal('3 settings changed from profile');
+      expect(line.querySelector('.text').textContent).to.equal('4 settings changed from profile');
     });
 
     it('says "1 setting" for a single change', async () => {
@@ -321,7 +341,7 @@ describe('print-settings-section', () => {
       expect(calls).to.have.length(1);
       expect(calls[0].overrides).to.deep.equal({
         layer_height: null, infill_sparse_density: null, wall_line_count: null, support_enable: null, support_structure: null,
-        adhesion_type: null,
+        adhesion_type: null, ironing_enabled: null,
       });
     });
   });
