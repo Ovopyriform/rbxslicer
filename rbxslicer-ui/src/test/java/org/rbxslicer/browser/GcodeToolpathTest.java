@@ -151,6 +151,29 @@ class GcodeToolpathTest
 		assertThat(second.travelEnd()).isEqualTo(2);
 	}
 
+	@Test
+	void aLayerWrittenWithZeroHeightTakesItsZFromWhereTheHeadIs() throws IOException
+	{
+		// the post-processor writes `height:0.000` when a layer has no Z move of its own: its Z move
+		// is the last one of the layer before, so without this the extrusions render 2 mm wide and paper-thin
+		GcodeToolpath path = parse("""
+				;LAYER:0 height:0.300
+				G1 F12000 X0 Y0 Z0.300
+				G1 F600 X10 Y0 E1
+				G1 F12000 X10 Y5 Z0.500
+				;LAYER:1 height:0.000
+				G1 F600 X0 Y5 E1
+				; Post print gcode
+				""");
+
+		GcodeToolpath.Layer second = path.layers().get(1);
+		assertThat(second.z()).isEqualTo(0.5f);
+		assertThat(second.height()).isCloseTo(0.2f, within(1e-4f));
+		// 10 mm long, 1 mm³, 0.2 mm thick -> 0.5 mm wide
+		assertThat(path.extrusions()[GcodeToolpath.EXTRUSION_STRIDE + 6]).isCloseTo(0.5f, within(1e-4f));
+		assertThat(path.extrusions()[GcodeToolpath.EXTRUSION_STRIDE + 7]).isCloseTo(0.2f, within(1e-4f));
+	}
+
 	/** The real file with its statistics block appended, as the Preview reads it. */
 	private static GcodeToolpath parseRealDice() throws IOException
 	{

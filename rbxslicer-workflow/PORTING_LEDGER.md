@@ -433,6 +433,26 @@ model can't be placed above what this check allows on `RBXDV-S1`/`S3` (4 mm).
 **Pinned by:** `SliceValidatorTest` (5), `SliceWorkflowTest.aModelPlacedOffTheBedFailsPrepareBeforeTheEngineRuns`,
 `.aModelWhoseFileCannotBeReadFailsPrepareInsteadOfBeingLeftOut`, `.aRaftReservesHeightSoATallModelFailsPrepareOnlyWithTheRaft`, `SliceWorkflowIT.aRaftLiftsThePrintByTheValidatorsAllowance`.
 
+### W-26 — Multi-material slicing on a dual-material head (FIXED — everything sliced in one material)
+
+Two defects stacked, both invisible to the single-model tests. (1) The bundled `RBX01-DM` profile names
+one fixed Robox nozzle (`1`) for walls/skin/roofing/infill, which `rbxslicer-postprocessor` reads for a
+task-based head; sent to CuraEngine unchanged it pins *every* mesh's model features to extruder train 1,
+so a two-material project produced a single tool and no tool change. Fixed:
+`CuraSettingsAssembler.followMeshExtruderOnDualMaterialHead` sends `-1` ("use the mesh's `extruder_nr`",
+`Settings::get<ExtruderTrain&>`) for those keys on a `DUAL_MATERIAL_HEAD`; support/adhesion keep the
+profile's nozzle. (2) A mesh's `extruder_nr` was the raw model extruder (0 = E, 1 = D) but a nozzle index is
+the Cura train *and* the `T` number the post-processor passes through on a DM head, and `RBX01-DM`'s
+nozzle 0 is D — so E-assigned models printed on the D nozzle (legacy swapped them in `SlicerTask`:
+`extruderNo = extruder > 0 ? 0 : 1`). Fixed: `PrintContext.nozzleIndexForExtruder` (shared with
+`PostProcessorFactory`) maps extruder -> nozzle index, falling back to `0` on a head with no nozzle for it
+(a single-nozzle head otherwise got `extruder_nr=1` against one train); `forceSingleExtruderIfUnambiguous`
+uses it too.
+**Pinned by:** `SliceWorkflowIT.dualMaterialHeadPrintsEachModelOnItsOwnNozzle` (real engine: E mesh under
+`T1`, D mesh under `T0`), `CuraSettingsAssemblerTest.dualMaterialHeadSlicesEachModelOnItsExtrudersNozzleAndLetsFeaturesFollowTheMesh`,
+`.dualMaterialHeadWithOneExtruderInUsePinsEveryFeatureToItsNozzle`,
+`.singleNozzleHeadSlicesAModelAssignedToTheAbsentExtruderOnTheOnlyTrain`.
+
 ## Module status: complete for its stated scope
 
 Per the approved plan's milestones (M1-M5): mesh/geometry, settings assembly, engine drive,

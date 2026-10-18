@@ -91,8 +91,15 @@ class SliceWorkflowIT
 		}
 	}
 
+	/**
+	 * Two meshes on different extruders of a dual-material head must each print on their own nozzle.
+	 * The bundled {@code RBX01-DM} profile names one fixed nozzle for walls/skin/infill, which — sent to
+	 * CuraEngine unchanged — pinned both meshes to it: no tool change, everything in one material.
+	 * Extruder 0 is E, which on that head is nozzle 1 (nozzle 0 is D), so the E mesh must print under
+	 * {@code T1} and the D mesh under {@code T0}.
+	 */
 	@Test
-	void dualMaterialHeadSwitchesNozzles(@TempDir Path tempDir) throws Exception
+	void dualMaterialHeadPrintsEachModelOnItsOwnNozzle(@TempDir Path tempDir) throws Exception
 	{
 		Path stlPath = tempDir.resolve("cube.stl");
 		Files.write(stlPath, binaryStlCube(20f));
@@ -109,9 +116,19 @@ class SliceWorkflowIT
 		}
 
 		SlicedCube sliced = slice(tempDir, "RBX01-DM", "normal", project, java.util.Map.of(), true, true);
-		Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "dm-raw.gcode"), sliced.rawCura());
-		Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "dm-robox.gcode"), sliced.robox());
 		assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+
+		java.util.Map<String, java.util.Set<String>> toolsPerMesh = new java.util.HashMap<>();
+		String tool = null;
+		for (String line : sliced.rawCura().split("\n"))
+		{
+			if (line.matches("T\\d+"))
+				tool = line;
+			else if (line.startsWith(";MESH:cube"))
+				toolsPerMesh.computeIfAbsent(line.substring(6), k -> new java.util.HashSet<>()).add(tool);
+		}
+		assertThat(toolsPerMesh.get("cube0")).as("mesh on extruder 0 (E = nozzle 1)").containsExactly("T1");
+		assertThat(toolsPerMesh.get("cube1")).as("mesh on extruder 1 (D = nozzle 0)").containsExactly("T0");
 	}
 
 	/** Midpoint of Cura's {@code ;MIN<axis>}/{@code ;MAX<axis>} header — the skirt is symmetric, so this is the model's centre. */

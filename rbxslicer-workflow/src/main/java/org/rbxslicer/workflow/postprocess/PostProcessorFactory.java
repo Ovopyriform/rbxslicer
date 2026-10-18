@@ -106,9 +106,7 @@ public final class PostProcessorFactory
 		Map<Integer, Integer> map = new LinkedHashMap<>();
 		for (int i = 0; i < orderedLeaves.size(); i++)
 		{
-			String extruderLetter = orderedLeaves.get(i).getExtruder() == 1 ? "D" : "E";
-			int nozzleIndex = head.getNozzleIndexForExtruder(extruderLetter).orElse(0);
-			map.put(i, nozzleIndex);
+			map.put(i, PrintContext.nozzleIndexForExtruder(head, orderedLeaves.get(i).getExtruder()));
 		}
 		return map;
 	}

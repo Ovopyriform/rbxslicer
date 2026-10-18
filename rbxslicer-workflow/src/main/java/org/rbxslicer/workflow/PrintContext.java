@@ -77,6 +77,19 @@ public record PrintContext(
 		return materialLibrary.findById(reel.getFilamentId()).orElse(null);
 	}
 
+	/**
+	 * The index of the nozzle that prints a model assigned to {@code extruder} (0 = E, 1 = D — legacy's
+	 * fixed {@code Extruder.getExtruderLetterForNumber} convention) on {@code head}. A nozzle index is
+	 * also the CuraEngine extruder train that nozzle is sliced as, and the {@code T} number
+	 * {@code rbxslicer-postprocessor} reads back out of the gcode, so every consumer must agree on it.
+	 * A head with no nozzle fed by that extruder (e.g. a single-nozzle head on a model assigned to D)
+	 * falls back to nozzle {@code 0} rather than naming a train the engine doesn't have.
+	 */
+	public static int nozzleIndexForExtruder(RbxPrintHead head, int extruder)
+	{
+		return head.getNozzleIndexForExtruder(extruder == 1 ? "D" : "E").orElse(0);
+	}
+
 	/** The material loaded for extruder {@code index}, or empty if none is loaded/resolved. */
 	public java.util.Optional<RbxMaterial> material(int index)
 	{

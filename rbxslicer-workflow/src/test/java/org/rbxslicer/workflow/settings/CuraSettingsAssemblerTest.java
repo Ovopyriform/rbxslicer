@@ -263,7 +263,9 @@ class CuraSettingsAssemblerTest
 	{
 		// RLH-PVA-NT001 is the one bundled material exercising both non-unity scalars
 		// (filamentMultiplier=1.05, feedRateMultiplier=1.2) — see rbxslicer-material's bundled set.
-		// RBX-PLA-BK001 has both scalars at 1.0, so extruder 0 must come out unscaled.
+		// RBX-PLA-BK001 has both scalars at 1.0, so whichever train it feeds must come out unscaled.
+		// PLA is loaded on E and PVA on D; on RBX01-DM nozzle 0 is D and nozzle 1 is E, so PVA's scalars
+		// belong to Cura extruder 0.
 		MaterialLibraryManager materialLibrary = new MaterialLibraryManager(null);
 		RbxMaterial pla = materialLibrary.findById("RBX-PLA-BK001").orElseThrow();
 		RbxMaterial pva = materialLibrary.findById("RLH-PVA-NT001").orElseThrow();
@@ -272,19 +274,19 @@ class CuraSettingsAssemblerTest
 		IProject project = oneModelProject(tempDir);
 		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
 		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
-		PrintContext context = new PrintContext("RBX01", printer, dualMaterialHead, java.util.Arrays.asList(pla, pva), true, true, false);
+		PrintContext context = new PrintContext("RBX01", printer, dualMaterialHead, java.util.Arrays.asList(pla, pva), true, true, false); // index 0 = E, 1 = D
 
 		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
 
-		String extruder0Flow = request.extruders().get(0).settings().get("wall_0_material_flow");
-		String extruder1Flow = request.extruders().get(1).settings().get("wall_0_material_flow");
-		String extruder1Speed = request.extruders().get(1).settings().get("speed_infill");
+		String plaTrainFlow = request.extruders().get(1).settings().get("wall_0_material_flow");
+		String pvaTrainFlow = request.extruders().get(0).settings().get("wall_0_material_flow");
+		String pvaTrainSpeed = request.extruders().get(0).settings().get("speed_infill");
 		double baselineFlow = Double.parseDouble(request.globalSettings().get("wall_0_material_flow"));
 		double baselineSpeed = Double.parseDouble(request.globalSettings().get("speed_infill"));
 
-		assertThat(extruder0Flow).as("extruder 0's own material scalar (1.0) is a no-op").isNull();
-		assertThat(extruder1Flow).isEqualTo(CuraValueFormatter.format("wall_0_material_flow", baselineFlow * pva.getFilamentMultiplier()));
-		assertThat(extruder1Speed).isEqualTo(CuraValueFormatter.format("speed_infill", baselineSpeed * pva.getFeedRateMultiplier()));
+		assertThat(plaTrainFlow).as("the E nozzle's own material scalar (1.0) is a no-op").isNull();
+		assertThat(pvaTrainFlow).isEqualTo(CuraValueFormatter.format("wall_0_material_flow", baselineFlow * pva.getFilamentMultiplier()));
+		assertThat(pvaTrainSpeed).isEqualTo(CuraValueFormatter.format("speed_infill", baselineSpeed * pva.getFeedRateMultiplier()));
 	}
 
 	@Test
@@ -320,6 +322,80 @@ class CuraSettingsAssemblerTest
 		List<IProjectModel> ordered = CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes);
 
 		assertThat(ordered).hasSize(1);
+	}
+
+	/**
+	 * Dual extruder, dual nozzle: nozzle 0 is D and nozzle 1 is E, and a nozzle index is the Cura
+	 * extruder train — so a model on extruder 0 (E) must slice as train 1 and one on extruder 1 (D) as
+	 * train 0, with walls/skin/infill following each mesh rather than pinned to one nozzle.
+	 */
+	@Test
+	void dualMaterialHeadSlicesEachModelOnItsExtrudersNozzleAndLetsFeaturesFollowTheMesh(@TempDir Path tempDir) throws Exception
+	{
+		RbxPrintHead dm = new PrintHeadLibraryManager(null).findById("RBX01-DM").orElseThrow();
+		IProject project = twoModelProject(tempDir, 0, 1);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, dm, java.util.Arrays.asList(material, material), true, true, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
+
+		assertThat(request.globalSettings().get("machine_extruder_count")).isEqualTo("2");
+		assertThat(request.meshes().get(0).settings()).containsEntry("extruder_nr", "1");
+		assertThat(request.meshes().get(1).settings()).containsEntry("extruder_nr", "0");
+		for (String key : List.of("wall_extruder_nr", "wall_0_extruder_nr", "wall_x_extruder_nr", "top_bottom_extruder_nr",
+				"roofing_extruder_nr", "infill_extruder_nr"))
+			assertThat(request.globalSettings().get(key)).as(key).isEqualTo("-1");
+	}
+
+	/** Both models on the same extruder of a dual head is a single-material print: every feature pins to that nozzle. */
+	@Test
+	void dualMaterialHeadWithOneExtruderInUsePinsEveryFeatureToItsNozzle(@TempDir Path tempDir) throws Exception
+	{
+		RbxPrintHead dm = new PrintHeadLibraryManager(null).findById("RBX01-DM").orElseThrow();
+		IProject project = twoModelProject(tempDir, 1, 1);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, dm, java.util.Arrays.asList(material, material), true, true, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
+
+		for (String key : List.of("wall_extruder_nr", "infill_extruder_nr", "support_extruder_nr", "adhesion_extruder_nr"))
+			assertThat(request.globalSettings().get(key)).as(key).isEqualTo("0"); // D is nozzle 0
+	}
+
+	/** Dual extruder, single nozzle: a model assigned to D has no nozzle of its own, so it must still land on train 0. */
+	@Test
+	void singleNozzleHeadSlicesAModelAssignedToTheAbsentExtruderOnTheOnlyTrain(@TempDir Path tempDir) throws Exception
+	{
+		RbxPrintHead single = new PrintHeadLibraryManager(null).findById("RBXDV-S3").orElseThrow();
+		IProject project = twoModelProject(tempDir, 1, 1);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBXDV-S3", "normal").orElseThrow();
+		PrintContext context = new PrintContext("RBX01", printer, single, java.util.Arrays.asList(material, material), true, true, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes, CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
+
+		assertThat(request.extruders()).hasSize(1);
+		for (ArcusMesh mesh : request.meshes())
+			assertThat(mesh.settings()).containsEntry("extruder_nr", "0");
+	}
+
+	private IProject twoModelProject(Path tempDir, int firstExtruder, int secondExtruder) throws Exception
+	{
+		RbxProjectFactory factory = new RbxProjectFactory();
+		Path stl = tempDir.resolve("tri-" + System.nanoTime() + ".stl");
+		Files.write(stl, binaryStlTriangle());
+
+		IProject project = factory.create();
+		int[] extruders = { firstExtruder, secondExtruder };
+		for (int i = 0; i < extruders.length; i++)
+		{
+			IProjectModel model = factory.createModel(stl, "tri" + i);
+			model.setExtruder(extruders[i]);
+			project.addModel(model);
+		}
+		return project;
 	}
 
 	private IProject oneModelProject(Path tempDir) throws Exception

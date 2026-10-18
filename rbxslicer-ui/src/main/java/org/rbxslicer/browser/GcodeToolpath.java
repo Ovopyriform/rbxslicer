@@ -399,7 +399,9 @@ final class GcodeToolpath
 					// fall through to the NaN handling below
 				}
 			}
-			layerZ = Double.isNaN(height) ? z : height;
+			// the post-processor writes 0.000 for a layer holding no Z move of its own (the move sits at the
+			// end of the layer before), so only a positive height is trusted; otherwise the head is already there
+			layerZ = Double.isNaN(height) || height <= 0 ? z : height;
 			layerHeight = Math.max(layerZ - previousLayerZ, MIN_LENGTH_MM);
 			if (layers.isEmpty())
 				havePosition = false; // the first move of layer 0 only places the head

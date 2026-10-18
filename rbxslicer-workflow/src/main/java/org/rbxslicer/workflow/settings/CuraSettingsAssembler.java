@@ -11,7 +11,9 @@ import org.rbxslicer.curaengine.arcus.SliceRequest;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.TriangleMesh;
+import org.rbxslicer.printhead.HeadType;
 import org.rbxslicer.printhead.Nozzle;
+import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.CuraSettingDefinition;
 import org.rbxslicer.printprofile.CuraSettingSchema;
 import org.rbxslicer.printprofile.RbxPrintProfile;
@@ -81,7 +83,8 @@ public final class CuraSettingsAssembler
 		RbxMaterial[] materials = printContext.materialsByExtruder().toArray(new RbxMaterial[0]);
 		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);
 		MaterialSettingsOverlay.applyAbsRaftHack(global, resolvedProfile.getId(), materials);
-		forceSingleExtruderIfUnambiguous(global, orderedLeaves);
+		followMeshExtruderOnDualMaterialHead(global, printContext.head());
+		forceSingleExtruderIfUnambiguous(global, orderedLeaves, printContext.head());
 
 		List<ArcusExtruderSettings> extruders = new ArrayList<>(nozzleCount);
 		for (int i = 0; i < nozzleCount; i++)
@@ -91,7 +94,10 @@ public final class CuraSettingsAssembler
 				perExtruder.putAll(config.perExtruder().get(i));
 			Nozzle nozzle = printContext.head().getNozzles().get(i);
 			perExtruder.putAll(MachineSettings.perExtruder(nozzle));
-			printContext.material(i).ifPresent(material ->
+			// the reel feeding this nozzle's extruder — materialsByExtruder is indexed by extruder (0 = E,
+			// 1 = D), not by nozzle, and a nozzle's position in the head says nothing about which it is
+			int extruderIndex = "D".equalsIgnoreCase(nozzle.getAssociatedExtruder()) ? 1 : 0;
+			printContext.material(extruderIndex).ifPresent(material ->
 			{
 				perExtruder.putAll(MaterialSettingsOverlay.perExtruder(material));
 				MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material);
@@ -99,7 +105,7 @@ public final class CuraSettingsAssembler
 			extruders.add(new ArcusExtruderSettings(i, formatAll(perExtruder)));
 		}
 
-		List<ArcusMesh> arcusMeshes = collectMeshes(project, meshes);
+		List<ArcusMesh> arcusMeshes = collectMeshes(project, meshes, printContext.head());
 
 		return new SliceRequest(arcusMeshes, formatAll(global), extruders, curaVersion);
 	}
@@ -150,11 +156,12 @@ public final class CuraSettingsAssembler
 	 * {@code rbxslicer-printprofile}'s {@code ProfileValidator}, which rejects an out-of-range
 	 * {@code *_extruder_nr} before a slice ever reaches this method).
 	 */
-	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, List<IProjectModel> orderedLeaves)
+	private static void forceSingleExtruderIfUnambiguous(Map<String, Object> global, List<IProjectModel> orderedLeaves,
+			RbxPrintHead head)
 	{
 		java.util.Set<Integer> extrudersInUse = new java.util.LinkedHashSet<>();
 		for (IProjectModel leaf : orderedLeaves)
-			extrudersInUse.add(leaf.getExtruder());
+			extrudersInUse.add(PrintContext.nozzleIndexForExtruder(head, leaf.getExtruder()));
 
 		if (extrudersInUse.size() != 1)
 			return;
@@ -166,6 +173,29 @@ public final class CuraSettingsAssembler
 			if (("extruder".equals(type) || "optional_extruder".equals(type)) && id.endsWith("_extruder_nr"))
 				global.put(id, onlyExtruder);
 		}
+	}
+
+	/** The per-feature settings that decide which extruder prints a model's own walls, skin and infill. */
+	private static final List<String> MODEL_MATERIAL_EXTRUDER_KEYS = List.of("wall_extruder_nr", "wall_0_extruder_nr",
+			"wall_x_extruder_nr", "top_bottom_extruder_nr", "roofing_extruder_nr", "infill_extruder_nr");
+
+	/**
+	 * On a dual-extruder head the model-material features belong to <em>whichever extruder each mesh
+	 * is assigned to</em>, not to one fixed nozzle: the bundled {@code RBX01-DM} profile names a single
+	 * Robox nozzle for them (what {@code rbxslicer-postprocessor} reads for a task-based head), and
+	 * sent to CuraEngine as-is that pins every mesh's walls/skin/infill to that nozzle — a two-material
+	 * project then slices entirely in one material with no tool change at all. {@code -1} is
+	 * CuraEngine's own "use the mesh's {@code extruder_nr}" (confirmed against
+	 * {@code Settings::get<ExtruderTrain&>}, which honours a negative index for any extruder-typed
+	 * key). Support and adhesion keep the profile's fixed nozzle. A project that turns out to use only
+	 * one extruder is pinned to it afterwards by {@link #forceSingleExtruderIfUnambiguous}.
+	 */
+	private static void followMeshExtruderOnDualMaterialHead(Map<String, Object> global, RbxPrintHead head)
+	{
+		if (head.getType() != HeadType.DUAL_MATERIAL_HEAD)
+			return;
+		for (String key : MODEL_MATERIAL_EXTRUDER_KEYS)
+			global.put(key, -1);
 	}
 
 	/** Every schema entry with a literal (non-{@code null}) default — see {@link CuraSettingSchema}. */
@@ -199,15 +229,15 @@ public final class CuraSettingsAssembler
 	 * CuraEngine's own frame (right-handed, {@code Z}-up; see
 	 * {@code rbxslicer-parent/COORDINATES.md}).
 	 */
-	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes)
+	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head)
 	{
 		List<ArcusMesh> out = new ArrayList<>();
 		for (IProjectModel root : project.getTopLevelModels())
-			collectMeshes(root, meshes, List.of(), out);
+			collectMeshes(root, meshes, head, List.of(), out);
 		return out;
 	}
 
-	private static void collectMeshes(IProjectModel node, Map<IProjectModel, TriangleMesh> meshes,
+	private static void collectMeshes(IProjectModel node, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head,
 			List<ModelTransformData> ancestorsInnerToOuter, List<ArcusMesh> out)
 	{
 		if (!node.getChildren().isEmpty())
@@ -216,7 +246,7 @@ public final class CuraSettingsAssembler
 			withThisGroup.add(node.getTransform());
 			withThisGroup.addAll(ancestorsInnerToOuter);
 			for (IProjectModel child : node.getChildren())
-				collectMeshes(child, meshes, withThisGroup, out);
+				collectMeshes(child, meshes, head, withThisGroup, out);
 			return;
 		}
 
@@ -228,7 +258,8 @@ public final class CuraSettingsAssembler
 		for (ModelTransformData ancestorTransform : ancestorsInnerToOuter)
 			placed = MeshTransform.apply(placed, ancestorTransform);
 
-		Map<String, String> meshSettings = Map.of("extruder_nr", Integer.toString(node.getExtruder()));
+		Map<String, String> meshSettings = Map.of("extruder_nr",
+				Integer.toString(PrintContext.nozzleIndexForExtruder(head, node.getExtruder())));
 		out.add(new ArcusMesh(node.getModelName() != null ? node.getModelName() : "model-" + out.size(),
 				placed.vertices(), meshSettings));
 	}
