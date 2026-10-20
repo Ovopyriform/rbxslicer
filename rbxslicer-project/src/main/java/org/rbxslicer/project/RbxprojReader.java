@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -76,7 +77,7 @@ public class RbxprojReader implements IProjectReader {
 	public IProject read(Path rbxprojPath) {
 		if (projectFactory == null)
 			throw new IllegalStateException("read() requires an IProjectFactory — this reader was built without one");
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			ProjectMetadata metadata = readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class);
 			RbxprojFile.requireSupportedVersion(metadata.version);
 
@@ -122,7 +123,7 @@ public class RbxprojReader implements IProjectReader {
 	 */
 	@Override
 	public Optional<ProjectMetadata> readMetadata(Path rbxprojPath) {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			ProjectMetadata metadata = readEntry(zip, RbxprojFile.PROJECT_JSON_ENTRY, ProjectMetadata.class);
 			RbxprojFile.requireSupportedVersion(metadata.version);
 			return Optional.of(metadata);
@@ -144,12 +145,14 @@ public class RbxprojReader implements IProjectReader {
 	public Optional<Path> readGcode(Path rbxprojPath) {
 		if (tempDirectory == null)
 			throw new IllegalStateException("readGcode() requires a temp directory — this reader was built without one");
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 
 			Files.createDirectories(tempDirectory);
-			Path outFile = tempDirectory.resolve(projectBaseName(rbxprojPath) + "-output.gcode");
+			// Unique per call: two projects with the same file name (different folders), or two
+			// readers of one project, must never share — and delete — each other's extracted copy.
+			Path outFile = tempDirectory.resolve(projectBaseName(rbxprojPath) + "-" + UUID.randomUUID() + "-output.gcode");
 			Files.copy(entry, outFile, StandardCopyOption.REPLACE_EXISTING);
 			return Optional.of(outFile);
 		}
@@ -169,7 +172,7 @@ public class RbxprojReader implements IProjectReader {
 	 */
 	@Override
 	public Optional<GcodeSettingsData> readGcodeSettings(Path rbxprojPath) {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(RbxprojFile.GCODE_SETTINGS_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 			return Optional.of(mapper.readValue(Files.readAllBytes(entry), GcodeSettingsData.class));
@@ -182,7 +185,7 @@ public class RbxprojReader implements IProjectReader {
 
 	@Override
 	public Optional<String> readGeometryHash(Path rbxprojPath) {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			PlacementsData placements = readEntry(zip, RbxprojFile.PLACEMENTS_JSON_ENTRY, PlacementsData.class);
 			ModelsManifest manifest = readEntry(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, ModelsManifest.class);
 			return Optional.of(GeometryHasher.hash(placements, manifest));
@@ -195,7 +198,7 @@ public class RbxprojReader implements IProjectReader {
 
 	@Override
 	public Optional<RbxPrintProfile> readGcodeProfile(Path rbxprojPath) {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(RbxprojFile.GCODE_PROFILE_ENTRY);
 			if (!Files.exists(entry)) return Optional.empty();
 			try (InputStream in = Files.newInputStream(entry)) {
@@ -210,7 +213,7 @@ public class RbxprojReader implements IProjectReader {
 
 	@Override
 	public Optional<byte[]> readModelContent(Path rbxprojPath, String entryPath) {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.read(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(entryPath);
 			if (!Files.exists(entry)) return Optional.empty();
 			return Optional.of(Files.readAllBytes(entry));

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 41;
+	public static final int VERSION = 42;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -519,27 +519,31 @@ public final class BridgeContract
 	public static final String CMD_REMOVE_PROJECT_MODEL = "removeProjectModel";
 
 	/**
-	 * Slices the *active* printer's active project through {@code SliceWorkflow} (project →
-	 * CuraEngine → post processor → gcode written back into the {@code .rbxproj}). No payload.
+	 * Slices one project through {@code SliceWorkflow} (project → CuraEngine → post processor →
+	 * gcode written back into the {@code .rbxproj}). Payload: {@code { projectId? }} — a
+	 * {@code projects[].id}; absent selects the *active* printer's active project. Any number of
+	 * projects may slice at once (a few run, the rest queue); while one slices it refuses edits (409).
 	 * The response arrives only when the slice <b>ends</b>: {@code {status, message}} with status
 	 * {@code SUCCEEDED}/{@code NOT_STALE}/{@code CANCELLED}/{@code FAILED} — a failed slice is a
 	 * normal response, not a command failure, so the UI can show {@code message}. Progress rides
-	 * {@link #PUSH_STATE_UPDATE}'s {@code slice} field ({@code {phase, progress}}, {@code null}
-	 * when idle). Fails with 404 if no printer or active project, 409 if a slice is already
-	 * running, the project was never saved or has no models, or the printer has no resolved head.
+	 * {@link #PUSH_STATE_UPDATE}'s {@code slices} field: {@code {<project id>: {phase, progress}}},
+	 * always the whole map, {@code {}} when idle. Fails with 404 if no such project (or no printer or
+	 * active project), 409 if that project is already slicing, was never saved or has no models, or
+	 * its printer has no resolved head.
 	 */
 	public static final String CMD_SLICE_PROJECT = "sliceProject";
 
 	/**
-	 * Asks a running {@link #CMD_SLICE_PROJECT} to stop at its next checkpoint (not mid-CuraEngine).
-	 * No payload; responds {@code {}}, a no-op when nothing is running. The pending slice command
-	 * then resolves with status {@code CANCELLED}.
+	 * Asks one project's running {@link #CMD_SLICE_PROJECT} to stop at its next checkpoint (not
+	 * mid-CuraEngine). Payload: {@code { projectId? }}, as for {@link #CMD_SLICE_PROJECT}; other
+	 * projects' slices carry on. Responds {@code {}}, a no-op when that project isn't slicing. The
+	 * pending slice command then resolves with status {@code CANCELLED}.
 	 */
 	public static final String CMD_CANCEL_SLICE = "cancelSlice";
 
 	/**
-	 * The *active* printer's active project's cached slice, as the Preview screen's summary. No
-	 * payload. Responds with {@code {slicedAt, extrusionsUrl, travelsUrl, predictedDuration,
+	 * A project's cached slice (default: the *active* printer's active project's), as the Preview
+	 * screen's summary. Payload: {@code { projectId? }}. Responds with {@code {slicedAt, extrusionsUrl, travelsUrl, predictedDuration,
 	 * toolChanges, speed: {min, max}, layers: [{z, height, extrusionEnd, travelEnd, seconds}],
 	 * typeVolumes: [6 x mm3], nozzles: [{index, volume}], reels: [{extruder, name, colourHex,
 	 * volumeMm3, lengthM, grams}]}}. {@code extrusionsUrl}/{@code travelsUrl} are

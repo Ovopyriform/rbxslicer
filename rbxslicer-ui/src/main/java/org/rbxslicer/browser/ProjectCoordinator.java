@@ -16,14 +16,16 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Comparator;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -68,6 +70,7 @@ import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
+import org.rbxslicer.project.manager.ProjectSession;
 import org.rbxslicer.project.manager.ProjectSummary;
 
 import org.rbxslicer.workflow.PrintContext;
@@ -123,26 +126,24 @@ import jakarta.inject.Singleton;
  * the UI can cache geometry by URL). Top-level groups are skipped — nothing in rbxslicer creates
  * them yet, and composing group transforms is out of scope.
  *
- * <p><b>Slicing.</b> {@link #slice} runs {@link SliceWorkflow} on {@link #projectIo} — the
- * workflow rewrites the {@code .rbxproj} itself and must be serialised against every other save
- * of it, which is exactly what that thread already does. Only one slice runs at a time; its
- * progress reaches the UI as the push's {@code slice} field ({@code null} when idle). Safety
- * features follow {@link PrintingPreferences#isSafetyFeaturesEnabled()}
+ * <p><b>Slicing.</b> Each open project slices independently ({@link #slice}): the project's own
+ * thread validates and saves it, then {@link SliceWorkflow} runs on a bounded shared pool
+ * ({@link #SLICE_PARALLELISM} at once, the rest queue) against a fresh copy of the saved archive —
+ * so the live project is never touched by the workflow, and the project's thread stays free. While
+ * a project slices it refuses edits (409); every other project stays fully editable. Progress
+ * reaches the UI as the push's {@code slices} map ({@code {<project id>: {phase, progress}}}, always
+ * the whole map). Safety features follow {@link PrintingPreferences#isSafetyFeaturesEnabled()}
  * ({@link PrintContext#safetyFeaturesRequired()}).
  *
- * <p><b>Threading.</b> Code on {@link #projectIo} must never call back into
- * {@link PrinterPanelCoordinator}: its {@code synchronized} {@code selectPrinter} runs the
- * active-printer listeners (→ {@link #pushProjects}) while holding its monitor, so the active
- * printer is resolved on the calling thread and passed in. {@link ProjectManager} documents itself as not thread-safe ("call from a
- * single thread"). This class serialises every call into it onto its own dedicated
- * {@code project-io} thread (see {@link #projectIo}) — the same pattern {@code AppBridge} uses
- * for {@code MaterialLibraryManager}/{@code ModelLibraryManager} — rather than relying on every
- * caller to already be on some particular thread: {@link #pushProjects} is called both from
- * {@code AppBridge}'s {@code printer-io} thread (via {@link #closeProject}) and, via
- * {@link #onActivePrinterChanged}, synchronously on whatever thread
- * {@link PrinterPanelCoordinator}'s active-printer selection changed on — which is not always
- * {@code printer-io} (e.g. a background {@code PrinterState} poll reconciling an ejected
- * selection).
+ * <p><b>Threading.</b> {@link ProjectManager} is only a registry; every {@link IProject} lives in a
+ * {@link ProjectSession} with its own single thread, and all work on that project — edits, saves,
+ * mesh and preview reads — is submitted there. The calling thread (CEF, {@code printer-io}) blocks
+ * only on the one project it asked about, never on another project's slice or save. Code on a
+ * project's thread must never call back into {@link PrinterPanelCoordinator}: its
+ * {@code synchronized} {@code selectPrinter} runs the active-printer listeners (→
+ * {@link #pushProjects}) while holding its monitor and waits on a project thread, so the active
+ * printer is resolved on the calling thread and passed in. Commands act on the active printer's
+ * active project unless they name a project id (slice, cancel, preview do).
  */
 @Singleton
 public class ProjectCoordinator extends APushCoordinator
@@ -161,6 +162,26 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	static final int MAX_GROUP_PARTS = 64;
 
+	/**
+	 * How many projects may slice at once. Each slice is a native CuraEngine process (itself
+	 * multi-threaded) plus the whole gcode in heap, so this is capped well below "one per open
+	 * project"; override with {@code -Drbxslicer.slice.parallelism=N}.
+	 */
+	static final int SLICE_PARALLELISM = sliceParallelism();
+
+	private static int sliceParallelism()
+	{
+		int fallback = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+		try
+		{
+			return Math.max(1, Integer.getInteger("rbxslicer.slice.parallelism", fallback));
+		}
+		catch (SecurityException e)
+		{
+			return fallback;
+		}
+	}
+
 	private final ProjectManager projectManager;
 	private final PrinterPanelCoordinator panelCoordinator;
 	private final PrinterSubsystem subsystem;
@@ -176,11 +197,11 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 	}
 
-	/** The last slice parsed for Preview; touched only on {@link #projectIo}. */
-	private CachedPreview preview;
+	/** Each project's last slice parsed for Preview, by {@link ProjectSession#getId()}; written only on that project's thread. */
+	private final Map<String, CachedPreview> previews = new ConcurrentHashMap<>();
 
-	private final AtomicBoolean sliceRunning = new AtomicBoolean();
-	private volatile boolean sliceCancelled;
+	/** The phase and fraction of every running slice, by {@link ProjectSession#getId()} — the push's {@code slices} field. */
+	private final Map<String, ObjectNode> sliceProgress = new ConcurrentHashMap<>();
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
@@ -190,14 +211,9 @@ public class ProjectCoordinator extends APushCoordinator
 	 *  state tick only triggers work when the head actually changed. */
 	private volatile String lastHeadType;
 
-	/** Serialises all {@link ProjectManager} reads and writes onto one thread (see class Javadoc's
+	/** Runs the slices — at most the pool size at once, the rest queue (see class Javadoc's
 	 *  "Threading" section). Daemon, so a missed {@link #stop()} can never wedge JVM exit. */
-	private final ExecutorService projectIo =
-		Executors.newSingleThreadExecutor(r -> {
-			Thread t = new Thread(r, "project-io");
-			t.setDaemon(true);
-			return t;
-		});
+	private final ExecutorService slicePool;
 
 	@Inject
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
@@ -205,6 +221,28 @@ public class ProjectCoordinator extends APushCoordinator
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
 			PrintingPreferences printingPreferences, IProjectReader projectReader)
 	{
+		this(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory, sliceWorkflow,
+				materialLibrary, printingPreferences, projectReader, SLICE_PARALLELISM);
+	}
+
+	/** As the injected constructor, with an explicit number of slices that may run at once (tests pin it). */
+	ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
+			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
+			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
+			PrintingPreferences printingPreferences, IProjectReader projectReader, int sliceParallelism)
+	{
+		this.slicePool = Executors.newFixedThreadPool(sliceParallelism, new ThreadFactory()
+		{
+			private final AtomicInteger count = new AtomicInteger();
+
+			@Override
+			public Thread newThread(Runnable r)
+			{
+				Thread t = new Thread(r, "slice-" + count.incrementAndGet());
+				t.setDaemon(true);
+				return t;
+			}
+		});
 		this.projectManager = projectManager;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
@@ -226,13 +264,15 @@ public class ProjectCoordinator extends APushCoordinator
 		LOGGER.info("ProjectCoordinator started");
 	}
 
-	/** Unsubscribes and shuts down the {@code project-io} thread. Call on window close. */
+	/** Unsubscribes, stops the slice pool and asks every running slice to stop. Call on window close. */
 	public void stop()
 	{
 		panelCoordinator.removeActivePrinterListener(onActivePrinterChanged);
 		subsystem.removePrinterChangeListener(onPrinterSetChanged);
 		panelCoordinator.removePrinterStateListener(onPrinterState);
-		projectIo.shutdown();
+		slicePool.shutdown();
+		for (ProjectSession session : projectManager.getLiveSessions())
+			session.cancelSlice();
 		LOGGER.info("ProjectCoordinator stopped");
 	}
 
@@ -246,11 +286,11 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/** The Quality picker's state for the active printer/project — see
-	 *  {@link #printProfilesJsonOnIo}. */
+	 *  {@link #printProfilesJsonFor}. */
 	public ObjectNode printProfilesJson()
 	{
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> printProfilesJsonOnIo(active));
+		return readActive(active, project -> printProfilesJsonFor(active, project));
 	}
 
 	/**
@@ -265,10 +305,8 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		runOnProjectIo(() -> {
-			IProject project = projectManager.getActiveProject(printer);
-			if (project == null)
-				throw new NoSuchElementException("No active project");
+		ProjectSession session = requireActiveSession(printer);
+		session.runEdit(project -> {
 			String headType = headTypeOf(printer);
 			if (headType == null)
 				throw new IllegalStateException("No print head fitted");
@@ -280,7 +318,7 @@ public class ProjectCoordinator extends APushCoordinator
 			project.setSettingOverrides(Map.of());
 			try
 			{
-				saveIfPersisted(project);
+				saveIfPersisted(session, project);
 			}
 			catch (IOException e)
 			{
@@ -306,10 +344,8 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		runOnProjectIo(() -> {
-			IProject project = projectManager.getActiveProject(printer);
-			if (project == null)
-				throw new NoSuchElementException("No active project");
+		ProjectSession session = requireActiveSession(printer);
+		session.runEdit(project -> {
 			if (headTypeOf(printer) == null)
 				throw new IllegalStateException("No print head fitted");
 			RbxPrintProfile profile = ProjectProfileCatalog
@@ -345,7 +381,7 @@ public class ProjectCoordinator extends APushCoordinator
 			project.setSettingOverrides(updated);
 			try
 			{
-				saveIfPersisted(project);
+				saveIfPersisted(session, project);
 			}
 			catch (IOException e)
 			{
@@ -381,10 +417,9 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		if (extruder != 0 && extruder != 1)
 			throw new IllegalArgumentException("extruder must be 0 or 1");
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		runOnProjectIo(() -> {
-			IProject project = active.map(projectManager::getActiveProject).orElse(null);
-			IProjectModel model = topLevelModel(active, index);
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		session.runEdit(project -> {
+			IProjectModel model = topLevelModel(project, index);
 			if (part != null)
 				partOf(model, part).setExtruder(extruder);
 			else if (model.getChildren().isEmpty())
@@ -392,7 +427,7 @@ public class ProjectCoordinator extends APushCoordinator
 			else
 				for (IProjectModel child : model.getChildren())
 					child.setExtruder(extruder);
-			saveQuietly(project);
+			saveQuietly(session, project);
 		});
 		pushProjects();
 	}
@@ -420,15 +455,14 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public void removeModel(int index, Integer part)
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		runOnProjectIo(() -> {
-			IProject project = active.map(projectManager::getActiveProject).orElse(null);
-			IProjectModel model = topLevelModel(active, index);
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		session.runEdit(project -> {
+			IProjectModel model = topLevelModel(project, index);
 			if (part == null)
 				project.getTopLevelModels().remove(model);
 			else
 				removePart(project.getTopLevelModels(), index, model, part);
-			saveQuietly(project);
+			saveQuietly(session, project);
 		});
 		pushProjects();
 	}
@@ -482,9 +516,9 @@ public class ProjectCoordinator extends APushCoordinator
 			throw new IllegalArgumentException("scale must be between " + MIN_MODEL_SCALE + " and " + MAX_MODEL_SCALE);
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
-		runOnProjectIo(() -> {
-			IProject project = active.map(projectManager::getActiveProject).orElse(null);
-			IProjectModel model = topLevelModel(active, index);
+		ProjectSession session = requireActiveSession(active);
+		session.runEdit(project -> {
+			IProjectModel model = topLevelModel(project, index);
 			requireStored(model, "scaled");
 
 			ModelTransformData old = model.getTransform();
@@ -498,7 +532,7 @@ public class ProjectCoordinator extends APushCoordinator
 					old.y + at[1] - bottomCentreY(after),
 					old.z + at[2] - after.minZ(),
 					scale, scale, scale, old.rotationTurn, old.rotationLean, old.rotationTwist));
-			saveQuietly(project);
+			saveQuietly(session, project);
 		});
 		pushProjects();
 	}
@@ -525,9 +559,9 @@ public class ProjectCoordinator extends APushCoordinator
 				throw new IllegalArgumentException("angles must be between -180 and 180");
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
-		runOnProjectIo(() -> {
-			IProject project = active.map(projectManager::getActiveProject).orElse(null);
-			IProjectModel model = topLevelModel(active, index);
+		ProjectSession session = requireActiveSession(active);
+		session.runEdit(project -> {
+			IProjectModel model = topLevelModel(project, index);
 			requireStored(model, "placed");
 
 			ModelTransformData old = model.getTransform();
@@ -540,7 +574,7 @@ public class ProjectCoordinator extends APushCoordinator
 					old.y + at[1] - bottomCentreY(b),
 					old.z + at[2] - b.minZ(),
 					old.xScale, old.yScale, old.zScale, turn, lean, twist));
-			saveQuietly(project);
+			saveQuietly(session, project);
 		});
 		pushProjects();
 	}
@@ -644,12 +678,12 @@ public class ProjectCoordinator extends APushCoordinator
 		return (b.minY() + b.maxY()) / 2.0;
 	}
 
-	/** Saves in place if the project has a path; an {@link IOException} becomes unchecked for {@code runOnProjectIo}. */
-	private void saveQuietly(IProject project)
+	/** Saves in place if the project has a path; an {@link IOException} becomes unchecked for the session task it runs in. */
+	private void saveQuietly(ProjectSession session, IProject project)
 	{
 		try
 		{
-			saveIfPersisted(project);
+			saveIfPersisted(session, project);
 		}
 		catch (IOException e)
 		{
@@ -657,59 +691,185 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 	}
 
-	/**
-	 * Slices the active printer's active project in the background. See
-	 * {@link BridgeContract#CMD_SLICE_PROJECT}. The returned future completes with the workflow's
-	 * outcome (a failed slice is an outcome, not an exception); precondition failures complete it
-	 * exceptionally with the exception types below.
-	 *
-	 * @throws NoSuchElementException (synchronously, or via the future) if no printer is active, or
-	 *         it has no active project
-	 * @throws IllegalStateException  (synchronously, or via the future) if a slice is already
-	 *         running, the project was never saved or has no models, or the printer has no
-	 *         resolved head/definition
-	 */
+	/** What the session thread settles before a slice is handed to the pool. */
+	private record PreparedSlice(Path path, PrintContext context)
+	{
+	}
+
+	/** A project and the printer it belongs to. */
+	private record Target(ProjectSession session, RegisteredPrinter printer)
+	{
+	}
+
+	/** As {@link #slice(String)}, for the active printer's active project. */
 	public CompletableFuture<SliceOutcome> slice()
 	{
-		RegisteredPrinter printer = panelCoordinator.activePrinter()
-				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		if (!sliceRunning.compareAndSet(false, true))
-			throw new IllegalStateException("A slice is already running");
-		sliceCancelled = false;
+		return slice(null);
+	}
+
+	/**
+	 * Slices one open project in the background. See {@link BridgeContract#CMD_SLICE_PROJECT}. The
+	 * returned future completes with the workflow's outcome (a failed slice is an outcome, not an
+	 * exception); precondition failures complete it exceptionally with the exception types below.
+	 *
+	 * <p>Projects slice independently: each has its own running flag, cancel flag and progress, and
+	 * the slices share only the bounded {@link #slicePool}. The project's own thread does just the
+	 * preparation (validate, save, snapshot the printer) — the slice itself runs on a pool thread
+	 * against a fresh copy of the saved project, so the project's thread stays free for reads and the
+	 * live {@link IProject} is never touched by the workflow. While it runs the project refuses
+	 * edits ({@link ProjectSession#runEdit}).
+	 *
+	 * @param projectId a project's {@code ProjectSummary#getId()}, or {@code null} for the active
+	 *        printer's active project
+	 * @throws NoSuchElementException (synchronously, or via the future) if no such project, or no
+	 *         printer is active when {@code projectId} is {@code null}
+	 * @throws IllegalStateException  (synchronously, or via the future) if a slice of this project is
+	 *         already running, the project was never saved or has no models, or the printer has no
+	 *         resolved head/definition
+	 */
+	public CompletableFuture<SliceOutcome> slice(String projectId)
+	{
+		Target target = targetOf(projectId);
+		ProjectSession session = target.session();
+		if (!session.beginSlice())
+			throw new IllegalStateException("A slice is already running for this project");
+		sliceProgress.put(session.getId(), progressJson(SlicePhase.PREPARE, 0));
+		pushSlices();
 
 		CompletableFuture<SliceOutcome> result = new CompletableFuture<>();
+		CompletableFuture<PreparedSlice> prepared;
 		try
 		{
-			projectIo.execute(() -> {
-				SliceOutcome outcome = null;
-				Throwable failure = null;
-				try
-				{
-					outcome = sliceOnIo(printer);
-				}
-				catch (Throwable t)
-				{
-					failure = t;
-				}
-				finally
-				{
-					sliceRunning.set(false);
-					push(reconcileAndBuildPatch(Optional.of(printer)));
-					push("{\"slice\":null}");
-				}
-				// Complete last: a caller woken by the future sees the slice already idle (and may start another).
-				if (failure != null)
-					result.completeExceptionally(failure);
-				else
-					result.complete(outcome);
-			});
+			prepared = session.submit(project -> prepareSlice(session, target.printer(), project));
 		}
-		catch (RejectedExecutionException e)
+		catch (RuntimeException e)
 		{
-			sliceRunning.set(false);
-			throw new IllegalStateException("Shutting down", e);
+			finishSlice(session);
+			throw e;
 		}
+		prepared.whenComplete((slice, failure) -> {
+			if (failure != null)
+			{
+				finishSlice(session);
+				result.completeExceptionally(failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure);
+				return;
+			}
+			try
+			{
+				slicePool.execute(() -> runSlice(session, slice, result));
+			}
+			catch (RejectedExecutionException e)
+			{
+				finishSlice(session);
+				result.completeExceptionally(new IllegalStateException("Shutting down", e));
+			}
+		});
 		return result;
+	}
+
+	/** Must run on {@code session}'s thread: checks the slice can go ahead and flushes the project to disk. */
+	private PreparedSlice prepareSlice(ProjectSession session, RegisteredPrinter printer, IProject project)
+	{
+		if (project.getProjectPath() == null)
+			throw new IllegalStateException("Save the project before slicing");
+		if (project.getTopLevelModels().isEmpty())
+			throw new IllegalStateException("Add a model before slicing");
+
+		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary,
+				printingPreferences.isSafetyFeaturesEnabled());
+		saveQuietly(session, project);
+		return new PreparedSlice(project.getProjectPath(), context);
+	}
+
+	/** Runs on a {@link #slicePool} thread. */
+	private void runSlice(ProjectSession session, PreparedSlice prepared, CompletableFuture<SliceOutcome> result)
+	{
+		SliceOutcome outcome = null;
+		Throwable failure = null;
+		Path workDir = null;
+		try
+		{
+			// The workflow rewrites the archive and records entry paths on the project it is given, so it
+			// gets its own copy of what was just saved, not the live graph the project's thread owns.
+			IProject copy = projectReader.read(prepared.path());
+			if (copy == null)
+				throw new IllegalStateException("Could not reload the project to slice it: " + prepared.path());
+			workDir = Files.createTempDirectory("rbxslicer-slice");
+			int[] lastPercent = { -1 };
+			outcome = sliceWorkflow.run(new SliceJob(copy, prepared.path(), prepared.context(), workDir, false),
+					session::isSliceCancelled,
+					fraction -> {
+						int percent = (int) Math.round(fraction * 100);
+						if (percent == lastPercent[0])
+							return;
+						lastPercent[0] = percent;
+						pushSliceProgress(session, fraction);
+					});
+		}
+		catch (Throwable t)
+		{
+			failure = t;
+		}
+		finally
+		{
+			if (workDir != null)
+				deleteQuietly(workDir);
+			finishSlice(session);
+		}
+		// Complete last: a caller woken by the future sees the slice already idle (and may start another).
+		if (failure != null)
+			result.completeExceptionally(failure);
+		else
+			result.complete(outcome);
+	}
+
+	/** Marks {@code session}'s slice over and pushes the project's new state; never throws. */
+	private void finishSlice(ProjectSession session)
+	{
+		session.endSlice();
+		sliceProgress.remove(session.getId());
+		try
+		{
+			push(reconcileAndBuildPatch(panelCoordinator.activePrinter()));
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.warn("Could not push project state after a slice", e);
+		}
+	}
+
+	private void pushSliceProgress(ProjectSession session, double fraction)
+	{
+		SlicePhase phase = fraction < 0.10 ? SlicePhase.PREPARE
+				: fraction < 0.60 ? SlicePhase.SLICE
+				: fraction < 0.95 ? SlicePhase.POSTPROCESS
+				: SlicePhase.WRITE;
+		sliceProgress.put(session.getId(), progressJson(phase, fraction));
+		pushSlices();
+	}
+
+	private static ObjectNode progressJson(SlicePhase phase, double fraction)
+	{
+		ObjectNode progress = MAPPER.createObjectNode();
+		progress.put("phase", phase.name());
+		progress.put("progress", fraction);
+		return progress;
+	}
+
+	/** Every running slice as {@code {<project id>: {phase, progress}}}, {@code {}} when idle — the push's {@code slices} field. */
+	public ObjectNode slicesJson()
+	{
+		ObjectNode slices = MAPPER.createObjectNode();
+		sliceProgress.forEach((id, progress) -> slices.set(id, progress));
+		return slices;
+	}
+
+	/** Always the full map, so a consumer needs no patch-merge rule to learn a slice ended. */
+	private void pushSlices()
+	{
+		ObjectNode patch = MAPPER.createObjectNode();
+		patch.set("slices", slicesJson());
+		push(patch.toString());
 	}
 
 	/**
@@ -720,13 +880,12 @@ public class ProjectCoordinator extends APushCoordinator
 	public JsonNode sliceStatusJson()
 	{
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> sliceStatusJsonOnIo(active));
+		return readActive(active, project -> sliceStatusJsonFor(active, project));
 	}
 
-	/** Must run on {@link #projectIo}. */
-	private JsonNode sliceStatusJsonOnIo(Optional<RegisteredPrinter> active)
+	/** Must run on the project's thread. */
+	private JsonNode sliceStatusJsonFor(Optional<RegisteredPrinter> active, IProject project)
 	{
-		IProject project = active.map(projectManager::getActiveProject).orElse(null);
 		if (project == null || project.getProjectPath() == null)
 			return MAPPER.nullNode();
 		Optional<GcodeSettingsData> cached = projectReader.readGcodeSettings(project.getProjectPath());
@@ -751,35 +910,56 @@ public class ProjectCoordinator extends APushCoordinator
 		return status;
 	}
 
-	/**
-	 * The active project's cached slice as the Preview screen's summary — see
-	 * {@link SlicePreviewJson}. Parses the gcode once per slice; the binary buffers are then served
-	 * from the same parse by {@link #readSlicePreviewBuffer}.
-	 *
-	 * @throws NoSuchElementException if no printer is active, it has no saved active project, or
-	 *         that project has no cached slice
-	 */
+	/** As {@link #slicePreviewJson(String)}, for the active project. */
 	public ObjectNode slicePreviewJson()
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> {
-			CachedPreview cached = previewOnIo(active);
+		return slicePreviewJson(null);
+	}
+
+	/**
+	 * A project's cached slice as the Preview screen's summary — see {@link SlicePreviewJson}.
+	 * Parses the gcode once per slice; the binary buffers are then served from the same parse by
+	 * {@link #readSlicePreviewBuffer}.
+	 *
+	 * @param projectId a project's {@code ProjectSummary#getId()}, or {@code null} for the active project
+	 * @throws NoSuchElementException if there is no such project, it has not been saved, or it has no cached slice
+	 */
+	public ObjectNode slicePreviewJson(String projectId)
+	{
+		ProjectSession session = requireSession(projectId);
+		return session.call(project -> {
+			CachedPreview cached = previewFor(session, project);
 			return SlicePreviewJson.of(cached.toolpath(), cached.materials(), cached.slicedAt());
 		});
 	}
 
-	/**
-	 * One of {@link SlicePreviewResourceHandler#EXTRUSIONS}/{@link SlicePreviewResourceHandler#TRAVELS}/
-	 * {@link SlicePreviewResourceHandler#TIMELINE} as packed little-endian float32, or {@code null} if the active project has no cached slice.
-	 */
+	/** As {@link #readSlicePreviewBuffer(String, String)}, for the active project. */
 	public byte[] readSlicePreviewBuffer(String name)
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> {
+		return readSlicePreviewBuffer(name, null);
+	}
+
+	/**
+	 * One of {@link SlicePreviewResourceHandler#EXTRUSIONS}/{@link SlicePreviewResourceHandler#TRAVELS}/
+	 * {@link SlicePreviewResourceHandler#TIMELINE} as packed little-endian float32, or {@code null} if
+	 * the project has no cached slice.
+	 */
+	public byte[] readSlicePreviewBuffer(String name, String projectId)
+	{
+		ProjectSession session;
+		try
+		{
+			session = requireSession(projectId);
+		}
+		catch (NoSuchElementException e)
+		{
+			return null;
+		}
+		return session.call(project -> {
 			CachedPreview cached;
 			try
 			{
-				cached = previewOnIo(active);
+				cached = previewFor(session, project);
 			}
 			catch (NoSuchElementException e)
 			{
@@ -795,17 +975,16 @@ public class ProjectCoordinator extends APushCoordinator
 		});
 	}
 
-	/** The parsed cached slice of the active project, re-parsed only when it was re-sliced. Must run on {@link #projectIo}. */
-	private CachedPreview previewOnIo(Optional<RegisteredPrinter> active)
+	/** The parsed cached slice of {@code project}, re-parsed only when it was re-sliced. Must run on the project's thread. */
+	private CachedPreview previewFor(ProjectSession session, IProject project)
 	{
-		IProject project = active.map(projectManager::getActiveProject).orElse(null);
-		if (project == null || project.getProjectPath() == null)
+		if (project.getProjectPath() == null)
 			throw new NoSuchElementException("No saved active project");
 		Path path = project.getProjectPath();
 		GcodeSettingsData settings = projectReader.readGcodeSettings(path)
 				.orElseThrow(() -> new NoSuchElementException("This project has not been sliced"));
 
-		CachedPreview cached = preview;
+		CachedPreview cached = previews.get(session.getId());
 		if (cached != null && cached.path().equals(path) && cached.slicedAt().equals(settings.slicedAt()))
 			return cached;
 
@@ -832,58 +1011,33 @@ public class ProjectCoordinator extends APushCoordinator
 				LOGGER.warn("Could not delete extracted gcode {}", gcode, e);
 			}
 		}
-		preview = cached;
+		previews.put(session.getId(), cached);
 		return cached;
 	}
 
-	/** Asks a running {@link #slice} to stop at its next checkpoint; a no-op when idle. */
+	/** As {@link #cancelSlice(String)}, for the active project. */
 	public void cancelSlice()
 	{
-		sliceCancelled = true;
+		cancelSlice(null);
 	}
 
-	/** Must run on {@link #projectIo}. */
-	private SliceOutcome sliceOnIo(RegisteredPrinter printer) throws IOException
+	/**
+	 * Asks one project's running {@link #slice} to stop at its next checkpoint; a no-op when it is
+	 * idle or there is no such project. Other projects' slices carry on.
+	 */
+	public void cancelSlice(String projectId)
 	{
-		IProject project = projectManager.getActiveProject(printer);
-		if (project == null)
-			throw new NoSuchElementException("No active project");
-		if (project.getProjectPath() == null)
-			throw new IllegalStateException("Save the project before slicing");
-		if (project.getTopLevelModels().isEmpty())
-			throw new IllegalStateException("Add a model before slicing");
-
-		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary,
-				printingPreferences.isSafetyFeaturesEnabled());
-		Path workDir = Files.createTempDirectory("rbxslicer-slice");
-		int[] lastPercent = { -1 };
+		ProjectSession session;
 		try
 		{
-			return sliceWorkflow.run(new SliceJob(project, project.getProjectPath(), context, workDir, false),
-					() -> sliceCancelled,
-					fraction -> {
-						int percent = (int) Math.round(fraction * 100);
-						if (percent == lastPercent[0])
-							return;
-						lastPercent[0] = percent;
-						pushSliceProgress(fraction);
-					});
+			session = requireSession(projectId);
 		}
-		finally
+		catch (NoSuchElementException e)
 		{
-			deleteQuietly(workDir);
+			return;
 		}
-	}
-
-	private void pushSliceProgress(double fraction)
-	{
-		SlicePhase phase = fraction < 0.10 ? SlicePhase.PREPARE
-				: fraction < 0.60 ? SlicePhase.SLICE
-				: fraction < 0.95 ? SlicePhase.POSTPROCESS
-				: SlicePhase.WRITE;
-		ObjectNode patch = MAPPER.createObjectNode();
-		patch.putObject("slice").put("phase", phase.name()).put("progress", fraction);
-		push(patch.toString());
+		if (session.isSlicing())
+			session.cancelSlice();
 	}
 
 	private static void deleteQuietly(Path dir)
@@ -914,7 +1068,8 @@ public class ProjectCoordinator extends APushCoordinator
 				.filter(s -> pathMatches(s, path))
 				.findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
-		runOnProjectIo(() -> projectManager.forgetProject(summary));
+		projectManager.forgetProject(summary);
+		previews.remove(summary.getId());
 		pushProjects();
 	}
 
@@ -935,7 +1090,7 @@ public class ProjectCoordinator extends APushCoordinator
 				.filter(s -> pathMatches(s, path))
 				.findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
-		runOnProjectIo(() -> projectManager.setActiveProject(printer, summary));
+		projectManager.setActiveProject(printer, summary);
 		pushProjects();
 	}
 
@@ -956,19 +1111,17 @@ public class ProjectCoordinator extends APushCoordinator
 		if (Files.exists(targetPath))
 			throw new IllegalArgumentException("A project already exists at " + targetPath);
 
-		runOnProjectIo(() -> {
-			IProject project = projectManager.createProject(printer, projectName);
-			project.setPrinterModelId(printer.getDefinition().map(RbxPrinter::getId).orElse(null));
-			try
-			{
-				projectManager.saveProjectAs(project, targetPath, printer);
-			}
-			catch (IOException e)
-			{
-				throw new UncheckedIOException(e);
-			}
-			projectManager.setActiveProject(printer, project);
-		});
+		ProjectSession session = projectManager.createProject(printer, projectName);
+		session.run(project -> project.setPrinterModelId(printer.getDefinition().map(RbxPrinter::getId).orElse(null)));
+		try
+		{
+			projectManager.saveProjectAs(session, targetPath, printer);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		projectManager.setActiveProject(printer, session);
 		pushProjects();
 	}
 
@@ -985,16 +1138,14 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		runOnProjectIo(() -> {
-			if (!projectManager.registerExistingProject(rbxprojPath, printer))
-				throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
+		if (!projectManager.registerExistingProject(rbxprojPath, printer))
+			throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
 
-			ProjectSummary summary = projectManager.getProjectsForPrinter(printer).stream()
-					.filter(s -> rbxprojPath.equals(s.getPath()))
-					.findFirst()
-					.orElseThrow(() -> new IllegalStateException("Just-registered project vanished: " + rbxprojPath));
-			projectManager.setActiveProject(printer, summary);
-		});
+		ProjectSummary summary = projectManager.getProjectsForPrinter(printer).stream()
+				.filter(s -> rbxprojPath.equals(s.getPath()))
+				.findFirst()
+				.orElseThrow(() -> new IllegalStateException("Just-registered project vanished: " + rbxprojPath));
+		projectManager.setActiveProject(printer, summary);
 		pushProjects();
 	}
 
@@ -1004,8 +1155,7 @@ public class ProjectCoordinator extends APushCoordinator
 	/** The active project's models as the push's {@code projectModels} array. */
 	public ArrayNode projectModelsJson()
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> projectModelsJsonOnIo(active));
+		return readActive(panelCoordinator.activePrinter(), this::projectModelsJsonFor);
 	}
 
 	/**
@@ -1029,10 +1179,8 @@ public class ProjectCoordinator extends APushCoordinator
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
 		double volumeX = printer.getDefinition().map(RbxPrinter::getPrintVolumeWidthMm).orElse(0).doubleValue();
 		double volumeY = printer.getDefinition().map(RbxPrinter::getPrintVolumeDepthMm).orElse(0).doubleValue();
-		int index = callOnProjectIo(() -> {
-			IProject project = projectManager.getActiveProject(printer);
-			if (project == null)
-				throw new NoSuchElementException("No active project");
+		ProjectSession session = requireActiveSession(printer);
+		int index = session.<Integer>callEdit(project -> {
 			if (project.getProjectPath() == null)
 				throw new IllegalStateException("Save the project before adding models");
 
@@ -1065,7 +1213,7 @@ public class ProjectCoordinator extends APushCoordinator
 					model = createGroupOfParts(pieces, partsDirectory, displayName, extruder, centred);
 				}
 				project.addModel(model);
-				projectManager.saveProject(project); // records each part's archive entry, so the temp files can go
+				projectManager.saveProject(session); // records each part's archive entry, so the temp files can go
 				return project.getTopLevelModels().size() - 1;
 			}
 			catch (IOException e)
@@ -1145,9 +1293,8 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public ExportedSource exportModelSource(int index)
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> {
-			IProjectModel model = topLevelModel(active, index);
+		return requireActiveSession(panelCoordinator.activePrinter()).call(project -> {
+			IProjectModel model = topLevelModel(project, index);
 			if (!model.getChildren().isEmpty())
 				return exportGroupSource(model);
 			Path source = model.getSourcePath();
@@ -1214,9 +1361,7 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public byte[] readProjectMesh(String entryPath)
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		return callOnProjectIo(() -> {
-			IProject project = active.map(projectManager::getActiveProject).orElse(null);
+		return readActive(panelCoordinator.activePrinter(), project -> {
 			if (project == null)
 				return null;
 			for (IProjectModel top : project.getTopLevelModels())
@@ -1237,11 +1382,8 @@ public class ProjectCoordinator extends APushCoordinator
 		});
 	}
 
-	private IProjectModel topLevelModel(Optional<RegisteredPrinter> active, int index)
+	private static IProjectModel topLevelModel(IProject project, int index)
 	{
-		IProject project = active.map(projectManager::getActiveProject).orElse(null);
-		if (project == null)
-			throw new NoSuchElementException("No active project");
 		List<IProjectModel> top = project.getTopLevelModels();
 		if (index < 0 || index >= top.size())
 			throw new NoSuchElementException("Unknown model: " + index);
@@ -1278,21 +1420,20 @@ public class ProjectCoordinator extends APushCoordinator
 		throw new IllegalArgumentException("Unsupported model format: " + label);
 	}
 
-	/** Must run on {@link #projectIo}. */
-	private ArrayNode projectModelsJsonOnIo(Optional<RegisteredPrinter> active)
+	/** Must run on the project's thread; {@code project} is {@code null} when nothing is active. */
+	private ArrayNode projectModelsJsonFor(IProject project)
 	{
-		IProject project = active.map(projectManager::getActiveProject).orElse(null);
 		return ProjectJson.projectModelsArray(project == null ? List.of() : project.getTopLevelModels());
 	}
 
 	private List<ProjectSummary> projectsForPrinter(RegisteredPrinter printer)
 	{
-		return callOnProjectIo(() -> projectManager.getProjectsForPrinter(printer));
+		return projectManager.getProjectsForPrinter(printer);
 	}
 
 	private ProjectSummary activeSummaryFor(RegisteredPrinter printer)
 	{
-		return callOnProjectIo(() -> projectManager.getActiveProjectSummary(printer));
+		return projectManager.getActiveProjectSummary(printer);
 	}
 
 	/** Closes any active project belonging to a printer no longer tracked — see the class
@@ -1302,43 +1443,88 @@ public class ProjectCoordinator extends APushCoordinator
 		Set<String> trackedIds = subsystem.registeredPrinters().stream()
 				.map(RegisteredPrinter::getIdentity)
 				.collect(Collectors.toSet());
-		runOnProjectIo(() -> {
-			for (String printerId : projectManager.activePrinterIds())
-				if (!trackedIds.contains(printerId))
-					projectManager.clearActiveProject(printerId);
-		});
+		for (String printerId : projectManager.activePrinterIds())
+			if (!trackedIds.contains(printerId))
+				projectManager.releasePrinter(printerId);
+		Set<String> live = projectManager.getLiveSessions().stream().map(ProjectSession::getId).collect(Collectors.toSet());
+		previews.keySet().retainAll(live);
 		pushProjects();
 	}
 
-	/** Runs {@code task} on {@link #projectIo} and blocks for its result, unwrapping a thrown
-	 *  {@link RuntimeException} (e.g. {@link NoSuchElementException}) so callers' existing
-	 *  {@code catch} blocks still see it directly. */
-	private <T> T callOnProjectIo(Callable<T> task)
+	/**
+	 * The session of {@code printer}'s active project.
+	 *
+	 * @throws NoSuchElementException if the printer has none
+	 */
+	private ProjectSession requireActiveSession(RegisteredPrinter printer)
 	{
-		try
-		{
-			return projectIo.submit(task).get();
-		}
-		catch (InterruptedException e)
-		{
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException(e);
-		}
-		catch (ExecutionException e)
-		{
-			Throwable cause = e.getCause();
-			if (cause instanceof RuntimeException re)
-				throw re;
-			throw new IllegalStateException(cause);
-		}
+		ProjectSession session = projectManager.getActiveSession(printer);
+		if (session == null)
+			throw new NoSuchElementException("No active project");
+		return session;
 	}
 
-	private void runOnProjectIo(Runnable task)
+	/** As {@link #requireActiveSession(RegisteredPrinter)}, for a possibly absent printer. */
+	private ProjectSession requireActiveSession(Optional<RegisteredPrinter> printer)
 	{
-		callOnProjectIo(() -> {
-			task.run();
-			return null;
-		});
+		return requireActiveSession(printer.orElseThrow(() -> new NoSuchElementException("No active project")));
+	}
+
+	/**
+	 * The session for a project id, or the active printer's active project's when {@code projectId}
+	 * is {@code null}.
+	 *
+	 * @throws NoSuchElementException if there is no such project, or (without an id) no printer or project is active
+	 */
+	private ProjectSession requireSession(String projectId)
+	{
+		if (projectId == null)
+			return requireActiveSession(panelCoordinator.activePrinter()
+					.orElseThrow(() -> new NoSuchElementException("No printer selected")));
+		ProjectSession session = projectManager.getSession(projectId);
+		if (session == null)
+			throw new NoSuchElementException("Unknown project: " + projectId);
+		return session;
+	}
+
+	/** A project and the printer it belongs to — the active printer's active project when {@code projectId} is {@code null}. */
+	private Target targetOf(String projectId)
+	{
+		if (projectId == null)
+		{
+			RegisteredPrinter printer = panelCoordinator.activePrinter()
+					.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+			return new Target(requireActiveSession(printer), printer);
+		}
+		ProjectSession session = requireSession(projectId);
+		String printerId = session.getSummary().getPrinterId();
+		RegisteredPrinter printer = subsystem.registeredPrinters().stream()
+				.filter(p -> Objects.equals(p.getIdentity(), printerId))
+				.findFirst()
+				.orElseThrow(() -> new NoSuchElementException("Printer not available for project: " + projectId));
+		return new Target(session, printer);
+	}
+
+	/**
+	 * Runs a read against the active printer's active project on that project's thread, blocking
+	 * for the result; {@code task} gets {@code null} when no printer or project is active. Only the
+	 * one project's thread is waited on — a busy or slicing sibling never delays it.
+	 */
+	private <T> T readActive(Optional<RegisteredPrinter> active, Function<IProject, T> task)
+	{
+		ProjectSession session = active.map(projectManager::getActiveSession).orElse(null);
+		if (session == null)
+			return task.apply(null);
+		try
+		{
+			return session.call(task);
+		}
+		catch (IllegalStateException e)
+		{
+			if (!session.isClosed())
+				throw e;
+			return task.apply(null); // closed from under us by another thread: as if it were no longer active
+		}
 	}
 
 	private static boolean pathMatches(ProjectSummary summary, String path)
@@ -1356,55 +1542,77 @@ public class ProjectCoordinator extends APushCoordinator
 	 *  subscribe to instead. Reconciles the selected print profile against the fitted head first. */
 	private void pushProjects()
 	{
-		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
-		push(callOnProjectIo(() -> reconcileAndBuildPatch(active)));
+		push(reconcileAndBuildPatch(panelCoordinator.activePrinter()));
 	}
 
 	/** Active printer's state tick: re-evaluates only when its fitted head type changed. Never
-	 *  blocks the poll thread — the work is queued onto {@link #projectIo}. */
+	 *  blocks the poll thread — the work is queued onto the active project's own thread. */
 	private void onPrinterState(RegisteredPrinter printer, PrinterState state)
 	{
 		if (!Objects.equals(printer.getIdentity(), panelCoordinator.activePrinterId()))
 			return;
 		if (Objects.equals(headTypeOf(printer), lastHeadType))
 			return;
-		try
+		ProjectSession session = projectManager.getActiveSession(printer);
+		if (session == null)
 		{
-			projectIo.execute(() -> push(reconcileAndBuildPatch(Optional.of(printer))));
+			lastHeadType = headTypeOf(printer);
+			return;
 		}
-		catch (RejectedExecutionException e)
-		{
-			LOGGER.debug("project-io already shut down; ignoring head change");
-		}
+		session.execute(project -> push(reconcileAndBuildPatch(Optional.of(printer))));
 	}
 
-	/** Must run on {@link #projectIo}. */
 	private String reconcileAndBuildPatch(Optional<RegisteredPrinter> active)
 	{
 		lastHeadType = active.map(this::headTypeOf).orElse(null);
-		active.ifPresent(this::reconcileSelectedProfile);
 
 		ObjectNode patch = MAPPER.createObjectNode();
 		patch.set("projects", active
 				.map(p -> ProjectJson.projectsArray(projectManager.getProjectsForPrinter(p),
 						projectManager.getActiveProjectSummary(p)))
 				.orElseGet(() -> ProjectJson.projectsArray(List.of(), null)));
-		patch.set("printProfiles", printProfilesJsonOnIo(active));
-		patch.set("projectModels", projectModelsJsonOnIo(active));
-		patch.set("sliceStatus", sliceStatusJsonOnIo(active));
+		patch.set("slices", slicesJson());
+
+		ProjectSession session = active.map(projectManager::getActiveSession).orElse(null);
+		if (session == null)
+			fillProjectState(patch, active, null);
+		else
+		{
+			try
+			{
+				session.run(project -> {
+					active.ifPresent(printer -> reconcileSelectedProfile(session, printer, project));
+					fillProjectState(patch, active, project);
+				});
+			}
+			catch (IllegalStateException e)
+			{
+				if (!session.isClosed())
+					throw e;
+				fillProjectState(patch, active, null); // closed from under us by another thread
+			}
+		}
 		return patch.toString();
 	}
 
-	/**
-	 * Keeps the active project's selected profile valid for the fitted head: the same id if the
-	 * head has it, else {@code normal}, else its first profile. A no-op without an active project,
-	 * a programmed head, or any profiles for it. Must run on {@link #projectIo}.
-	 */
-	private void reconcileSelectedProfile(RegisteredPrinter printer)
+	/** The parts of the push that describe one project; {@code project} is {@code null} when nothing is active. Must run on its thread. */
+	private void fillProjectState(ObjectNode patch, Optional<RegisteredPrinter> active, IProject project)
 	{
-		IProject project = projectManager.getActiveProject(printer);
+		patch.set("printProfiles", printProfilesJsonFor(active, project));
+		patch.set("projectModels", projectModelsJsonFor(project));
+		patch.set("sliceStatus", sliceStatusJsonFor(active, project));
+	}
+
+	/**
+	 * Keeps {@code project}'s selected profile valid for the fitted head: the same id if the
+	 * head has it, else {@code normal}, else its first profile. A no-op without a programmed head or
+	 * any profiles for it, and while the project is being sliced (it would be an edit). Must run on
+	 * the project's thread.
+	 */
+	private void reconcileSelectedProfile(ProjectSession session, RegisteredPrinter printer, IProject project)
+	{
 		String headType = headTypeOf(printer);
-		if (project == null || headType == null)
+		if (headType == null || session.isSlicing())
 			return;
 
 		List<PrintProfileEntry> options = ProjectProfileCatalog.forHead(profileLibrary, project, headType);
@@ -1420,7 +1628,7 @@ public class ProjectCoordinator extends APushCoordinator
 		project.setSettingOverrides(Map.of()); // head- and profile-specific: stale once either changes
 		try
 		{
-			saveIfPersisted(project);
+			saveIfPersisted(session, project);
 		}
 		catch (IOException e)
 		{
@@ -1438,10 +1646,10 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/** Saves in place; a project that has never been saved (no path yet) has nothing to save to. */
-	private void saveIfPersisted(IProject project) throws IOException
+	private void saveIfPersisted(ProjectSession session, IProject project) throws IOException
 	{
 		if (project.getProjectPath() != null)
-			projectManager.saveProject(project);
+			projectManager.saveProject(session);
 	}
 
 	/**
@@ -1449,9 +1657,9 @@ public class ProjectCoordinator extends APushCoordinator
 	 * {@code unavailable} is {@code null} when the picker is usable, else {@code "noPrinter"},
 	 * {@code "noProject"}, {@code "noHead"} or {@code "noProfiles"}. With a resolvable selection it
 	 * also carries the Print settings panel's {@code settings}, {@code nozzleCount},
-	 * {@code wallNozzleDiameter} and {@code wallNozzles} (see {@link #putSettings}). Must run on {@link #projectIo}.
+	 * {@code wallNozzleDiameter} and {@code wallNozzles} (see {@link #putSettings}). Must run on the project's thread; {@code project} is {@code null} when it has none.
 	 */
-	private ObjectNode printProfilesJsonOnIo(Optional<RegisteredPrinter> active)
+	private ObjectNode printProfilesJsonFor(Optional<RegisteredPrinter> active, IProject project)
 	{
 		ObjectNode json = MAPPER.createObjectNode();
 		ArrayNode options = json.putArray("options");
@@ -1461,7 +1669,6 @@ public class ProjectCoordinator extends APushCoordinator
 		else
 		{
 			RegisteredPrinter printer = active.get();
-			IProject project = projectManager.getActiveProject(printer);
 			String headType = headTypeOf(printer);
 			if (project == null)
 				unavailable = "noProject";
@@ -1499,7 +1706,7 @@ public class ProjectCoordinator extends APushCoordinator
 	 * is relative to. {@code null} when the head's definition isn't known. {@code wallNozzles} lists
 	 * every nozzle's diameter, in nozzle order, when the walls' nozzle can be chosen — only a
 	 * single-material head with two nozzle sizes on its one extruder — and is empty otherwise. Must
-	 * run on {@link #projectIo}.
+	 * run on the project's thread.
 	 */
 	private void putSettings(ObjectNode json, RegisteredPrinter printer, IProject project, ProfileRef selected)
 	{

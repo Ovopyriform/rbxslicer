@@ -22,8 +22,8 @@ import org.cef.network.CefResponse;
  * browser's cache between slices and is ignored here. A sibling of
  * {@link ProjectMeshResourceHandler}, with the same {@code open}-blocks-then-{@code Continue()}
  * shape and the same CORS header; the read goes through
- * {@link ProjectCoordinator#readSlicePreviewBuffer}, which serialises onto its own
- * {@code project-io} thread.
+ * {@link ProjectCoordinator#readSlicePreviewBuffer}, which serialises onto the active project's
+ * own thread.
  */
 class SlicePreviewResourceHandler extends CefResourceHandlerAdapter
 {

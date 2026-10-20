@@ -53,6 +53,7 @@ import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
+import org.rbxslicer.project.manager.ProjectSession;
 import org.rbxslicer.project.manager.ProjectSummary;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,6 +98,21 @@ class ProjectCoordinatorTest
 	private final PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
 
 	private ProjectCoordinator coordinator;
+
+	/** One real session (so one real project thread) per project the test makes active. */
+	private final java.util.Map<IProject, ProjectSession> sessions = new java.util.IdentityHashMap<>();
+
+	private ProjectSession sessionOf(IProject p)
+	{
+		return sessions.computeIfAbsent(p, key ->
+				new ProjectSession(new ProjectSummary("printer-a", Path.of("/tmp/a.rbxproj"), "name", null), key));
+	}
+
+	/** Makes {@code p} the active printer's active project. */
+	private void activate(IProject p)
+	{
+		when(projectManager.getActiveSession(printer)).thenReturn(sessionOf(p));
+	}
 	private final List<String> pushes = new ArrayList<>();
 
 	@BeforeEach
@@ -106,7 +122,7 @@ class ProjectCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
-				sliceWorkflow, materialLibrary, printingPreferences, projectReader);
+				sliceWorkflow, materialLibrary, printingPreferences, projectReader, 4);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -167,13 +183,13 @@ class ProjectCoordinatorTest
 	@Test
 	void createProject_activatesTheNewProject_ratherThanClosingIt() throws IOException
 	{
-		when(projectManager.createProject(printer, "My Project")).thenReturn(project);
+		when(projectManager.createProject(printer, "My Project")).thenReturn(sessionOf(project));
 
 		coordinator.createProject(Path.of("/tmp/new.rbxproj"), "My Project");
 
-		verify(projectManager).saveProjectAs(project, Path.of("/tmp/new.rbxproj"), printer);
-		verify(projectManager).setActiveProject(printer, project);
-		verify(projectManager, never()).closeProject(any());
+		verify(projectManager).saveProjectAs(sessionOf(project), Path.of("/tmp/new.rbxproj"), printer);
+		verify(projectManager).setActiveProject(printer, sessionOf(project));
+		verify(projectManager, never()).closeProject(any(ProjectSession.class));
 	}
 
 	@Test
@@ -212,7 +228,7 @@ class ProjectCoordinatorTest
 
 		onPrinterSetChanged.run();
 
-		verify(projectManager).clearActiveProject("printer-a");
+		verify(projectManager).releasePrinter("printer-a");
 	}
 
 	@Test
@@ -227,7 +243,7 @@ class ProjectCoordinatorTest
 
 		onPrinterSetChanged.run();
 
-		verify(projectManager, never()).clearActiveProject(any());
+		verify(projectManager, never()).releasePrinter(any());
 	}
 
 	// -------------------------------------------------------------------------
@@ -242,7 +258,7 @@ class ProjectCoordinatorTest
 
 	private void withActiveProject(ProfileRef selected, Path path)
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getSelectedProfile()).thenReturn(selected);
 		when(project.getProjectPath()).thenReturn(path);
 	}
@@ -279,7 +295,7 @@ class ProjectCoordinatorTest
 	@Test
 	void printProfiles_saysWhyItIsUnavailable()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		when(projectManager.getActiveSession(printer)).thenReturn(null);
 		assertThat(coordinator.printProfilesJson().get("unavailable").asText()).isEqualTo("noProject");
 
 		withActiveProject(null, null); // a project, but no programmed head
@@ -301,7 +317,7 @@ class ProjectCoordinatorTest
 		firePush();
 
 		verify(project).setSelectedProfile(new ProfileRef("RBXDV-S1", "fine"));
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 	}
 
 	@Test
@@ -359,7 +375,7 @@ class ProjectCoordinatorTest
 		coordinator.setPrintProfile("fine");
 
 		verify(project).setSelectedProfile(new ProfileRef("RBX01-DM", "fine"));
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 		assertThat(pushes).isNotEmpty();
 	}
 
@@ -377,7 +393,7 @@ class ProjectCoordinatorTest
 	@Test
 	void setPrintProfile_withoutAProject_orAHead_failsDistinctly()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		when(projectManager.getActiveSession(printer)).thenReturn(null);
 		assertThatThrownBy(() -> coordinator.setPrintProfile("fine")).isInstanceOf(NoSuchElementException.class);
 
 		withActiveProject(null, null);
@@ -394,7 +410,7 @@ class ProjectCoordinatorTest
 		RbxProject real = new RbxProject();
 		real.setSelectedProfile(new ProfileRef(headType, profileId));
 		real.setProjectPath(path);
-		when(projectManager.getActiveProject(printer)).thenReturn(real);
+		activate(real);
 		return real;
 	}
 
@@ -492,7 +508,7 @@ class ProjectCoordinatorTest
 				.containsEntry("support_enable", true)
 				.containsEntry("ironing_enabled", true)
 				.hasSize(4);
-		verify(projectManager).saveProject(real);
+		verify(projectManager).saveProject(sessionOf(real));
 		assertThat(pushes).isNotEmpty();
 		assertThat(pushes.get(pushes.size() - 1)).contains("\"layer_height\":{\"value\":0.15,\"profileValue\":0.3}");
 	}
@@ -684,7 +700,7 @@ class ProjectCoordinatorTest
 		fitHead("RBX01-DM");
 		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
 		real.setSettingOverrides(Map.of("support_enable", true));
-		doThrow(new IOException("disk full")).when(projectManager).saveProject(real);
+		doThrow(new IOException("disk full")).when(projectManager).saveProject(sessionOf(real));
 
 		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("layer_height", 0.15)))
 				.isInstanceOf(UncheckedIOException.class);
@@ -695,7 +711,7 @@ class ProjectCoordinatorTest
 	@Test
 	void setPrintSettings_withoutAProject_orAHead_failsDistinctly()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		when(projectManager.getActiveSession(printer)).thenReturn(null);
 		assertThatThrownBy(() -> coordinator.setPrintSettings(Map.of("layer_height", 0.15)))
 				.isInstanceOf(NoSuchElementException.class);
 
@@ -746,7 +762,7 @@ class ProjectCoordinatorTest
 	/**
 	 * The real {@code PrinterPanelCoordinator#selectPrinter} is {@code synchronized} and runs the
 	 * active-printer listeners while holding its monitor, and {@code activePrinter()} takes the
-	 * same monitor. The listener's work on {@code project-io} must therefore never call back into
+	 * same monitor. The listener's work on a project's thread must therefore never call back into
 	 * it, or selecting a printer deadlocks the app.
 	 */
 	@Test
@@ -789,7 +805,7 @@ class ProjectCoordinatorTest
 
 	private void activeSavedProject(IProjectModel created)
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(Path.of("/tmp/p.rbxproj"));
 		when(projectFactory.createModel(any(), any())).thenReturn(created);
 		List<IProjectModel> models = new ArrayList<>();
@@ -856,7 +872,7 @@ class ProjectCoordinatorTest
 		assertThat(placed.getValue().z).isEqualTo(-5.0);  // lowest point lands on z = 0
 		assertThat(placed.getValue().xScale).isEqualTo(1.0);
 		assertThat(index).isZero();
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 		assertThat(pushes).isNotEmpty();
 	}
 
@@ -876,7 +892,7 @@ class ProjectCoordinatorTest
 	@Test
 	void addModelFromFile_withoutAnActiveProject_throws(@TempDir Path dir) throws IOException
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(null);
+		when(projectManager.getActiveSession(printer)).thenReturn(null);
 		Path file = writeTriangle(dir);
 
 		assertThatThrownBy(() -> coordinator.addModelFromFile(file, "tri"))
@@ -886,7 +902,7 @@ class ProjectCoordinatorTest
 	@Test
 	void addModelFromFile_toAnUnsavedProject_isRefused(@TempDir Path dir) throws IOException
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(null);
 		Path file = writeTriangle(dir);
 
@@ -901,7 +917,7 @@ class ProjectCoordinatorTest
 		IProjectModel model = mock(IProjectModel.class);
 		Path source = writeTriangle(dir);
 		when(model.getSourcePath()).thenReturn(source);
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getTopLevelModels()).thenReturn(List.of(model));
 
 		ProjectCoordinator.ExportedSource exported = coordinator.exportModelSource(0);
@@ -917,7 +933,7 @@ class ProjectCoordinatorTest
 		when(model.getSourcePath()).thenReturn(Path.of("/gone/part.stl"));
 		when(model.getRbxprojEntryPath()).thenReturn("models/ab12cd34-part.stl");
 		when(model.openContent()).thenReturn(new java.io.ByteArrayInputStream("solid".getBytes()));
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getTopLevelModels()).thenReturn(List.of(model));
 
 		ProjectCoordinator.ExportedSource exported = coordinator.exportModelSource(0);
@@ -937,7 +953,7 @@ class ProjectCoordinatorTest
 	@Test
 	void exportModelSource_unknownIndex_throws()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getTopLevelModels()).thenReturn(List.of());
 
 		assertThatThrownBy(() -> coordinator.exportModelSource(3)).isInstanceOf(NoSuchElementException.class);
@@ -951,7 +967,7 @@ class ProjectCoordinatorTest
 		when(leaf.getLeafModels()).thenReturn(Set.of(leaf));
 		Path file = writeTriangle(dir);
 		when(leaf.openContent()).thenAnswer(i -> Files.newInputStream(file));
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getTopLevelModels()).thenReturn(List.of(leaf));
 
 		assertThat(coordinator.readProjectMesh("models/ab12cd34-tri.stl")).hasSize(9 * 4);
@@ -968,7 +984,7 @@ class ProjectCoordinatorTest
 		when(leaf.getTransform()).thenReturn(placement);
 		Path file = writeTriangle(dir);
 		when(leaf.openContent()).thenAnswer(i -> Files.newInputStream(file));
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(Path.of("/tmp/p.rbxproj"));
 		when(project.getTopLevelModels()).thenReturn(List.of(leaf));
 		return leaf;
@@ -990,7 +1006,7 @@ class ProjectCoordinatorTest
 		coordinator.setModelExtruder(0, 1);
 
 		verify(leaf).setExtruder(1);
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 		assertThat(pushes).isNotEmpty();
 	}
 
@@ -1024,7 +1040,7 @@ class ProjectCoordinatorTest
 		coordinator.removeModel(0);
 
 		assertThat(models).containsExactly(second);
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 		assertThat(pushes).isNotEmpty();
 	}
 
@@ -1066,7 +1082,7 @@ class ProjectCoordinatorTest
 		assertThat((double) a.minZ()).isCloseTo(b.minZ(), within(1e-3));
 		assertThat(a.width() * a.width() + a.depth() * a.depth())
 				.isGreaterThan(b.width() * b.width() + b.depth() * b.depth());
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 	}
 
 	@Test
@@ -1089,7 +1105,7 @@ class ProjectCoordinatorTest
 		assertThat((b.minX() + b.maxX()) / 2.0).isCloseTo(105.0, within(1e-3));
 		assertThat((b.minY() + b.maxY()) / 2.0).isCloseTo(80.0, within(1e-3));
 		assertThat((double) b.minZ()).isCloseTo(3.0, within(1e-3));
-		verify(projectManager).saveProject(project);
+		verify(projectManager).saveProject(sessionOf(project));
 	}
 
 	@Test
@@ -1268,7 +1284,7 @@ class ProjectCoordinatorTest
 	@Test
 	void slice_ofUnsavedProject_failsWithIllegalStateAndNeverRunsTheWorkflow()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(null);
 
 		assertThatThrownBy(() -> coordinator.slice().get())
@@ -1280,7 +1296,7 @@ class ProjectCoordinatorTest
 	@Test
 	void slice_ofProjectWithNoModels_failsWithIllegalState()
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
 		when(project.getTopLevelModels()).thenReturn(List.of());
 
@@ -1289,22 +1305,11 @@ class ProjectCoordinatorTest
 				.hasMessageContaining("Add a model");
 	}
 
-	@Test
-	void slice_afterAFailedPrecondition_allowsTheNextSlice()
+	/** Stubs the printer well enough for {@code PrintContext}, and makes {@code live} slice-ready at {@code rbxproj}. */
+	private IProject givenSliceable(IProject live, Path rbxproj)
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(null);
-
-		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(NoSuchElementException.class);
-		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(NoSuchElementException.class);
-	}
-
-	@Test
-	void slice_runsTheWorkflowOnTheActiveProject_pushesProgress_andPassesTheOutcomeThrough() throws Exception
-	{
-		Path rbxproj = Path.of("/tmp/a.rbxproj");
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
-		when(project.getProjectPath()).thenReturn(rbxproj);
-		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
+		when(live.getProjectPath()).thenReturn(rbxproj);
+		when(live.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
 		HeadState headState = mock(HeadState.class);
 		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
 		when(printerState.getHead()).thenReturn(headState);
@@ -1313,6 +1318,35 @@ class ProjectCoordinatorTest
 		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
 		when(discovered.getModel()).thenReturn("RBX01");
 		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+		// The workflow is handed a fresh copy of the saved archive, never the live project.
+		IProject copy = mock(IProject.class);
+		when(projectReader.read(rbxproj)).thenReturn(copy);
+		return copy;
+	}
+
+	@Test
+	void slice_afterAFailedPrecondition_allowsTheNextSlice() throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		activate(project);
+		IProject copy = givenSliceable(project, rbxproj);
+		when(project.getProjectPath()).thenReturn(null); // not saved yet
+		SliceOutcome outcome = SliceOutcome.cancelled(SlicePhase.SLICE);
+		when(sliceWorkflow.run(any(), any(), any())).thenReturn(outcome);
+
+		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(IllegalStateException.class);
+		assertThat(sessionOf(project).isSlicing()).isFalse();
+
+		when(project.getProjectPath()).thenReturn(rbxproj);
+		assertThat(coordinator.slice().get()).isSameAs(outcome);
+	}
+
+	@Test
+	void slice_runsTheWorkflowOnACopyOfTheSavedProject_pushesProgress_andPassesTheOutcomeThrough() throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		activate(project);
+		IProject copy = givenSliceable(project, rbxproj);
 
 		SliceOutcome outcome = SliceOutcome.cancelled(SlicePhase.SLICE);
 		ArgumentCaptor<SliceJob> job = ArgumentCaptor.forClass(SliceJob.class);
@@ -1324,11 +1358,78 @@ class ProjectCoordinatorTest
 
 		assertThat(coordinator.slice().get()).isSameAs(outcome);
 
-		assertThat(job.getValue().project()).isSameAs(project);
+		verify(projectManager).saveProject(sessionOf(project)); // flushed before the copy is read
+		assertThat(job.getValue().project()).isSameAs(copy).isNotSameAs(project);
 		assertThat(job.getValue().rbxprojPath()).isEqualTo(rbxproj);
 		assertThat(job.getValue().force()).isFalse();
-		assertThat(pushes).anyMatch(p -> p.contains("\"phase\":\"SLICE\"") && p.contains("0.42"));
-		assertThat(pushes).last().isEqualTo("{\"slice\":null}");
+		String id = sessionOf(project).getId();
+		assertThat(pushes).anyMatch(p -> p.contains("\"" + id + "\":{\"phase\":\"SLICE\",\"progress\":0.42}"));
+		assertThat(pushes).last().asString().contains("\"slices\":{}");
+		assertThat(sessionOf(project).isSlicing()).isFalse();
+	}
+
+	@Test
+	void twoProjectsSliceAtOnce_whileAThirdIsStillEditable_andEachCancelsOnItsOwn() throws Exception
+	{
+		IProject projectA = mock(IProject.class);
+		IProject projectB = mock(IProject.class);
+		IProject projectC = mock(IProject.class);
+		givenSliceable(projectA, Path.of("/tmp/a.rbxproj"));
+		when(projectA.getTopLevelModels()).thenReturn(new ArrayList<>(List.of(mock(IProjectModel.class))));
+		givenSliceable(projectB, Path.of("/tmp/b.rbxproj"));
+		IProjectModel modelC = mock(IProjectModel.class);
+		when(projectC.getTopLevelModels()).thenReturn(new ArrayList<>(List.of(modelC)));
+		when(projectC.getProjectPath()).thenReturn(Path.of("/tmp/c.rbxproj"));
+		ProjectSession a = sessionOf(projectA);
+		ProjectSession b = sessionOf(projectB);
+		when(projectManager.getSession(a.getId())).thenReturn(a);
+		when(projectManager.getSession(b.getId())).thenReturn(b);
+		when(subsystem.registeredPrinters()).thenReturn(List.of(printer));
+
+		java.util.concurrent.CountDownLatch bothRunning = new java.util.concurrent.CountDownLatch(2);
+		java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+		Map<Path, java.util.function.BooleanSupplier> cancelFlags = new java.util.concurrent.ConcurrentHashMap<>();
+		when(sliceWorkflow.run(any(), any(), any())).thenAnswer(invocation ->
+		{
+			SliceJob job = invocation.getArgument(0);
+			cancelFlags.put(job.rbxprojPath(), invocation.getArgument(1));
+			bothRunning.countDown();
+			release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+			boolean cancelled = invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean();
+			return cancelled ? SliceOutcome.cancelled(SlicePhase.SLICE) : SliceOutcome.failed(SlicePhase.SLICE, "ran to the end");
+		});
+
+		var sliceA = coordinator.slice(a.getId());
+		var sliceB = coordinator.slice(b.getId());
+		assertThat(bothRunning.await(10, java.util.concurrent.TimeUnit.SECONDS))
+				.as("both slices are running at the same time").isTrue();
+		assertThat(coordinator.slicesJson().size()).isEqualTo(2);
+
+		// A third project is untouched by the two slices: its edit completes while they are both blocked.
+		activate(projectC);
+		assertTimeoutPreemptively(Duration.ofSeconds(5), () -> coordinator.removeModel(0));
+		assertThat(projectC.getTopLevelModels()).isEmpty();
+
+		// A slicing project refuses edits, without queueing them.
+		activate(projectA);
+		assertThatThrownBy(() -> coordinator.removeModel(0)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("being sliced");
+		assertThat(projectA.getTopLevelModels()).hasSize(1);
+		assertThatThrownBy(() -> coordinator.slice(a.getId())).isInstanceOf(IllegalStateException.class);
+
+		// Cancelling one slice leaves the other alone.
+		coordinator.cancelSlice(a.getId());
+		assertThat(cancelFlags.get(Path.of("/tmp/a.rbxproj")).getAsBoolean()).isTrue();
+		assertThat(cancelFlags.get(Path.of("/tmp/b.rbxproj")).getAsBoolean()).isFalse();
+
+		release.countDown();
+		assertThat(sliceA.get(10, java.util.concurrent.TimeUnit.SECONDS).status()).isEqualTo(SliceStatus.CANCELLED);
+		assertThat(sliceB.get(10, java.util.concurrent.TimeUnit.SECONDS).status()).isEqualTo(SliceStatus.FAILED);
+		assertThat(coordinator.slicesJson().size()).isZero();
+
+		// Once its slice is over, A takes edits again.
+		coordinator.removeModel(0);
+		assertThat(projectA.getTopLevelModels()).isEmpty();
 	}
 
 	private static GcodeSettingsData cachedSlice(String slicedAt)
@@ -1341,7 +1442,7 @@ class ProjectCoordinatorTest
 
 	private void givenSavedActiveProject(Path rbxproj)
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		when(project.getProjectPath()).thenReturn(rbxproj);
 		HeadState headState = mock(HeadState.class);
 		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
@@ -1473,17 +1574,8 @@ class ProjectCoordinatorTest
 	@Test
 	void slice_carriesTheSafetyFeaturesPreferenceIntoThePrintContext() throws Exception
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
-		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
-		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
-		HeadState headState = mock(HeadState.class);
-		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
-		when(printerState.getHead()).thenReturn(headState);
-		when(printer.getState()).thenReturn(printerState);
-		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
-		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
-		when(discovered.getModel()).thenReturn("RBX01");
-		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+		activate(project);
+		givenSliceable(project, Path.of("/tmp/a.rbxproj"));
 		ArgumentCaptor<SliceJob> job = ArgumentCaptor.forClass(SliceJob.class);
 		when(sliceWorkflow.run(job.capture(), any(), any())).thenReturn(SliceOutcome.cancelled(SlicePhase.SLICE));
 
@@ -1499,16 +1591,8 @@ class ProjectCoordinatorTest
 	@Test
 	void cancelSlice_reachesTheWorkflowsIsCancelledCheck() throws Exception
 	{
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
-		when(project.getProjectPath()).thenReturn(Path.of("/tmp/a.rbxproj"));
-		when(project.getTopLevelModels()).thenReturn(List.of(mock(IProjectModel.class)));
-		HeadState headState = mock(HeadState.class);
-		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
-		when(printerState.getHead()).thenReturn(headState);
-		when(printer.getState()).thenReturn(printerState);
-		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
-		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
-		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+		activate(project);
+		givenSliceable(project, Path.of("/tmp/a.rbxproj"));
 
 		when(sliceWorkflow.run(any(), any(), any())).thenAnswer(invocation ->
 		{

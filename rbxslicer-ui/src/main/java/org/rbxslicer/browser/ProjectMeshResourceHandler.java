@@ -24,7 +24,7 @@ import org.rbxslicer.project.RbxprojFile;
  * The placement is not baked in; it rides in the {@code projectModels} push. A sibling of
  * {@link ModelMeshResourceHandler}, with the same {@code open}-blocks-then-{@code Continue()}
  * shape and the same CORS header (a different host is a different origin). The read goes through
- * {@link ProjectCoordinator#readProjectMesh}, which serialises onto its own {@code project-io}
+ * {@link ProjectCoordinator#readProjectMesh}, which serialises onto the active project's own
  * thread, so no extra hop is needed here.
  */
 class ProjectMeshResourceHandler extends CefResourceHandlerAdapter

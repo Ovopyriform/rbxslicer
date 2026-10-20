@@ -44,10 +44,14 @@ import { cssColour } from '../design-system/css-colour.js';
  * source — "From library" navigates to Library mode (`navigate` event, whose detail dialog has the
  * matching "Add to project"), "From file" pops a native chooser and adds the file to the project
  * (`CMD_ADD_PROJECT_MODEL_FROM_FILE`), then offers to import it into a writable library too. The
- * "Slice" is live too: `CMD_SLICE_PROJECT` runs the whole pipeline on the active project while
- * `<slice-progress-modal>` shows the pushed `slice` progress (Cancel → `CMD_CANCEL_SLICE`); a
- * successful (or already-up-to-date) slice closes it and switches to the Preview tab, a failure
- * keeps it open with the message. The rest of the tab bar's actions stay permanently disabled
+ * "Slice" is live too: `CMD_SLICE_PROJECT` runs the whole pipeline on a project while
+ * `<slice-progress-modal>` shows that project's pushed progress (the `slices` map; Cancel →
+ * `CMD_CANCEL_SLICE`). Projects slice independently: the modal belongs to the *active* project
+ * and can be hidden (the slice carries on, and the project's row in the printers panel shows its
+ * progress), so another project can be prepared — or sliced — meanwhile; a project that is
+ * slicing refuses edits, so Prepare dims for it. A successful (or already-up-to-date) slice
+ * closes the modal and, if that project is still the active one, switches to the Preview tab; a
+ * failure is kept per project and shown in the modal whenever that project is active. The rest of the tab bar's actions stay permanently disabled
  * with a `title` explaining why (Rule L-9's source guidance, "never hide an unavailable action")
  * — there is no bridge command to arrange, save g-code, or send a project to a printer yet; only
  * the layout and copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
@@ -102,9 +106,10 @@ class WorkspaceMode extends LitElement {
     _monitorOpen: { state: true },
     _panelError: { state: true },
     _view: { state: true },
-    _sliceOpen: { state: true },
-    _sliceError: { state: true },
-    _sliceCancelling: { state: true },
+    _sliceFailures: { state: true },
+    _slicesHidden: { state: true },
+    _slicesPending: { state: true },
+    _slicesCancelling: { state: true },
   };
 
   static styles = css`
@@ -304,9 +309,14 @@ class WorkspaceMode extends LitElement {
     this._monitorOpen = false;
     this._panelError = '';
     this._view = 'prepare';
-    this._sliceOpen = false;
-    this._sliceError = '';
-    this._sliceCancelling = false;
+    /** @type {Object<string, string>} failure message by project id, until its modal is closed */
+    this._sliceFailures = {};
+    /** @type {Set<string>} projects whose running slice's modal was hidden */
+    this._slicesHidden = new Set();
+    /** @type {Set<string>} projects whose slice command is out but whose first `slices` push hasn't landed */
+    this._slicesPending = new Set();
+    /** @type {Set<string>} projects with a cancel requested that hasn't taken effect yet */
+    this._slicesCancelling = new Set();
   }
 
   willUpdate(changed) {
@@ -524,38 +534,57 @@ class WorkspaceMode extends LitElement {
     }
   }
 
-  /** "Slice" click: opens the progress modal and waits for the slice to end. The modal closes by
-   *  itself on success/up-to-date (switching to Preview) or on cancel; a failure — a reported
-   *  `FAILED` or a rejected command — stays open with the message until the user closes it. */
-  async #onSliceClick(projectPath) {
-    if (this._sliceOpen) return;
-    this._sliceError = '';
-    this._sliceCancelling = false;
-    this._sliceOpen = true;
+  /** "Slice" click on `project`: its progress modal opens (from the pushed `slices` entry) and we
+   *  wait for the slice to end. The modal goes by itself on success/up-to-date (switching to
+   *  Preview if `project` is still the active one) or on cancel; a failure — a reported `FAILED`
+   *  or a rejected command — is kept against the project and shown until the user closes it. */
+  async #onSliceClick(project) {
+    if (!project || this.appState.state.slices?.[project.id]) return;
+    const id = project.id;
+    this._sliceFailures = this.#without(this._sliceFailures, id);
+    this._slicesHidden = this.#withoutMember(this._slicesHidden, id);
+    this._slicesCancelling = this.#withoutMember(this._slicesCancelling, id);
+    this._slicesPending = new Set(this._slicesPending).add(id);
     try {
-      const { status, message } = await bridge.sliceProject();
+      const { status, message } = await bridge.sliceProject(id);
       if (status === 'FAILED') {
-        this._sliceError = message;
+        this._sliceFailures = { ...this._sliceFailures, [id]: message };
         return;
       }
-      this._sliceOpen = false;
       if (status === 'SUCCEEDED' || status === 'NOT_STALE') {
-        this._view = 'preview';
-        if (projectPath) this.#viewByProject.set(projectPath, 'preview');
+        if (project.path) this.#viewByProject.set(project.path, 'preview');
+        const active = (this.appState.state.projects || []).find((p) => p.active);
+        if (active?.id === id) this._view = 'preview';
       }
     } catch (err) {
       console.error('sliceProject failed:', err);
-      this._sliceError = err.message;
+      this._sliceFailures = { ...this._sliceFailures, [id]: err.message };
+    } finally {
+      this._slicesPending = this.#withoutMember(this._slicesPending, id);
+      this._slicesHidden = this.#withoutMember(this._slicesHidden, id);
+      this._slicesCancelling = this.#withoutMember(this._slicesCancelling, id);
     }
   }
 
-  async #onSliceCancel() {
-    this._sliceCancelling = true;
+  async #onSliceCancel(id) {
+    this._slicesCancelling = new Set(this._slicesCancelling).add(id);
     try {
-      await bridge.cancelSlice();
+      await bridge.cancelSlice(id);
     } catch (err) {
       console.error('cancelSlice failed:', err);
     }
+  }
+
+  /** `obj` without `key`, as a new object (Lit only re-renders on a new reference). */
+  #without(obj, key) {
+    const { [key]: _removed, ...rest } = obj;
+    return rest;
+  }
+
+  #withoutMember(set, member) {
+    const next = new Set(set);
+    next.delete(member);
+    return next;
   }
 
   /** "Add model" click: asks library-vs-file first (`<add-model-modal>`). */
@@ -627,6 +656,9 @@ class WorkspaceMode extends LitElement {
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
     const activeProject = projects.find((p) => p.active) ?? null;
     const monitorActive = this._monitorOpen && !!activePrinter;
+    const slices = this.appState.state.slices || {};
+    const sliceProgress = activeProject ? slices[activeProject.id] ?? null : null;
+    const sliceError = activeProject ? this._sliceFailures[activeProject.id] ?? '' : '';
 
     return html`
       ${this._collapsed
@@ -643,11 +675,12 @@ class WorkspaceMode extends LitElement {
                 .printProfiles=${this.appState.state.printProfiles}
                 .models=${this.appState.state.projectModels}
                 ?noProjects=${!!activePrinter && projects.length === 0}
+                ?slicing=${!!sliceProgress}
                 @project-source-chosen=${this.#onProjectSourceChosen}></prepare-view>`
               : html`<preview-view .printer=${activePrinter}
                 .sliceStatus=${this.appState.state.sliceStatus}
                 .sliceBlockedReason=${this.#sliceBlockedReason(activeProject)}
-                @slice-request=${() => this.#onSliceClick(activeProject?.path)}></preview-view>`}
+                @slice-request=${() => this.#onSliceClick(activeProject)}></preview-view>`}
         </div>
       </div>
 
@@ -674,12 +707,13 @@ class WorkspaceMode extends LitElement {
       ></add-project-modal>
 
       <slice-progress-modal
-        ?open=${this._sliceOpen}
-        .progress=${this.appState.state.slice}
-        .error=${this._sliceError}
-        ?cancelling=${this._sliceCancelling}
-        @cancel=${this.#onSliceCancel}
-        @close=${() => { this._sliceOpen = false; }}
+        ?open=${!!sliceError || ((!!sliceProgress || this._slicesPending.has(activeProject?.id)) && !this._slicesHidden.has(activeProject?.id))}
+        .progress=${sliceProgress}
+        .error=${sliceError}
+        ?cancelling=${this._slicesCancelling.has(activeProject?.id)}
+        @cancel=${() => this.#onSliceCancel(activeProject.id)}
+        @hide=${() => { this._slicesHidden = new Set(this._slicesHidden).add(activeProject.id); }}
+        @close=${() => { this._sliceFailures = this.#without(this._sliceFailures, activeProject.id); }}
       ></slice-progress-modal>
 
       <add-model-modal
@@ -737,6 +771,7 @@ class WorkspaceMode extends LitElement {
   #sliceBlockedReason(activeProject) {
     const state = this.appState.state;
     if (activeProject?.state !== 'saved') return 'Select or create a saved project first';
+    if (state.slices?.[activeProject.id]) return 'This project is already being sliced';
     if (!(state.projectModels?.length > 0)) return 'Add a model first';
     if (state.printProfiles?.unavailable) return 'Fit a print head and choose a print profile first';
     return '';
@@ -750,11 +785,12 @@ class WorkspaceMode extends LitElement {
   #renderActions(monitorActive, activePrinter, activeProject) {
     if (monitorActive) return '';
     if (this._view === 'prepare') {
-      const canAdd = activeProject?.state === 'saved';
+      const canAdd = activeProject?.state === 'saved' && !this.appState.state.slices?.[activeProject.id];
       const sliceBlocked = this.#sliceBlockedReason(activeProject);
       return html`
         <rbx-button variant="toolbar" ?disabled=${!canAdd}
-          title=${canAdd ? 'Add a model to this project' : 'Select or create a saved project first'}
+          title=${canAdd ? 'Add a model to this project'
+            : activeProject?.state === 'saved' ? 'This project is being sliced' : 'Select or create a saved project first'}
           @click=${this.#onAddModelClick}>
           <rbx-icon name="plus" size="12"></rbx-icon> Add model
         </rbx-button>
@@ -762,7 +798,7 @@ class WorkspaceMode extends LitElement {
           <rbx-icon name="arrange" size="12"></rbx-icon> Arrange
         </rbx-button>
         <rbx-button variant="primary" ?disabled=${!!sliceBlocked} title=${sliceBlocked || 'Slice this project'}
-          @click=${() => this.#onSliceClick(activeProject?.path)}>
+          @click=${() => this.#onSliceClick(activeProject)}>
           <rbx-icon name="play" size="11"></rbx-icon> Slice
         </rbx-button>
       `;
@@ -826,6 +862,7 @@ class WorkspaceMode extends LitElement {
                 </div>
                 ${p.identity === activePrinterId
                   ? html`<project-list .projects=${projects}
+                      .slices=${this.appState.state.slices || {}}
                       .activeId=${projects.find((proj) => proj.active)?.path ?? null}
                       @project-select=${this.#onProjectSelect}
                       @project-close=${this.#onProjectClose}></project-list>`

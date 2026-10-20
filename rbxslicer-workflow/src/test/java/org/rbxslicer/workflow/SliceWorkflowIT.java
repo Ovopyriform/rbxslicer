@@ -53,6 +53,43 @@ class SliceWorkflowIT
 	}
 
 	/**
+	 * Several projects slice at once in the app, each on its own thread, each spawning its own
+	 * CuraEngine over its own loopback Arcus port. Slices of different projects must not collide on
+	 * ports, temp files or shared post-processor state: each gets its own gcode, and a cube placed at
+	 * a different spot per project prints where it was placed, not where a neighbour's went.
+	 */
+	@Test
+	void differentProjectsSliceConcurrentlyWithoutInterfering(@TempDir Path tempDir) throws Exception
+	{
+		double[][] placements = { { 95, 65 }, { 5, 5 }, { 185, 125 } };
+		java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(placements.length);
+		try
+		{
+			java.util.List<java.util.concurrent.Future<SlicedCube>> running = new java.util.ArrayList<>();
+			for (double[] at : placements)
+			{
+				Path dir = Files.createDirectories(tempDir.resolve("at" + (int) at[0]));
+				running.add(pool.submit(() -> slice(dir, "RBX01-SM", "draft", at[0], at[1])));
+			}
+
+			for (int i = 0; i < placements.length; i++)
+			{
+				SlicedCube sliced = running.get(i).get(5, java.util.concurrent.TimeUnit.MINUTES);
+				assertThat(sliced.outcome().status()).as("project %d: %s", i, sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+				assertThat(sliced.robox()).as("project %d", i).contains(";#Statistics:");
+				assertThat(curaBounds(sliced.rawCura(), "X")).as("project %d: X", i)
+						.isCloseTo(placements[i][0] + 10, org.assertj.core.data.Offset.offset(1.0));
+				assertThat(curaBounds(sliced.rawCura(), "Y")).as("project %d: Y", i)
+						.isCloseTo(placements[i][1] + 10, org.assertj.core.data.Offset.offset(1.0));
+			}
+		}
+		finally
+		{
+			pool.shutdownNow();
+		}
+	}
+
+	/**
 	 * Every bundled head, not just the one the test above uses: the unvalved RBXDV heads store a
 	 * bare-scalar {@code ejectionVolume} that profile validation and the post-processor adapter
 	 * both used to reject, so they could not slice at all — and nothing noticed, because no test

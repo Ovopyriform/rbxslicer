@@ -1,12 +1,12 @@
 package org.rbxslicer.project.manager;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,13 +40,19 @@ import jakarta.inject.Singleton;
  *
  * <p><b>Open vs. active.</b> A project is <i>open</i> once it has a {@link ProjectSummary} in the
  * registry ({@link #getAllProjects()}/{@link #getProjectsForPrinter}) — metadata only, no archive
- * load. A printer's <i>active</i> project is its one fully loaded {@link IProject}
- * ({@link #getActiveProject}), the project whose models/print details a future viewport and
- * settings panel will show. At most one active project per printer, kept loaded for the life of
- * the app (or until it's deactivated) — see {@link #setActiveProject(RegisteredPrinter, ProjectSummary)}.
+ * load. Each open project is run by a {@link ProjectSession}, created on first use, which loads the
+ * archive lazily and owns the one thread all actions on that project run on; a loaded project
+ * stays live (in its session) until it is closed, forgotten, or its printer is released. A
+ * printer's <i>active</i> project ({@link #getActiveSession}) is simply the one currently
+ * <i>shown</i> — the project whose models/print details the viewport and settings panel display.
+ * At most one per printer, and always loaded; making another active leaves the previous one live,
+ * so it can keep slicing while the user prepares a different project.
  *
- * <p>Not thread-safe — call from a single thread (e.g. the FX Application Thread), same
- * expectation {@link org.rbxslicer.project.RbxprojReader} already documents for its own I/O.
+ * <p><b>Threading.</b> This class is thread-safe, but only its registry: the project list, the
+ * session map and the active selection, guarded by this object's monitor. That monitor is never
+ * held across archive I/O or while waiting on a session thread. Everything that touches an
+ * {@link IProject} goes through its {@link ProjectSession}; the {@code save*} methods do their
+ * write on the session's thread.
  */
 @Singleton
 public class ProjectManager {
@@ -61,12 +67,11 @@ public class ProjectManager {
 	private final List<ProjectSummary> projects = new CopyOnWriteArrayList<>();
 	private final List<ProjectSummary> unmodifiableProjects = Collections.unmodifiableList(projects);
 
-	/** Current summary for every in-memory {@link IProject} created/opened via this manager. */
-	private final Map<IProject, ProjectSummary> liveProjects = new IdentityHashMap<>();
+	/** The session of every project that has been touched, by {@link ProjectSummary#getId()}. Guarded by {@code this}. */
+	private final Map<String, ProjectSession> sessions = new LinkedHashMap<>();
 
-	/** Each printer's one loaded/active project, by {@link RegisteredPrinter#getIdentity()} —
-	 *  see the class Javadoc's "Open vs. active" section. */
-	private final Map<String, IProject> activeByPrinter = new LinkedHashMap<>();
+	/** Each printer's one shown project, as a session id, by {@link RegisteredPrinter#getIdentity()}. Guarded by {@code this}. */
+	private final Map<String, String> activeByPrinter = new LinkedHashMap<>();
 
 	public ProjectManager(IProjectFactory projectFactory, IProjectReader projectReader,
 			IProjectWriter projectWriter, ProjectRegistryStore store) {
@@ -81,30 +86,29 @@ public class ProjectManager {
 		if (store == null)
 			return;
 
-		List<PersistedProjectRef> activeRefs = new ArrayList<>();
+		List<ProjectSummary> activeSummaries = new ArrayList<>();
 		for (PersistedProjectRef ref : store.load()) {
 			Path path = Path.of(ref.getPath());
 			if (!Files.exists(path)) {
 				LOGGER.warn("Skipping persisted project ref — file no longer exists: {}", path);
 				continue;
 			}
-			projects.add(new ProjectSummary(ref.getPrinterId(), path, ref.getProjectName(), ref.getLastModified()));
+			ProjectSummary summary = new ProjectSummary(ref.getPrinterId(), path, ref.getProjectName(), ref.getLastModified());
+			projects.add(summary);
 			if (ref.isActive())
-				activeRefs.add(ref);
+				activeSummaries.add(summary);
 		}
 
-		for (PersistedProjectRef ref : activeRefs) {
-			Path path = Path.of(ref.getPath());
-			IProject project = projectReader.read(path);
-			if (project == null) {
-				LOGGER.warn("Skipping persisted active project — archive failed to load: {}", path);
+		for (ProjectSummary summary : activeSummaries) {
+			ProjectSession session = sessionFor(summary);
+			if (!session.tryLoad()) {
+				// a failed load just leaves that printer with no active project, rather than throwing from the constructor
+				LOGGER.warn("Skipping persisted active project — archive failed to load: {}", summary.getPath());
 				continue;
 			}
-			ProjectSummary summary = findSummary(ref.getPrinterId(), path);
-			if (summary == null)
-				continue; // shouldn't happen — just added above — but never leave a dangling liveProjects entry
-			liveProjects.put(project, summary);
-			activeByPrinter.put(ref.getPrinterId(), project);
+			synchronized (this) {
+				activeByPrinter.put(summary.getPrinterId(), session.getId());
+			}
 		}
 	}
 
@@ -115,37 +119,37 @@ public class ProjectManager {
 	 *
 	 * @param printer     the printer this project belongs to
 	 * @param projectName initial display name
-	 * @return the new project — {@link IProject#getProjectPath()} is {@code null} until the first {@link #saveProject}
+	 * @return the new project's session — its project's {@link IProject#getProjectPath()} is {@code null} until the first {@link #saveProjectAs}
 	 */
-	public IProject createProject(RegisteredPrinter printer, String projectName) {
+	public ProjectSession createProject(RegisteredPrinter printer, String projectName) {
 		IProject project = projectFactory.create();
 		project.setProjectName(projectName);
-		track(project, printer.getIdentity(), null, projectName, null);
-		return project;
+		return register(new ProjectSession(new ProjectSummary(printer.getIdentity(), null, projectName, null), project));
 	}
 
 	/**
 	 * Loads a {@code .rbxproj} archive in the context of {@code printer} and registers it in that
-	 * printer's project list.
+	 * printer's project list. The load happens on the calling thread.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
 	 * @param printer     the printer this project is being opened against
-	 * @return the loaded project, or {@code null} if loading failed (see {@link IProjectReader#read})
+	 * @return the loaded project's session, or {@code null} if loading failed (see {@link IProjectReader#read})
 	 */
-	public IProject openProject(Path rbxprojPath, RegisteredPrinter printer) {
+	public ProjectSession openProject(Path rbxprojPath, RegisteredPrinter printer) {
 		IProject project = projectReader.read(rbxprojPath);
 		if (project == null)
 			return null;
 
-		track(project, printer.getIdentity(), rbxprojPath, project.getProjectName(), Instant.now().toString());
-		return project;
+		return register(new ProjectSession(new ProjectSummary(printer.getIdentity(), rbxprojPath,
+				project.getProjectName(), Instant.now().toString()), project));
 	}
 
 	/**
 	 * Adds a known {@code .rbxproj} file to {@code printer}'s project list without fully loading
 	 * it — reads only {@code project.json} via {@link IProjectReader#readMetadata}. Useful for
 	 * populating a printer's project list before an {@link IProjectFactory}/model-loading
-	 * pipeline exists.
+	 * pipeline exists. A file already on the printer's list keeps its entry (and its live session,
+	 * if any); only its name and timestamp are refreshed.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
 	 * @param printer     the printer this project belongs to
@@ -157,88 +161,135 @@ public class ProjectManager {
 			return false;
 
 		String printerId = printer.getIdentity();
-		removeStaleEntry(printerId, rbxprojPath);
-		projects.add(new ProjectSummary(printerId, rbxprojPath, metadata.get().projectName, metadata.get().lastModified));
-		persist();
+		synchronized (this) {
+			ProjectSummary existing = findSummary(printerId, rbxprojPath);
+			ProjectSummary refreshed = existing == null
+					? new ProjectSummary(printerId, rbxprojPath, metadata.get().projectName, metadata.get().lastModified)
+					: new ProjectSummary(existing.getId(), printerId, rbxprojPath, metadata.get().projectName, metadata.get().lastModified);
+			if (existing != null) {
+				projects.remove(existing);
+				ProjectSession live = sessions.get(existing.getId());
+				if (live != null)
+					live.setSummary(refreshed);
+			}
+			projects.add(refreshed);
+			persist();
+		}
 		return true;
 	}
 
 	/**
-	 * Saves {@code project} to its current {@link IProject#getProjectPath()}.
+	 * Saves {@code session}'s project to its current {@link IProject#getProjectPath()}, on the
+	 * session's thread.
 	 *
-	 * @param project a project previously returned by {@link #createProject} or {@link #openProject}
-	 * @throws IllegalStateException if {@code project} was not created/opened via this manager, or has no path yet
+	 * @param session a session previously returned by this manager
+	 * @throws IllegalStateException if {@code session} was not created/opened via this manager, or has no path yet
 	 * @throws IOException           if the write fails
 	 */
-	public void saveProject(IProject project) throws IOException {
-		ProjectSummary current = requireTracked(project);
+	public void saveProject(ProjectSession session) throws IOException {
+		requireTracked(session);
+		runWriting(session, project -> {
+			Path path = project.getProjectPath();
+			if (path == null)
+				throw new IllegalStateException("Project has no path — use saveProjectAs for a new project: " + project.getProjectName());
 
-		Path path = project.getProjectPath();
-		if (path == null)
-			throw new IllegalStateException("Project has no path — use saveProjectAs for a new project: " + project.getProjectName());
-
-		projectWriter.write(project, path);
-		track(project, current.getPrinterId(), path, project.getProjectName(), Instant.now().toString());
+			projectWriter.write(project, path);
+			track(session, session.getSummary().getPrinterId(), path, project.getProjectName(), Instant.now().toString());
+		});
 	}
 
 	/**
-	 * Saves {@code project} to {@code newPath}, associating it with {@code printer} going forward
-	 * (may differ from whichever printer it was originally created/opened against).
+	 * Saves {@code session}'s project to {@code newPath}, associating it with {@code printer} going
+	 * forward (may differ from whichever printer it was originally created/opened against).
 	 *
 	 * @throws IOException if the write fails
 	 */
-	public void saveProjectAs(IProject project, Path newPath, RegisteredPrinter printer) throws IOException {
-		project.setProjectPath(newPath);
-		projectWriter.write(project, newPath);
-		track(project, printer.getIdentity(), newPath, project.getProjectName(), Instant.now().toString());
+	public void saveProjectAs(ProjectSession session, Path newPath, RegisteredPrinter printer) throws IOException {
+		requireTracked(session);
+		runWriting(session, project -> {
+			project.setProjectPath(newPath);
+			projectWriter.write(project, newPath);
+			track(session, printer.getIdentity(), newPath, project.getProjectName(), Instant.now().toString());
+		});
+	}
+
+	/** A write against a session's project; may throw {@link IOException}. */
+	@FunctionalInterface
+	private interface ProjectWrite {
+		void accept(IProject project) throws IOException;
+	}
+
+	/** Runs a write on {@code session}'s thread, handing its {@link IOException} back as itself. */
+	private static void runWriting(ProjectSession session, ProjectWrite write) throws IOException {
+		try {
+			session.run(project -> {
+				try {
+					write.accept(project);
+				}
+				catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			});
+		}
+		catch (UncheckedIOException e) {
+			throw e.getCause();
+		}
 	}
 
 	/**
-	 * Stops tracking {@code project} as open. Does not touch the persisted project-list registry
-	 * or the file on disk. If {@code project} was its printer's active project, the next entry in
+	 * Stops running {@code session}'s project: cancels any slice, closes its thread, and drops its
+	 * in-memory state. Does not touch the persisted project-list registry or the file on disk. If it
+	 * was its printer's active project, the next entry in that printer's list becomes active — see
+	 * {@link #successorOf}.
+	 */
+	public void closeProject(ProjectSession session) {
+		ProjectSummary summary = session.getSummary();
+		String printerId = summary.getPrinterId();
+		ProjectSummary successor = null;
+		synchronized (this) {
+			if (sessions.remove(session.getId()) == null)
+				return;
+			if (session.getId().equals(activeByPrinter.get(printerId))) {
+				activeByPrinter.remove(printerId);
+				successor = successorOf(summary);
+				persist();
+			}
+		}
+		session.close();
+		activate(printerId, successor);
+	}
+
+	/**
+	 * Removes {@code summary} from its printer's project list, closing its session if it has one.
+	 * Never deletes the underlying file. If it was its printer's active project, the next entry in
 	 * that printer's list becomes active — see {@link #successorOf}.
 	 */
-	public void closeProject(IProject project) {
-		ProjectSummary summary = liveProjects.remove(project);
-		if (summary == null)
-			return;
-
-		String printerId = summary.getPrinterId();
-		if (activeByPrinter.get(printerId) == project) {
-			activeByPrinter.remove(printerId);
-			activate(printerId, successorOf(summary));
+	public void forgetProject(ProjectSummary requested) {
+		String printerId = requested.getPrinterId();
+		ProjectSession session;
+		ProjectSummary successor = null;
+		synchronized (this) {
+			// by id: a save since the caller listed the project has replaced its summary object
+			ProjectSummary summary = findById(requested.getId());
+			if (summary == null)
+				return;
+			session = sessions.remove(summary.getId());
+			if (summary.getId().equals(activeByPrinter.get(printerId))) {
+				successor = successorOf(summary);
+				activeByPrinter.remove(printerId);
+			}
+			projects.remove(summary);
 			persist();
 		}
-	}
-
-	/**
-	 * Removes {@code summary} from its printer's project list. Never deletes the underlying file.
-	 * If it was its printer's active project, the next entry in that printer's list becomes active
-	 * — see {@link #successorOf}.
-	 */
-	public void forgetProject(ProjectSummary summary) {
-		if (!projects.contains(summary))
-			return;
-
-		String printerId = summary.getPrinterId();
-		IProject activeProject = activeByPrinter.get(printerId);
-		boolean wasActive = activeProject != null && liveProjects.get(activeProject) == summary;
-		ProjectSummary successor = wasActive ? successorOf(summary) : null;
-		if (wasActive) {
-			activeByPrinter.remove(printerId);
-			liveProjects.remove(activeProject);
-		}
-
-		projects.remove(summary);
-		if (wasActive)
-			activate(printerId, successor);
-		persist();
+		if (session != null)
+			session.close();
+		activate(printerId, successor);
 	}
 
 	/** @return the entry immediately following {@code summary} in its own printer's project list
 	 *  (registry order), or {@code null} if {@code summary} is the last (or only) entry. Computed
 	 *  against the registry as it stands when called, so the caller must call this before removing
-	 *  {@code summary} itself. */
+	 *  {@code summary} itself. Caller holds the monitor. */
 	private ProjectSummary successorOf(ProjectSummary summary) {
 		List<ProjectSummary> printerProjects = getProjectsForPrinter(summary.getPrinterId());
 		int index = printerProjects.indexOf(summary);
@@ -247,99 +298,140 @@ public class ProjectManager {
 
 	/** Loads {@code candidate} and makes it {@code printerId}'s active project. A no-op — leaving
 	 *  the printer with no active project — if {@code candidate} is {@code null}, has no path (an
-	 *  unsaved project can't be loaded), or fails to load. Never falls back to any other entry. */
+	 *  unsaved project can't be loaded), or fails to load. Never falls back to any other entry.
+	 *  Must not be called holding the monitor. */
 	private void activate(String printerId, ProjectSummary candidate) {
-		if (candidate == null || candidate.getPath() == null)
+		if (candidate == null)
 			return;
 
-		IProject project = projectReader.read(candidate.getPath());
-		if (project == null) {
+		ProjectSession session = sessionFor(candidate);
+		if (session == null || !session.tryLoad()) {
 			LOGGER.warn("Could not activate successor project — archive failed to load: {}", candidate.getPath());
 			return;
 		}
-
-		liveProjects.put(project, candidate);
-		activeByPrinter.put(printerId, project);
+		synchronized (this) {
+			activeByPrinter.put(printerId, session.getId());
+			persist();
+		}
 	}
 
+	/** Registry order, caller holds the monitor or tolerates a snapshot. */
 	private List<ProjectSummary> getProjectsForPrinter(String printerId) {
 		return unmodifiableProjects.stream().filter(s -> printerId.equals(s.getPrinterId())).toList();
 	}
 
 	/**
 	 * @param printer the printer whose active project to return
-	 * @return the printer's currently loaded/active project, or {@code null} if none
+	 * @return the session of the printer's currently shown project, or {@code null} if none
 	 */
-	public IProject getActiveProject(RegisteredPrinter printer) {
-		return activeByPrinter.get(printer.getIdentity());
+	public synchronized ProjectSession getActiveSession(RegisteredPrinter printer) {
+		String id = activeByPrinter.get(printer.getIdentity());
+		return id == null ? null : sessions.get(id);
 	}
 
 	/**
 	 * @param printer the printer whose active project to return
-	 * @return the summary of the printer's currently active project, or {@code null} if none
+	 * @return the summary of the printer's currently shown project, or {@code null} if none
 	 */
 	public ProjectSummary getActiveProjectSummary(RegisteredPrinter printer) {
-		IProject active = activeByPrinter.get(printer.getIdentity());
-		return active == null ? null : liveProjects.get(active);
+		ProjectSession session = getActiveSession(printer);
+		return session == null ? null : session.getSummary();
 	}
 
 	/**
-	 * Loads {@code summary}'s archive and makes it {@code printer}'s active project, replacing
-	 * (and closing) whichever project was previously active for that printer. On failure, the
+	 * @param id a {@link ProjectSummary#getId()}
+	 * @return that project's session, creating it on first use, or {@code null} if no such project is open
+	 */
+	public synchronized ProjectSession getSession(String id) {
+		for (ProjectSummary summary : projects)
+			if (summary.getId().equals(id))
+				return sessionFor(summary);
+		return null;
+	}
+
+	/**
+	 * @return the session of {@code summary}'s project, creating it on first use (it loads lazily),
+	 *         or {@code null} if that project is no longer on the list
+	 */
+	public synchronized ProjectSession getSession(ProjectSummary summary) {
+		return getSession(summary.getId());
+	}
+
+	private synchronized ProjectSession sessionFor(ProjectSummary summary) {
+		ProjectSession existing = sessions.get(summary.getId());
+		if (existing != null)
+			return existing;
+		if (findById(summary.getId()) == null)
+			return null;
+
+		ProjectSession session = new ProjectSession(summary, () -> {
+			Path path = summary.getPath();
+			return path == null ? null : projectReader.read(path);
+		});
+		sessions.put(summary.getId(), session);
+		return session;
+	}
+
+	/**
+	 * Makes {@code summary}'s project {@code printer}'s active (shown) project, loading it first if
+	 * needed. Whichever project was active stays live — it is no longer dropped. On failure the
 	 * previous active project is left in place.
 	 *
-	 * @throws IllegalArgumentException if {@code summary} has no path, or the archive fails to load
+	 * @throws IllegalArgumentException if {@code summary} has no path and isn't in memory, or the archive fails to load
 	 */
-	public IProject setActiveProject(RegisteredPrinter printer, ProjectSummary summary) {
-		if (summary.getPath() == null)
+	public ProjectSession setActiveProject(RegisteredPrinter printer, ProjectSummary summary) {
+		ProjectSession session = getSession(summary);
+		if (session == null)
+			throw new IllegalArgumentException("Unknown project: " + summary.getProjectName());
+		if (!session.isLoaded() && summary.getPath() == null)
 			throw new IllegalArgumentException("Project has no path — can't load an unsaved project: " + summary.getProjectName());
-
-		IProject project = projectReader.read(summary.getPath());
-		if (project == null)
+		if (!session.tryLoad())
 			throw new IllegalArgumentException("Failed to load project: " + summary.getPath());
 
-		setActiveProject(printer, project, summary);
-		return project;
+		setActiveProject(printer, session);
+		return session;
 	}
 
 	/**
-	 * Makes an already-live {@code project} (e.g. one just returned by {@link #createProject}
-	 * or {@link #openProject}) {@code printer}'s active project, replacing (and closing) whichever
-	 * project was previously active for that printer.
+	 * Makes an already-live {@code session} (e.g. one just returned by {@link #createProject} or
+	 * {@link #openProject}) {@code printer}'s active project.
 	 *
-	 * @throws IllegalStateException if {@code project} was not created/opened via this manager
+	 * @throws IllegalStateException if {@code session} was not created/opened via this manager
 	 */
-	public void setActiveProject(RegisteredPrinter printer, IProject project) {
-		ProjectSummary summary = requireTracked(project);
-		setActiveProject(printer, project, summary);
-	}
-
-	private void setActiveProject(RegisteredPrinter printer, IProject project, ProjectSummary summary) {
-		String printerId = printer.getIdentity();
-		IProject previous = activeByPrinter.get(printerId);
-		if (previous == project)
-			return;
-		if (previous != null)
-			liveProjects.remove(previous);
-
-		liveProjects.put(project, summary);
-		activeByPrinter.put(printerId, project);
-		persist();
-	}
-
-	/** Deactivates (and closes) {@code printerId}'s active project, if any. */
-	public void clearActiveProject(String printerId) {
-		IProject active = activeByPrinter.remove(printerId);
-		if (active != null) {
-			liveProjects.remove(active);
+	public void setActiveProject(RegisteredPrinter printer, ProjectSession session) {
+		requireTracked(session);
+		synchronized (this) {
+			if (session.getId().equals(activeByPrinter.get(printer.getIdentity())))
+				return;
+			activeByPrinter.put(printer.getIdentity(), session.getId());
 			persist();
 		}
 	}
 
+	/**
+	 * Releases everything in memory for {@code printerId}'s projects — cancelling their slices and
+	 * closing their threads — and leaves it with no active project. The project list itself is kept,
+	 * so the projects can be reopened if the printer returns. The caller invokes this when a printer
+	 * goes away ({@code ProjectManager} itself never observes the printer set).
+	 */
+	public void releasePrinter(String printerId) {
+		List<ProjectSession> released = new ArrayList<>();
+		synchronized (this) {
+			for (ProjectSummary summary : getProjectsForPrinter(printerId)) {
+				ProjectSession session = sessions.remove(summary.getId());
+				if (session != null)
+					released.add(session);
+			}
+			if (activeByPrinter.remove(printerId) != null)
+				persist();
+		}
+		released.forEach(ProjectSession::close);
+	}
+
 	/** @return identities of every printer that currently has an active project — a caller
 	 *  reconciling against a printer set that changed (e.g. an ejected printer) uses this to find
-	 *  which active projects, if any, need {@link #clearActiveProject} */
-	public Set<String> activePrinterIds() {
+	 *  which printers, if any, need {@link #releasePrinter} */
+	public synchronized Set<String> activePrinterIds() {
 		return Set.copyOf(activeByPrinter.keySet());
 	}
 
@@ -353,11 +445,14 @@ public class ProjectManager {
 		return getProjectsForPrinter(printer.getIdentity());
 	}
 
-	private ProjectSummary requireTracked(IProject project) {
-		ProjectSummary summary = liveProjects.get(project);
-		if (summary == null)
-			throw new IllegalStateException("Project was not created or opened via this ProjectManager: " + project.getProjectName());
-		return summary;
+	/** @return a snapshot of the sessions that currently exist (a project nobody has touched has none yet) */
+	public synchronized List<ProjectSession> getLiveSessions() {
+		return List.copyOf(sessions.values());
+	}
+
+	private synchronized void requireTracked(ProjectSession session) {
+		if (sessions.get(session.getId()) != session)
+			throw new IllegalStateException("Project was not created or opened via this ProjectManager: " + session.getSummary().getProjectName());
 	}
 
 	private ProjectSummary findSummary(String printerId, Path path) {
@@ -367,24 +462,59 @@ public class ProjectManager {
 				.orElse(null);
 	}
 
-	/** Replaces {@code project}'s current summary (if any) and any stale non-live entry at the same path. */
-	private void track(IProject project, String printerId, Path path, String projectName, String lastModified) {
-		ProjectSummary old = liveProjects.get(project);
-		if (old != null)
+	private ProjectSummary findById(String id) {
+		return unmodifiableProjects.stream().filter(s -> s.getId().equals(id)).findFirst().orElse(null);
+	}
+
+	/** Adds a brand-new session and its summary, displacing any stale entry (and session) at the same path. */
+	private ProjectSession register(ProjectSession session) {
+		List<ProjectSession> displaced;
+		synchronized (this) {
+			ProjectSummary summary = session.getSummary();
+			displaced = removeStaleEntry(summary.getPrinterId(), summary.getPath(), session.getId());
+			projects.add(summary);
+			sessions.put(session.getId(), session);
+			persist();
+		}
+		displaced.forEach(ProjectSession::close);
+		return session;
+	}
+
+	/** Replaces {@code session}'s current summary (keeping its id) and any stale entry at the same path. */
+	private void track(ProjectSession session, String printerId, Path path, String projectName, String lastModified) {
+		List<ProjectSession> displaced;
+		synchronized (this) {
+			ProjectSummary old = session.getSummary();
 			projects.remove(old);
-		if (path != null)
-			removeStaleEntry(printerId, path);
+			displaced = removeStaleEntry(printerId, path, session.getId());
 
-		ProjectSummary summary = new ProjectSummary(printerId, path, projectName, lastModified);
-		projects.add(summary);
-		liveProjects.put(project, summary);
-		persist();
+			ProjectSummary summary = new ProjectSummary(session.getId(), printerId, path, projectName, lastModified);
+			session.setSummary(summary);
+			projects.add(summary);
+			persist();
+		}
+		displaced.forEach(ProjectSession::close);
 	}
 
-	private void removeStaleEntry(String printerId, Path path) {
-		projects.removeIf(s -> path.equals(s.getPath()) && printerId.equals(s.getPrinterId()));
+	/** Removes every other entry at {@code path} for {@code printerId}, returning the sessions to close. Caller holds the monitor. */
+	private List<ProjectSession> removeStaleEntry(String printerId, Path path, String keepId) {
+		List<ProjectSession> displaced = new ArrayList<>();
+		if (path == null)
+			return displaced;
+		for (ProjectSummary other : List.copyOf(projects)) {
+			if (other.getId().equals(keepId) || !path.equals(other.getPath()) || !printerId.equals(other.getPrinterId()))
+				continue;
+			projects.remove(other);
+			ProjectSession stale = sessions.remove(other.getId());
+			if (stale != null)
+				displaced.add(stale);
+			if (other.getId().equals(activeByPrinter.get(printerId)))
+				activeByPrinter.remove(printerId);
+		}
+		return displaced;
 	}
 
+	/** Caller holds the monitor. */
 	private void persist() {
 		if (store == null)
 			return;
@@ -394,8 +524,7 @@ public class ProjectManager {
 			if (summary.getPath() == null)
 				continue; // nothing to point at after restart until the first save
 
-			boolean active = activeByPrinter.get(summary.getPrinterId()) != null
-					&& liveProjects.get(activeByPrinter.get(summary.getPrinterId())) == summary;
+			boolean active = summary.getId().equals(activeByPrinter.get(summary.getPrinterId()));
 			refs.add(new PersistedProjectRef(summary.getPrinterId(), summary.getPath().toString(),
 					summary.getProjectName(), summary.getLastModified(), active));
 		}

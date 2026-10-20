@@ -207,6 +207,20 @@ fallback (`requiredToolNumber = 0` when no earlier section fixes the tool), lega
 independent of the nozzle choice; with the coarse nozzle chosen it costs one needless `T0`→`T1`
 change at the start. Not changed here — it sits in the golden-diffed post-processor.
 
+## Concurrency
+
+`SliceWorkflow.run` keeps no per-run state, so slices of *different* projects run side by side on
+different threads (`rbxslicer-ui` runs them on a bounded pool). Each run has its own CuraEngine
+process — the Arcus socket server binds an ephemeral loopback port per slice — its own temp
+`workDir`, its own `PostProcessor`, and its own `.rbxproj`, whose reader/writer take a per-file
+lock (`rbxslicer-project`'s `ArchiveLocks`). `SliceWorkflowIT#differentProjectsSliceConcurrentlyWithoutInterfering`
+runs three real CuraEngine slices at once. Two things stay the caller's job: a given `.rbxproj` is
+sliced by one run at a time, and the `IProject` handed in is not touched by anyone else meanwhile
+(`run` records archive entry paths on it while saving) — `rbxslicer-ui` gives each run a fresh copy
+of the saved project. Cost: each run is a multi-threaded native process plus the whole gcode in heap,
+so the caller bounds the parallelism; nothing here does. Natives extraction
+(`CuraEngineDistribution.resolve`) is unlocked but happens once, at bean creation.
+
 ## Deliberately out of scope for now (decided, not oversights)
 
 The legacy chain also did these; the current iteration leaves them out on purpose:

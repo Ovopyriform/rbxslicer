@@ -895,6 +895,12 @@ ExecutorService.submit(() -> {
 });
 ```
 
+### Rule T-4: One Thread per Open Project
+
+`ProjectManager` is only a registry. Every loaded `IProject` lives in a `ProjectSession`, which owns the single thread all work on that project runs on — edits, saves, mesh and preview reads. A bridge handler resolves the session on its own thread (never "whatever is active later"), then calls `session.call`/`runEdit`, blocking only on that one project. Never wait on a session while holding a lock a session task might need, and never call `PrinterPanelCoordinator` from a session task (its `synchronized` active-printer listeners wait on a session thread).
+
+Slices are the exception to "work on the project's thread": they run on a bounded shared pool against a copy of the saved project, so the project's thread stays free. While a project slices, `runEdit` rejects with `IllegalStateException` (→ 409) at submit time. Two ZIP file systems on one `.rbxproj` must never be open at once with a writer among them — `rbxslicer-project`'s `ArchiveLocks` enforces this inside the archive reader/writer, so callers need no locking of their own.
+
 ---
 
 ## 10. Testing Rules

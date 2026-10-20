@@ -48,6 +48,8 @@ import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.manager.ProjectManager;
+import org.rbxslicer.project.manager.ProjectSession;
+import org.rbxslicer.project.manager.ProjectSummary;
 import org.rbxslicer.workflow.SliceWorkflow;
 
 /**
@@ -72,6 +74,21 @@ class ProjectCoordinatorGroupTest
 
 	private final RbxProjectFactory factory = new RbxProjectFactory();
 	private ProjectCoordinator coordinator;
+
+	/** One real session (so one real project thread) per project the test makes active. */
+	private final java.util.Map<IProject, ProjectSession> sessions = new java.util.IdentityHashMap<>();
+
+	private ProjectSession sessionOf(IProject p)
+	{
+		return sessions.computeIfAbsent(p, key ->
+				new ProjectSession(new ProjectSummary("printer-a", Path.of("/tmp/a.rbxproj"), "name", null), key));
+	}
+
+	/** Makes {@code p} the active printer's active project. */
+	private void activate(IProject p)
+	{
+		when(projectManager.getActiveSession(printer)).thenReturn(sessionOf(p));
+	}
 	private IProject project;
 	private Path projectPath;
 
@@ -96,7 +113,7 @@ class ProjectCoordinatorGroupTest
 		when(definition.getPrintVolumeHeightMm()).thenReturn(140);
 		when(printer.getDefinition()).thenReturn(Optional.of(definition));
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
-		when(projectManager.getActiveProject(printer)).thenReturn(project);
+		activate(project);
 		doAnswer(i -> {
 			new RbxprojWriter().write(project, projectPath);
 			return null;

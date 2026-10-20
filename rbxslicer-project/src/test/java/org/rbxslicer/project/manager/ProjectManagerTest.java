@@ -43,6 +43,12 @@ class ProjectManagerTest {
 	private FakeStore store;
 	private ProjectManager manager;
 
+	/** The project loaded in {@code manager}'s active session for {@code printer}, read on that session's thread. */
+	private static IProject activeProject(ProjectManager manager, RegisteredPrinter printer) {
+		ProjectSession session = manager.getActiveSession(printer);
+		return session == null ? null : session.call(p -> p);
+	}
+
 	@BeforeEach
 	void setUp() {
 		when(printerA.getIdentity()).thenReturn("printer-a");
@@ -56,9 +62,9 @@ class ProjectManagerTest {
 	void createProject_associatesWithGivenPrinterOnly() {
 		when(projectFactory.create()).thenReturn(project);
 
-		IProject created = manager.createProject(printerA, "My Project");
+		ProjectSession created = manager.createProject(printerA, "My Project");
 
-		assertThat(created).isSameAs(project);
+		assertThat(created.<IProject>call(p -> p)).isSameAs(project);
 		verify(project).setProjectName("My Project");
 		assertThat(manager.getProjectsForPrinter(printerA)).extracting(ProjectSummary::getProjectName)
 				.containsExactly("My Project");
@@ -71,9 +77,9 @@ class ProjectManagerTest {
 		when(projectReader.read(path)).thenReturn(project);
 		when(project.getProjectName()).thenReturn("Loaded Project");
 
-		IProject opened = manager.openProject(path, printerA);
+		ProjectSession opened = manager.openProject(path, printerA);
 
-		assertThat(opened).isSameAs(project);
+		assertThat(opened.<IProject>call(p -> p)).isSameAs(project);
 		assertThat(manager.getProjectsForPrinter(printerA)).extracting(ProjectSummary::getPath)
 				.containsExactly(path);
 	}
@@ -83,38 +89,42 @@ class ProjectManagerTest {
 		Path path = tempDir.resolve("broken.rbxproj");
 		when(projectReader.read(path)).thenReturn(null);
 
-		IProject opened = manager.openProject(path, printerA);
+		ProjectSession opened = manager.openProject(path, printerA);
 
 		assertThat(opened).isNull();
 		assertThat(manager.getAllProjects()).isEmpty();
 	}
 
 	@Test
-	void saveProject_onUntrackedProject_throws() {
-		assertThatThrownBy(() -> manager.saveProject(project))
+	void saveProject_onSessionNotFromThisManager_throws() {
+		ProjectManager other = new ProjectManager(projectFactory, projectReader, projectWriter, new FakeStore());
+		when(projectFactory.create()).thenReturn(project);
+		ProjectSession foreign = other.createProject(printerA, "Foreign");
+
+		assertThatThrownBy(() -> manager.saveProject(foreign))
 				.isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test
 	void saveProject_onProjectWithNoPath_throws() {
 		when(projectFactory.create()).thenReturn(project);
-		manager.createProject(printerA, "Unsaved");
+		ProjectSession unsaved = manager.createProject(printerA, "Unsaved");
 		when(project.getProjectPath()).thenReturn(null);
 
-		assertThatThrownBy(() -> manager.saveProject(project))
+		assertThatThrownBy(() -> manager.saveProject(unsaved))
 				.isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test
 	void saveProject_writesArchive_andPersistsUpdatedEntry() throws Exception {
 		when(projectFactory.create()).thenReturn(project);
-		manager.createProject(printerA, "My Project");
+		ProjectSession session = manager.createProject(printerA, "My Project");
 
 		Path path = tempDir.resolve("my-project.rbxproj");
 		when(project.getProjectPath()).thenReturn(path);
 		when(project.getProjectName()).thenReturn("My Project");
 
-		manager.saveProject(project);
+		manager.saveProject(session);
 
 		verify(projectWriter).write(project, path);
 		assertThat(manager.getProjectsForPrinter(printerA)).extracting(ProjectSummary::getPath)
@@ -174,7 +184,7 @@ class ProjectManagerTest {
 
 		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
 
-		assertThat(restored.getActiveProject(printerA)).isSameAs(project);
+		assertThat(activeProject(restored, printerA)).isSameAs(project);
 	}
 
 	@Test
@@ -187,12 +197,12 @@ class ProjectManagerTest {
 
 		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
 
-		assertThat(restored.getActiveProject(printerA)).isNull();
+		assertThat(restored.getActiveSession(printerA)).isNull();
 		assertThat(restored.getAllProjects()).extracting(ProjectSummary::getProjectName).containsExactly("Broken");
 	}
 
 	@Test
-	void setActiveProject_loadsArchive_andReplacesPreviousActive() throws Exception {
+	void setActiveProject_loadsArchive_andLeavesPreviousActiveLive() throws Exception {
 		Path pathOne = tempDir.resolve("one.rbxproj");
 		Files.createFile(pathOne);
 		Path pathTwo = tempDir.resolve("two.rbxproj");
@@ -211,11 +221,19 @@ class ProjectManagerTest {
 		when(projectReader.read(pathOne)).thenReturn(projectOne);
 		when(projectReader.read(pathTwo)).thenReturn(projectTwo);
 
-		manager.setActiveProject(printerA, summaryOne);
-		assertThat(manager.getActiveProject(printerA)).isSameAs(projectOne);
+		ProjectSession sessionOne = manager.setActiveProject(printerA, summaryOne);
+		assertThat(activeProject(manager, printerA)).isSameAs(projectOne);
 
 		manager.setActiveProject(printerA, summaryTwo);
-		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+		assertThat(activeProject(manager, printerA)).isSameAs(projectTwo);
+
+		// the previous project is no longer shown, but it stays live: still loaded, not re-read, not closed
+		assertThat(sessionOne.isLoaded()).isTrue();
+		assertThat(sessionOne.isClosed()).isFalse();
+		assertThat(manager.getSession(summaryOne)).isSameAs(sessionOne);
+		manager.setActiveProject(printerA, summaryOne);
+		assertThat(activeProject(manager, printerA)).isSameAs(projectOne);
+		verify(projectReader, org.mockito.Mockito.times(1)).read(pathOne);
 	}
 
 	@Test
@@ -239,7 +257,7 @@ class ProjectManagerTest {
 
 		assertThatThrownBy(() -> manager.setActiveProject(printerA, badSummary))
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThat(manager.getActiveProject(printerA)).isSameAs(project);
+		assertThat(activeProject(manager, printerA)).isSameAs(project);
 	}
 
 	@Test
@@ -260,11 +278,12 @@ class ProjectManagerTest {
 		IProject projectTwo = org.mockito.Mockito.mock(IProject.class);
 		when(projectReader.read(pathOne)).thenReturn(projectOne);
 		when(projectReader.read(pathTwo)).thenReturn(projectTwo);
-		manager.setActiveProject(printerA, summaryOne);
+		ProjectSession sessionOne = manager.setActiveProject(printerA, summaryOne);
 
-		manager.closeProject(projectOne);
+		manager.closeProject(sessionOne);
 
-		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+		assertThat(sessionOne.isClosed()).isTrue();
+		assertThat(activeProject(manager, printerA)).isSameAs(projectTwo);
 		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(2); // registry untouched
 	}
 
@@ -277,11 +296,11 @@ class ProjectManagerTest {
 		manager.registerExistingProject(path, printerA);
 		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
 		when(projectReader.read(path)).thenReturn(project);
-		manager.setActiveProject(printerA, summary);
+		ProjectSession session = manager.setActiveProject(printerA, summary);
 
-		manager.closeProject(project);
+		manager.closeProject(session);
 
-		assertThat(manager.getActiveProject(printerA)).isNull();
+		assertThat(manager.getActiveSession(printerA)).isNull();
 		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1); // registry untouched
 	}
 
@@ -307,8 +326,68 @@ class ProjectManagerTest {
 
 		manager.forgetProject(summaryOne);
 
-		assertThat(manager.getActiveProject(printerA)).isSameAs(projectTwo);
+		assertThat(activeProject(manager, printerA)).isSameAs(projectTwo);
 		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1);
+	}
+
+	@Test
+	void forgetProject_closesItsSession() throws Exception {
+		Path path = tempDir.resolve("one.rbxproj");
+		Files.createFile(path);
+		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
+		manager.registerExistingProject(path, printerA);
+		ProjectSummary summary = manager.getProjectsForPrinter(printerA).get(0);
+		ProjectSession session = manager.getSession(summary);
+
+		manager.forgetProject(summary);
+
+		assertThat(session.isClosed()).isTrue();
+		assertThat(manager.getSession(summary)).isNull();
+	}
+
+	@Test
+	void registerExistingProject_alreadyOpen_keepsItsIdAndLiveSession() throws Exception {
+		Path path = tempDir.resolve("one.rbxproj");
+		Files.createFile(path);
+		when(projectReader.readMetadata(path)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
+		manager.registerExistingProject(path, printerA);
+		ProjectSummary first = manager.getProjectsForPrinter(printerA).get(0);
+		ProjectSession session = manager.getSession(first);
+
+		manager.registerExistingProject(path, printerA);
+
+		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1);
+		assertThat(manager.getProjectsForPrinter(printerA).get(0).getId()).isEqualTo(first.getId());
+		assertThat(manager.getSession(first.getId())).isSameAs(session);
+		assertThat(session.isClosed()).isFalse();
+	}
+
+	@Test
+	void releasePrinter_closesItsSessions_keepsRegistry_andLeavesOtherPrintersAlone() throws Exception {
+		Path pathA = tempDir.resolve("a.rbxproj");
+		Files.createFile(pathA);
+		Path pathB = tempDir.resolve("b.rbxproj");
+		Files.createFile(pathB);
+		when(projectReader.readMetadata(pathA)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "A", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
+		when(projectReader.readMetadata(pathB)).thenReturn(Optional.of(
+				new ProjectMetadata(2, "B", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
+		manager.registerExistingProject(pathA, printerA);
+		manager.registerExistingProject(pathB, printerB);
+		when(projectReader.read(pathA)).thenReturn(project);
+		when(projectReader.read(pathB)).thenReturn(org.mockito.Mockito.mock(IProject.class));
+		ProjectSession sessionA = manager.setActiveProject(printerA, manager.getProjectsForPrinter(printerA).get(0));
+		ProjectSession sessionB = manager.setActiveProject(printerB, manager.getProjectsForPrinter(printerB).get(0));
+
+		manager.releasePrinter("printer-a");
+
+		assertThat(sessionA.isClosed()).isTrue();
+		assertThat(manager.getActiveSession(printerA)).isNull();
+		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1); // list kept
+		assertThat(sessionB.isClosed()).isFalse();
+		assertThat(manager.getActiveSession(printerB)).isSameAs(sessionB);
 	}
 
 	/** Records every {@link #save} call, and seeds {@link #load()} from the most recent one. */

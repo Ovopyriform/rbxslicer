@@ -31,6 +31,19 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('.settings .scroller print-settings-section')).to.not.equal(null);
   });
 
+  it('is inert, with a note saying why, while its project is being sliced — and editable otherwise', async () => {
+    const el = await fixture(html`<prepare-view></prepare-view>`);
+    expect(el.shadowRoot.querySelector('.viewport').hasAttribute('inert')).to.be.false;
+    expect(el.shadowRoot.querySelector('.slicing-note')).to.equal(null);
+
+    el.slicing = true;
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('.viewport').hasAttribute('inert')).to.be.true;
+    expect(el.shadowRoot.querySelector('.side').hasAttribute('inert')).to.be.true;
+    expect(el.shadowRoot.querySelector('.slicing-note').textContent).to.contain('Slicing');
+  });
+
   it('hands the print profile state to the Print settings panel', async () => {
     const printProfiles = { headType: 'RBX01-DM', selectedId: 'normal', options: [], unavailable: null };
     const el = await fixture(html`<prepare-view .printProfiles=${printProfiles}></prepare-view>`);

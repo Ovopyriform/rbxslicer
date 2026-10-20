@@ -1043,7 +1043,7 @@ describe('workspace-mode', () => {
       identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
       meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true,
     };
-    const PROJECT = { path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+    const PROJECT = { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
     const MODEL = { index: 0, name: 'part' };
     const PROFILES = { headType: 'RBXDV-S1', selectedId: 'normal', options: [{ id: 'normal', name: 'Normal' }], unavailable: null };
 
@@ -1172,6 +1172,79 @@ describe('workspace-mode', () => {
       modal.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
       await el.updateComplete;
       expect(modal.open).to.equal(false);
+    });
+
+    it('names the project in sliceProject and cancelSlice', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'CANCELLED', message: 'c' }); });
+      const el = await ready();
+      sliceButton(el).click();
+      await el.updateComplete;
+      el.shadowRoot.querySelector('slice-progress-modal')
+        .dispatchEvent(new CustomEvent('cancel', { bubbles: true, composed: true }));
+      await settle();
+
+      expect(calls.find((c) => c.command === 'sliceProject').payload).to.deep.equal({ projectId: 'p1' });
+      expect(calls.find((c) => c.command === 'cancelSlice').payload).to.deep.equal({ projectId: 'p1' });
+      release();
+      await settle();
+    });
+
+    it('shows the pushed progress of the active project only, and Hide keeps the slice running', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'SUCCEEDED', message: 'ok' }); });
+      const el = await ready();
+      const other = { ...PROJECT, id: 'p2', path: '/tmp/b.rbxproj', projectName: 'b', active: false };
+      el.appState.update({ projects: [PROJECT, other] });
+      sliceButton(el).click();
+      await el.updateComplete;
+      el.appState.update({ slices: { p1: { phase: 'SLICE', progress: 0.3 }, p2: { phase: 'SLICE', progress: 0.9 } } });
+      await el.updateComplete;
+
+      const modal = el.shadowRoot.querySelector('slice-progress-modal');
+      expect(modal.open).to.equal(true);
+      expect(modal.progress).to.deep.equal({ phase: 'SLICE', progress: 0.3 });
+
+      modal.dispatchEvent(new CustomEvent('hide', { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect(modal.open).to.equal(false);
+      expect(calls.map((c) => c.command)).to.not.include('cancelSlice');
+
+      release();
+      await settle();
+    });
+
+    it('dims Prepare and disables Slice and Add model for a project that is being sliced', async () => {
+      const el = await ready({ slices: { p1: { phase: 'SLICE', progress: 0.5 } } });
+
+      expect(el.shadowRoot.querySelector('prepare-view').slicing).to.equal(true);
+      expect(sliceButton(el).disabled).to.be.true;
+      expect(sliceButton(el).title).to.contain('already being sliced');
+      const add = [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.includes('Add model'));
+      expect(add.disabled).to.be.true;
+    });
+
+    it('does not dim Prepare for a project that is not the one slicing', async () => {
+      const el = await ready({ slices: { p2: { phase: 'SLICE', progress: 0.5 } } });
+
+      expect(el.shadowRoot.querySelector('prepare-view').slicing).to.equal(false);
+      expect(sliceButton(el).disabled).to.be.false;
+    });
+
+    it('a slice that ends after the user switched projects does not yank them to Preview', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'SUCCEEDED', message: 'ok' }); });
+      const el = await ready();
+      sliceButton(el).click();
+      await el.updateComplete;
+
+      el.appState.update({ projects: [{ ...PROJECT, active: false }, { ...PROJECT, id: 'p2', path: '/tmp/b.rbxproj', active: true }] });
+      release();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('rbx-tabs').value).to.equal('prepare');
     });
 
     it('the modal\'s Cancel calls cancelSlice', async () => {

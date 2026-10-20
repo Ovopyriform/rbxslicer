@@ -32,6 +32,19 @@ describe('project-list', () => {
     expect(rows[1].textContent).to.equal('cable_clip');
   });
 
+  it('shows the progress of a project that is slicing, and only that project', async () => {
+    const projects = [
+      { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', state: 'saved' },
+      { id: 'p2', path: '/tmp/b.rbxproj', projectName: 'b', state: 'saved' },
+    ];
+    const el = await fixture(html`<project-list .projects=${projects}
+      .slices=${{ p2: { phase: 'SLICE', progress: 0.426 } }}></project-list>`);
+
+    const rows = el.shadowRoot.querySelectorAll('.row');
+    expect(rows[0].querySelector('.slicing')).to.equal(null);
+    expect(rows[1].querySelector('.slicing').textContent).to.equal('43%');
+  });
+
   it('clicking a row\'s close icon dispatches project-close with that project\'s path', async () => {
     const projects = [
       { path: '/tmp/a.rbxproj', projectName: 'spaceship_base.rbxproj', lastModified: null, state: 'saved' },

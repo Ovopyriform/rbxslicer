@@ -46,12 +46,18 @@ describe('slice-progress-modal', () => {
     expect(el.shadowRoot.querySelector('.phase').textContent).to.contain('Cancelling');
   });
 
-  it('cannot be dismissed by Escape or the scrim while running', async () => {
+  it('Hide, Escape and the scrim all fire `hide` (never `close`) while running — the slice carries on', async () => {
     const el = await fixture(html`<slice-progress-modal ?open=${true}></slice-progress-modal>`);
     let closed = false;
+    let hidden = 0;
     el.addEventListener('close', () => { closed = true; });
+    el.addEventListener('hide', () => { hidden += 1; });
+
+    footerButton(el, 'Hide').shadowRoot.querySelector('button').click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     el.shadowRoot.querySelector('.scrim').click();
+
+    expect(hidden).to.equal(3);
     expect(closed).to.be.false;
   });
 

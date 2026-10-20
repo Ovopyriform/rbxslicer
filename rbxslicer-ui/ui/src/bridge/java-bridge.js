@@ -506,12 +506,15 @@ export const bridge = {
   removeProjectModel: (index, part) =>
     call(CMD_REMOVE_PROJECT_MODEL, part == null ? { index } : { index, part }),
   /**
-   * Slices the active project; resolves when the slice ends — see {@link CMD_SLICE_PROJECT}.
+   * Slices a project (default: the active one); resolves when the slice ends — see
+   * {@link CMD_SLICE_PROJECT}.
    *
+   * @param {string} [projectId] a `ProjectSummary#id`
    * @returns {Promise<import('./bridge-contract.js').SliceResult>}
    */
-  sliceProject: () => call(CMD_SLICE_PROJECT),
-  cancelSlice: () => call(CMD_CANCEL_SLICE),
+  sliceProject: (projectId) => call(CMD_SLICE_PROJECT, projectId == null ? {} : { projectId }),
+  /** Stops one project's running slice (default: the active one). @param {string} [projectId] */
+  cancelSlice: (projectId) => call(CMD_CANCEL_SLICE, projectId == null ? {} : { projectId }),
   /**
    * The active project's cached slice for the Preview screen — see {@link CMD_GET_SLICE_PREVIEW}.
    *

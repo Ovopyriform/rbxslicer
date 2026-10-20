@@ -52,9 +52,14 @@ import jakarta.inject.Singleton;
  *
  * <p>One instance is reusable across many {@link #run} calls — the collaborators given to the
  * constructor (profile library, post-processor factory, slice engine) are shared; only
- * {@link SliceJob} varies per call. Not thread-safe for concurrent {@link #run} calls against the
- * <em>same</em> {@code .rbxproj} path (both the archive write and the engine process are
- * exclusive per job) — serialize calls per project at the caller.
+ * {@link SliceJob} varies per call. Calls for <em>different</em> projects may run concurrently on
+ * different threads: this class keeps no per-run state, each call gets its own CuraEngine process
+ * on its own loopback port and its own post-processor, and the archive reader/writer lock each
+ * {@code .rbxproj} per file. Not safe for concurrent {@link #run} calls against the <em>same</em>
+ * {@code .rbxproj} path (the engine process and the cached-slice write are exclusive per job), nor
+ * for a {@link SliceJob#project()} another thread is changing — {@link #run} records archive entry
+ * paths on it while saving. The caller serialises per project, and hands each run its own copy of
+ * the saved project.
  */
 @Singleton
 public final class SliceWorkflow

@@ -44,20 +44,32 @@ has ever existed at version 1 — no `IProjectFactory` implementation had been w
 nothing could have written one — so this was a clean redesign, not a migration.
 
 **Open vs. active.** `ProjectManager` distinguishes a project that's merely *open* — a registered
-`ProjectSummary`, metadata only, no archive load — from a printer's one *active* project, a fully
-loaded `IProject` (`getActiveProject`/`getActiveProjectSummary`). At most one active project per
-printer (`activeByPrinter`, keyed by `RegisteredPrinter#getIdentity()`), kept loaded until another
-is activated (`setActiveProject`, two overloads: one that loads via `IProjectReader#read`, one for
-an already-live `IProject` such as one just returned by `createProject`), the project is closed
-(`closeProject`) or forgotten (`forgetProject`), or its printer is ejected (`clearActiveProject`,
-called by the caller — `ProjectManager` itself never observes the printer set). Closing or
+`ProjectSummary`, metadata only, no archive load — from a printer's one *active* project, the one
+currently *shown* (`getActiveSession`/`getActiveProjectSummary`). Every open project that has been
+touched has a `ProjectSession`: its loaded `IProject` plus the **one thread all work on it runs on**
+(`call`/`run`/`callEdit`/`runEdit`/`submit`/`execute`), so a busy or slicing project never delays
+another. The archive loads lazily as the session's first task, and a loaded project **stays live**
+until it is closed (`closeProject`), forgotten (`forgetProject`) or its printer is released
+(`releasePrinter`, called by the caller — `ProjectManager` itself never observes the printer set);
+making another project active (`setActiveProject`, two overloads: by `ProjectSummary`, which loads
+via `IProjectReader#read` and throws if the archive won't load; by an already-live
+`ProjectSession`, e.g. one just returned by `createProject`) only repoints the selection. A
+`ProjectSummary` carries a stable per-run `id` (a path can't be one — a new project has none)
+that survives every re-save; `ProjectSession` is looked up by it (`getSession`). Closing or
 forgetting the active project activates the *next* entry in that printer's list (registry order,
 via the private `successorOf`/`activate` helpers) — never falls back to an earlier one, and leaves
-the printer with no active project if the closed one was last. `PersistedProjectRef.active` marks
-which ref was active when last persisted; `restore()` eagerly reloads it (a failed load just logs
-and leaves that printer with no active project, rather than throwing from the constructor).
-`rbxslicer-ui`'s `ProjectCoordinator` is the sole consumer translating this into
-`CMD_SET_ACTIVE_PROJECT`/the `projects[].active` wire field — see its own class Javadoc.
+the printer with no active project if the closed one was last or fails to load. `PersistedProjectRef.active`
+marks which ref was active when last persisted; `restore()` eagerly reloads it (a failed load just
+logs and leaves that printer with no active project, rather than throwing from the constructor).
+`ProjectSession` also holds a project's slice state (`beginSlice`/`endSlice`/`cancelSlice`): while
+a slice runs, `callEdit`/`runEdit` reject at *submit* time with `IllegalStateException`.
+**Threading:** `ProjectManager`'s registry (project list, session map, active selection) is guarded
+by its monitor, which is never held across archive I/O or a wait on a session; everything that touches an
+`IProject` goes through its session. `ArchiveLocks` (package-private) wraps every `FileSystems.newFileSystem`
+on a `.rbxproj` in a per-file read/write lock, so a slice worker rewriting an archive and the
+project's thread reading it can't have two ZIP file systems open at once; `RbxprojReader#readGcode`
+extracts to a unique temp name per call. `rbxslicer-ui`'s `ProjectCoordinator` is the sole consumer
+translating this into `CMD_SET_ACTIVE_PROJECT`/the `projects[].active` wire field — see its own class Javadoc.
 
 This module owns the concrete `IProject`/`IProjectModel`/`IProjectFactory` implementation —
 `RbxProject`/`RbxProjectModel`/`RbxProjectFactory` (package `org.rbxslicer.project`, alongside
@@ -142,7 +154,7 @@ this module was created.
 | `org.rbxslicer.project` | `RbxprojFile` (format constants, `profileEntry(id)`, `requireSupportedVersion(int)`), `RbxprojReader` (also implements `readMetadata`, `readGeometryHash`, `readGcodeProfile`, `readModelContent` — the latter three are the sole zipfs read path for `GeometryHasher`, the resolved profile of the cached slice, and one stored model's raw bytes respectively, so nothing outside this class ever opens the archive to get them; a package-private no-arg constructor serves these factory/temp-dir-free reads, with `read()`/`readGcode()` throwing `IllegalStateException` if called on that form), `RbxprojWriter` (`write`/`updateGcode` plus incremental `addModel`/`removeModel` — the latter dedup-aware; an overloaded constructor takes a `PrintProfileLibraryManager` to validate project profiles on `write`, see `RBXPROJ_FORMAT.md`; implements `IProjectWriter`), `GeometryHasher` (folds the placement tree + model content hashes into a gcode-staleness digest), `ProjectProfileCatalog` (unified bundled/user/project profile selection list, and end-to-end `selectedProfile` resolution — `resolveSelected` applies the project's `settingOverrides` as a third layer, `resolveSelectedIgnoringOverrides` stops at the profile), `ProfileDigest` (content digest of a resolved profile, recorded in `gcode/settings.json` so an edited profile or changed override reads as stale), `RbxProject`/`RbxProjectModel`/`RbxProjectFactory` (the concrete `IProject`/`IProjectModel`/`IProjectFactory` implementation — see above; `RbxProjectModel#openContent()` no longer opens the archive itself, it delegates to `RbxprojReader#readModelContent`) |
 | `org.rbxslicer.project.data` | Jackson data classes serialized into the archive: `ProjectMetadata`, `ProfileRef`, `PlacementsData`, `PlacementNode` (sealed — `ModelPlacementNode`/`GroupPlacementNode`), `ModelTransformData`, `ModelsManifest`, `ModelFileEntry`, `GcodeSettingsData` (a record — `equals`/`hashCode`/`isStaleAgainst` for staleness comparison), `GcodeMaterialRecord`, `EngineInfo` |
 | `org.rbxslicer.project.api` | `IProject`, `IProjectModel`, `IProjectFactory`, `IProjectReader`, `IProjectWriter` — interfaces that decouple the reader/writer from any concrete scene/project representation; `RbxProject`/`RbxProjectModel`/`RbxProjectFactory`/`RbxprojReader`/`RbxprojWriter` (in `org.rbxslicer.project`, above) is this module's own implementation. `IProjectModel` also carries `openContent()` — the sanctioned way a consumer reaches a leaf's bytes without touching the archive. `IModelLoader` was removed (see "What This Is" above). `IProjectSettings` was removed — settings are plain data with no alternative representation to abstract over, so its fields moved directly onto `IProject`. `IProjectWriter` mirrors `IProjectReader` on the write side so `ProjectManager` depends on neither concrete class. |
-| `org.rbxslicer.project.manager` | `ProjectManager` — scopes projects to a `RegisteredPrinter` (create/open/save/close, plus `registerExistingProject` for metadata-only listing without a model-loading pipeline), and owns each printer's one active (loaded) project on top of that registry — see "Open vs. active" above. `ProjectSummary` (lightweight listing entry), `ProjectRegistryStore` / `PreferencesProjectRegistryStore` / `PersistedProjectRef` (now carrying an `active` flag) persist the per-printer project registry — and which entry was active — across restarts, same `Preferences`-backed, index-chunked pattern as `rbxslicer-printer`'s `RegisteredPrinterStore`. |
+| `org.rbxslicer.project.manager` | `ProjectManager` — scopes projects to a `RegisteredPrinter` (create/open/save/close, plus `registerExistingProject` for metadata-only listing without a model-loading pipeline), and tracks each printer's one shown (active) project on top of that registry — see "Open vs. active" above. `ProjectSession` — one open project's loaded `IProject`, its dedicated thread, and its slice state. `ProjectSummary` (lightweight listing entry), `ProjectRegistryStore` / `PreferencesProjectRegistryStore` / `PersistedProjectRef` (now carrying an `active` flag) persist the per-printer project registry — and which entry was active — across restarts, same `Preferences`-backed, index-chunked pattern as `rbxslicer-printer`'s `RegisteredPrinterStore`. |
 
 ## The `.rbxproj` Format
 
@@ -192,10 +204,18 @@ JUnit 5 + Mockito + AssertJ:
 - `settingOverrides` — round-trip in `RbxProjectRoundTripTest`, write-time validation in `RbxprojWriterValidationTest`, three-layer resolution in `ProjectProfileCatalogTest`.
 - `manager/ProjectManagerTest` — Mockito-based tests of `ProjectManager`'s printer-scoping,
   create/open/save/forget lifecycle, `restore()`'s missing-file pruning, and the active-project
-  behaviour: `setActiveProject` loading via the reader and replacing the previous active (an
-  unreadable archive throws and leaves the previous one in place); `closeProject`/`forgetProject`
-  activating the successor entry and leaving no active project when the closed one was last;
-  `restore()` eagerly loading a ref marked active (and tolerating one that fails to load).
+  behaviour: `setActiveProject` loading via the reader and leaving the previous active project
+  live (loaded, not re-read, not closed — an unreadable archive throws and leaves the previous one
+  in place); `closeProject`/`forgetProject` closing the session and activating the successor entry,
+  or leaving no active project when the closed one was last; `releasePrinter` closing only that
+  printer's sessions; re-registering an open file keeping its id and session; `restore()` eagerly
+  loading a ref marked active (and tolerating one that fails to load).
+- `manager/ProjectSessionTest` — one thread per project, in submission order; a busy project not
+  delaying another; edits refused at submit time while slicing (reads still run); per-project slice
+  and cancel flags; lazy single load on the session thread; reentrant calls not deadlocking; `close`
+  draining queued tasks.
+- `ArchiveLocksTest` — concurrent `RbxprojWriter.write`s and `RbxprojReader.read`s of one archive
+  never fail or see a torn archive; `readGcode`'s extracted file is unique per call.
 - `manager/PreferencesProjectRegistryStoreTest` — round-trip test (including `active`) against a
   real but throwaway `Preferences` node (`/org/rbxslicer/projects`, removed in `@AfterEach`) — same
   discipline `rbxslicer-printer/.../PreferencesRegisteredPrinterStoreTest` follows; never touch the

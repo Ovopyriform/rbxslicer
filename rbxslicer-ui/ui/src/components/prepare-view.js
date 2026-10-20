@@ -59,6 +59,8 @@ class PrepareView extends LitElement {
     models: { type: Array },
     /** Show the "no projects" overlay (create / open a project) over the dimmed stage and panel. */
     noProjects: { type: Boolean },
+    /** The active project is being sliced: it refuses edits (409), so the stage and panel are dimmed and `inert`. */
+    slicing: { type: Boolean },
     _busy: { state: true },
     _error: { state: true },
     /** The settings scroller's overflow: `over` = content taller than the region, `atEnd` = scrolled to the bottom. */
@@ -149,6 +151,19 @@ class PrepareView extends LitElement {
     .viewport[inert] {
       opacity: 0.3;
     }
+    .slicing-note {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1;
+      padding: 6px 12px;
+      border: var(--hairline) solid var(--border);
+      border-radius: var(--r-lg);
+      background: var(--surface);
+      color: var(--text-2);
+      font-size: var(--fs-12);
+    }
     .side[inert] {
       opacity: 0.45;
     }
@@ -213,6 +228,7 @@ class PrepareView extends LitElement {
     this.printProfiles = null;
     this.models = [];
     this.noProjects = false;
+    this.slicing = false;
     this._busy = false;
     this._error = '';
     this._scroll = { over: false, atEnd: false };
@@ -329,7 +345,7 @@ class PrepareView extends LitElement {
     return html`
       <div class="stage">
         <div class="canvas">
-          <div class="viewport" ?inert=${this.noProjects}>
+          <div class="viewport" ?inert=${this.noProjects || this.slicing}>
             <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
               .busy=${this._busy} .error=${this._error}
               @model-extruder-change=${this.#onExtruderChange}
@@ -338,9 +354,10 @@ class PrepareView extends LitElement {
               @model-delete=${this.#onDelete}></bed-viewport>
           </div>
           ${this.noProjects ? this.#renderNoProjects() : ''}
+          ${this.slicing ? html`<div class="slicing-note" role="status">Slicing — editing resumes when it finishes.</div>` : ''}
         </div>
       </div>
-      <div class="side" ?inert=${this.noProjects}>
+      <div class="side" ?inert=${this.noProjects || this.slicing}>
         <printer-head-section .printer=${this.printer}></printer-head-section>
         <printer-materials-section .printer=${this.printer}></printer-materials-section>
         <div class="settings">

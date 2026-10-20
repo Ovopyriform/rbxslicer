@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 41;
+export const BRIDGE_VERSION = 42;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -521,28 +521,32 @@ export const CMD_SET_PROJECT_MODEL_PLACEMENT = 'setProjectModelPlacement';
 export const CMD_REMOVE_PROJECT_MODEL = 'removeProjectModel';
 
 /**
- * Slices the *active* printer's active project (project → CuraEngine → post processor → gcode
- * written back into the `.rbxproj`). No payload. Resolves only when the slice **ends**:
- * `{ status, message }`, status `SUCCEEDED`/`NOT_STALE`/`CANCELLED`/`FAILED` — a failed slice is a
- * normal resolution so the UI can show `message`. Progress rides
- * `window.__appBridge.onStateUpdate`'s `slice` field (`{ phase, progress }`, `null` when idle).
- * Rejects 404 (no printer/active project), 409 (already running, unsaved, no models, no head).
+ * Slices one project (project → CuraEngine → post processor → gcode written back into the
+ * `.rbxproj`). Payload: `{ projectId? }` — a {@link ProjectSummary}'s `id`; absent selects the
+ * *active* printer's active project. Any number of projects may slice at once; while one slices
+ * it refuses edits (409). Resolves only when the slice **ends**: `{ status, message }`, status
+ * `SUCCEEDED`/`NOT_STALE`/`CANCELLED`/`FAILED` — a failed slice is a normal resolution so the UI
+ * can show `message`. Progress rides `window.__appBridge.onStateUpdate`'s `slices` field
+ * (`{ [projectId]: { phase, progress } }`, the whole map every time, `{}` when idle).
+ * Rejects 404 (no such project / no printer / no active project), 409 (that project is already
+ * slicing, unsaved, no models, no head).
  *
  * @type {string}
  */
 export const CMD_SLICE_PROJECT = 'sliceProject';
 
 /**
- * Asks a running {@link CMD_SLICE_PROJECT} to stop at its next checkpoint (not mid-CuraEngine).
- * No payload; responds with {}. The pending slice then resolves `CANCELLED`.
+ * Asks one project's running {@link CMD_SLICE_PROJECT} to stop at its next checkpoint (not
+ * mid-CuraEngine). Payload: `{ projectId? }` as for {@link CMD_SLICE_PROJECT}; other projects'
+ * slices carry on. Responds with {}. The pending slice then resolves `CANCELLED`.
  *
  * @type {string}
  */
 export const CMD_CANCEL_SLICE = 'cancelSlice';
 
 /**
- * The *active* printer's active project's cached slice, as the Preview screen's summary — a
- * {@link SlicePreview}. No payload. Rejects 404 (no printer, no saved active project, or never
+ * A project's cached slice (default: the *active* printer's active project's), as the Preview
+ * screen's summary — a {@link SlicePreview}. Payload: `{ projectId? }`. Rejects 404 (no printer, no saved active project, or never
  * sliced). The toolpath itself is two binary float32 buffers at `extrusionsUrl`/`travelsUrl`
  * (`app://slice-preview/…`), 11 and 6 floats per segment. Whether the cache is out of date rides
  * `window.__appBridge.onStateUpdate`'s `sliceStatus` field.
@@ -958,8 +962,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  *   viewport; rides along with `projects`
  * @property {?SliceStatus} sliceStatus — whether the active project has a cached slice and if it
  *   is out of date; `null` when there is none. Rides along with `projects`
- * @property {?SliceProgress} slice — the running slice's progress (see {@link CMD_SLICE_PROJECT});
- *   `null` when none is running. Not hydrated at handshake
+ * @property {Object<string, SliceProgress>} slices — the progress of every running slice, keyed by
+ *   {@link ProjectSummary}'s `id` (see {@link CMD_SLICE_PROJECT}); `{}` when none is running. The
+ *   whole map on every push, so a project's absence means its slice ended. Hydrated at handshake
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor
@@ -1327,6 +1332,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * (ProjectJson.java) from `rbxslicer-project`'s `ProjectSummary`.
  *
  * @typedef {Object} ProjectSummary
+ * @property {string} id — stable for the life of the app run (a path can't be: a new project has
+ *   none). Names the project in {@link CMD_SLICE_PROJECT}, {@link CMD_CANCEL_SLICE} and the
+ *   `slices` push
  * @property {?string} path — absolute `.rbxproj` path; `null` for the one unsaved entry a printer
  *   may have (a project created but never saved)
  * @property {string} projectName

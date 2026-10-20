@@ -240,9 +240,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
-				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(callback);
-				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(callback);
-				case BridgeContract.CMD_GET_SLICE_PREVIEW -> handleGetSlicePreview(callback);
+				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
+				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
+				case BridgeContract.CMD_GET_SLICE_PREVIEW -> handleGetSlicePreview(msg, callback);
 				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
@@ -330,7 +330,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * {@code activePrinterId} is a plain synchronized read of {@link PrinterPanelCoordinator}'s own
 	 * field — safe to call straight from this thread. {@code projects} is read via
 	 * {@link ProjectCoordinator#projectsArrayJson()}, which itself serialises the underlying
-	 * {@code ProjectManager} read onto that coordinator's own dedicated thread — so, like the other
+	 * {@code ProjectManager} read onto the active project's own thread — so, like the other
 	 * fields here, it's also safe to call directly rather than dispatching this whole handshake
 	 * through {@code printerIo}.
 	 */
@@ -347,6 +347,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("printProfiles", projectCoordinator.printProfilesJson());
 			state.set("projectModels", projectCoordinator.projectModelsJson());
 			state.set("sliceStatus", projectCoordinator.sliceStatusJson());
+			state.set("slices", projectCoordinator.slicesJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			callback.success(state.toString());
@@ -1690,17 +1691,25 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 	}
 
+	/** The optional {@code projectId} of a project command — {@code null} selects the active printer's active project. */
+	private static String projectIdOf(JsonNode msg)
+	{
+		JsonNode id = msg.path("projectId");
+		return id.isTextual() ? id.asText() : null;
+	}
+
 	/**
-	 * Slices the active project. See {@link BridgeContract#CMD_SLICE_PROJECT}. Deliberately not
-	 * {@link #submitPrinterIo}: that would hold {@code printerIo} for the whole slice. The reply is
-	 * sent when the slice's future completes, on {@code ProjectCoordinator}'s own {@code project-io}
-	 * thread.
+	 * Slices a project (default: the active one). See {@link BridgeContract#CMD_SLICE_PROJECT}.
+	 * Deliberately not {@link #submitPrinterIo}: that would hold {@code printerIo} for the whole
+	 * slice. The reply is sent when the slice's future completes, on one of
+	 * {@code ProjectCoordinator}'s slice-pool threads (or the project's own thread if it failed
+	 * before reaching the pool).
 	 */
-	public void handleSliceProject(CefQueryCallback callback)
+	public void handleSliceProject(JsonNode msg, CefQueryCallback callback)
 	{
 		try
 		{
-			projectCoordinator.slice().whenComplete((outcome, error) ->
+			projectCoordinator.slice(projectIdOf(msg)).whenComplete((outcome, error) ->
 			{
 				if (error == null)
 				{
@@ -1725,15 +1734,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * {@link BridgeContract#CMD_GET_SLICE_PREVIEW}. Parsing a large gcode file takes long enough
 	 * that it must not run on the CEF thread, hence {@link #submitPrinterIo}.
 	 */
-	public void handleGetSlicePreview(CefQueryCallback callback)
+	public void handleGetSlicePreview(JsonNode msg, CefQueryCallback callback)
 	{
-		submitPrinterIo(callback, "getSlicePreview", () -> projectCoordinator.slicePreviewJson().toString());
+		String projectId = projectIdOf(msg);
+		submitPrinterIo(callback, "getSlicePreview", () -> projectCoordinator.slicePreviewJson(projectId).toString());
 	}
 
-	/** Stops a running slice. See {@link BridgeContract#CMD_CANCEL_SLICE}. */
-	public void handleCancelSlice(CefQueryCallback callback)
+	/** Stops one project's running slice. See {@link BridgeContract#CMD_CANCEL_SLICE}. */
+	public void handleCancelSlice(JsonNode msg, CefQueryCallback callback)
 	{
-		projectCoordinator.cancelSlice();
+		projectCoordinator.cancelSlice(projectIdOf(msg));
 		callback.success("{}");
 	}
 

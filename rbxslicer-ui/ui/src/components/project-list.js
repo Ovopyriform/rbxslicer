@@ -35,6 +35,8 @@ class ProjectList extends LitElement {
   static properties = {
     projects: { type: Array },
     activeId: { type: String },
+    /** @type {Object<string, import('../bridge/bridge-contract.js').SliceProgress>} running slices by project id */
+    slices: { type: Object },
   };
 
   static styles = css`
@@ -50,6 +52,12 @@ class ProjectList extends LitElement {
       letter-spacing: var(--ls-caps);
       color: var(--text-3);
       margin: 0 0 4px;
+    }
+
+    .slicing {
+      font-size: var(--fs-10);
+      color: var(--info);
+      font-variant-numeric: tabular-nums;
     }
 
     .empty {
@@ -108,6 +116,7 @@ class ProjectList extends LitElement {
     this.projects = [];
     /** @type {?string} */
     this.activeId = null;
+    this.slices = {};
   }
 
   #select(p) {
@@ -145,6 +154,9 @@ class ProjectList extends LitElement {
             @keydown=${(e) => this.#onRowKeydown(e, p)}>
             <status-dot .status=${DOT_STATUS[p.state] || 'unsaved'} size="6"></status-dot>
             <span class="name">${p.projectName}</span>
+            ${this.slices?.[p.id]
+              ? html`<span class="slicing" title="Slicing">${Math.round((this.slices[p.id].progress ?? 0) * 100)}%</span>`
+              : ''}
             <icon-button class="close-btn" variant="ghost" style="--icon-button-box: 16px"
               icon="close" size="10" label="Close project"
               @click=${(e) => this.#close(e, p)}></icon-button>

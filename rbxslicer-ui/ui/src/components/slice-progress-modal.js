@@ -18,15 +18,17 @@ const PHASE_LABEL = {
  * reimplementation of `Modal.jsx`'s shape, net-new capability with no design-source component of
  * its own.
  *
- * Presentational — makes no bridge call (Rule B-5/L-7). While a slice runs (`error` empty) it
- * cannot be dismissed (no scrim click, no Escape, no header close) and offers Cancel, firing
- * `cancel`; after a failure (`error` set) it offers Close, firing `close`. The parent closes it
- * itself when the slice ends successfully or is cancelled.
+ * Presentational — makes no bridge call (Rule B-5/L-7). It shows one project's slice. While it
+ * runs (`error` empty) it offers Cancel, firing `cancel`, and Hide (also scrim click and Escape),
+ * firing `hide`: slices of different projects run side by side, so a slice must never trap the
+ * user from preparing another project — hidden, it keeps running and the project's row in the
+ * printers panel shows its progress. After a failure (`error` set) it offers Close, firing
+ * `close`. The parent closes it itself when the slice ends successfully or is cancelled.
  */
 class SliceProgressModal extends LitElement {
   static properties = {
     open: { type: Boolean },
-    /** @type {?SliceProgress} the push's `slice` field; `null` until the first tick */
+    /** @type {?SliceProgress} this project's entry in the push's `slices` map; `null` until the first tick */
     progress: { type: Object },
     /** A failure message; non-empty switches the dialog from "running" to "failed". */
     error: { type: String },
@@ -134,7 +136,13 @@ class SliceProgressModal extends LitElement {
   }
 
   #onKeydown(e) {
-    if (this.open && this.error && e.key === 'Escape') this.#close();
+    if (!this.open || e.key !== 'Escape') return;
+    if (this.error) this.#close();
+    else this.#hide();
+  }
+
+  #hide() {
+    this.dispatchEvent(new CustomEvent('hide', { bubbles: true, composed: true }));
   }
 
   #close() {
@@ -146,7 +154,9 @@ class SliceProgressModal extends LitElement {
   }
 
   #onScrimClick(e) {
-    if (this.error && e.target === e.currentTarget) this.#close();
+    if (e.target !== e.currentTarget) return;
+    if (this.error) this.#close();
+    else this.#hide();
   }
 
   render() {
@@ -162,7 +172,7 @@ class SliceProgressModal extends LitElement {
             <h2 class="title">${failed ? 'Slice failed' : 'Slicing'}</h2>
             ${failed
               ? html`<icon-button variant="ghost" icon="close" label="Close" @click=${this.#close}></icon-button>`
-              : ''}
+              : html`<icon-button variant="ghost" icon="close" label="Hide — keeps slicing" @click=${this.#hide}></icon-button>`}
           </div>
           <div class="body">
             ${failed
@@ -176,7 +186,9 @@ class SliceProgressModal extends LitElement {
           <div class="footer">
             ${failed
               ? html`<rbx-button variant="outlined" @click=${this.#close}>Close</rbx-button>`
-              : html`<rbx-button variant="outlined" ?disabled=${this.cancelling} @click=${this.#cancel}>Cancel</rbx-button>`}
+              : html`
+                <rbx-button variant="outlined" @click=${this.#hide}>Hide</rbx-button>
+                <rbx-button variant="outlined" ?disabled=${this.cancelling} @click=${this.#cancel}>Cancel</rbx-button>`}
           </div>
         </div>
       </div>

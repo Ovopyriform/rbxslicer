@@ -118,7 +118,8 @@ public class RbxprojWriter implements IProjectWriter {
 		Files.createDirectories(targetPath.getParent());
 
 		String geometryHash;
-		try (FileSystem zip = FileSystems.newFileSystem(targetPath, Map.of("create", "true"))) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.write(targetPath);
+				FileSystem zip = FileSystems.newFileSystem(targetPath, Map.of("create", "true"))) {
 			Files.createDirectories(zip.getPath(RbxprojFile.MODELS_DIR));
 
 			IdentityHashMap<IProjectModel, String> modelToZipPath = new IdentityHashMap<>();
@@ -155,7 +156,7 @@ public class RbxprojWriter implements IProjectWriter {
 	 */
 	@Override
 	public ModelFileEntry addModel(Path rbxprojPath, IProjectModel model) throws IOException {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.write(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			LinkedHashMap<String, ModelFileEntry> entriesByPath = new LinkedHashMap<>();
 			Map<String, String> hashToZipPath = new HashMap<>();
 			loadExistingManifest(zip, entriesByPath, hashToZipPath);
@@ -224,7 +225,7 @@ public class RbxprojWriter implements IProjectWriter {
 		if (zipEntryPath == null)
 			throw new IllegalArgumentException("Model '" + model.getModelName() + "' has no stored archive entry");
 
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.write(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			if (isReferencedByPlacement(zip, zipEntryPath)) {
 				LOGGER.debug("Model {} still referenced by a placement — not removing", zipEntryPath);
 				return false;
@@ -283,7 +284,7 @@ public class RbxprojWriter implements IProjectWriter {
 	@Override
 	public void updateGcode(Path rbxprojPath, Path gcodeFile, GcodeSettingsData gcodeSettings,
 			RbxPrintProfile resolvedProfile) throws IOException {
-		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+		try (ArchiveLocks.Hold ignored = ArchiveLocks.write(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			Path entry = zip.getPath(RbxprojFile.GCODE_ENTRY);
 			Files.createDirectories(entry.getParent());
 			Files.copy(gcodeFile, entry, StandardCopyOption.REPLACE_EXISTING);

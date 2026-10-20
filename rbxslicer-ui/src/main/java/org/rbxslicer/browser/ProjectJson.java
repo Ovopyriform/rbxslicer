@@ -34,7 +34,7 @@ final class ProjectJson
 	{
 		ArrayNode array = MAPPER.createArrayNode();
 		for (ProjectSummary p : projects)
-			array.add(projectSummaryJson(p, p == activeSummary));
+			array.add(projectSummaryJson(p, activeSummary != null && p.getId().equals(activeSummary.getId())));
 		return array;
 	}
 
@@ -49,6 +49,7 @@ final class ProjectJson
 	{
 		String path = p.getPath() == null ? null : p.getPath().toString();
 		return MAPPER.createObjectNode()
+				.put("id", p.getId())
 				.put("path", path)
 				.put("projectName", p.getProjectName())
 				.put("lastModified", p.getLastModified())
