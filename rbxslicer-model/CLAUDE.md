@@ -63,7 +63,7 @@ mvn exec:exec                      # ModelLibraryTestApp debug UI
 | Package | Purpose |
 |---|---|
 | `org.rbxslicer.model` | `RbxModel` (a model's catalog metadata), `RbxmlibManifest` (`manifest.json` — version + `libraryId` + `name`/`description` + all `RbxModel`s), `RbxmlibArchive` (reads/writes the `.rbxmlib` ZIP container), `ModelLibrary` (one open archive — models, mutators, writability, minted `libraryId`; bundled or one user library), `ModelEntry`/`ModelOrigin` (`BUNDLED`/`USER` — now a property of a *library*, not an individual model), `ModelLibraryManager` (owns the open set of `ModelLibrary`s, the active-library selection, per-user favourites, and persistence for both), `ModelLibraryRegistryStore`/`PreferencesModelLibraryRegistryStore`/`PersistedLibraryRef` (persist the open set + active selection), `ModelFavouritesStore`/`PreferencesModelFavouritesStore`/`FavouriteRef` (persist favourites — see "Favourites" below) |
-| `org.rbxslicer.model.seed` | `SeedArchiveBuilder` — one-time tool that packs a directory of sample model files into a `.rbxmlib`. Its *output*, not the tool itself, is what ships: see below |
+| `org.rbxslicer.model.seed` | `SeedArchiveBuilder` — one-time tool that packs a directory of sample model files into a `.rbxmlib`; `BundledThumbnailWriter` — one-time tool that bakes rendered preview PNGs into every bundled archive. Their *output*, not the tools themselves, is what ships: see below |
 | `org.rbxslicer.model.debug` | `ModelLibraryTestApp` — Swing debug harness with a library selector (open/new/close/make-active) driving a per-library models table with a favourites toggle column and a "show favourites only" filter, `mvn exec:exec` |
 
 ## The `.rbxmlib` Format
@@ -241,7 +241,15 @@ regenerated at build or run time. Because it's a single archive (not per-file cl
 resources), there is no `index.json` file-listing trick here unlike the sibling modules — the
 archive's own `manifest.json` is the index. Regenerate via `SeedArchiveBuilder.main(sourceDir,
 outputPath)` and commit the result if the seed set changes; bundled models' `dateAdded` is a
-build-time stamp with no meaning as a user action. `pyramid.obj` (a tiny synthetic fixture) was
+build-time stamp with no meaning as a user action. **Every bundled model (all five archives) carries
+a baked-in `models/<id>/thumbnail.png`**, which a read-only library can't gain at runtime:
+`rbxslicer-ui`'s `ui/scripts/render-bundled-thumbnails.mjs` renders each through the real
+`<model-preview>` (headless Chromium — the model dialog's own initial render), then
+`seed.BundledThumbnailWriter.main(archiveDir, pngDir)` writes them in via
+`RbxmlibArchive.writeThumbnail` and fails loud on a model with no PNG or a PNG with no model.
+`SeedArchiveBuilder.build` starts from an empty archive, so **rebuilding an archive drops its
+thumbnails** — re-run both tools afterwards (`ModelLibraryTest.everyBundledModelHasAPreviewImage`
+catches a miss). `pyramid.obj` (a tiny synthetic fixture) was
 dropped from this archive as unneeded filler; it is not shipped anywhere.
 
 **Four more curated `.rbxmlib` archives ship alongside it** — `sunglasses.rbxmlib`,

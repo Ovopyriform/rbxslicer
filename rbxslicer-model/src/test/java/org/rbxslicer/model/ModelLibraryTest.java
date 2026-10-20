@@ -160,11 +160,32 @@ class ModelLibraryTest
 	}
 
 	@Test
-	void openThumbnailIsEmptyWhenNoneGenerated() throws Exception
+	void openThumbnailServesTheBakedInPreviewOfABundledModel() throws Exception
 	{
 		ModelLibrary bundled = ModelLibrary.openBundled();
 
-		assertThat(bundled.openThumbnail("SAMPLE-CUBE")).isEmpty();
+		try (var in = bundled.openThumbnail("SAMPLE-CUBE").orElseThrow())
+		{
+			assertThat(in.readNBytes(4)).containsExactly(0x89, 'P', 'N', 'G');
+		}
+	}
+
+	/** A bundled library is read-only at runtime, so a model without a baked-in preview could never get one. */
+	@Test
+	void everyBundledModelHasAPreviewImage() throws Exception
+	{
+		for (ModelLibrary library : ModelLibrary.openAllBundled(id -> true))
+		{
+			for (RbxModel model : library.getModels())
+			{
+				assertThat(model.getThumbnailPath()).as("%s/%s thumbnailPath", library.getId(), model.getId()).isNotNull();
+				try (var in = library.openThumbnail(model.getId()).orElseThrow(
+						() -> new AssertionError("no thumbnail for " + library.getId() + "/" + model.getId())))
+				{
+					assertThat(in.readAllBytes()).isNotEmpty();
+				}
+			}
+		}
 	}
 
 	// --- user library ---

@@ -40,6 +40,8 @@ import { formatFileSize, formatDateAdded, formatDimensions } from './model-forma
  * saved PNG (`app://model-thumbnail/<libraryId>/<id>`, gated on a row's own `hasThumbnail` flag)
  * in place of the `modelCube` glyph once one has been saved — a user-driven snapshot rather than
  * the offscreen render-and-cache-every-model machinery a fully automatic thumbnail would need.
+ * (Bundled models, which can't be snapshotted, ship pre-rendered thumbnails instead — see
+ * `scripts/render-bundled-thumbnails.mjs`.)
  * Print history and library management are still not part of this dialog. Its "Add to project"
  * primary action is live whenever `canAddToProject` is set (a saved active project exists): it
  * emits `model-add-to-project` `{libraryId, modelId}` for `model-library-mode.js` to send, same

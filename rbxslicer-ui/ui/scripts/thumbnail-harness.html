@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>thumbnail harness</title>
+  <link rel="stylesheet" href="/src/app-theme.css">
+  <style>
+    html, body { margin: 0; background: transparent; }
+    model-preview { width: 512px; height: 512px; }
+  </style>
+</head>
+<body>
+  <script type="module">
+    // Driven by render-bundled-thumbnails.mjs: renders one STL through the real <model-preview>
+    // (so the thumbnail is exactly the model dialog's initial render) and returns the PNG data URL.
+    import '/src/components/model-preview.js';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+    import { meshUrl } from '/src/components/mesh-geometry.js';
+
+    const meshes = new Map();
+    const realFetch = window.fetch.bind(window);
+    // model-preview fetches app://model-mesh/<library>/<model> (CEF-only scheme); serve it locally.
+    window.fetch = (url, init) => {
+      const bytes = meshes.get(String(url));
+      if (!bytes) return realFetch(url, init);
+      return Promise.resolve(new Response(bytes));
+    };
+
+    window.renderThumbnail = async (libraryId, modelId, stlBase64) => {
+      const stl = Uint8Array.from(atob(stlBase64), c => c.charCodeAt(0));
+      // Non-indexed position attribute is the same flat triangle soup ModelMeshResourceHandler serves.
+      const soup = new STLLoader().parse(stl.buffer).getAttribute('position').array;
+      meshes.set(meshUrl(libraryId, modelId), new Float32Array(soup));
+
+      const preview = document.createElement('model-preview');
+      preview.libraryId = libraryId;
+      preview.modelId = modelId;
+      const loaded = new Promise((resolve, reject) => {
+        preview.addEventListener('mesh-loaded', resolve, { once: true });
+        setTimeout(() => reject(new Error('mesh-loaded timeout')), 15000);
+      });
+      document.body.appendChild(preview);
+      await loaded;
+      const png = preview.captureSnapshot();
+      preview.remove();
+      if (!png) throw new Error('captureSnapshot returned null');
+      return png;
+    };
+    window.harnessReady = true;
+  </script>
+</body>
+</html>

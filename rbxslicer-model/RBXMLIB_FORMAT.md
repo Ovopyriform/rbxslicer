@@ -183,10 +183,13 @@ caller hands it (`rbxslicer-ui`'s model preview renders and hands over its own s
 so a consumer serving the thumbnail over a stable URL (a save can replace one in place at the same
 path) has a content-derived value to cache-bust with, distinguishing "the same thumbnail" from "a
 new one just replaced it" without diffing bytes. `RbxmlibArchive.readThumbnail`/
-`ModelLibrary#openThumbnail` read the bytes back. Bundled models never carry one (the bundled
-library is read-only, `saveThumbnail` throws `IllegalStateException` on it like every other
-mutator); a user model's `thumbnailPath`/`thumbnailUpdatedAt` are both `null` until its first
-snapshot is saved.
+`ModelLibrary#openThumbnail` read the bytes back. A bundled library is read-only
+(`saveThumbnail` throws `IllegalStateException` on it like every other mutator), so its thumbnails
+can't be saved at runtime — every bundled model instead carries one baked into the committed
+archive, rendered through the same `<model-preview>` the model dialog opens with (512×512, transparent
+background) by `rbxslicer-ui`'s `ui/scripts/render-bundled-thumbnails.mjs` and written in by
+`seed.BundledThumbnailWriter`. A user model's `thumbnailPath`/`thumbnailUpdatedAt` are both `null`
+until its first snapshot is saved.
 
 ## Creating and mutating an archive
 
@@ -220,7 +223,8 @@ should use `ensureLibraryId` instead, which mints its own id rather than taking 
 `description: "Models bundled with rbxslicer.  This library contains models originally bundled
 with the original AutoMaker package from CEL."` (double space after the first sentence is verbatim
 in the committed file). Every entry carries `categories: ["Sample"]`,
-`description: "Bundled sample model."`, and `thumbnailPath`/`companionFileName` both `null`.
+`description: "Bundled sample model."`, a baked-in `thumbnailPath` (`models/<id>/thumbnail.png`) and
+`companionFileName` `null`.
 
 This archive is `version 2` with `libraryId` stamped to the fixed `ModelLibrary.BUNDLED_ID`
 (`"bundled"`) via `RbxmlibArchive.setLibraryId` — consulted only for consistency with what every

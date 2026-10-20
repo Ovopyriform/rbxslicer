@@ -63,7 +63,7 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * editable afterward via the existing detail-dialog save flow, matching
  * `ModelLibraryTestApp`'s own "Add to selected…" debug action. A cancelled dialog, for either
  * action, is a silent no-op, matching the design's own dismiss-without-error convention. Library
- * **info** and **eject** are also ported: each "By library" row exposes hover-revealed `infoCircle`/`eject` actions
+ * **info** and **eject** are also ported: each "By library" row exposes hover-revealed `infoCircle`/`close` (the project rows' "x") actions
  * (`SidebarItem.jsx`'s `actions` prop — see `_renderItem`), and info opens `<library-info-dialog>`
  * (`Library.jsx`'s `LibraryInfoModal`). Eject calls `bridge.closeLibrary` directly, no confirm —
  * non-destructive (the archive file is untouched; for a user library, only the open set and the
@@ -955,7 +955,7 @@ class ModelLibraryMode extends LitElement {
               null,
               [
                 { icon: 'infoCircle', title: 'Library info', onClick: () => this.#openLibraryInfo(lib.id) },
-                { icon: 'eject', title: 'Close library', onClick: () => this.#ejectLibrary(lib.id) },
+                { icon: 'close', title: 'Close library', onClick: () => this.#ejectLibrary(lib.id) },
               ],
             ))}
           </div>
