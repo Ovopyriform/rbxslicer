@@ -384,7 +384,7 @@ actually perform the comparison it prescribed.
   "profileDigest": "sha256:9c0e1d7a...",
   "geometryHash": "sha256:4a1f2b9c...",
   "materials": [
-    { "materialId": "RBX-PLA-NT001", "name": "PLA Natural", "brand": "Robox", "materialType": "PLA", "colourHex": "F0F0F0" },
+    { "materialId": "RBX-PLA-NT001", "name": "PLA Natural", "brand": "Robox", "materialType": "PLA", "colourHex": "F0F0F0", "settingsDigest": "sha256:7d2e..." },
     null
   ],
   "safetyFeaturesRequired": true,
@@ -401,7 +401,7 @@ actually perform the comparison it prescribed.
 | `profileId` | string | The profile id (project-local or library) resolved and sliced with |
 | `profileDigest` | string | `sha256:<hex>` over the *resolved* profile's `settings`/`extruderSettings`/`roboxSettings` (`ProfileDigest.of`, keys sorted), including the project's `settingOverrides`. `profileId` alone cannot see an edited project profile or a changed override, so this is what makes those stale. A cache written before this field existed has none and always reads as stale — it re-slices once |
 | `geometryHash` | string | `sha256:<hex>` — see "Geometry hashing" below |
-| `materials` | array, positional by extruder | Provenance snapshot of the material loaded per extruder at slice time — id plus display fields, `null` for an unassigned extruder. A snapshot, not a live `RbxMaterial` reference, because the same id can resolve to a different material elsewhere (a user override shadowing a bundled id) or nowhere at all (a `U…` user-minted id on another machine) |
+| `materials` | array, positional by extruder | Provenance snapshot of the material loaded per extruder at slice time — id plus display fields, `null` for an unassigned extruder. `settingsDigest` is `sha256:<hex>` over the slice-relevant material values (`MaterialDigest.of`: family, diameter, flow/feed-rate scalars, the four temperatures), so editing a material without changing its id still makes the cache stale; a cache written before it existed has none and re-slices once. A snapshot, not a live `RbxMaterial` reference, because the same id can resolve to a different material elsewhere (a user override shadowing a bundled id) or nowhere at all (a `U…` user-minted id on another machine) |
 | `safetyFeaturesRequired` | bool | The macro-resolver safety-axis preference active at slice time — an app preference, not project state, but it does change emitted gcode so it belongs in a staleness record |
 | `engine` | object | `{version, commit}` — which CuraEngine build produced this slice, mirroring `org.rbxslicer.curaengine.CuraEngineManifest` |
 

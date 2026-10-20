@@ -1436,8 +1436,8 @@ class ProjectCoordinatorTest
 	private static GcodeSettingsData cachedSlice(String slicedAt)
 	{
 		return new GcodeSettingsData(1, slicedAt, "RBX01", "RBX01-DM", "normal", "digest", "hash",
-				List.of(new GcodeMaterialRecord("pla-red", "PLA Red", "Robox", org.rbxslicer.material.MaterialType.PLA, "FF0000"),
-						new GcodeMaterialRecord("pla-blue", "PLA Blue", "Robox", org.rbxslicer.material.MaterialType.PLA, "0000FF")),
+				List.of(new GcodeMaterialRecord("pla-red", "PLA Red", "Robox", org.rbxslicer.material.MaterialType.PLA, "FF0000", null),
+						new GcodeMaterialRecord("pla-blue", "PLA Blue", "Robox", org.rbxslicer.material.MaterialType.PLA, "0000FF", null)),
 				true, null);
 	}
 

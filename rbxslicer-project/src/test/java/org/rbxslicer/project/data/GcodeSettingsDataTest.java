@@ -18,7 +18,7 @@ class GcodeSettingsDataTest {
 	private static GcodeSettingsData sample() {
 		return new GcodeSettingsData(1, "2026-08-16T09:14:00Z", "RBX01", "RBX01-DM", "P7F3A9C21D4E8B6",
 				"sha256:profile", "sha256:4a1f", Arrays.asList(
-						new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox", MaterialType.PLA, "F0F0F0"),
+						new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox", MaterialType.PLA, "F0F0F0", "sha256:material"),
 						null),
 				true, new EngineInfo("5.13.0", "a3f9c21"));
 	}
@@ -63,6 +63,17 @@ class GcodeSettingsDataTest {
 				original.materials(), original.safetyFeaturesRequired(), original.engine());
 
 		assertThat(original.isStaleAgainst(movedModel)).isTrue();
+	}
+
+	@Test
+	void isStaleAgainst_trueWhenMaterialSettingsDigestDiffers_evenIfMaterialIdIsTheSame() {
+		GcodeSettingsData original = sample();
+		GcodeSettingsData editedMaterial = new GcodeSettingsData(original.version(), original.slicedAt(),
+				original.printerModelId(), original.headTypeCode(), original.profileId(), original.profileDigest(), original.geometryHash(),
+				Arrays.asList(new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox", MaterialType.PLA, "F0F0F0", "sha256:edited"), null),
+				original.safetyFeaturesRequired(), original.engine());
+
+		assertThat(original.isStaleAgainst(editedMaterial)).isTrue();
 	}
 
 	@Test

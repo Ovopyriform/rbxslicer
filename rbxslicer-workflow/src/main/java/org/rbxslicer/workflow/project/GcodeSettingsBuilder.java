@@ -7,6 +7,7 @@ import java.util.List;
 import org.rbxslicer.curaengine.CuraEngineManifest;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printprofile.RbxPrintProfile;
+import org.rbxslicer.project.MaterialDigest;
 import org.rbxslicer.project.ProfileDigest;
 import org.rbxslicer.project.RbxprojFile;
 import org.rbxslicer.project.data.EngineInfo;
@@ -38,7 +39,7 @@ public final class GcodeSettingsBuilder
 		for (RbxMaterial material : printContext.materialsByExtruder())
 			materials.add(material == null ? null
 					: new GcodeMaterialRecord(material.getId(), material.getName(), material.getBrand(),
-							material.getMaterial(), material.getDisplayColourHex()));
+							material.getMaterial(), material.getDisplayColourHex(), MaterialDigest.of(material)));
 
 		EngineInfo engineInfo = engineManifest != null
 				? new EngineInfo(engineManifest.version(), engineManifest.commit())
