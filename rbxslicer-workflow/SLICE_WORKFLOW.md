@@ -232,8 +232,10 @@ The legacy chain also did these; the current iteration leaves them out on purpos
   data (`RoboxiserResult.getPrintJobStatistics()`) but nothing surfaces it.
 - **Auto-slice on change / background pre-slicing of the other qualities** — Slice is a manual action; the
   `StalenessCheck` cache makes a repeat cheap.
-- **Print submission** — spooling a job, transfer to a USB or Root-attached printer, purge, bed/ambient
-  targets from the loaded materials. This is also where `FilamentScalarNeutraliser` must be called (below).
+- **Print submission** — done outside this module: `rbxslicer-ui`'s `PrintJobCoordinator` extracts the cached
+  slice and `rbxslicer-printer`'s `PrinterSubsystem#startPrintJob` sends it (USB: streamed; Root: SFTP + `printJob`)
+  and calls `FilamentScalarNeutraliser` first (below). Still not ported: the purge offer, bed/ambient
+  targets from the loaded materials, a spool/reprint list — see `rbxslicer-printer/CLAUDE.md`.
 
 ## Safety features
 
@@ -246,8 +248,9 @@ runs (`MonitorCoordinator`), which do have `#U` variants.
 
 ## Known limits (not gaps — see `PORTING_LEDGER.md`'s closing note)
 
-- No print-job spool directory and no transfer-to-printer — the plan's "End boundary" decision
-  stops at gcode + statistics written into the `.rbxproj`.
+- No print-job spool directory — the plan's "End boundary" decision stops this module at gcode +
+  statistics written into the `.rbxproj`. Sending that gcode to a printer lives in `rbxslicer-printer`
+  (`PrinterSubsystem#startPrintJob`), driven from `rbxslicer-ui`.
 - `CameraTriggerInfo` has no producer anywhere yet — `SliceWorkflow` always passes
   `PostProcessorFactory.NO_CAMERA_TRIGGER`. A future caller wanting camera control points needs to
   thread a real `CameraTriggerInfo` through `SliceJob` or `PrintContext`.
@@ -263,9 +266,9 @@ runs (`MonitorCoordinator`), which do have `#U` variants.
   don't exist yet, since `rbxslicer-printprofile`'s Robox-vocabulary profiles have no counterpart
   for those Cura-specific settings.
 - `filamentMultiplier`/`feedRateMultiplier` are only correct in the printed part if whatever
-  streams the job also calls `FilamentScalarNeutraliser` first — no print-submission path exists
-  yet in this reactor to do that, so this is a documented contract for a future caller, not
-  something enforced automatically (`PORTING_LEDGER.md` W-15).
+  streams the job also calls `FilamentScalarNeutraliser` first. `PrinterSubsystem#startPrintJob`
+  does, for both USB and Root prints; a new sender must too, as nothing enforces it
+  (`PORTING_LEDGER.md` W-15).
 - The distilled `CuraSettingSchema`'s literal defaults (used as the settings floor for every key
   `connect` mode won't otherwise resolve) were never individually validated against a real print —
   only that a full 736-key default set plus a resolved profile is *sufficient* for CuraEngine to

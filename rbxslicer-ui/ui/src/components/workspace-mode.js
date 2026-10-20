@@ -9,6 +9,7 @@ import '../design-system/rbx-button.js';
 import '../design-system/icon-button.js';
 import '../design-system/status-dot.js';
 import { STATUS_LABEL } from './printer-card.js';
+import { formatStarted, isLivePrint, jobProgress, printControls, sendBlockedReason } from './print-job.js';
 import './project-list.js';
 import './add-printer-modal.js';
 import './add-project-modal.js';
@@ -51,10 +52,12 @@ import { cssColour } from '../design-system/css-colour.js';
  * progress), so another project can be prepared — or sliced — meanwhile; a project that is
  * slicing refuses edits, so Prepare dims for it. A successful (or already-up-to-date) slice
  * closes the modal and, if that project is still the active one, switches to the Preview tab; a
- * failure is kept per project and shown in the modal whenever that project is active. The rest of the tab bar's actions stay permanently disabled
- * with a `title` explaining why (Rule L-9's source guidance, "never hide an unavailable action")
- * — there is no bridge command to arrange, save g-code, or send a project to a printer yet; only
- * the layout and copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
+ * failure is kept per project and shown in the modal whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
+ * it can't be; the card shows the transfer and then the print as a bar) and, while Monitor shows a
+ * printing or paused printer, the strip is Pause/Resume and Cancel print. The rest of the tab bar's
+ * actions stay permanently disabled with a `title` explaining why (Rule L-9's source guidance,
+ * "never hide an unavailable action") — there is no bridge command to arrange or save g-code yet;
+ * only the layout and copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
  * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
  * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
  * when the printer has none active.
@@ -110,6 +113,7 @@ class WorkspaceMode extends LitElement {
     _slicesHidden: { state: true },
     _slicesPending: { state: true },
     _slicesCancelling: { state: true },
+    _printBusy: { state: true },
   };
 
   static styles = css`
@@ -317,6 +321,8 @@ class WorkspaceMode extends LitElement {
     this._slicesPending = new Set();
     /** @type {Set<string>} projects with a cancel requested that hasn't taken effect yet */
     this._slicesCancelling = new Set();
+    /** @type {boolean} a send / pause / resume / cancel command is out (one at a time) */
+    this._printBusy = false;
   }
 
   willUpdate(changed) {
@@ -566,6 +572,45 @@ class WorkspaceMode extends LitElement {
     }
   }
 
+  /** `printer`'s card progress (percentage + text), or `null` — see `print-job.js#jobProgress`. */
+  #progressOf(printer) {
+    return jobProgress(printer, this.#printJobOf(printer));
+  }
+
+  /** `printer`'s entry in the push's `printJobs` — a job this app started on it — or `null`. */
+  #printJobOf(printer) {
+    return printer ? this.appState.state.printJobs?.[printer.identity] ?? null : null;
+  }
+
+  /** "Send to <printer>" click on `project`: the bridge resolves once the printer has been told to
+   *  start; until then the card shows the transfer's progress (the pushed `printJobs` entry). A
+   *  refusal — an out-of-date slice, an open door, a Root that can't be reached — shows in the same
+   *  error slot as the other actions. Once the print is under way the main area moves to Monitor,
+   *  which follows it (`App.jsx`'s Send → Monitor); `_view` is left alone so the Monitor action
+   *  toggles back to Preview. */
+  async #onSendClick(project) {
+    if (!project) return;
+    if (await this.#runPrintCommand('sendToPrinter', () => bridge.sendToPrinter(project.id))) this._monitorOpen = true;
+  }
+
+  /** Runs one print command (send, pause, resume, cancel) under the in-flight lock.
+   *  @returns {Promise<boolean>} whether the command ran and succeeded (not refused, not already busy) */
+  async #runPrintCommand(label, command) {
+    if (this._printBusy) return false;
+    this._actionError = '';
+    this._printBusy = true;
+    try {
+      await command();
+      return true;
+    } catch (err) {
+      console.error(`${label} failed:`, err);
+      this._actionError = err.message;
+      return false;
+    } finally {
+      this._printBusy = false;
+    }
+  }
+
   async #onSliceCancel(id) {
     this._slicesCancelling = new Set(this._slicesCancelling).add(id);
     try {
@@ -669,7 +714,8 @@ class WorkspaceMode extends LitElement {
         <div class="content">
           ${this._actionError ? html`<div class="action-error">${this._actionError}</div>` : ''}
           ${monitorActive
-            ? html`<monitor-idle-mode .printer=${activePrinter}></monitor-idle-mode>`
+            ? html`<monitor-idle-mode .printer=${activePrinter}
+                .printJob=${this.#printJobOf(activePrinter)}></monitor-idle-mode>`
             : this._view === 'prepare'
               ? html`<prepare-view .printer=${activePrinter}
                 .printProfiles=${this.appState.state.printProfiles}
@@ -736,13 +782,17 @@ class WorkspaceMode extends LitElement {
   }
 
   /** The main area's tab bar: Prepare/Preview while Monitor is closed, a single non-interactive
-   *  Status tab while it's open (`rbx-tabs`'s own `#select` already no-ops when clicking the
-   *  already-active tab, so no extra guard is needed here); an info bar naming the current printer
-   *  (Monitor) or project (Prepare/Preview); and the view's action strip. A tab change is recorded
+   *  Status tab while it's open — "G-code" while it follows a print this app started (`App.jsx`'s
+   *  monitor tabs; the Camera tab isn't built) — (`rbx-tabs`'s own `#select` already no-ops when
+   *  clicking the already-active tab, so no extra guard is needed here); an info bar naming the
+   *  current printer (Monitor), the print and when it started (Monitor, following a print) or the
+   *  project (Prepare/Preview); and the view's action strip. A tab change is recorded
    *  into `#viewByProject` for the active project, if any, so `#onProjectSelect` can restore it. */
   #renderTabsBar(monitorActive, activePrinter, projects) {
+    const printJob = monitorActive ? this.#printJobOf(activePrinter) : null;
+    const following = isLivePrint(printJob);
     const items = monitorActive
-      ? [{ id: 'monitor', label: 'Status' }]
+      ? [{ id: 'monitor', label: following ? 'G-code' : 'Status' }]
       : [{ id: 'prepare', label: 'Prepare' }, { id: 'preview', label: 'Preview' }];
     const value = monitorActive ? 'monitor' : this._view;
     const activeProject = projects.find((p) => p.active) ?? null;
@@ -755,10 +805,13 @@ class WorkspaceMode extends LitElement {
             if (activeProject) this.#viewByProject.set(activeProject.path, e.detail.id);
           }}></rbx-tabs>
         <div class="info">
-          ${monitorActive
-            ? html`<strong>${activePrinter.name}</strong><span>·</span>
-                <span>${STATUS_LABEL[activePrinter.status] || activePrinter.status}</span>`
-            : html`<strong>${activeProject?.projectName ?? '—'}</strong>`}
+          ${following
+            ? html`<strong>${printJob.projectName}</strong><span>·</span>
+                <span>${formatStarted(printJob.startedAt, Date.now())}</span>`
+            : monitorActive
+              ? html`<strong>${activePrinter.name}</strong><span>·</span>
+                  <span>${STATUS_LABEL[activePrinter.status] || activePrinter.status}</span>`
+              : html`<strong>${activeProject?.projectName ?? '—'}</strong>`}
         </div>
         <div class="spacer"></div>
         <div class="actions">${this.#renderActions(monitorActive, activePrinter, activeProject)}</div>
@@ -777,13 +830,15 @@ class WorkspaceMode extends LitElement {
     return '';
   }
 
-  /** The tab bar's per-view action strip. Add model is live (see the class Javadoc); the rest are
-   *  always disabled with a `title` explaining why (Rule L-9's source guidance, "never hide an
-   *  unavailable action"): no bridge command arranges, saves g-code, or sends a project to a
-   *  printer yet. Slice is live — see the class Javadoc. `App.jsx` renders
-   *  no actions on the Monitor idle branch, so neither does this. */
+  /** The tab bar's per-view action strip. Add model and Slice are live (see the class Javadoc), as
+   *  is Preview's "Send to <printer>" (`print-job.js#sendBlockedReason` says when it can't be); Save
+   *  G-code and Arrange are always disabled with a `title` explaining why (Rule L-9's source guidance,
+   *  "never hides an unavailable action"): no bridge command arranges or saves g-code yet. While
+   *  Monitor shows a printer that is printing or paused, the strip is Pause/Resume and Cancel print
+   *  (`App.jsx`'s `actions.monitor`); `App.jsx` renders no actions on the Monitor idle branch, so
+   *  neither does this. */
   #renderActions(monitorActive, activePrinter, activeProject) {
-    if (monitorActive) return '';
+    if (monitorActive) return this.#renderPrintControls(activePrinter);
     if (this._view === 'prepare') {
       const canAdd = activeProject?.state === 'saved' && !this.appState.state.slices?.[activeProject.id];
       const sliceBlocked = this.#sliceBlockedReason(activeProject);
@@ -803,13 +858,40 @@ class WorkspaceMode extends LitElement {
         </rbx-button>
       `;
     }
+    const state = this.appState.state;
+    const sendBlocked = sendBlockedReason({
+      project: activeProject,
+      printer: activePrinter,
+      sliceStatus: state.sliceStatus,
+      printJob: this.#printJobOf(activePrinter),
+      sending: this._printBusy,
+    });
     return html`
       <rbx-button variant="outlined" disabled title="Not built yet — nothing has been sliced">
         Save G-code
       </rbx-button>
-      <rbx-button variant="outlined" disabled
-        title="Not built yet — no bridge command sends a project to a printer">
+      <rbx-button variant="info" ?disabled=${!!sendBlocked}
+        title=${sendBlocked || `Send the sliced project to ${activePrinter.name} and start printing`}
+        @click=${() => this.#onSendClick(activeProject)}>
         <rbx-icon name="download" size="12"></rbx-icon> Send to ${activePrinter?.name ?? 'printer'}
+      </rbx-button>
+    `;
+  }
+
+  /** Monitor's Pause/Resume and Cancel print, shown only while `printer` is printing or paused. */
+  #renderPrintControls(printer) {
+    const controls = printControls(printer);
+    if (!controls) return '';
+    const pausing = controls.action === 'pause';
+    return html`
+      <rbx-button variant="outlined" ?disabled=${this._printBusy || controls.actionDisabled}
+        @click=${() => this.#runPrintCommand(pausing ? 'pausePrint' : 'resumePrint',
+          () => (pausing ? bridge.pausePrint() : bridge.resumePrint()))}>
+        <rbx-icon name=${pausing ? 'pause' : 'play'} size="11"></rbx-icon> ${pausing ? 'Pause' : 'Resume'}
+      </rbx-button>
+      <rbx-button variant="danger" ?disabled=${this._printBusy}
+        @click=${() => this.#runPrintCommand('cancelPrint', () => bridge.cancelPrint())}>
+        <rbx-icon name="stop" size="11"></rbx-icon> Cancel print
       </rbx-button>
     `;
   }
@@ -833,6 +915,8 @@ class WorkspaceMode extends LitElement {
                 .status=${p.status}
                 .detailToken=${p.detailToken}
                 .jobLine=${p.jobLine}
+                .progress=${this.#progressOf(p)?.percent ?? null}
+                .progressText=${this.#progressOf(p)?.text ?? ''}
                 .meta=${p.meta}
                 .colourHex=${p.colourHex}
                 .connection=${p.connection}

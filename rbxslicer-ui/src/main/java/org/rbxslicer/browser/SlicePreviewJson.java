@@ -32,15 +32,24 @@ final class SlicePreviewJson
 	 */
 	static ObjectNode of(GcodeToolpath path, List<GcodeMaterialRecord> materials, String slicedAt)
 	{
+		return of(path, materials, slicedAt, SlicePreviewResourceHandler.URL_PREFIX, slicedAt);
+	}
+
+	/**
+	 * @param urlPrefix where the three buffers are served from, ending in {@code /}
+	 * @param rev       busts the browser's cache for the buffers: the slice's time for a project, the
+	 *                  job's id for a print (two printers can print the same slice)
+	 */
+	static ObjectNode of(GcodeToolpath path, List<GcodeMaterialRecord> materials, String slicedAt, String urlPrefix,
+			String rev)
+	{
 		PrintJobStatistics stats = path.statistics();
+		String query = "?rev=" + java.net.URLEncoder.encode(rev, java.nio.charset.StandardCharsets.UTF_8);
 		ObjectNode json = MAPPER.createObjectNode();
 		json.put("slicedAt", slicedAt);
-		json.put("extrusionsUrl", SlicePreviewResourceHandler.URL_PREFIX + SlicePreviewResourceHandler.EXTRUSIONS
-				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
-		json.put("travelsUrl", SlicePreviewResourceHandler.URL_PREFIX + SlicePreviewResourceHandler.TRAVELS
-				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
-		json.put("timelineUrl", SlicePreviewResourceHandler.URL_PREFIX + SlicePreviewResourceHandler.TIMELINE
-				+ "?rev=" + java.net.URLEncoder.encode(slicedAt, java.nio.charset.StandardCharsets.UTF_8));
+		json.put("extrusionsUrl", urlPrefix + SlicePreviewResourceHandler.EXTRUSIONS + query);
+		json.put("travelsUrl", urlPrefix + SlicePreviewResourceHandler.TRAVELS + query);
+		json.put("timelineUrl", urlPrefix + SlicePreviewResourceHandler.TIMELINE + query);
 		json.put("predictedDuration", stats.getPredictedDuration());
 		json.put("duration", path.duration());
 		json.put("toolChanges", path.toolChanges());

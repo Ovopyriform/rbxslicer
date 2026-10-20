@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 42;
+	public static final int VERSION = 44;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -542,6 +542,49 @@ public final class BridgeContract
 	public static final String CMD_CANCEL_SLICE = "cancelSlice";
 
 	/**
+	 * Sends a project's cached slice to the printer the project belongs to and starts printing it.
+	 * Payload: {@code { projectId? }} — a {@code projects[].id}; absent selects the *active* project.
+	 * Over USB the gcode streams to the printer; for a printer behind a Root it is copied to the Root
+	 * (statistics first, then SFTP) and the Root is told to print it. The response arrives when the
+	 * printer has been <b>told to start</b>, as {@code {}} — the print itself is then running; before
+	 * that, progress rides {@link #PUSH_STATE_UPDATE}'s {@code printJobs} field:
+	 * {@code {<printer identity>: {jobId, phase, progress, totalLines, projectName, duration,
+	 * layerCount, ...}}}, always the whole map, with {@code phase} {@code TRANSFERRING}/{@code STARTING}
+	 * (then {@code progress} is the transfer's 0..1 fraction) or {@code PRINTING} (then the entry also
+	 * carries {@code startedAt} (epoch ms), {@code line} (the printer's line number), and, worked out
+	 * from the slice the job keeps, {@code time} (seconds on the estimate's clock, of {@code duration}),
+	 * {@code layer}, {@code z}, {@code speed} and {@code gcode}: {@code [{line, text}]} around
+	 * {@code line}). Fails with 404 if there is no such project, 409 if the
+	 * project was never saved or sliced, its slice is out of date, the printer isn't connected or idle,
+	 * its door is open (with safety features on), its head has no power, it has no SD card, a job is
+	 * already being sent to it, the transfer failed, or the transfer was cancelled meanwhile.
+	 */
+	public static final String CMD_SEND_TO_PRINTER = "sendToPrinter";
+
+	/**
+	 * Pauses the <b>active</b> printer's running print. Payload: {@code {} }. Fails with 404 if no
+	 * printer is active, 409 if it isn't connected, has no job running, is already paused, or
+	 * rejected the command or didn't answer in time. Responds {@code {} } once acknowledged; the
+	 * paused state arrives by push as the printer's {@code paused} status.
+	 */
+	public static final String CMD_PAUSE_PRINT = "pausePrint";
+
+	/**
+	 * Resumes the <b>active</b> printer's paused print. Payload: {@code {} }. Fails as
+	 * {@link #CMD_PAUSE_PRINT} does, with 409 when the printer isn't paused.
+	 */
+	public static final String CMD_RESUME_PRINT = "resumePrint";
+
+	/**
+	 * Cancels the <b>active</b> printer's print, or the transfer of a job still on its way to it.
+	 * Payload: {@code {} }. Over USB this switches the heaters off, aborts, waits for the printer to
+	 * settle and runs the cancel macro, so the response can take many seconds; a Root does all of
+	 * that itself. Responds {@code {} } when done. Fails with 404 if no printer is active, 409 if it
+	 * isn't connected or the printer never settled.
+	 */
+	public static final String CMD_CANCEL_PRINT = "cancelPrint";
+
+	/**
 	 * A project's cached slice (default: the *active* printer's active project's), as the Preview
 	 * screen's summary. Payload: {@code { projectId? }}. Responds with {@code {slicedAt, extrusionsUrl, travelsUrl, predictedDuration,
 	 * toolChanges, speed: {min, max}, layers: [{z, height, extrusionEnd, travelEnd, seconds}],
@@ -554,6 +597,16 @@ public final class BridgeContract
 	 * {@code sliceStatus} field ({@code {slicedAt, stale}}, {@code null} when there is no cache).
 	 */
 	public static final String CMD_GET_SLICE_PREVIEW = "getSlicePreview";
+
+	/**
+	 * The slice a printer is printing, as the Monitor's live gcode view's summary — the same shape as
+	 * {@link #CMD_GET_SLICE_PREVIEW}'s response, kept from the job the app sent. Payload:
+	 * {@code {printerId}} (a printer's {@code identity}). {@code extrusionsUrl}/{@code travelsUrl}/
+	 * {@code timelineUrl} are {@code app://print-job-preview/<printer>/...} buffers. Fails with 404 if
+	 * that printer has no job this app started. Where the print is on it rides {@link #PUSH_STATE_UPDATE}'s
+	 * {@code printJobs} entry for the printer.
+	 */
+	public static final String CMD_GET_PRINT_JOB_PREVIEW = "getPrintJobPreview";
 
 	/**
 	 * Adds a library model to the *active* printer's active project, centred on the print volume

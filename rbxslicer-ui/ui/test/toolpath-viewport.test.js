@@ -184,6 +184,13 @@ describe('toolpath-viewport', () => {
     await waitUntil(() => el.drawn.extrusions === 5, 'the new toolpath never drew');
   });
 
+  it('fetches again for a different toolpath URL even when the slice is the same one — two printers can print it', async () => {
+    const el = await mounted();
+    el.preview = { ...PREVIEW, extrusionsUrl: 'app://slice-preview/extrusions?rev=other-printer',
+      travelsUrl: 'app://slice-preview/travels?rev=other-printer' }; // slicedAt unchanged
+    await waitUntil(() => fetched.length === 4, 'the other URL was never fetched');
+  });
+
   it('clears the toolpath when the slice goes away', async () => {
     const el = await mounted();
     el.preview = null;

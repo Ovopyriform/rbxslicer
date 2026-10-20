@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 42;
+export const BRIDGE_VERSION = 44;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -545,6 +545,50 @@ export const CMD_SLICE_PROJECT = 'sliceProject';
 export const CMD_CANCEL_SLICE = 'cancelSlice';
 
 /**
+ * Sends a project's cached slice to the printer the project belongs to and starts printing it.
+ * Payload: `{ projectId? }` — a {@link ProjectSummary}'s `id`; absent selects the *active* project.
+ * Over USB the gcode streams to the printer; for a printer behind a Root it is copied to the Root
+ * and the Root is told to print it. Resolves with {} when the printer has been **told to start** —
+ * the print itself is then running. Before that, progress rides
+ * `window.__appBridge.onStateUpdate`'s `printJobs` field (`{ [printerIdentity]: {@link PrintJob} }`,
+ * the whole map every time). Rejects 404 (no such project), 409 (never saved or sliced, the slice
+ * is out of date, the printer isn't connected or idle, its door is open with safety features on,
+ * its head has no power, no SD card, a job is already being sent, the transfer failed, or the
+ * transfer was cancelled meanwhile).
+ *
+ * @type {string}
+ */
+export const CMD_SEND_TO_PRINTER = 'sendToPrinter';
+
+/**
+ * Pauses the **active** printer's running print. Payload: {}. Rejects 404 (no printer is active)
+ * or 409 (not connected, nothing running, already paused, rejected or didn't answer). Resolves
+ * with {}; the paused state arrives by push as the printer's `paused` status.
+ *
+ * @type {string}
+ */
+export const CMD_PAUSE_PRINT = 'pausePrint';
+
+/**
+ * Resumes the **active** printer's paused print. Payload: {}. Rejects as {@link CMD_PAUSE_PRINT}
+ * does, with 409 when the printer isn't paused.
+ *
+ * @type {string}
+ */
+export const CMD_RESUME_PRINT = 'resumePrint';
+
+/**
+ * Cancels the **active** printer's print, or the transfer of a job still on its way to it.
+ * Payload: {}. Over USB this switches the heaters off, aborts, waits for the printer to settle and
+ * runs the cancel macro, so it can take many seconds; a Root does all of that itself. Resolves
+ * with {} when done. Rejects 404 (no printer is active) or 409 (not connected, or the printer
+ * never settled).
+ *
+ * @type {string}
+ */
+export const CMD_CANCEL_PRINT = 'cancelPrint';
+
+/**
  * A project's cached slice (default: the *active* printer's active project's), as the Preview
  * screen's summary — a {@link SlicePreview}. Payload: `{ projectId? }`. Rejects 404 (no printer, no saved active project, or never
  * sliced). The toolpath itself is two binary float32 buffers at `extrusionsUrl`/`travelsUrl`
@@ -554,6 +598,17 @@ export const CMD_CANCEL_SLICE = 'cancelSlice';
  * @type {string}
  */
 export const CMD_GET_SLICE_PREVIEW = 'getSlicePreview';
+
+/**
+ * The slice a printer is printing, for the Monitor's live gcode view — a {@link SlicePreview} (same
+ * shape as {@link CMD_GET_SLICE_PREVIEW}'s), kept from the job this app sent. Payload:
+ * `{ printerId }` (a printer's `identity`). Its buffers are at `app://print-job-preview/…`. Rejects
+ * 404 if that printer has no job this app started. Where the print is on it rides
+ * `window.__appBridge.onStateUpdate`'s `printJobs` entry for the printer.
+ *
+ * @type {string}
+ */
+export const CMD_GET_PRINT_JOB_PREVIEW = 'getPrintJobPreview';
 
 /**
  * Adds a library model to the *active* printer's active project, centred on the print volume —
@@ -873,6 +928,29 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  */
 
 /**
+ * A print job this app started on a printer, from the push's `printJobs` map.
+ *
+ * @typedef {Object} PrintJob
+ * @property {string} jobId — the 16-character job id the printer reports as its running job
+ * @property {'TRANSFERRING'|'STARTING'|'PRINTING'} phase — `TRANSFERRING`/`STARTING` while the gcode
+ *   is on its way to the printer (or its Root), `PRINTING` once the printer was told to start
+ * @property {number} progress — 0–1 through the transfer; unused once `PRINTING`
+ * @property {number} totalLines — the line count the printer's `jobLine` counts against (0 if unknown)
+ * @property {string} projectName — the project the slice came from
+ * @property {number} duration — the whole print on the estimate's clock, in seconds
+ * @property {number} layerCount
+ * @property {number} [startedAt] — epoch ms the printer was told to start; `PRINTING` only, as are
+ *   the rest of these, which say where the print is, from the printer's own line number
+ * @property {number} [line] — executable lines the printer has taken (a 1-based count; 0 before the first)
+ * @property {number} [time] — seconds into the print, on the estimate's clock
+ * @property {number} [layer] — zero-based index of the layer being printed
+ * @property {number} [z] — that layer's height, mm
+ * @property {number} [speed] — mm/s of the last extrusion
+ * @property {Array<{line: number, text: string}>} [gcode] — the executable lines around `line`, with
+ *   their comments; the one whose `line` equals `line` is the one being run
+ */
+
+/**
  * @typedef {Object} SliceResult
  * @property {'SUCCEEDED'|'NOT_STALE'|'CANCELLED'|'FAILED'} status
  * @property {string} message
@@ -965,6 +1043,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {Object<string, SliceProgress>} slices — the progress of every running slice, keyed by
  *   {@link ProjectSummary}'s `id` (see {@link CMD_SLICE_PROJECT}); `{}` when none is running. The
  *   whole map on every push, so a project's absence means its slice ended. Hydrated at handshake
+ * @property {Object<string, PrintJob>} printJobs — the jobs this app started, keyed by printer
+ *   `identity` (see {@link CMD_SEND_TO_PRINTER}); `{}` when none. The whole map on every push, so a
+ *   printer's absence means its job ended. Hydrated at handshake
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor

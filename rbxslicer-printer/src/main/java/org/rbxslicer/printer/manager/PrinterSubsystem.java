@@ -1,18 +1,27 @@
 package org.rbxslicer.printer.manager;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
@@ -28,7 +37,9 @@ import org.rbxslicer.printer.network.discovery.ServerDiscoveryService;
 import org.rbxslicer.printer.network.discovery.ServerManager;
 import org.rbxslicer.printer.network.discovery.ServerTarget;
 import org.rbxslicer.printer.protocol.domain.HeaterMode;
+import org.rbxslicer.printer.protocol.domain.PauseStatus;
 import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
+import org.rbxslicer.printer.protocol.packet.tx.PausePrint;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacket;
 import org.rbxslicer.printer.protocol.packet.tx.RoboxTxPacketFactory;
 import org.rbxslicer.printer.protocol.packet.tx.SendGCodeRequest;
@@ -713,15 +724,316 @@ public class PrinterSubsystem
 	}
 
 	// -------------------------------------------------------------------------
+	// Print jobs
+	// -------------------------------------------------------------------------
+
+	/** Printer identity → the cancel flag of its job transfer, while one is in flight. */
+	private final Map<String, AtomicBoolean> transfersInFlight = new ConcurrentHashMap<>();
+
+	/** Runs the blocking Root steps (SFTP upload, HTTP) of a network print job, off every printer's comms channel. */
+	private final ExecutorService printJobExecutor = Executors.newCachedThreadPool(daemonThreads("print-job"));
+
+	/** Polls for a cancelled print to settle; a core thread that times out, so an idle subsystem holds none. */
+	private final ScheduledThreadPoolExecutor printJobScheduler = newTimedOutScheduler("print-job-wait");
+
+	/** How long {@link #cancelPrint} waits for the printer to go idle after the abort. Package-visible test seam. */
+	long cancelIdleTimeoutMillis = 60_000L;
+
+	private static final long CANCEL_IDLE_POLL_MILLIS = 250L;
+
+	/**
+	 * Sends a sliced, post-processed job to a printer and starts it, the way legacy printed:
+	 * <ul>
+	 *   <li><b>USB / virtual:</b> {@link FilamentScalarNeutraliser}, then {@code SEND_PRINT_FILE_START},
+	 *       the gcode as {@code DATA_FILE_CHUNK}s, {@code END_OF_DATA_FILE}, and {@code INITIATE_PRINT}.</li>
+	 *   <li><b>Root:</b> the connection's {@link IRootPrintJobHost}: the statistics, then the whole file
+	 *       over SFTP, then neutralisation through the packet tunnel, then {@code remoteControl/printJob}
+	 *       — the Root then streams the file to its own printer. Streaming it through the tunnel instead
+	 *       would cost one HTTP round trip per 512 characters.</li>
+	 * </ul>
+	 *
+	 * <p>Unlike legacy, which sent {@code INITIATE_PRINT} once the second chunk was out so the
+	 * printer printed while the rest was still arriving, the print is started only after the whole
+	 * file is on the printer: a transfer that dies part-way can't starve a running print, so no
+	 * resume-from-sequence logic is needed.
+	 *
+	 * <p>The returned future completes when the printer has been told to start (the print itself is
+	 * then running); it fails with a {@link java.util.concurrent.CancellationException} if
+	 * {@link #cancelPrint} stopped the transfer, and otherwise with the cause (a firmware error in
+	 * an ack, an unreachable Root, an unreadable file). Fails synchronously with
+	 * {@link IllegalStateException} if the printer isn't {@code CONNECTED}, isn't idle, or is already
+	 * being sent a job. {@code progress} is called from a worker thread.
+	 *
+	 * @param printer  the printer to print on
+	 * @param job      the job to send
+	 * @param progress notified as the transfer advances
+	 */
+	public CompletableFuture<Void> startPrintJob(RegisteredPrinter printer, PrintJobRequest job,
+			Consumer<PrintJobProgress> progress)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		if (!printer.getState().isIdle())
+			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
+
+		AtomicBoolean cancelled = new AtomicBoolean();
+		if (transfersInFlight.putIfAbsent(printer.getIdentity(), cancelled) != null)
+			throw new IllegalStateException("A print job is already being sent to " + printer.getIdentity());
+
+		CompletableFuture<Void> sent;
+		try
+		{
+			sent = channel.getConnection() instanceof IRootPrintJobHost host
+					? sendJobToRoot(printer, channel, host, job, cancelled, progress)
+					: sendJobOverSerial(printer, channel, job, cancelled, progress);
+		}
+		catch (RuntimeException ex)
+		{
+			transfersInFlight.remove(printer.getIdentity(), cancelled);
+			throw ex;
+		}
+		return sent.whenComplete((ok, error) -> transfersInFlight.remove(printer.getIdentity(), cancelled));
+	}
+
+	private CompletableFuture<Void> sendJobOverSerial(RegisteredPrinter printer, PrinterCommsChannel channel,
+			PrintJobRequest job, AtomicBoolean cancelled, Consumer<PrintJobProgress> progress)
+	{
+		String what = "print job " + job.jobId();
+		return neutralise(channel, job)
+				.thenCompose(ignored -> streamJobFile(channel, job, cancelled, progress))
+				.thenCompose(ignored ->
+				{
+					progress.accept(new PrintJobProgress(PrintJobProgress.Phase.STARTING, 1.0));
+					return initiatePrint(channel, job.jobId(), what);
+				})
+				.thenRun(() -> markJobStarted(printer, job));
+	}
+
+	private static CompletableFuture<Void> streamJobFile(PrinterCommsChannel channel, PrintJobRequest job,
+			AtomicBoolean cancelled, Consumer<PrintJobProgress> progress)
+	{
+		BufferedReader reader;
+		try
+		{
+			// Latin-1: every byte maps to a char, so a stray non-UTF-8 byte in a comment can't fail the read.
+			reader = Files.newBufferedReader(job.gcodeFile(), StandardCharsets.ISO_8859_1);
+		}
+		catch (IOException ex)
+		{
+			return CompletableFuture.failedFuture(ex);
+		}
+
+		try
+		{
+			return DataFileStreamer.stream(channel, TxPacketTypeEnum.SEND_PRINT_FILE_START, job.jobId(),
+					"print job " + job.jobId(), reader.lines().iterator(), job.totalLines(), cancelled::get,
+					fraction -> progress.accept(new PrintJobProgress(PrintJobProgress.Phase.TRANSFERRING, fraction)))
+					.whenComplete((ok, error) -> closeQuietly(reader));
+		}
+		catch (RuntimeException ex)
+		{
+			closeQuietly(reader);
+			throw ex;
+		}
+	}
+
+	private CompletableFuture<Void> sendJobToRoot(RegisteredPrinter printer, PrinterCommsChannel channel,
+			IRootPrintJobHost host, PrintJobRequest job, AtomicBoolean cancelled, Consumer<PrintJobProgress> progress)
+	{
+		if (job.statisticsJson() == null)
+			throw new IllegalArgumentException("A job sent to a Root needs its statistics");
+
+		return CompletableFuture.runAsync(() ->
+		{
+			try
+			{
+				long size = Files.size(job.gcodeFile());
+				host.sendStatistics(job.statisticsJson());
+				throwIfCancelled(cancelled, job);
+
+				host.uploadJobFile(job.jobId(), job.gcodeFile(), bytes -> progress.accept(new PrintJobProgress(
+						PrintJobProgress.Phase.TRANSFERRING, size > 0 ? Math.min(1.0, (double) bytes / size) : 1.0)),
+						cancelled::get);
+				throwIfCancelled(cancelled, job);
+
+				neutralise(channel, job).join();
+				throwIfCancelled(cancelled, job);
+
+				progress.accept(new PrintJobProgress(PrintJobProgress.Phase.STARTING, 1.0));
+				host.startPrintJob(job.jobId());
+			}
+			catch (PrinterConnectionException | IOException ex)
+			{
+				throwIfCancelled(cancelled, job);
+				throw new CompletionException(ex);
+			}
+		}, printJobExecutor).thenRun(() -> markJobStarted(printer, job));
+	}
+
+	private static void throwIfCancelled(AtomicBoolean cancelled, PrintJobRequest job)
+	{
+		if (cancelled.get())
+			throw new CancellationException("Print job " + job.jobId() + " cancelled");
+	}
+
+	/** Neutralises the firmware's own filament scalars — see {@link FilamentScalarNeutraliser}'s ordering contract. */
+	private static CompletableFuture<Void> neutralise(PrinterCommsChannel channel, PrintJobRequest job)
+	{
+		return FilamentScalarNeutraliser.neutralise(channel,
+				job.extruderE().diameterMm(), job.extruderE().fitted(),
+				job.extruderD().diameterMm(), job.extruderD().fitted());
+	}
+
+	/** The printer has been told to start: show the job as running at once, rather than at the next poll. */
+	private static void markJobStarted(RegisteredPrinter printer, PrintJobRequest job)
+	{
+		printer.applyCommanded(state -> state.withRunningPrintJobID(job.jobId()));
+		markCommandPending(printer);
+	}
+
+	private static void closeQuietly(BufferedReader reader)
+	{
+		try
+		{
+			reader.close();
+		}
+		catch (IOException ex)
+		{
+			LOGGER.debug("Closing print job file failed: {}", ex.getMessage());
+		}
+	}
+
+	/**
+	 * Pauses the running print ({@code PAUSE_RESUME_PRINT "1"}). Works the same over USB and a Root
+	 * (the packet tunnels through). Fails synchronously with {@link IllegalStateException} if the
+	 * printer isn't {@code CONNECTED}, has no job running, or is already paused.
+	 */
+	public CompletableFuture<Void> pausePrint(RegisteredPrinter printer)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		PrinterState state = printer.getState();
+		boolean running = state.getRunningPrintJobID() != null && !state.getRunningPrintJobID().isBlank();
+		boolean notPaused = state.getPauseStatus() == PauseStatus.NOT_PAUSED
+				|| state.getPauseStatus() == PauseStatus.RESUME_PENDING;
+		if (!running || !notPaused)
+			throw new IllegalStateException("Printer can't be paused: " + printer.getIdentity());
+
+		PausePrint packet = (PausePrint) RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.PAUSE_RESUME_PRINT);
+		packet.setPause();
+		return sendAcked(channel, packet, "pause print").thenRun(() -> markCommandPending(printer));
+	}
+
+	/**
+	 * Resumes a paused print ({@code PAUSE_RESUME_PRINT "0"}). Fails synchronously with
+	 * {@link IllegalStateException} if the printer isn't {@code CONNECTED} or isn't paused. Unlike
+	 * legacy's {@code canResume} this does not also require filament on every used extruder.
+	 */
+	public CompletableFuture<Void> resumePrint(RegisteredPrinter printer)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		PauseStatus pause = printer.getState().getPauseStatus();
+		if (pause != PauseStatus.PAUSED && pause != PauseStatus.PAUSE_PENDING && pause != PauseStatus.SELFIE_PAUSE)
+			throw new IllegalStateException("Printer isn't paused: " + printer.getIdentity());
+
+		PausePrint packet = (PausePrint) RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.PAUSE_RESUME_PRINT);
+		packet.setResume();
+		return sendAcked(channel, packet, "resume print").thenRun(() -> markCommandPending(printer));
+	}
+
+	/**
+	 * Cancels a print — or a transfer still on its way to the printer — the way legacy did.
+	 * Any {@link #startPrintJob} in flight for this printer is stopped first.
+	 * <ul>
+	 *   <li><b>Root:</b> {@code remoteControl/cancel}; the Root runs the whole sequence itself.</li>
+	 *   <li><b>USB / virtual:</b> bed and nozzle heaters off, {@code ABORT_PRINT}, wait for the printer
+	 *       to report idle (bounded by {@link #cancelIdleTimeoutMillis}), then run the cancel macro as
+	 *       an SD-card job.</li>
+	 * </ul>
+	 *
+	 * @param printer         the printer to cancel on
+	 * @param abortJobId      the cancel macro's 16-character job id (e.g. {@code MacroId#getMacroJobId()}
+	 *                        for {@code abort_print}); unused for a Root
+	 * @param abortMacroLines the expanded cancel macro; empty to skip it; unused for a Root
+	 * @param safetyOn        whether safety features are enabled; only a Root needs it, to pick the macro variant
+	 */
+	public CompletableFuture<Void> cancelPrint(RegisteredPrinter printer, String abortJobId,
+			List<String> abortMacroLines, boolean safetyOn)
+	{
+		PrinterCommsChannel channel = requireConnectedChannel(printer);
+		AtomicBoolean transfer = transfersInFlight.get(printer.getIdentity());
+		if (transfer != null)
+			transfer.set(true);
+
+		if (channel.getConnection() instanceof IRootPrintJobHost host)
+			return CompletableFuture.runAsync(() ->
+			{
+				try
+				{
+					host.cancelPrint(safetyOn);
+				}
+				catch (PrinterConnectionException ex)
+				{
+					throw new CompletionException(ex);
+				}
+			}, printJobExecutor).thenRun(() -> markCommandPending(printer));
+
+		CompletableFuture<Void> heatersOff = sendGCode(channel, "M140 S0", "cancel print")
+				.thenCompose(ignored -> sendGCode(channel, "M104 S0", "cancel print"));
+		if (printer.getState().getHead().getHead().map(head -> head.getNozzleHeaters().size() > 1).orElse(false))
+			heatersOff = heatersOff.thenCompose(ignored -> sendGCode(channel, "M104 T0", "cancel print"));
+
+		return heatersOff
+				.thenCompose(ignored -> sendAcked(channel,
+						RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.ABORT_PRINT), "abort print"))
+				.thenRun(() -> markCommandPending(printer))
+				.thenCompose(ignored -> awaitIdle(printer))
+				.thenCompose(ignored -> abortMacroLines.isEmpty()
+						? CompletableFuture.<Void>completedFuture(null)
+						: runMacroJob(printer, abortJobId, abortMacroLines));
+	}
+
+	/** Completes once {@code printer} reports idle; fails with a {@link TimeoutException} after {@link #cancelIdleTimeoutMillis}. */
+	private CompletableFuture<Void> awaitIdle(RegisteredPrinter printer)
+	{
+		CompletableFuture<Void> idle = new CompletableFuture<>();
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(cancelIdleTimeoutMillis);
+		ScheduledFuture<?> poll = printJobScheduler.scheduleWithFixedDelay(() ->
+		{
+			if (printer.getState().isIdle())
+				idle.complete(null);
+			else if (System.nanoTime() > deadline)
+				idle.completeExceptionally(
+						new TimeoutException("Printer did not go idle after the abort: " + printer.getIdentity()));
+		}, 0, CANCEL_IDLE_POLL_MILLIS, TimeUnit.MILLISECONDS);
+		idle.whenComplete((ok, error) -> poll.cancel(false));
+		return idle;
+	}
+
+	private static ThreadFactory daemonThreads(String name)
+	{
+		return runnable ->
+		{
+			Thread thread = new Thread(runnable, name);
+			thread.setDaemon(true);
+			return thread;
+		};
+	}
+
+	private static ScheduledThreadPoolExecutor newTimedOutScheduler(String name)
+	{
+		ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1, daemonThreads(name));
+		scheduler.setKeepAliveTime(30, TimeUnit.SECONDS);
+		scheduler.allowCoreThreadTimeOut(true);
+		scheduler.setRemoveOnCancelPolicy(true);
+		return scheduler;
+	}
+
+	// -------------------------------------------------------------------------
 	// Macro jobs
 	// -------------------------------------------------------------------------
 
-	/** Characters per {@code DATA_FILE_CHUNK} payload — the firmware's receive buffer size. */
-	static final int DATA_FILE_CHUNK_SIZE = 512;
-
 	/**
 	 * Runs a macro on the printer as an SD-card job: {@code START_OF_DATA_FILE}, the gcode in
-	 * {@link #DATA_FILE_CHUNK_SIZE}-character {@code DATA_FILE_CHUNK}s, an {@code END_OF_DATA_FILE}
+	 * {@link DataFileStreamer#CHUNK_SIZE}-character {@code DATA_FILE_CHUNK}s, an {@code END_OF_DATA_FILE}
 	 * carrying the remainder, then {@code INITIATE_PRINT}. The printer then reports {@code jobId}
 	 * as its running print job until it finishes, which is how a host recognises a macro in flight
 	 * (see {@code MacroId#forPrintJobId}). The same sequence works over USB and via a Root, so
@@ -753,29 +1065,9 @@ public class PrinterSubsystem
 		if (!printer.getState().isIdle())
 			throw new IllegalStateException("Printer is not idle: " + printer.getIdentity());
 
-		List<String> chunks = dataFileChunks(lines);
-		if (chunks.isEmpty())
-			throw new IllegalArgumentException("Macro job " + jobId + " has no executable gcode");
-
-		RoboxTxPacket start = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.START_OF_DATA_FILE);
-		start.setMessagePayload(jobId);
-		CompletableFuture<Void> sequence = sendAcked(channel, start, "start macro job " + jobId);
-
-		// Every chunk but the last is a DATA_FILE_CHUNK; the last is the END_OF_DATA_FILE.
-		for (int seq = 0; seq < chunks.size(); seq++)
-		{
-			boolean last = seq == chunks.size() - 1;
-			RoboxTxPacket packet = RoboxTxPacketFactory
-					.createPacket(last ? TxPacketTypeEnum.END_OF_DATA_FILE : TxPacketTypeEnum.DATA_FILE_CHUNK);
-			packet.setMessagePayload(chunks.get(seq));
-			packet.setSequenceNumber(seq);
-			String what = "send macro job " + jobId + " chunk " + seq;
-			sequence = sequence.thenCompose(ignored -> sendAcked(channel, packet, what));
-		}
-
-		RoboxTxPacket initiate = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.INITIATE_PRINT);
-		initiate.setMessagePayload(jobId);
-		return sequence.thenCompose(ignored -> sendAcked(channel, initiate, "initiate macro job " + jobId))
+		return DataFileStreamer.stream(channel, TxPacketTypeEnum.START_OF_DATA_FILE, jobId, "macro job " + jobId,
+				lines.iterator(), 0, () -> false, fraction -> {})
+				.thenCompose(ignored -> initiatePrint(channel, jobId, "macro job " + jobId))
 				.thenRun(() ->
 				{
 					printer.applyCommanded(state -> state.withRunningPrintJobID(jobId));
@@ -783,8 +1075,16 @@ public class PrinterSubsystem
 				});
 	}
 
+	/** Sends {@code INITIATE_PRINT} for {@code jobId}; fails if the ack carries a firmware error. */
+	private static CompletableFuture<Void> initiatePrint(PrinterCommsChannel channel, String jobId, String what)
+	{
+		RoboxTxPacket initiate = RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.INITIATE_PRINT);
+		initiate.setMessagePayload(jobId);
+		return sendAcked(channel, initiate, "initiate " + what);
+	}
+
 	/** Sends one packet; the returned future fails if the printer's ack carries a firmware error. */
-	private static CompletableFuture<Void> sendAcked(PrinterCommsChannel channel, RoboxTxPacket packet, String what)
+	static CompletableFuture<Void> sendAcked(PrinterCommsChannel channel, RoboxTxPacket packet, String what)
 	{
 		return channel.send(packet).thenAccept(response ->
 		{
@@ -792,27 +1092,6 @@ public class PrinterSubsystem
 				throw new CompletionException(new IllegalStateException(
 						"Printer rejected " + what + ": " + ack.getFirmwareErrors()));
 		});
-	}
-
-	/**
-	 * Cleans each line for transmission (trim, drop {@code ;} comments, skip blanks), terminates it
-	 * with {@code \r}, and splits the concatenation into {@link #DATA_FILE_CHUNK_SIZE}-character
-	 * payloads. Empty if nothing executable remains. Package-private for testing.
-	 */
-	static List<String> dataFileChunks(List<String> lines)
-	{
-		StringBuilder data = new StringBuilder();
-		for (String line : lines)
-		{
-			String cleaned = line.replaceFirst(";.*$", "").strip();
-			if (!cleaned.isEmpty())
-				data.append(cleaned).append('\r');
-		}
-
-		List<String> chunks = new ArrayList<>();
-		for (int i = 0; i < data.length(); i += DATA_FILE_CHUNK_SIZE)
-			chunks.add(data.substring(i, Math.min(i + DATA_FILE_CHUNK_SIZE, data.length())));
-		return chunks;
 	}
 
 	/**

@@ -1,0 +1,45 @@
+package org.rbxslicer.printer.manager;
+
+import java.nio.file.Path;
+
+/**
+ * Everything needed to send one sliced, post-processed print job to a printer.
+ *
+ * @param jobId          the 16-character job id the post-processor stamped into the gcode and its
+ *                       statistics — what the printer reports as its running job
+ * @param gcodeFile      the post-processed gcode on local disk
+ * @param statisticsJson the job's {@code PrintJobStatistics} serialised as legacy did (sent to a
+ *                       Root alongside the gcode; unused for a directly-connected printer)
+ * @param totalLines     how many lines {@code gcodeFile} holds, for transfer progress; {@code 0}
+ *                       if unknown
+ * @param extruderE      the filament fitted on extruder E, for {@link FilamentScalarNeutraliser}
+ * @param extruderD      the filament fitted on extruder D, likewise
+ */
+public record PrintJobRequest(String jobId, Path gcodeFile, String statisticsJson, int totalLines,
+		FilamentFit extruderE, FilamentFit extruderD)
+{
+	/** Length of a Robox print job id. */
+	public static final int JOB_ID_LENGTH = 16;
+
+	public PrintJobRequest
+	{
+		if (jobId == null || jobId.length() != JOB_ID_LENGTH)
+			throw new IllegalArgumentException("A print job id is exactly " + JOB_ID_LENGTH + " characters: " + jobId);
+		if (gcodeFile == null)
+			throw new IllegalArgumentException("A print job needs a gcode file");
+		if (extruderE == null || extruderD == null)
+			throw new IllegalArgumentException("A print job needs both extruders' filament (use FilamentFit.ABSENT)");
+	}
+
+	/**
+	 * One extruder's loaded filament, as {@link FilamentScalarNeutraliser#neutralise} needs it.
+	 *
+	 * @param fitted     whether the extruder is fitted
+	 * @param diameterMm the real filament diameter (mm); ignored when not {@code fitted}
+	 */
+	public record FilamentFit(boolean fitted, double diameterMm)
+	{
+		/** No extruder fitted. */
+		public static final FilamentFit ABSENT = new FilamentFit(false, 0);
+	}
+}

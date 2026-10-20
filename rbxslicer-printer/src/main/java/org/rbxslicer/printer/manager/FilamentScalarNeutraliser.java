@@ -31,9 +31,9 @@ import org.rbxslicer.printer.protocol.packet.tx.TxPacketTypeEnum;
  * EEPROM interaction — a later EEPROM event reloads the reel's own (non-neutral) values over top
  * of this. A mid-print remaining-filament update does not reload (it goes through
  * {@code write_eeprom_float}, which triggers no reel-info reload), so a neutralisation sent at
- * print start survives the whole print. No caller exists yet in this reactor — no print-submission
- * path has been ported — so this is the contract the future one must follow, not something wired
- * in automatically.
+ * print start survives the whole print. {@code PrinterSubsystem#startPrintJob} calls it for every
+ * print job, immediately before streaming (USB) or before telling a Root to print (network) —
+ * anything else that streams a print job must do the same. Macro jobs deliberately do not.
  *
  * <p>Legacy never needed this: {@code HardwarePrinter.printProject}
  * (openautomaker-base) pushed the material's real scalars to firmware at print start instead of

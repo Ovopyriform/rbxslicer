@@ -30,6 +30,14 @@ function installMock(failure, activeIdentity = '0001') {
       case 'startPrinterDetail':
         onSuccess(JSON.stringify({ identity: activeIdentity, ...EMPTY_STATE }));
         return;
+      case 'getPrintJobPreview':
+        onSuccess(JSON.stringify({
+          slicedAt: 'one', extrusionsUrl: 'app://print-job-preview/0001/extrusions', travelsUrl: 'app://print-job-preview/0001/travels',
+          timelineUrl: 'app://print-job-preview/0001/timeline', predictedDuration: 600, duration: 600, toolChanges: 0,
+          speed: { min: 20, max: 60 }, layers: [{ z: 0.3, height: 0.3, extrusionEnd: 1, travelEnd: 1, timeStart: 0, timeEnd: 600, seconds: 600 }],
+          waits: [], typeVolumes: [10, 0, 0, 0, 0, 0], nozzles: [], reels: [],
+        }));
+        return;
       case 'stopPrinterDetail':
       case 'setChamberLight':
       case 'setHeadLight':
@@ -619,6 +627,73 @@ describe('monitor-idle-mode', () => {
     expect(cards.find((c) => c.name === 'Nozzle 1').value).to.equal(180);
     expect(cards.find((c) => c.name === 'Nozzle 1').targetTemp).to.equal(215);
     expect(cards.find((c) => c.name === 'Bed').heaterOn).to.equal(false);
+  });
+
+  describe('while a print this app started is running', () => {
+    const RUNNING = {
+      jobId: '1234567890123456', phase: 'PRINTING', progress: 1, totalLines: 200, projectName: 'spaceship_base',
+      duration: 600, layerCount: 10, startedAt: Date.now(), line: 41, time: 150, layer: 2, z: 0.9, speed: 30,
+      gcode: [{ line: 40, text: 'G1 X1' }, { line: 41, text: 'G1 X2' }, { line: 42, text: 'G1 X3' }],
+    };
+    const PRINTING = { ...PRINTER_1, status: 'printing' };
+
+    it('swaps the machine for the live stage and the gcode log it follows', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTING} .printJob=${RUNNING}></monitor-idle-mode>`);
+      const centre = el.shadowRoot.querySelector('.centre');
+
+      expect(centre.querySelector('live-gcode-stage').printJob).to.equal(RUNNING);
+      const log = centre.querySelector('live-gcode-log');
+      expect(log.lines).to.equal(RUNNING.gcode);
+      expect(log.current).to.equal(41);
+      expect(el.shadowRoot.querySelector('machine-scene')).to.equal(null);
+      expect(el.shadowRoot.querySelector('axis-gizmo')).to.equal(null);
+      expect(el.shadowRoot.querySelector('printer-lights')).to.equal(null);
+    });
+
+    it('puts the job card first in the panel, above the shared head / temperature / material sections', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTING} .printJob=${RUNNING}></monitor-idle-mode>`);
+      const panel = [...el.shadowRoot.querySelector('.side-panel').children].map((c) => c.localName);
+
+      expect(panel).to.deep.equal(['print-job-card', 'printer-head-section', 'printer-temperatures-section',
+        'printer-materials-section']);
+      expect(el.shadowRoot.querySelector('print-job-card').printJob).to.equal(RUNNING);
+    });
+
+    it('follows each new position pushed to it', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTING} .printJob=${RUNNING}></monitor-idle-mode>`);
+
+      el.printJob = { ...RUNNING, line: 42 };
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('live-gcode-log').current).to.equal(42);
+    });
+
+    it('keeps the idle machine for a job still on its way to the printer', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTER_1}
+        .printJob=${{ ...RUNNING, phase: 'TRANSFERRING', progress: 0.3 }}></monitor-idle-mode>`);
+
+      expect(el.shadowRoot.querySelector('machine-scene')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('live-gcode-stage')).to.equal(null);
+      expect(el.shadowRoot.querySelector('print-job-card')).to.equal(null);
+    });
+
+    it('keeps the idle machine for a print this app did not start (no entry)', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTING}></monitor-idle-mode>`);
+
+      expect(el.shadowRoot.querySelector('machine-scene')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('live-gcode-stage')).to.equal(null);
+    });
+
+    it('goes back to the machine when the job ends', async () => {
+      const el = await fixture(html`<monitor-idle-mode .printer=${PRINTING} .printJob=${RUNNING}></monitor-idle-mode>`);
+
+      el.printJob = null;
+      el.printer = PRINTER_1;
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('machine-scene')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('live-gcode-stage')).to.equal(null);
+    });
   });
 
   it('ignores a pushed printerState for a different printer (stale-identity guard)', async () => {

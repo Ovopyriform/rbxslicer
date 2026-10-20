@@ -14,6 +14,7 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.browser.MonitorCoordinator;
+import org.rbxslicer.browser.PrintJobCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
@@ -62,12 +63,14 @@ public class MainWindow
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
+	private final PrintJobCoordinator printJobCoordinator;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
 		MaterialLibraryManager materialLibraryManager, PrintHeadLibraryManager printHeadLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
-		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
+		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
+		PrintJobCoordinator printJobCoordinator)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
@@ -75,6 +78,7 @@ public class MainWindow
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
+		this.printJobCoordinator = printJobCoordinator;
 		this.frame = new JFrame(Messages.get("app.title"));
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
@@ -110,11 +114,13 @@ public class MainWindow
 		printerDiscoveryCoordinator.start();
 		projectCoordinator.start();
 		monitorCoordinator.start();
+		printJobCoordinator.start();
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
 			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
 			modelLibraryRegistryStore,
-			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator);
+			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator,
+			printJobCoordinator);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
@@ -178,6 +184,7 @@ public class MainWindow
 		LOGGER.info("Window closing — disposing CEF");
 		windowStateStore.save(frame);
 		trayManager.uninstall();
+		printJobCoordinator.stop();
 		monitorCoordinator.stop();
 		projectCoordinator.stop();
 		printerDiscoveryCoordinator.stop();

@@ -328,4 +328,106 @@ class GcodeToolpathTest
 		assertThat(path.minSpeed()).isGreaterThan(0f);
 		assertThat(path.maxSpeed()).isGreaterThanOrEqualTo(path.minSpeed());
 	}
+
+	// -------------------------------------------------------------------------
+	// The printer's line numbers
+	// -------------------------------------------------------------------------
+
+	/** Two layers, one extrusion each; the executable lines (1-based) are marked. */
+	private static final String TWO_LAYERS = """
+			G0 X1 Y1 ; pre-print macro move
+			;LAYER:0 height:0.300
+			   ; an indented comment is no line at all
+
+			G1 F12000 X0 Y0 Z0.3
+			G1 F600 X10 Y0 E1.5 ; the first extrusion
+			;LAYER:1 height:0.600
+			G1 F600 X20 Y0 Z0.6 E1.5
+			; Post print gcode
+			G0 X200 Y200
+			""";
+
+	@Test
+	void executableLinesAreCountedTheWayTheStreamerCleansThem() throws IOException
+	{
+		// a comment-only line, a whitespace-only line and an empty one are not sent; a line with an inline comment is
+		assertThat(parse(TWO_LAYERS).executableLines()).isEqualTo(5);
+		assertThat(GcodeToolpath.isExecutable("G1 X1 ; move")).isTrue();
+		assertThat(GcodeToolpath.isExecutable("  ; only a comment")).isFalse();
+		assertThat(GcodeToolpath.isExecutable("   \t")).isFalse();
+		assertThat(GcodeToolpath.isExecutable("")).isFalse();
+	}
+
+	@Test
+	void theStateAtALineIsTheEndOfTheLastSegmentThePrinterHasTaken() throws IOException
+	{
+		GcodeToolpath path = parse(TWO_LAYERS);
+		// line 1 is the pre-print move, 2 places the head, 3 is the first extrusion, 4 the second
+		assertThat(path.extrusionCount()).isEqualTo(2);
+
+		GcodeToolpath.LineState nothingYet = path.stateAtLine(0);
+		assertThat(nothingYet.time()).isZero();
+		assertThat(nothingYet.layer()).isZero();
+
+		GcodeToolpath.LineState first = path.stateAtLine(3);
+		assertThat(first.layer()).isZero();
+		assertThat(first.z()).isEqualTo(0.3f);
+		assertThat(first.speed()).isCloseTo(10f, within(1e-4f));
+		assertThat(first.time()).isCloseTo(path.layers().get(0).timeStart() + path.timeline()[1], within(1e-6));
+
+		GcodeToolpath.LineState second = path.stateAtLine(4);
+		assertThat(second.layer()).isEqualTo(1);
+		assertThat(second.z()).isEqualTo(0.6f);
+		assertThat(second.time()).isCloseTo(path.layers().get(1).timeStart() + path.timeline()[3], within(1e-6));
+		assertThat(second.time()).isGreaterThan(first.time());
+
+		// the line after the last segment is not one of its own: still that segment's end
+		assertThat(path.stateAtLine(4).time()).isLessThanOrEqualTo(path.duration());
+	}
+
+	@Test
+	void onceEveryLineIsTakenThePrintIsDone() throws IOException
+	{
+		GcodeToolpath path = parse(TWO_LAYERS);
+
+		assertThat(path.stateAtLine(path.executableLines()).time()).isEqualTo(path.duration());
+		assertThat(path.stateAtLine(path.executableLines() + 10).layer()).isEqualTo(1);
+	}
+
+	@Test
+	void aTravelCountsAsProgressToo() throws IOException
+	{
+		GcodeToolpath path = parse(layer("G1 F12000 X0 Y0 Z0.3\nG1 F600 X10 Y0 E1.5\nG1 F12000 X30 Y0\n"));
+		// 1 pre-print, 2 place, 3 extrusion, 4 travel
+		GcodeToolpath.LineState extruded = path.stateAtLine(3);
+		GcodeToolpath.LineState travelled = path.stateAtLine(4);
+
+		assertThat(travelled.time()).isGreaterThan(extruded.time());
+		assertThat(travelled.speed()).as("speed is the last extrusion's").isEqualTo(extruded.speed());
+	}
+
+	/**
+	 * The assumption the whole live view stands on: the printer's line number counts the lines that
+	 * survive the streamer's cleaning, which is how the post-processor counted them into its own
+	 * statistics — so a real file's two counts must agree, and its layer table must land each layer's
+	 * last line on that layer.
+	 */
+	@Test
+	void theRealFilesExecutableLinesAgreeWithThePostProcessorsOwnLineCounts() throws IOException
+	{
+		GcodeToolpath path;
+		try (InputStream gcode = getClass().getResourceAsStream("/gcode/cura_2_colour_dice_robox.gcode");
+				InputStream stats = getClass().getResourceAsStream("/gcode/cura_2_colour_dice.statistics");
+				BufferedReader reader = new BufferedReader(new InputStreamReader(
+						new SequenceInputStream(gcode, stats), StandardCharsets.UTF_8)))
+		{
+			path = GcodeToolpath.parse(reader);
+		}
+
+		assertThat(path.executableLines()).isEqualTo(path.statistics().getNumberOfLines());
+
+		java.util.List<Integer> layerEnds = path.statistics().getLayerNumberToLineNumber();
+		for (int layer = 0; layer < path.layers().size() - 1; layer++)
+			assertThat(path.stateAtLine(layerEnds.get(layer)).layer()).as("layer %d", layer).isEqualTo(layer);
+	}
 }

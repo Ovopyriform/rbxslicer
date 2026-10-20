@@ -87,8 +87,9 @@ async function fetchFloats(url) {
  *
  * Presentational: the parent gives it a `preview` (the bridge's `SlicePreview`), which layer to
  * show up to, how to colour, and whether to draw travel. It fetches the two binary buffers itself
- * (`app://slice-preview/…` — they are too big for the JSON bridge) whenever `preview.slicedAt`
- * changes, and does nothing when only other fields change. `layer` is an index into
+ * (`app://slice-preview/…` — they are too big for the JSON bridge) whenever `preview.extrusionsUrl`
+ * changes (its `rev` carries the slice's time, or the job's id for a print on the Monitor), and
+ * does nothing when only other fields change. `layer` is an index into
  * `preview.layers`; every layer up to and including it is drawn.
  *
  * With `time` set (seconds on the print clock) it shows the print as it was at that moment instead:
@@ -196,7 +197,7 @@ class ToolpathViewport extends LitElement {
    *  set from `updated()` makes Lit warn about a change-in-update). */
   willUpdate(changed) {
     if (!changed.has('preview')) return;
-    const loading = Boolean(this.preview) && this.preview.slicedAt !== this.#pathKey;
+    const loading = Boolean(this.preview) && this.preview.extrusionsUrl !== this.#pathKey;
     this._loading = loading;
     if (loading) this._errorMessage = '';
   }
@@ -289,7 +290,7 @@ class ToolpathViewport extends LitElement {
 
   async #syncPath() {
     const preview = this.preview;
-    const key = preview ? preview.slicedAt : null;
+    const key = preview ? preview.extrusionsUrl : null;
     if (key === this.#pathKey) {
       this.#applyLayer();
       return;

@@ -1,9 +1,14 @@
 package org.rbxslicer.printer.network;
 
+import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.manager.IPrinterConnection;
+import org.rbxslicer.printer.manager.IRootPrintJobHost;
 import org.rbxslicer.printer.manager.PrinterConnectionException;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RootBasicAuth;
@@ -36,7 +41,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * <p><b>Threading:</b> {@code open()} and {@code isAlive()} perform blocking HTTP I/O —
  * run them on a worker thread, never the JavaFX Application Thread.
  */
-public class NetworkPrinterConnection implements IPrinterConnection
+public class NetworkPrinterConnection implements IPrinterConnection, IRootPrintJobHost
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -63,6 +68,9 @@ public class NetworkPrinterConnection implements IPrinterConnection
 	 */
 	private final CommandCodec codec;
 
+	/** Print-job file transfer to the Root; created on first use so no key material loads until a job is sent. */
+	private volatile RootSftpUploader uploader;
+
 	/**
 	 * @param server    the Root server this printer is attached to; address and PIN are read live
 	 * @param printerID full printer ID from {@code listPrinters}, e.g. {@code "RBX01-sm-1426-RBX-0001-C"}
@@ -83,11 +91,22 @@ public class NetworkPrinterConnection implements IPrinterConnection
 	public NetworkPrinterConnection(RegisteredServer server, String printerID, CommandCodec codec,
 			ObjectMapper objectMapper)
 	{
+		this(server, printerID, codec, new RootHttpClient(
+				() -> server.getDiscoveredRoot().getServerAddress(), objectMapper), null);
+	}
+
+	/**
+	 * Test seam: a caller-built HTTP client (e.g. aimed at a stub Root on a free port) and, optionally,
+	 * an uploader other than the one using the bundled SSH identity.
+	 */
+	NetworkPrinterConnection(RegisteredServer server, String printerID, CommandCodec codec,
+			RootHttpClient client, RootSftpUploader uploader)
+	{
 		this.server = server;
 		this.printerID = printerID;
 		this.codec = codec;
-		this.client = new RootHttpClient(
-				() -> server.getDiscoveredRoot().getServerAddress(), objectMapper);
+		this.client = client;
+		this.uploader = uploader;
 	}
 
 	/**
@@ -213,8 +232,99 @@ public class NetworkPrinterConnection implements IPrinterConnection
 	}
 
 	// -------------------------------------------------------------------------
+	// IRootPrintJobHost — hand the Root a whole job instead of streaming it
+	// -------------------------------------------------------------------------
+
+	/** Root takes a cancel synchronously (heaters off, abort, cancel macro), so allow it longer than a poll. */
+	private static final int CANCEL_READ_TIMEOUT_MS = 15_000;
+
+	@Override
+	public void uploadJobFile(String jobId, Path gcodeFile, LongConsumer bytesTransferred,
+			BooleanSupplier cancelled) throws PrinterConnectionException
+	{
+		uploader().upload(server.getDiscoveredRoot().getServerAddress(), jobId, gcodeFile,
+				bytesTransferred, cancelled);
+	}
+
+	@Override
+	public void sendStatistics(String statisticsJson) throws PrinterConnectionException
+	{
+		postToRoot("/api/" + printerID + "/printerControl/sendStatistics", jsonEscape(statisticsJson),
+				HTTP_DEFAULT_READ_TIMEOUT_MS, "send job statistics");
+	}
+
+	@Override
+	public void startPrintJob(String jobId) throws PrinterConnectionException
+	{
+		// The body is the bare id: Root strips quotes if present, but never needs them.
+		postToRoot("/api/" + printerID + "/remoteControl/printJob", jobId,
+				HTTP_DEFAULT_READ_TIMEOUT_MS, "start print job " + jobId);
+	}
+
+	@Override
+	public void cancelPrint(boolean safetyOn) throws PrinterConnectionException
+	{
+		// Unlike printJob, Root's cancel endpoint only parses the boolean when it arrives quoted
+		// (legacy RemoteClient: "Not sure why this needs to be in quotes, but it doesn't work without").
+		postToRoot("/api/" + printerID + "/remoteControl/cancel/", "\"" + safetyOn + "\"",
+				CANCEL_READ_TIMEOUT_MS, "cancel print");
+	}
+
+	// -------------------------------------------------------------------------
 	// Internals
 	// -------------------------------------------------------------------------
+
+	private static final int HTTP_DEFAULT_READ_TIMEOUT_MS = 5000;
+
+	private RootSftpUploader uploader()
+	{
+		RootSftpUploader current = uploader;
+		if (current == null)
+		{
+			current = new RootSftpUploader(RootSshCredentials.bundled());
+			uploader = current;
+		}
+		return current;
+	}
+
+	/** POSTs {@code body} to a Root print-job endpoint; any non-2xx or I/O failure becomes a {@link PrinterConnectionException}. */
+	private void postToRoot(String path, String body, int readTimeoutMs, String what) throws PrinterConnectionException
+	{
+		String address = server.getDiscoveredRoot().getServerAddress();
+		try
+		{
+			String response = client.postForBody(path, RootBasicAuth.header(server.getPin()), body, readTimeoutMs);
+			if (response == null)
+				throw new PrinterConnectionException(
+						"Root at " + address + " refused to " + what + " on printer " + printerID);
+		}
+		catch (java.io.IOException ex)
+		{
+			throw new PrinterConnectionException(
+					"Root at " + address + " unreachable when asked to " + what + " on printer "
+							+ printerID + ": " + ex.getMessage(), ex);
+		}
+	}
+
+	/**
+	 * Escapes every character above 0x7F as a four-hex-digit JSON unicode escape (backslash, 'u',
+	 * digits), as legacy's {@code SystemUtils.jsonEscape} did, so the body is pure ASCII whatever
+	 * encoding Root decodes it with. Valid JSON is unaffected: those characters only occur inside
+	 * strings, where the escape means the same character.
+	 */
+	static String jsonEscape(String json)
+	{
+		StringBuilder escaped = new StringBuilder(json.length());
+		for (int i = 0; i < json.length(); i++)
+		{
+			char c = json.charAt(i);
+			if (c > 0x7F)
+				escaped.append(String.format("\\u%04x", (int) c));
+			else
+				escaped.append(c);
+		}
+		return escaped.toString();
+	}
 
 	private String connectPath()
 	{

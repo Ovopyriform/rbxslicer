@@ -227,7 +227,7 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `org.rbxslicer.printer.direct.*` — serial/USB path: jSerialComm, VID/PID enumeration, 115200 8N1 handshake
 - `org.rbxslicer.printer.network.*` / `network.discovery.*` — Root-server HTTP discovery (`RootHttpClient`, `ServerDiscoveryService`)
 - `org.rbxslicer.printer.protocol.packet.tx|rx.*` — Robox binary packet protocol + factories
-- `org.rbxslicer.printer.manager.*` — `PrinterManager`, `PrinterConnectionFactory`, heartbeat services
+- `org.rbxslicer.printer.manager.*` — `PrinterManager`, `PrinterConnectionFactory`, heartbeat services, and print jobs: `PrinterSubsystem#startPrintJob`/`#pausePrint`/`#resumePrint`/`#cancelPrint` (USB: `DataFileStreamer` over the packet protocol; a Root: `IRootPrintJobHost` — statistics, SFTP upload via `network.RootSftpUploader`, `remoteControl/printJob`). Ships legacy's shared Root SSH key (legacy-Root compatibility only, not the way forward), see `rbxslicer-printer/CLAUDE.md`'s "Print jobs"
 - `org.rbxslicer.printer.definition.*` — `RbxPrinter` (`.rbxprinter` JSON printer hardware definition model), `LegacyRoboxPrinterReader` (legacy `.roboxprinter` parser), `RbxPrinterCodec`, `PrinterDefinitionLibrary` (loads the bundled default set; immutable, no user-override layer). `PrinterManager` attaches each `RegisteredPrinter`'s definition by resolving `DiscoveredPrinter.getModel()` against the library.
 - Async via `java.util.concurrent` (`ScheduledExecutorService`-backed pollers, `CompletableFuture` chains); Jackson serializes discovery results → JSON for the bridge
 - Tests: JUnit 5 + Mockito + AssertJ

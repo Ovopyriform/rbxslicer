@@ -38,6 +38,7 @@ public class RootHttpClient
 	private static final int HTTP_READ_TIMEOUT_MS = 5000;
 
 	private final Supplier<String> addressSupplier;
+	private final int port;
 	private final ObjectMapper mapper;
 
 	/**
@@ -59,7 +60,22 @@ public class RootHttpClient
 	 */
 	public RootHttpClient(Supplier<String> addressSupplier, ObjectMapper mapper)
 	{
+		this(addressSupplier, ServerProtocol.HTTP_PORT, mapper);
+	}
+
+	/**
+	 * As {@link #RootHttpClient(Supplier, ObjectMapper)}, for a Root serving its API on a port
+	 * other than {@link ServerProtocol#HTTP_PORT} — chiefly so a test can stand up a stub Root on
+	 * a free port.
+	 *
+	 * @param addressSupplier returns the current IP address of the Root server; called per request
+	 * @param port            the TCP port of the Root's HTTP API
+	 * @param mapper          Jackson mapper — injected for testability
+	 */
+	public RootHttpClient(Supplier<String> addressSupplier, int port, ObjectMapper mapper)
+	{
 		this.addressSupplier = addressSupplier;
+		this.port = port;
 		this.mapper = mapper;
 	}
 
@@ -148,6 +164,17 @@ public class RootHttpClient
 	 */
 	public String postForBody(String path, String authHeader, String jsonBody) throws IOException
 	{
+		return postForBody(path, authHeader, jsonBody, HTTP_READ_TIMEOUT_MS);
+	}
+
+	/**
+	 * As {@link #postForBody(String, String, String)}, with a caller-chosen read timeout — for
+	 * endpoints (e.g. cancelling a print) where Root does real work before it answers.
+	 *
+	 * @param readTimeoutMs how long to wait for the response, in milliseconds
+	 */
+	public String postForBody(String path, String authHeader, String jsonBody, int readTimeoutMs) throws IOException
+	{
 		String urlString = baseUrl() + path;
 		URL url = URI.create(urlString).toURL();
 		HttpURLConnection con = (HttpURLConnection) url.openConnection();
@@ -155,7 +182,7 @@ public class RootHttpClient
 		{
 			con.setRequestMethod("POST");
 			con.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
-			con.setReadTimeout(HTTP_READ_TIMEOUT_MS);
+			con.setReadTimeout(readTimeoutMs);
 			if (authHeader != null)
 				con.setRequestProperty("Authorization", authHeader);
 			con.setDoOutput(true);
@@ -223,7 +250,7 @@ public class RootHttpClient
 
 	private String baseUrl()
 	{
-		return "http://" + addressSupplier.get() + ":" + ServerProtocol.HTTP_PORT;
+		return "http://" + addressSupplier.get() + ":" + port;
 	}
 
 	/**

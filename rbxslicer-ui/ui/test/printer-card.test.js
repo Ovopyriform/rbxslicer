@@ -40,3 +40,31 @@ describe('printer-card connection stability', () => {
     expect(el.shadowRoot.querySelector('.unstable-note')).to.not.exist;
   });
 });
+
+describe('printer-card job progress', () => {
+  it('draws the bar only when given a percentage', async () => {
+    const without = await fixture(html`<printer-card name="RBX-01" status="printing"></printer-card>`);
+    expect(without.shadowRoot.querySelector('progress-bar')).to.not.exist;
+
+    const withBar = await fixture(html`<printer-card name="RBX-01" status="printing" .progress=${40}></printer-card>`);
+    const bar = withBar.shadowRoot.querySelector('progress-bar');
+    expect(bar).to.exist;
+    expect(bar.value).to.equal(40);
+    expect(bar.height).to.equal(3);
+  });
+
+  it('draws an empty bar at 0%, not no bar', async () => {
+    const el = await fixture(html`<printer-card name="RBX-01" status="printing" .progress=${0}></printer-card>`);
+
+    expect(el.shadowRoot.querySelector('progress-bar')).to.exist;
+  });
+
+  it('puts the progress text where the bare line number would go', async () => {
+    const bare = await fixture(html`<printer-card name="RBX-01" status="printing" .jobLine=${50}></printer-card>`);
+    expect(bare.shadowRoot.querySelector('.meta').textContent).to.contain('line 50');
+
+    const known = await fixture(html`<printer-card name="RBX-01" status="printing" .jobLine=${50}
+      progress-text="25% · line 50 of 200"></printer-card>`);
+    expect(known.shadowRoot.querySelector('.meta').textContent).to.equal('25% · line 50 of 200');
+  });
+});

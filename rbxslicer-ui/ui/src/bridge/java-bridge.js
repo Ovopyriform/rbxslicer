@@ -61,7 +61,12 @@ import {
   CMD_SET_PROJECT_MODEL_PLACEMENT,
   CMD_SLICE_PROJECT,
   CMD_CANCEL_SLICE,
+  CMD_SEND_TO_PRINTER,
+  CMD_PAUSE_PRINT,
+  CMD_RESUME_PRINT,
+  CMD_CANCEL_PRINT,
   CMD_GET_SLICE_PREVIEW,
+  CMD_GET_PRINT_JOB_PREVIEW,
   CMD_ADD_LIBRARY_MODEL_TO_PROJECT,
   CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
@@ -516,11 +521,32 @@ export const bridge = {
   /** Stops one project's running slice (default: the active one). @param {string} [projectId] */
   cancelSlice: (projectId) => call(CMD_CANCEL_SLICE, projectId == null ? {} : { projectId }),
   /**
+   * Sends a project's cached slice to its printer and starts printing it (default: the active
+   * project); resolves once the printer was told to start — see {@link CMD_SEND_TO_PRINTER}.
+   *
+   * @param {string} [projectId] a `ProjectSummary#id`
+   */
+  sendToPrinter: (projectId) => call(CMD_SEND_TO_PRINTER, projectId == null ? {} : { projectId }),
+  /** Pauses the active printer's print — see {@link CMD_PAUSE_PRINT}. */
+  pausePrint: () => call(CMD_PAUSE_PRINT, {}),
+  /** Resumes the active printer's paused print — see {@link CMD_RESUME_PRINT}. */
+  resumePrint: () => call(CMD_RESUME_PRINT, {}),
+  /** Cancels the active printer's print (can take many seconds over USB) — see {@link CMD_CANCEL_PRINT}. */
+  cancelPrint: () => call(CMD_CANCEL_PRINT, {}),
+  /**
    * The active project's cached slice for the Preview screen — see {@link CMD_GET_SLICE_PREVIEW}.
    *
    * @returns {Promise<import('./bridge-contract.js').SlicePreview>}
    */
   getSlicePreview: () => call(CMD_GET_SLICE_PREVIEW),
+  /**
+   * The slice a printer is printing, for the Monitor's live gcode view — see
+   * {@link CMD_GET_PRINT_JOB_PREVIEW}.
+   *
+   * @param {string} printerId — the printer's `identity`
+   * @returns {Promise<import('./bridge-contract.js').SlicePreview>}
+   */
+  getPrintJobPreview: (printerId) => call(CMD_GET_PRINT_JOB_PREVIEW, { printerId }),
   addLibraryModelToProject: (libraryId, modelId) => call(CMD_ADD_LIBRARY_MODEL_TO_PROJECT, { libraryId, modelId }),
   addProjectModelToLibrary: (index, libraryId) => call(CMD_ADD_PROJECT_MODEL_TO_LIBRARY, { index, libraryId }),
 

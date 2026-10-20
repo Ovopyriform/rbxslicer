@@ -4,6 +4,7 @@ module org.rbxslicer.printer
 	requires transitive org.rbxslicer.printhead;
 	requires java.desktop;
 	requires com.fazecast.jSerialComm;
+	requires com.jcraft.jsch;
 	requires net.codecrete.usb;
 	requires transitive com.fasterxml.jackson.databind;
 	requires java.prefs;

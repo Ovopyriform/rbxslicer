@@ -66,3 +66,50 @@ describe('layer-scrubber', () => {
     expect(el.shadowRoot.querySelector('.card')).to.equal(null);
   });
 });
+
+describe('layer-scrubber readonly', () => {
+  async function display(value = 41) {
+    const el = await fixture(html`<layer-scrubber readonly caption="printing" style="display:block;width:56px;height:400px"
+      .count=${138} .value=${value}></layer-scrubber>`);
+    const changes = [];
+    el.addEventListener('layer-change', (e) => changes.push(e.detail.layer));
+    return { el, changes, track: el.shadowRoot.querySelector('.track') };
+  }
+
+  it('follows its value but is informational: a progressbar, not a focusable slider', async () => {
+    const { el, track } = await display();
+    expect(track.getAttribute('role')).to.equal('progressbar');
+    expect(track.hasAttribute('tabindex')).to.equal(false);
+    expect(track.getAttribute('aria-valuetext')).to.equal('Layer 42 of 138');
+    expect([...el.shadowRoot.querySelectorAll('.number')].map((n) => n.textContent)).to.deep.equal(['138', '42']);
+
+    el.value = 99;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.track').getAttribute('aria-valuetext')).to.equal('Layer 100 of 138');
+  });
+
+  it('fires nothing on a press, a drag or a key', async () => {
+    const { track, changes } = await display();
+    const rect = track.getBoundingClientRect();
+    track.dispatchEvent(new PointerEvent('pointerdown', {
+      clientX: rect.left + 2, clientY: rect.top + 5, button: 0, pointerId: 1, bubbles: true,
+    }));
+    track.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: rect.left + 2, clientY: rect.top + 50, pointerId: 1, bubbles: true,
+    }));
+    for (const k of ['ArrowUp', 'ArrowDown', 'PageUp', 'Home', 'End'])
+      track.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    expect(changes).to.deep.equal([]);
+  });
+
+  it('shows the caption it is given under the number', async () => {
+    const { el } = await display();
+    expect(el.shadowRoot.querySelector('.caption').textContent).to.equal('printing');
+  });
+
+  it('is the scrubbable slider again without the attribute, captioned "layer"', async () => {
+    const el = await fixture(html`<layer-scrubber .count=${10} .value=${3}></layer-scrubber>`);
+    expect(el.shadowRoot.querySelector('.track').getAttribute('role')).to.equal('slider');
+    expect(el.shadowRoot.querySelector('.caption').textContent).to.equal('layer');
+  });
+});

@@ -99,11 +99,17 @@ final class GcodeToolpath
 	private final PrintJobStatistics statistics;
 	private final float[] timeline;
 	private final List<Wait> waits;
+	private final int[] extrusionLines;
+	private final int[] travelLines;
+	private final int executableLines;
 
 	private GcodeToolpath(Builder b)
 	{
 		this.extrusions = Arrays.copyOf(b.extrusions, b.extrusionFloats);
 		this.travels = Arrays.copyOf(b.travels, b.travelFloats);
+		this.extrusionLines = Arrays.copyOf(b.extrusionLines, b.extrusionFloats / EXTRUSION_STRIDE);
+		this.travelLines = Arrays.copyOf(b.travelLines, b.travelFloats / TRAVEL_STRIDE);
+		this.executableLines = b.executableLines;
 		this.volumeByType = b.volumeByType;
 		this.volumeByTool = b.volumeByTool;
 		this.volumeByExtruder = b.volumeByExtruder;
@@ -215,6 +221,93 @@ final class GcodeToolpath
 		return statistics;
 	}
 
+	/**
+	 * Where a print stands, as the printer reports it: {@code time} on the print clock (seconds),
+	 * the {@code layer} index being printed, its {@code z}, and the {@code speed} (mm/s) of the last
+	 * extrusion.
+	 */
+	record LineState(double time, int layer, float z, float speed)
+	{
+	}
+
+	/**
+	 * Whether a gcode line is sent to the printer at all: the streamer drops a {@code ;} comment and
+	 * surrounding whitespace, then skips what is left if empty. The printer's line number counts the
+	 * lines that survive, so this is the one definition of "a line" shared with it.
+	 */
+	static boolean isExecutable(String line)
+	{
+		int semicolon = line.indexOf(';');
+		return !(semicolon < 0 ? line : line.substring(0, semicolon)).strip().isEmpty();
+	}
+
+	/** How many executable lines the file has — the largest line number the printer can report. */
+	int executableLines()
+	{
+		return executableLines;
+	}
+
+	/**
+	 * The state of the print when the printer has taken {@code line} executable lines (its
+	 * {@code printJobLineNumber}: a 1-based count, as in the legacy layer-to-line table). The clock
+	 * is the end of the last segment drawn at or before that line; before the first segment it is
+	 * the start of the print, and once every line is taken it is the whole print.
+	 */
+	LineState stateAtLine(int line)
+	{
+		if (line >= executableLines && executableLines > 0)
+			return new LineState(duration(), Math.max(layers.size() - 1, 0), lastZ(), maxSpeed);
+		int extrusion = lastAtOrBefore(extrusionLines, line);
+		int travel = lastAtOrBefore(travelLines, line);
+		float speed = extrusion < 0 ? 0 : extrusions[extrusion * EXTRUSION_STRIDE + 8];
+		boolean extrusionLast = extrusion >= 0 && (travel < 0 || extrusionLines[extrusion] > travelLines[travel]);
+		if (!extrusionLast && travel < 0)
+			return new LineState(0, 0, layers.isEmpty() ? 0 : layers.get(0).z(), 0);
+		int layer = extrusionLast ? layerOfExtrusion(extrusion) : layerOfTravel(travel);
+		int at = 2 * (extrusionLast ? extrusion : extrusionCount() + travel) + 1;
+		// the timeline is float32, so a segment's end can land a rounding error past the print's
+		double time = Math.min(layers.get(layer).timeStart() + timeline[at], duration());
+		return new LineState(time, layer, layers.get(layer).z(), speed);
+	}
+
+	private float lastZ()
+	{
+		return layers.isEmpty() ? 0 : layers.get(layers.size() - 1).z();
+	}
+
+	/** Index of the last element {@code <= line} in the ascending {@code lines}, or -1. */
+	private static int lastAtOrBefore(int[] lines, int line)
+	{
+		int found = Arrays.binarySearch(lines, line);
+		return found >= 0 ? found : -found - 2;
+	}
+
+	private int layerOfExtrusion(int segment)
+	{
+		return layerWhere(segment, Layer::extrusionEnd);
+	}
+
+	private int layerOfTravel(int segment)
+	{
+		return layerWhere(segment, Layer::travelEnd);
+	}
+
+	/** The first layer whose segments end past {@code segment}. */
+	private int layerWhere(int segment, java.util.function.ToIntFunction<Layer> end)
+	{
+		int low = 0;
+		int high = layers.size() - 1;
+		while (low < high)
+		{
+			int mid = (low + high) >>> 1;
+			if (end.applyAsInt(layers.get(mid)) > segment)
+				high = mid;
+			else
+				low = mid + 1;
+		}
+		return low;
+	}
+
 	static GcodeToolpath parse(BufferedReader reader) throws IOException
 	{
 		Builder b = new Builder();
@@ -250,6 +343,10 @@ final class GcodeToolpath
 		final OutputTimeReplay replay = new OutputTimeReplay();
 		float[] extrusionTimes = new float[2 * 4096];
 		float[] travelTimes = new float[2 * 4096];
+		// the executable line (1-based count) each segment came from — the printer's own line number
+		int[] extrusionLines = new int[4096];
+		int[] travelLines = new int[4096];
+		int executableLines;
 		final List<RawWait> rawWaits = new ArrayList<>();
 		final List<Double> layerMoveSeconds = new ArrayList<>();
 		final List<Double> layerWaitSeconds = new ArrayList<>();
@@ -291,6 +388,8 @@ final class GcodeToolpath
 
 		void accept(String line)
 		{
+			if (isExecutable(line))
+				executableLines++;
 			if (line.startsWith(PrintJobStatistics.DATA_PREFIX_IN_FILE))
 			{
 				statisticsLines.add(line);
@@ -533,6 +632,9 @@ final class GcodeToolpath
 			int segment = extrusionFloats / EXTRUSION_STRIDE;
 			if (2 * segment + 2 > extrusionTimes.length)
 				extrusionTimes = Arrays.copyOf(extrusionTimes, extrusionTimes.length * 2);
+			if (segment + 1 > extrusionLines.length)
+				extrusionLines = Arrays.copyOf(extrusionLines, extrusionLines.length * 2);
+			extrusionLines[segment] = executableLines;
 			extrusionTimes[2 * segment] = (float) lineStart;
 			extrusionTimes[2 * segment + 1] = (float) lineEnd;
 			float[] a = extrusions;
@@ -567,6 +669,9 @@ final class GcodeToolpath
 			int segment = travelFloats / TRAVEL_STRIDE;
 			if (2 * segment + 2 > travelTimes.length)
 				travelTimes = Arrays.copyOf(travelTimes, travelTimes.length * 2);
+			if (segment + 1 > travelLines.length)
+				travelLines = Arrays.copyOf(travelLines, travelLines.length * 2);
+			travelLines[segment] = executableLines;
 			travelTimes[2 * segment] = (float) lineStart;
 			travelTimes[2 * segment + 1] = (float) lineEnd;
 			float[] a = travels;

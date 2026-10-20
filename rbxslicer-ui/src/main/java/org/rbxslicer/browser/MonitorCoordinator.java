@@ -387,7 +387,7 @@ public class MonitorCoordinator extends APushCoordinator
 	 * real exception (an {@link IllegalStateException} is a 409) rather than an
 	 * {@link ExecutionException} wrapper.
 	 */
-	private static void await(java.util.concurrent.CompletableFuture<?> command) throws Exception
+	static void await(java.util.concurrent.CompletableFuture<?> command) throws Exception
 	{
 		try
 		{

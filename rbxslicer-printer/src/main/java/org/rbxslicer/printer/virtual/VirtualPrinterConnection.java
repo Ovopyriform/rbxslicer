@@ -122,7 +122,7 @@ public class VirtualPrinterConnection implements IPrinterConnection, IStatePushS
 			case QUERY_FIRMWARE_VERSION -> firmwareResponse();
 			case READ_PRINTER_ID -> printerIDResponse();
 			case EXECUTE_GCODE -> ack(state.applyGCode(command.getMessagePayload()));
-			case START_OF_DATA_FILE -> { dataFile.setLength(0); yield new AckResponse(); }
+			case START_OF_DATA_FILE, SEND_PRINT_FILE_START -> { dataFile.setLength(0); yield new AckResponse(); }
 			case DATA_FILE_CHUNK, END_OF_DATA_FILE ->
 			{
 				if (command.getMessagePayload() != null)

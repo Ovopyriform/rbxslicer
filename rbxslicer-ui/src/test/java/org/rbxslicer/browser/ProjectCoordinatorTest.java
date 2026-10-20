@@ -12,6 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.time.Duration;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1602,5 +1603,132 @@ class ProjectCoordinatorTest
 		});
 
 		assertThat(coordinator.slice().get().status()).isEqualTo(SliceStatus.CANCELLED);
+	}
+
+	// -------------------------------------------------------------------------
+	// Printing a cached slice
+	// -------------------------------------------------------------------------
+
+	/** The keys legacy's Root deserialises a job's statistics from — nothing else may be sent (unknown ones are refused). */
+	private static final List<String> LEGACY_STATISTICS_KEYS = List.of("printedWithHeadID", "printedWithHeadType",
+			"requiresMaterial1", "requiresMaterial2", "printJobID", "projectName", "profileName", "layerHeight",
+			"numberOfLines", "eVolumeUsed", "dVolumeUsed", "layerNumberToLineNumber",
+			"layerNumberToPredictedDuration_E_FeedrateDependent", "layerNumberToPredictedDuration_D_FeedrateDependent",
+			"layerNumberToPredictedDuration_FeedrateIndependent", "predictedDuration", "lineNumberOfFirstExtrusion",
+			"projectPath");
+
+	/** A real post-processed slice with its statistics appended, as the workflow leaves it, stamped with a 16-character job id. */
+	private Path extractedSlice(Path directory, String extraLine) throws IOException
+	{
+		Path extracted = directory.resolve("output.gcode");
+		try (java.io.InputStream in = getClass().getResourceAsStream("/gcode/cura_2_colour_dice_robox.gcode");
+				java.io.InputStream stats = getClass().getResourceAsStream("/gcode/cura_2_colour_dice.statistics"))
+		{
+			String statistics = new String(stats.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+					.replace("\"GOLDEN-cura_2_colour_dice\"", "\"1234567890123456\"");
+			Files.write(extracted, in.readAllBytes());
+			if (extraLine != null)
+				Files.writeString(extracted, extraLine + "\n", java.nio.file.StandardOpenOption.APPEND);
+			Files.writeString(extracted, statistics, java.nio.charset.StandardCharsets.ISO_8859_1,
+					java.nio.file.StandardOpenOption.APPEND);
+		}
+		return extracted;
+	}
+
+	private void givenASlicedProject(Path rbxproj, Path extracted, boolean stale) throws IOException
+	{
+		givenSavedActiveProject(rbxproj);
+		when(project.getProjectName()).thenReturn("My project");
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.of(cachedSlice("t1")));
+		// every extraction is a fresh copy at the same path: the parse for display deletes its own
+		byte[] content = Files.readAllBytes(extracted);
+		when(projectReader.readGcode(rbxproj)).thenAnswer(i ->
+		{
+			Files.write(extracted, content);
+			return Optional.of(extracted);
+		});
+		when(sliceWorkflow.isStale(eq(project), eq(rbxproj), any())).thenReturn(stale);
+	}
+
+	@Test
+	void printableSlice_handsBackTheCachedSliceWithTheStatisticsAsLegacyRootExpectsThem(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		Path extracted = extractedSlice(tempDir, null);
+		givenASlicedProject(rbxproj, extracted, false);
+
+		ProjectCoordinator.PrintableSlice slice = coordinator.printableSlice(null);
+
+		assertThat(slice.printer()).isSameAs(printer);
+		assertThat(slice.projectName()).isEqualTo("My project");
+		assertThat(slice.gcode()).isEqualTo(extracted).exists();   // the caller deletes it once sent
+		assertThat(slice.jobId()).isEqualTo("1234567890123456");
+		assertThat(slice.numberOfLines()).isEqualTo(13974);
+		// the parsed slice rides along, so the print can be followed on it
+		assertThat(slice.toolpath().layers()).hasSize(50);
+		assertThat(slice.slicedAt()).isEqualTo("t1");
+		assertThat(coordinator.printableSlice(null).toolpath()).as("parsed once per slice").isSameAs(slice.toolpath());
+		try (Stream<String> lines = Files.lines(extracted, java.nio.charset.StandardCharsets.ISO_8859_1))
+		{
+			assertThat(slice.fileLines()).isEqualTo((int) lines.count());
+		}
+
+		JsonNode statistics = new com.fasterxml.jackson.databind.ObjectMapper().readTree(slice.statisticsJson());
+		assertThat(statistics.fieldNames()).toIterable().containsExactlyInAnyOrderElementsOf(LEGACY_STATISTICS_KEYS);
+		assertThat(statistics.get("printJobID").asText()).isEqualTo("1234567890123456");
+		assertThat(statistics.get("layerNumberToLineNumber").isArray()).isTrue();
+		assertThat(statistics.get("layerNumberToPredictedDuration_FeedrateIndependent").isObject()).isTrue();
+	}
+
+	@Test
+	void printableSlice_ofAStaleSlice_isRefusedWithoutExtractingAnything(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenASlicedProject(rbxproj, extractedSlice(tempDir, null), true);
+
+		assertThatThrownBy(() -> coordinator.printableSlice(null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("out of date");
+		verify(projectReader, never()).readGcode(any());
+	}
+
+	@Test
+	void printableSlice_ofAProjectThatWasNeverSliced_isRefused()
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		givenSavedActiveProject(rbxproj);
+		when(projectReader.readGcodeSettings(rbxproj)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> coordinator.printableSlice(null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("not been sliced");
+	}
+
+	@Test
+	void printableSlice_withAnUnexpandedMacroLine_isRefusedAndLeavesNoFileBehind(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		Path extracted = extractedSlice(tempDir, "Macro:before_print");
+		givenASlicedProject(rbxproj, extracted, false);
+
+		assertThatThrownBy(() -> coordinator.printableSlice(null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("unexpanded macro");
+		assertThat(extracted).doesNotExist();
+	}
+
+	@Test
+	void printableSlice_whoseStatisticsCarryNoSixteenCharacterJobId_isRefused(@TempDir Path tempDir) throws Exception
+	{
+		Path rbxproj = Path.of("/tmp/a.rbxproj");
+		Path extracted = tempDir.resolve("output.gcode");
+		try (java.io.InputStream in = getClass().getResourceAsStream("/gcode/cura_2_colour_dice_robox.gcode");
+				java.io.InputStream stats = getClass().getResourceAsStream("/gcode/cura_2_colour_dice.statistics"))
+		{
+			Files.write(extracted, in.readAllBytes());   // the fixture's own job id is 25 characters
+			Files.write(extracted, stats.readAllBytes(), java.nio.file.StandardOpenOption.APPEND);
+		}
+		givenASlicedProject(rbxproj, extracted, false);
+
+		assertThatThrownBy(() -> coordinator.printableSlice(null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("print job id");
+		assertThat(extracted).doesNotExist();
 	}
 }

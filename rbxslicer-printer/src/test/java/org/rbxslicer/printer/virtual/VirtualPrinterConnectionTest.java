@@ -107,6 +107,20 @@ class VirtualPrinterConnectionTest
 	}
 
 	@Test
+	void aPrintJob_startedWithSendPrintFileStart_runsOnInitiatePrintLikeAMacroJob() throws Exception
+	{
+		VirtualPrinterConnection conn = opened(configWith(pla(), null));
+		sendGCode(conn, TxPacketTypeEnum.EXECUTE_GCODE, "G0 X40 Y30 Z20\n");
+
+		sendGCode(conn, TxPacketTypeEnum.SEND_PRINT_FILE_START, "1234567890123456");
+		sendGCode(conn, TxPacketTypeEnum.END_OF_DATA_FILE, "G28 Z\rG28 X\r");
+		assertThat(reportedPosition(conn).x()).as("nothing runs before INITIATE_PRINT").isEqualTo(40f);
+		sendGCode(conn, TxPacketTypeEnum.INITIATE_PRINT, "1234567890123456");
+
+		assertThat(reportedPosition(conn)).isEqualTo(new org.rbxslicer.printer.state.HeadPosition(0, 30, 0));
+	}
+
+	@Test
 	void theHeadStopsAtTheModelsPrintVolume() throws Exception
 	{
 		var robox = new org.rbxslicer.printer.definition.PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();

@@ -36,6 +36,7 @@ const defaultState = {
   projectModels: [],
   sliceStatus: null,
   slices: {},
+  printJobs: {},
   discovery: { scanning: false, roots: [], discoveredPrinters: [] },
   printerModels: [],
 };

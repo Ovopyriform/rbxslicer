@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ import org.rbxslicer.mesh.ObjMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
+import org.rbxslicer.postprocessor.stats.PrintJobStatistics;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.PrintingPreferences;
@@ -1013,6 +1015,131 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 		previews.put(session.getId(), cached);
 		return cached;
+	}
+
+	/**
+	 * A project's cached slice, extracted and ready to hand to its printer.
+	 *
+	 * @param printer        the printer the project belongs to (not necessarily the active one)
+	 * @param projectName    the project's display name
+	 * @param gcode          a temporary copy of the post-processed gcode — the caller deletes it
+	 * @param jobId          the 16-character job id the post-processor stamped into the slice
+	 * @param statisticsJson the slice's statistics as legacy's {@code PrintJobStatistics} JSON, for a Root
+	 * @param numberOfLines  the printed-line count the printer's line number counts against
+	 * @param fileLines      how many lines {@code gcode} has, for transfer progress
+	 * @param toolpath       the slice parsed for display, kept so a print can follow itself on it
+	 * @param materials      the slice's materials, positional by extruder
+	 * @param slicedAt       when the slice was made
+	 */
+	record PrintableSlice(RegisteredPrinter printer, String projectName, Path gcode, String jobId,
+			String statisticsJson, int numberOfLines, int fileLines, GcodeToolpath toolpath,
+			List<GcodeMaterialRecord> materials, String slicedAt)
+	{
+	}
+
+	/**
+	 * Extracts a project's cached slice for printing. Refuses a slice that is out of date — the same
+	 * comparison the Preview banner makes ({@link SliceWorkflow#isStale}), which also covers a head or
+	 * reel swapped since — rather than sending gcode made for different hardware.
+	 *
+	 * @param projectId a project's {@code ProjectSummary#getId()}, or {@code null} for the active project
+	 * @throws NoSuchElementException if there is no such project (or no active printer/project)
+	 * @throws IllegalStateException  if the project was never saved or sliced, the slice is out of date,
+	 *         or the gcode is unusable (no job id, or an unexpanded {@code Macro:} directive)
+	 */
+	PrintableSlice printableSlice(String projectId)
+	{
+		Target target = targetOf(projectId);
+		ProjectSession session = target.session();
+		return session.call(project -> {
+			Path path = project.getProjectPath();
+			if (path == null)
+				throw new IllegalStateException("Save the project before printing it");
+			if (projectReader.readGcodeSettings(path).isEmpty())
+				throw new IllegalStateException("This project has not been sliced");
+
+			boolean stale;
+			try
+			{
+				PrintContext context = PrintContext.fromRegisteredPrinter(target.printer(), materialLibrary,
+						printingPreferences.isSafetyFeaturesEnabled());
+				stale = sliceWorkflow.isStale(project, path, context);
+			}
+			catch (IllegalStateException e)
+			{
+				stale = true;
+			}
+			if (stale)
+				throw new IllegalStateException("The slice is out of date — slice the project again before sending it");
+
+			// parsed (or cached) before the gcode is extracted for sending, so a failure here leaves no temp file
+			CachedPreview preview = previewFor(session, project);
+			Path gcode = projectReader.readGcode(path)
+					.orElseThrow(() -> new IllegalStateException("This project has not been sliced"));
+			try
+			{
+				return scanSlice(target.printer(), project.getProjectName(), gcode, preview);
+			}
+			catch (IOException e)
+			{
+				deleteExtractedQuietly(gcode);
+				throw new UncheckedIOException(e);
+			}
+			catch (RuntimeException e)
+			{
+				deleteExtractedQuietly(gcode);
+				throw e;
+			}
+		});
+	}
+
+	/** One pass over the extracted gcode: counts its lines, gathers its statistics, and rejects what can't be sent. */
+	private static PrintableSlice scanSlice(RegisteredPrinter printer, String projectName, Path gcode,
+			CachedPreview preview) throws IOException
+	{
+		ObjectNode statistics = MAPPER.createObjectNode();
+		List<String> statisticsLines = new ArrayList<>();
+		int lines = 0;
+		try (BufferedReader reader = Files.newBufferedReader(gcode, StandardCharsets.ISO_8859_1))
+		{
+			for (String line = reader.readLine(); line != null; line = reader.readLine())
+			{
+				lines++;
+				// Legacy kept these in the file and expanded them while sending; the post-processor now
+				// expands them when it writes, so one still here would reach the printer as a bogus command.
+				if (line.startsWith("Macro:"))
+					throw new IllegalStateException("The sliced gcode has an unexpanded macro line (" + line
+							+ ") — slice the project again");
+				if (!line.startsWith(PrintJobStatistics.DATA_PREFIX_IN_FILE))
+					continue;
+
+				statisticsLines.add(line);
+				int separator = line.indexOf(PrintJobStatistics.DATA_SEPARATOR);
+				if (separator < 0)
+					continue;
+				String field = line.substring(PrintJobStatistics.DATA_PREFIX_IN_FILE.length(), separator);
+				statistics.set(field, MAPPER.readTree(line.substring(separator + PrintJobStatistics.DATA_SEPARATOR.length())));
+			}
+		}
+
+		PrintJobStatistics parsed = PrintJobStatistics.importStatisticsFromGCodeFile(statisticsLines);
+		String jobId = parsed.getPrintJobID();
+		if (jobId == null || jobId.length() != 16)
+			throw new IllegalStateException("The sliced gcode carries no print job id — slice the project again");
+		return new PrintableSlice(printer, projectName, gcode, jobId, statistics.toString(),
+				parsed.getNumberOfLines(), lines, preview.toolpath(), preview.materials(), preview.slicedAt());
+	}
+
+	private static void deleteExtractedQuietly(Path gcode)
+	{
+		try
+		{
+			Files.deleteIfExists(gcode);
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Could not delete extracted gcode {}", gcode, e);
+		}
 	}
 
 	/** As {@link #cancelSlice(String)}, for the active project. */

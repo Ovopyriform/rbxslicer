@@ -7,6 +7,7 @@ import java.util.function.LongSupplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
+import org.rbxslicer.printer.protocol.packet.rx.AckResponse;
 import org.rbxslicer.printer.protocol.packet.rx.HeadEEPROMDataResponse;
 import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
 import org.rbxslicer.printer.protocol.packet.rx.RoboxRxPacket;
@@ -78,6 +79,13 @@ final class PrinterStatePoll
 		PrinterCommsChannel channel = printer.getChannel();
 		long epochAtStart = printer.commandEpoch();
 
+		// The firmware treats a host that hasn't sent REPORT_ERRORS within ~5s as disconnected, which
+		// changes which errors pause a running print (docs/robox-serial-protocol.md). Legacy sent it
+		// every poll. A Root runs its own poll against its printer, so only a direct USB link needs it.
+		if (printer.getType() == ConnectionType.USB)
+			channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.REPORT_ERRORS))
+					.whenComplete((rx, ex) -> logReportedErrors(printer, rx, ex));
+
 		channel.send(RoboxTxPacketFactory.createPacket(TxPacketTypeEnum.STATUS_REQUEST))
 				.thenCompose(rx -> composeState(printer, rx, printHeads, fxDispatcher, onReelRead))
 				.whenComplete((newState, ex) ->
@@ -107,6 +115,20 @@ final class PrinterStatePoll
 						printer.endPoll();
 					}
 				});
+	}
+
+	/**
+	 * Logs firmware errors a {@code REPORT_ERRORS} reply carries. Deliberately does not reset them
+	 * ({@code RESET_ERRORS}) or surface them: a host UI for firmware errors is not built, and
+	 * clearing one unseen would hide it.
+	 */
+	private static void logReportedErrors(RegisteredPrinter printer, RoboxRxPacket rx, Throwable ex)
+	{
+		if (ex != null)
+			LOGGER.debug("REPORT_ERRORS failed for {}: {}", printer.getIdentity(),
+					PrinterCommsChannel.unwrap(ex).getMessage());
+		else if (rx instanceof AckResponse ack && ack.isError())
+			LOGGER.debug("Firmware errors on {}: {}", printer.getIdentity(), ack.getFirmwareErrors());
 	}
 
 	private static CompletableFuture<PrinterState> composeState(RegisteredPrinter printer, RoboxRxPacket rx,

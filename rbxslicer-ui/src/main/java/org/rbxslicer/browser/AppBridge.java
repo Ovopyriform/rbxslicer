@@ -94,6 +94,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
+	private final PrintJobCoordinator printJobCoordinator;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -135,7 +136,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
-		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
+		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
+		PrintJobCoordinator printJobCoordinator)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
@@ -149,6 +151,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
+		this.printJobCoordinator = printJobCoordinator;
 	}
 
 	/** Shuts down the material-io, model-io and printer-io threads. Call on shell close (Rule J-5),
@@ -242,7 +245,12 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
+				case BridgeContract.CMD_SEND_TO_PRINTER -> handleSendToPrinter(msg, callback);
+				case BridgeContract.CMD_PAUSE_PRINT -> handlePausePrint(callback);
+				case BridgeContract.CMD_RESUME_PRINT -> handleResumePrint(callback);
+				case BridgeContract.CMD_CANCEL_PRINT -> handleCancelPrint(callback);
 				case BridgeContract.CMD_GET_SLICE_PREVIEW -> handleGetSlicePreview(msg, callback);
+				case BridgeContract.CMD_GET_PRINT_JOB_PREVIEW -> handleGetPrintJobPreview(msg, callback);
 				case BridgeContract.CMD_ADD_LIBRARY_MODEL_TO_PROJECT -> handleAddLibraryModelToProject(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
@@ -348,6 +356,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("projectModels", projectCoordinator.projectModelsJson());
 			state.set("sliceStatus", projectCoordinator.sliceStatusJson());
 			state.set("slices", projectCoordinator.slicesJson());
+			state.set("printJobs", printJobCoordinator.printJobsJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			callback.success(state.toString());
@@ -1738,6 +1747,114 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		String projectId = projectIdOf(msg);
 		submitPrinterIo(callback, "getSlicePreview", () -> projectCoordinator.slicePreviewJson(projectId).toString());
+	}
+
+	/**
+	 * The slice a printer is printing, for the Monitor's live gcode view. See
+	 * {@link BridgeContract#CMD_GET_PRINT_JOB_PREVIEW}. The slice is already parsed and kept by the job,
+	 * so this is cheap enough for the caller's own thread, but it goes through {@link #submitPrinterIo}
+	 * like its Preview sibling.
+	 */
+	public void handleGetPrintJobPreview(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode id = msg.path("printerId");
+		if (!id.isTextual() || id.asText().isBlank())
+		{
+			callback.failure(400, "printerId is required");
+			return;
+		}
+		String printerId = id.asText();
+		submitPrinterIo(callback, "getPrintJobPreview for '" + printerId + "'", () ->
+		{
+			ObjectNode json = printJobCoordinator.previewJson(printerId);
+			if (json == null)
+				throw new NoSuchElementException("No print job on " + printerId);
+			return json.toString();
+		});
+	}
+
+	/**
+	 * Sends a project's slice to its printer and starts it. See {@link BridgeContract#CMD_SEND_TO_PRINTER}.
+	 * Extracting the gcode takes long enough that it can't run on the CEF thread, so it runs on
+	 * {@code printerIo}; the transfer itself runs on {@code PrinterSubsystem}'s own workers, so
+	 * {@code printerIo} is free again as soon as it has started. The reply is sent when the printer has
+	 * been told to start.
+	 */
+	public void handleSendToPrinter(JsonNode msg, CefQueryCallback callback)
+	{
+		String projectId = projectIdOf(msg);
+		printerIo.submit(() ->
+		{
+			try
+			{
+				printJobCoordinator.sendToPrinter(projectId).whenComplete((ok, error) -> replyWhenDone(callback, "sendToPrinter", error));
+			}
+			catch (RuntimeException e)
+			{
+				failFromException(callback, "sendToPrinter", e);
+			}
+		});
+	}
+
+	/** Pauses the active printer's print. See {@link BridgeContract#CMD_PAUSE_PRINT}. */
+	public void handlePausePrint(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "pausePrint", () ->
+		{
+			printJobCoordinator.pause();
+			return "{}";
+		});
+	}
+
+	/** Resumes the active printer's paused print. See {@link BridgeContract#CMD_RESUME_PRINT}. */
+	public void handleResumePrint(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "resumePrint", () ->
+		{
+			printJobCoordinator.resume();
+			return "{}";
+		});
+	}
+
+	/**
+	 * Cancels the active printer's print. See {@link BridgeContract#CMD_CANCEL_PRINT}. Over USB the
+	 * cancel waits for the printer to settle, so the reply comes from the future, not {@code printerIo}.
+	 */
+	public void handleCancelPrint(CefQueryCallback callback)
+	{
+		printerIo.submit(() ->
+		{
+			try
+			{
+				printJobCoordinator.cancel().whenComplete((ok, error) -> replyWhenDone(callback, "cancelPrint", error));
+			}
+			catch (RuntimeException e)
+			{
+				failFromException(callback, "cancelPrint", e);
+			}
+		});
+	}
+
+	/** Replies {@code {}} for a finished printer operation, or maps its failure like {@link #failFromException}. */
+	static void replyWhenDone(CefQueryCallback callback, String opLabel, Throwable error)
+	{
+		if (error == null)
+		{
+			callback.success("{}");
+			return;
+		}
+		Throwable cause = error;
+		while (cause instanceof CompletionException && cause.getCause() != null)
+			cause = cause.getCause();
+		// A transfer stopped by the user, a Root that can't be reached and a printer that never settled are
+		// conditions the user can act on, not faults in the app.
+		if (cause instanceof java.util.concurrent.CancellationException)
+			callback.failure(409, "The print was cancelled");
+		else if (cause instanceof org.rbxslicer.printer.manager.PrinterConnectionException
+				|| cause instanceof java.util.concurrent.TimeoutException)
+			callback.failure(409, cause.getMessage());
+		else
+			failFromException(callback, opLabel, cause);
 	}
 
 	/** Stops one project's running slice. See {@link BridgeContract#CMD_CANCEL_SLICE}. */

@@ -331,6 +331,38 @@ Not previously documented here; relevant to callers of this library.
   REPORT_ERRORS each tick, ~1000 ms) satisfies this incidentally; removing or slowing the
   REPORT_ERRORS poll would change firmware pause behaviour, not just this library's error visibility.
 
+## Print Job Flow
+
+A print job uses the same data-file commands as a macro or a firmware image, with these differences
+(`PrinterSubsystem#startPrintJob`; legacy `TransferGCodeToPrinterTask`/`HardwarePrinter.sendDataFileChunk`):
+
+1. `SEND_PRINT_FILE_START` (0x97) with the 16-character job id — the "reprintable" start (a macro
+   uses `START_OF_DATA_FILE`, 0x90). Everything else about the transfer is identical.
+2. The gcode, line by line: drop a `;` comment, strip whitespace, skip an empty line, terminate with
+   `\r` (not `\n`; `EXECUTE_GCODE` uses `\n`), and pack the result into **exactly 512-character**
+   `DATA_FILE_CHUNK`s (0x91) numbered from 0 (`%08X`). A line may straddle two chunks. No padding.
+3. The final, shorter chunk is an `END_OF_DATA_FILE` (0x92) with the same sequence numbering and a
+   `%04X` length. If the data ends exactly on a 512 boundary the last full chunk is still the END.
+4. `INITIATE_PRINT` (0x94) with the job id. Legacy sent this once the *second* chunk was acked, so the
+   printer printed while the rest arrived (and a stalled transfer starved it); rbxslicer sends it only
+   after the END is acked.
+5. Before step 1 the host overwrites the firmware's own filament scalars with 1.0
+   (`SET_E/D_FILAMENT_INFO`, `SET_E/D_FEED_RATE_MULTIPLIER`), because the slice already bakes them in.
+
+Every packet gets an `ACK_WITH_ERRORS`; any error flag aborts the transfer (legacy only ever checked
+`SD_CARD` on the start, and its chunk check required every flag at once, so it never fired).
+`PAUSE_RESUME_PRINT` (0x98, payload `1` pause / `0` resume) and `ABORT_PRINT` (0xFF) control the job;
+progress is `STATUS_RESPONSE`'s `printJobLineNumber` against the job's statistics `numberOfLines`.
+Cancelling over USB is: bed and nozzle heaters off (`M140 S0`, `M104 S0`, `M104 T0`), `ABORT_PRINT`,
+wait until the printer reports idle, then run the `abort_print` macro as a job.
+
+**Via a Root** the file is not streamed through `writeData` (one HTTP round trip per 512 characters).
+As legacy: `POST printerControl/sendStatistics` (the job's `PrintJobStatistics` JSON), SFTP the whole
+file to `/home/pi/CEL Root/PrintJobs/<id>/<id>_robox.gcode`, then `POST remoteControl/printJob` with the
+bare job id; the Root streams it to its own printer with the sequence above. Cancel is
+`POST remoteControl/cancel/` with the body `"true"`/`"false"` **in quotes**. Pause, resume and status
+still tunnel through `writeData`.
+
 ## Firmware Update Flow
 
 `UPDATE_FIRMWARE` (0x8F) does **not** carry the firmware image inline — its 16-byte payload is

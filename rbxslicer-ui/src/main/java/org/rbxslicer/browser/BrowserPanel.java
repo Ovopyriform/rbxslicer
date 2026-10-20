@@ -86,6 +86,7 @@ public class BrowserPanel extends JPanel
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
+	private final PrintJobCoordinator printJobCoordinator;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -113,13 +114,16 @@ public class BrowserPanel extends JPanel
 	 *        via {@link #pushStateUpdate} (Rule B-6)
 	 * @param monitorCoordinator backs the Monitor idle status page's printer-detail commands
 	 *        and pushes {@code printerState} state via {@link #pushStateUpdate} (Rule B-6)
+	 * @param printJobCoordinator backs the send-to-printer and pause/resume/cancel commands and pushes
+	 *        {@code printJobs} state via {@link #pushStateUpdate} (Rule B-6)
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
 		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
-		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator)
+		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
+		PrintJobCoordinator printJobCoordinator)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
@@ -131,6 +135,7 @@ public class BrowserPanel extends JPanel
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
+		this.printJobCoordinator = printJobCoordinator;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -153,6 +158,7 @@ public class BrowserPanel extends JPanel
 		printerDiscoveryCoordinator.setStateSink(this::pushStateUpdate);
 		projectCoordinator.setStateSink(this::pushStateUpdate);
 		monitorCoordinator.setStateSink(this::pushStateUpdate);
+		printJobCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
 	}
@@ -350,6 +356,8 @@ public class BrowserPanel extends JPanel
 							return new ProjectMeshResourceHandler(projectCoordinator, url);
 						if (SlicePreviewResourceHandler.HOST.equals(host))
 							return new SlicePreviewResourceHandler(projectCoordinator, url);
+					if (PrintJobPreviewResourceHandler.HOST.equals(host))
+						return new PrintJobPreviewResourceHandler(printJobCoordinator, url);
 						if ("model-thumbnail".equals(host))
 							return new ModelThumbnailResourceHandler(modelLibraryManager, appBridge, url);
 						return new ClasspathResourceHandler("/ui", url);
@@ -407,7 +415,7 @@ public class BrowserPanel extends JPanel
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
 			printHeadLibraryManager, modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
-			projectCoordinator, monitorCoordinator);
+			projectCoordinator, monitorCoordinator, printJobCoordinator);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

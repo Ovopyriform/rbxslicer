@@ -2,6 +2,7 @@ package org.rbxslicer.printer.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
@@ -105,6 +107,39 @@ class PrinterStatePollTest
 		// Only STATUS_REQUEST was sent — no EEPROM reads when nothing is present
 		verify(conn).send(argThat(TxPacketTypeEnum.STATUS_REQUEST));
 		verify(conn, never()).send(argThat(TxPacketTypeEnum.READ_HEAD_EEPROM));
+	}
+
+	@Test
+	void aUsbPoll_alsoSendsReportErrors_beforeTheStatusRequest() throws Exception
+	{
+		IPrinterConnection conn = mock(IPrinterConnection.class);
+		when(conn.getType()).thenReturn(ConnectionType.USB);
+		when(conn.send(any())).thenReturn(
+				statusWith(EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
+		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
+
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		awaitState(printer);
+
+		// The firmware's host watchdog is fed by REPORT_ERRORS; it must not wait on the status round trip.
+		InOrder order = inOrder(conn);
+		order.verify(conn).send(argThat(TxPacketTypeEnum.REPORT_ERRORS));
+		order.verify(conn).send(argThat(TxPacketTypeEnum.STATUS_REQUEST));
+	}
+
+	@Test
+	void aNetworkPoll_doesNotSendReportErrors_becauseTheRootPollsItsOwnPrinter() throws Exception
+	{
+		IPrinterConnection conn = mock(IPrinterConnection.class);
+		when(conn.getType()).thenReturn(ConnectionType.NETWORK);
+		when(conn.send(any())).thenReturn(
+				statusWith(EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT, EEPROMState.NOT_PRESENT));
+		RegisteredPrinter printer = printerWith(conn, definitionWithCompatibleHeads("RBX01-SM"));
+
+		PrinterStatePoll.poll(printer, Runnable::run, PRINT_HEADS, System::currentTimeMillis);
+		awaitState(printer);
+
+		verify(conn, never()).send(argThat(TxPacketTypeEnum.REPORT_ERRORS));
 	}
 
 	@Test

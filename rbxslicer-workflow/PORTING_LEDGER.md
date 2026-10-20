@@ -269,8 +269,9 @@ deliberate, arguably more correct divergence.
 
 Baking these into the gcode means whatever streams a job must first neutralise firmware's own
 reel-loaded scalars back to `1.0` — see `rbxslicer-printer`'s `FilamentScalarNeutraliser` — or the
-multiplier applies twice. No print-submission path exists yet in this reactor to call it from; this
-is a documented contract for the future one, not something wired in automatically. **Pinned by:**
+multiplier applies twice. `rbxslicer-printer`'s `PrinterSubsystem#startPrintJob` now calls it before
+every print job (USB and Root), pinned by `PrintJobTest`; any other sender must do the same, as
+nothing enforces it. **Pinned by:**
 `MaterialSettingsOverlayTest` (unity no-op, flow-leaf scaling, layer-0/travel/jerk exclusion,
 override-vs-default resolution order), `CuraSettingsAssemblerTest.perExtruderCalibrationScalarsAreIndependentPerExtruder`.
 

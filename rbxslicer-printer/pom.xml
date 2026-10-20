@@ -49,6 +49,12 @@
 			<artifactId>jSerialComm</artifactId>
 		</dependency>
 
+		<!-- SFTP upload of a print job to a Root server -->
+		<dependency>
+			<groupId>com.github.mwiede</groupId>
+			<artifactId>jsch</artifactId>
+		</dependency>
+
 		<!-- USB hotplug attach/detach events — triggers a jSerialComm rescan instead of polling -->
 		<dependency>
 			<groupId>net.codecrete.usb</groupId>

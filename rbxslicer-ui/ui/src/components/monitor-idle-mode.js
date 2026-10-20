@@ -7,18 +7,28 @@ import './printer-materials-section.js';
 import './machine-scene.js';
 import './axis-gizmo.js';
 import './printer-lights.js';
+import './live-gcode-stage.js';
+import './live-gcode-log.js';
+import './print-job-card.js';
 import { STATUS_LABEL } from './printer-card.js';
+import { isLivePrint } from './print-job.js';
 import { cssColour } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').PrinterStateDetail} PrinterStateDetail */
+/** @typedef {import('../bridge/bridge-contract.js').PrintJob} PrintJob */
 
 /**
- * The Monitor screen's idle state — `ui_kits/rbxslicer/Monitor.jsx`'s `MonitorIdle` +
- * `MonitorSidePanel`, not-printing branch (the `printing` branch — live g-code/camera follow —
- * isn't built, and neither is the Prepare/Preview→print handoff that would lead to it).
+ * The Monitor screen — `ui_kits/rbxslicer/Monitor.jsx`'s `MonitorView`. Idle (the default) it is
+ * `MonitorIdle` + `MonitorSidePanel`'s not-printing branch; while the printer is running a print
+ * this app started (`printJob`, its entry in the push's `printJobs`, in the `PRINTING` phase) it is
+ * the `printing` branch: the centre is `live-gcode-stage.js` (the Preview viewport following the
+ * print, read-only) over `live-gcode-log.js` (the lines being run), and the panel gains
+ * `print-job-card.js` on top. Everything shown is driven by the pushed job — nothing here can move
+ * the print on. A print this app did not start has no entry, so it keeps the idle view for now (the
+ * Root server is to bring those in); the camera tab is not built.
  *
- * The centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
+ * The idle centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
  * (`axis-gizmo.js`), the lights strip (`printer-lights.js`) and a status chip laid over it. The
  * lights are live — their commands go through the bridge from here and their state comes back by
  * push — and so is the dial: the centre home-all button (`CMD_HOME_ALL`, only while the printer is
@@ -42,6 +52,8 @@ class MonitorIdleMode extends LitElement {
   static properties = {
     /** @type {PrinterSummary} */
     printer: { type: Object },
+    /** @type {?PrintJob} this printer's entry in the push's `printJobs`, if any */
+    printJob: { type: Object },
     offline: { type: Boolean, reflect: true },
     _lightsBusy: { state: true },
     _lightsError: { state: true },
@@ -64,6 +76,13 @@ class MonitorIdleMode extends LitElement {
       background: var(--surface);
       min-height: 0;
       padding: 0 var(--sp-2) var(--sp-5) var(--sp-5);
+    }
+
+    /* the live view stacks the stage over the gcode log, as Monitor.jsx does */
+    .centre.live {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-5);
     }
 
     .stage {
@@ -127,6 +146,7 @@ class MonitorIdleMode extends LitElement {
   constructor() {
     super();
     this.printer = null;
+    this.printJob = null;
     this._lightsBusy = false;
     this._lightsError = '';
     this._motionBusy = false;
@@ -305,8 +325,14 @@ class MonitorIdleMode extends LitElement {
     if (!this.printer) return html``;
     const live = this.#liveState();
     const homeDisabled = this.#homeDisabledReason();
+    const printJob = isLivePrint(this.printJob) ? this.printJob : null;
 
     return html`
+      ${printJob ? html`
+        <div class="centre live">
+          <live-gcode-stage .printer=${this.printer} .printJob=${printJob}></live-gcode-stage>
+          <live-gcode-log .lines=${printJob.gcode} .current=${printJob.line}></live-gcode-log>
+        </div>` : html`
       <div class="centre">
         <div class="stage">
           <machine-scene .printer=${this.printer} .position=${live?.position ?? null}
@@ -323,8 +349,9 @@ class MonitorIdleMode extends LitElement {
             <span class="dot"></span>${this.printer.model} · ${this.#chipLabel()}
           </div>
         </div>
-      </div>
+      </div>`}
       <div class="side-panel">
+        ${printJob ? html`<print-job-card .printJob=${printJob}></print-job-card>` : ''}
         <printer-head-section .printer=${this.printer}
           .fanOn=${live ? live.ambient.fanOn : undefined}></printer-head-section>
         <printer-temperatures-section .printer=${this.printer} .live=${live}

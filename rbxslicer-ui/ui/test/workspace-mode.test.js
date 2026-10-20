@@ -21,6 +21,10 @@ let modelLibraries = [];
  *  promise of one when a test needs the slice to stay pending. */
 let sliceResult = { status: 'SUCCEEDED', message: 'ok' };
 
+/** What `sendToPrinter` answers with: `null` succeeds at once; a function returns a promise that
+ *  resolves to succeed or rejects (its message becomes the 409's) to refuse. */
+let sendResult = null;
+
 const DISCOVERY_STATE = { scanning: true, roots: [], discoveredPrinters: [] };
 
 /** @param {{code: number, message: string}} [failure] set to make every command fail instead */
@@ -63,6 +67,15 @@ function installMock(failure) {
       case 'cancelSlice':
         onSuccess('{}');
         return;
+      case 'sendToPrinter':
+        Promise.resolve(typeof sendResult === 'function' ? sendResult() : null)
+          .then(() => onSuccess('{}'), (e) => onFailure(409, e.message));
+        return;
+      case 'pausePrint':
+      case 'resumePrint':
+      case 'cancelPrint':
+        onSuccess('{}');
+        return;
       case 'getModelLibraries':
         onSuccess(JSON.stringify({ libraries: modelLibraries, models: [] }));
         return;
@@ -99,6 +112,16 @@ function installMock(failure) {
           typeVolumes: [10, 0, 0, 0, 0, 0], nozzles: [{ index: 0, volume: 10 }, { index: 1, volume: 0 }], reels: [],
         }));
         return;
+      case 'getPrintJobPreview':
+        onSuccess(JSON.stringify({
+          slicedAt: 'one', extrusionsUrl: 'app://print-job-preview/0001/extrusions?rev=1234567890123456',
+          travelsUrl: 'app://print-job-preview/0001/travels?rev=1234567890123456',
+          timelineUrl: 'app://print-job-preview/0001/timeline?rev=1234567890123456',
+          predictedDuration: 600, duration: 600, toolChanges: 0, speed: { min: 20, max: 60 },
+          layers: [{ z: 0.3, height: 0.3, extrusionEnd: 1, travelEnd: 1, timeStart: 0, timeEnd: 600, seconds: 600 }],
+          waits: [], typeVolumes: [10, 0, 0, 0, 0, 0], nozzles: [{ index: 0, volume: 10 }, { index: 1, volume: 0 }], reels: [],
+        }));
+        return;
       default:
         onFailure(500, `unmocked command: ${command}`);
     }
@@ -114,7 +137,7 @@ function resetAppState() {
   const probe = { addController() {}, requestUpdate() {} };
   new AppStateController(probe).update({
     status: 'idle', version: 0, printers: [], activePrinterId: null, projects: [],
-    discovery: { scanning: false, roots: [], discoveredPrinters: [] }, sliceStatus: null,
+    discovery: { scanning: false, roots: [], discoveredPrinters: [] }, sliceStatus: null, printJobs: {},
   });
 }
 
@@ -1366,4 +1389,229 @@ describe('workspace-mode', () => {
 
   });
 
+
+  describe('Sending to a printer', () => {
+    const USB = {
+      identity: '0001', name: 'RBX01', connectionType: 'USB', status: 'idle', detailToken: null,
+      jobLine: 0, meta: 'USB', serverAddress: null, colourHex: 'FF8800', removable: false,
+    };
+    const PROJECT = { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+    const FRESH = { slicedAt: 't1', stale: false };
+
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    function sendButton(el) {
+      return [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.trim().startsWith('Send to'));
+    }
+
+    function controlButton(el, label) {
+      return [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.trim() === label);
+    }
+
+    /** A workspace on its Preview tab, with `patch` applied over a sliced project on an idle USB printer. */
+    async function onPreview(patch = {}) {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [USB], activePrinterId: '0001', projects: [PROJECT], sliceStatus: FRESH,
+        projectModels: [{ index: 0, name: 'part' }], ...patch,
+      });
+      await el.updateComplete;
+      el.shadowRoot.querySelector('.tabs-bar rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id: 'preview' }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+      return el;
+    }
+
+    /** A workspace showing Monitor for the printer `patch` describes. */
+    async function onMonitor(printer) {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [printer], activePrinterId: printer.identity });
+      await el.updateComplete;
+      el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+      await settle();
+      await el.updateComplete;
+      return el;
+    }
+
+    beforeEach(() => { sendResult = null; });
+
+    it('is enabled for a fresh slice on an idle printer, and sends the active project', async () => {
+      const el = await onPreview();
+
+      expect(sendButton(el).disabled).to.be.false;
+      sendButton(el).click();
+      await settle();
+
+      const send = calls.find((c) => c.command === 'sendToPrinter');
+      expect(send.payload).to.deep.equal({ projectId: 'p1' });
+    });
+
+    it('explains, as its title, why it cannot send', async () => {
+      let el = await onPreview({ sliceStatus: null });
+      expect(sendButton(el).disabled).to.be.true;
+      expect(sendButton(el).title).to.contain('Slice the project first');
+
+      el = await onPreview({ sliceStatus: { slicedAt: 't1', stale: true } });
+      expect(sendButton(el).title).to.contain('out of date');
+
+      el = await onPreview({ printers: [{ ...USB, status: 'printing' }] });
+      expect(sendButton(el).title).to.equal('RBX01 is printing');
+
+      el = await onPreview({ printJobs: { '9999': { jobId: '1234567890123456', phase: 'TRANSFERRING', progress: 0.1, totalLines: 5 } } });
+      expect(sendButton(el).disabled).to.be.false; // another printer's job doesn't block this one
+
+      el = await onPreview({ printJobs: { '0001': { jobId: '1234567890123456', phase: 'TRANSFERRING', progress: 0.1, totalLines: 5 } } });
+      expect(sendButton(el).disabled).to.be.true;
+      expect(sendButton(el).title).to.contain('already being sent a job');
+    });
+
+    it('is disabled for a virtual printer, with the design\'s explanation', async () => {
+      const el = await onPreview({ printers: [{ ...USB, identity: 'VP1', name: 'Bench', connectionType: 'VIRTUAL' }],
+        activePrinterId: 'VP1' });
+
+      expect(sendButton(el).disabled).to.be.true;
+      expect(sendButton(el).title).to.equal(
+        'Bench is a virtual printer. Save the G-code and send it to a physical printer instead.');
+    });
+
+    it('shows a refusal under the tab bar and lets the user try again', async () => {
+      sendResult = () => Promise.reject(new Error('The slice is out of date'));
+      const el = await onPreview();
+
+      sendButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.action-error').textContent).to.contain('The slice is out of date');
+      expect(sendButton(el).disabled).to.be.false;
+    });
+
+    it('holds the button while a send is out, so a second click cannot start another', async () => {
+      let release;
+      sendResult = () => new Promise((r) => { release = r; });
+      const el = await onPreview();
+
+      sendButton(el).click();
+      await el.updateComplete;
+      expect(sendButton(el).disabled).to.be.true;
+      expect(sendButton(el).title).to.equal('Sending…');
+      sendButton(el).click();
+      await settle();
+      expect(calls.filter((c) => c.command === 'sendToPrinter')).to.have.length(1);
+
+      release();
+      await settle();
+      await el.updateComplete;
+      // the print is under way, so the main area has moved on to Monitor, which follows it
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.exist;
+      expect(sendButton(el)).to.not.exist;
+    });
+
+    it('stays on Preview when the send is refused', async () => {
+      sendResult = () => Promise.reject(new Error('The printer has no SD card'));
+      const el = await onPreview();
+
+      sendButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.exist;
+      expect(el.shadowRoot.querySelector('preview-view')).to.exist;
+    });
+
+    it('shows the transfer, then the print, as a bar on the printer\'s card', async () => {
+      const el = await onPreview({ printJobs: { '0001': { jobId: '1234567890123456', phase: 'TRANSFERRING', progress: 0.5, totalLines: 200 } } });
+      let card = el.shadowRoot.querySelector('printer-card');
+      expect(card.progress).to.equal(50);
+      expect(card.progressText).to.contain('Sending to printer');
+
+      el.appState.update({
+        printers: [{ ...USB, status: 'printing', jobLine: 50 }],
+        printJobs: { '0001': { jobId: '1234567890123456', phase: 'PRINTING', progress: 1, totalLines: 200 } },
+      });
+      await el.updateComplete;
+      card = el.shadowRoot.querySelector('printer-card');
+      expect(card.progress).to.equal(25);
+      expect(card.progressText).to.equal('25% · line 50 of 200');
+    });
+
+    /** A job this app started, as the push reports it once the printer is running it. */
+    const RUNNING_JOB = {
+      jobId: '1234567890123456', phase: 'PRINTING', progress: 1, totalLines: 200, projectName: 'spaceship_base',
+      duration: 600, layerCount: 10, startedAt: 0, line: 5, time: 150, layer: 2, z: 0.9, speed: 30,
+      gcode: [{ line: 5, text: 'G1 X1 Y1' }],
+    };
+
+    it('follows a print this app started on Monitor: a G-code tab, the print named, and when it started', async () => {
+      const el = await onMonitor({ ...USB, status: 'printing', jobLine: 5 });
+      el.appState.update({ printJobs: { '0001': { ...RUNNING_JOB, startedAt: Date.now() - 18 * 60_000 } } });
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').items).to.deep.equal([{ id: 'monitor', label: 'G-code' }]);
+      const info = el.shadowRoot.querySelector('.info').textContent;
+      expect(info).to.contain('spaceship_base');
+      expect(info).to.contain('Started 18 minutes ago');
+      expect(el.shadowRoot.querySelector('monitor-idle-mode').printJob.line).to.equal(5);
+    });
+
+    it('keeps the Status tab while the job is still on its way to the printer', async () => {
+      const el = await onMonitor({ ...USB, status: 'idle' });
+      el.appState.update({ printJobs: { '0001': { ...RUNNING_JOB, phase: 'TRANSFERRING', progress: 0.4 } } });
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').items).to.deep.equal([{ id: 'monitor', label: 'Status' }]);
+      expect(el.shadowRoot.querySelector('.info').textContent).to.contain('RBX01');
+    });
+
+    it('shows the card the print\'s own percentage once it is running', async () => {
+      const el = await onPreview({
+        printers: [{ ...USB, status: 'printing', jobLine: 50 }],
+        printJobs: { '0001': { ...RUNNING_JOB, time: 150, duration: 600, layer: 2, layerCount: 10 } },
+      });
+
+      const card = el.shadowRoot.querySelector('printer-card');
+      expect(card.progress).to.equal(25);
+      expect(card.progressText).to.equal('25% · layer 3 of 10');
+    });
+
+    it('gives a card no bar for a print this app did not start', async () => {
+      const el = await onPreview({ printers: [{ ...USB, status: 'printing', jobLine: 50 }] });
+
+      expect(el.shadowRoot.querySelector('printer-card').progress).to.equal(null);
+    });
+
+    it('offers Pause and Cancel print on Monitor while the printer prints', async () => {
+      const el = await onMonitor({ ...USB, status: 'printing', jobLine: 5 });
+
+      expect(controlButton(el, 'Pause')).to.exist;
+      expect(controlButton(el, 'Resume')).to.not.exist;
+      expect(controlButton(el, 'Cancel print').getAttribute('variant')).to.equal('danger');
+
+      controlButton(el, 'Pause').click();
+      await settle();
+      controlButton(el, 'Cancel print').click();
+      await settle();
+      expect(calls.map((c) => c.command)).to.include.members(['pausePrint', 'cancelPrint']);
+    });
+
+    it('offers Resume instead of Pause once paused', async () => {
+      const el = await onMonitor({ ...USB, status: 'paused', detailToken: 'printerStatus.paused' });
+
+      expect(controlButton(el, 'Resume')).to.exist;
+      expect(controlButton(el, 'Pause')).to.not.exist;
+      controlButton(el, 'Resume').click();
+      await settle();
+      expect(calls.map((c) => c.command)).to.include('resumePrint');
+    });
+
+    it('offers no print controls on Monitor for an idle printer', async () => {
+      const el = await onMonitor(USB);
+
+      expect(controlButton(el, 'Pause')).to.not.exist;
+      expect(controlButton(el, 'Cancel print')).to.not.exist;
+    });
+  });
 });

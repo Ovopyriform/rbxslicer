@@ -151,12 +151,55 @@ EEPROM appears, whenever the host writes a reel EEPROM, and at job end/abort —
 `FilamentScalarNeutraliser`'s javadoc for the exact firmware citations. **Whatever streams a job to
 a printer must call `FilamentScalarNeutraliser.neutralise(...)` immediately before streaming, after
 any reel/head EEPROM interaction**, or the multiplier applies twice (firmware's own reel-loaded
-value on top of the value already baked into the gcode). No *print* submission path exists in this
-module yet, so nothing calls it today — this is the contract such a path must follow when it lands,
-not something enforced automatically. `PrinterSubsystem#runMacroJob` is the one data-file send path
-that exists (START_OF_DATA_FILE → DATA_FILE_CHUNKs → END_OF_DATA_FILE → INITIATE_PRINT, identical
-over USB and via a Root — legacy's SFTP upload was only ever for full print jobs, never macros); it
-deliberately does **not** neutralise, since macro gcode isn't pre-scaled.
+value on top of the value already baked into the gcode). `PrinterSubsystem#startPrintJob` (see "Print jobs"
+below) calls it for every print job; any other path that streams a print job must too — nothing enforces it.
+`PrinterSubsystem#runMacroJob` deliberately does **not** neutralise, since macro gcode isn't pre-scaled.
+
+## Print jobs
+
+`PrinterSubsystem#startPrintJob(RegisteredPrinter, PrintJobRequest, Consumer<PrintJobProgress>)` sends a
+sliced, post-processed job and starts it; `#pausePrint`/`#resumePrint`/`#cancelPrint` control it. Ported from
+legacy `TransferGCodeToPrinterTask`/`HardwarePrinter`/`RemoteClient` (wire detail in
+`docs/robox-serial-protocol.md`'s "Print Job Flow"). Guards: connected, idle, and at most one job being sent per
+printer (`transfersInFlight`, which `#cancelPrint` also uses to stop a transfer mid-way).
+
+- **USB / virtual:** `FilamentScalarNeutraliser`, then `DataFileStreamer` (`SEND_PRINT_FILE_START` → 512-char
+  chunks → END), then `INITIATE_PRINT`, then `applyCommanded(runningPrintJobID)`. `DataFileStreamer` is also what
+  `runMacroJob` uses (start type 0x90). It reads lines lazily, one chunk ahead, so a big file is never in memory,
+  and sends each packet only after the previous ack so the status poll keeps interleaving.
+- **Root:** the connection implements the optional `IRootPrintJobHost` (the `IStatePushSource` pattern):
+  `sendStatistics` → SFTP upload (`RootSftpUploader`) → neutralise through the tunnel → `remoteControl/printJob`,
+  all on `printJobExecutor`, **never** the printer's comms-channel thread (a minutes-long upload there would starve
+  the poll and trip liveness). Cancel is `remoteControl/cancel` — the Root runs the whole sequence.
+- **INITIATE_PRINT after the whole file**, unlike legacy (after the 2nd chunk). Costs a wait over a slow link;
+  buys no starvation risk and so no resume-from-sequence logic (`READ_SEND_FILE_REPORT` is not used).
+- **Cancel over USB:** heaters off → `ABORT_PRINT` → wait for idle (`cancelIdleTimeoutMillis`, 60 s) → the cancel
+  macro as a job. The caller expands `abort_print` and passes its lines and job id.
+- **`REPORT_ERRORS`** is sent before every USB `STATUS_REQUEST` (legacy did; the firmware's ~5 s host watchdog is
+  fed by it). Errors are logged at debug, never reset or surfaced. **Gap:** a *non-active* busy printer polls every
+  5 s (`PrinterPollPolicy.BACKGROUND_BUSY`) — exactly the watchdog's edge — so a USB print on a printer that isn't
+  the selected one may still look disconnected to the firmware. Not changed here.
+- **Not ported from legacy:** the purge offer (nozzle-temperature delta > 15 °C), bed pre-heat at print start, the
+  reprint list / local spool, resuming an interrupted transfer, ETA from per-layer durations, camera data, a UI for
+  firmware errors, and `canResume`'s "filament loaded on every used extruder" check.
+- **Hardware:** a print through a real Root (statistics → SFTP → `printJob`) has been run end to end and worked.
+  Still untested on real hardware: USB direct, pause/resume/cancel, and the `REPORT_ERRORS` watchdog. The rest is
+  verified against a mock connection, a stub Root HTTP server and the virtual printer.
+
+**The SFTP credential — legacy-Root compatibility only; not the approach going forward.** Everything below
+(shared key, `StrictHostKeyChecking=no`, SFTP-to-a-Pi hand-off) exists solely to support existing legacy Root servers.
+Do not build new transport or security on it. A Root is logged into as `pi@<root>:22` with the key legacy shipped
+(`src/main/resources/org/rbxslicer/printer/network/openautomaker-root.ssh`, copied unchanged from
+`openautomaker/packaging/assets-common/openautomaker/key/`) and its passphrase, decoded exactly as legacy's
+`SFTPUtils` did (`RootSshCredentials`). It is **one key shared by every install and every Root image** — it
+authenticates nothing about the user (legacy's own TODO: "look at use of personal ssh keys rather than one size
+fits all"), and it now sits in two modules' sources. `StrictHostKeyChecking=no`, as legacy. `ssh-rsa` is appended to
+JSch's default server-host-key and public-key lists (`RootSftpUploader#withLegacyRsa`) because a Root's sshd can be old
+enough to offer nothing else. JSch does **not** expand OpenSSH's `+alg` syntax — it sends `"+ssh-rsa"` as a literal
+algorithm name and negotiation fails.
+`RootPrintJobTest` checks that the passphrase really decrypts the key (JSch's `addIdentity` doesn't — it only fails at login). SFTP
+uses `com.github.mwiede:jsch` (module `com.jcraft.jsch`), the maintained fork — not the `com.jcraft:jsch:0.1.55`
+legacy used, which has no module descriptor.
 
 ## Testing
 

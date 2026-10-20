@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import '../design-system/pill.js';
+import '../design-system/progress-bar.js';
 import { cssColour } from '../design-system/css-colour.js';
 
 /** @type {Record<string, string>} PrinterCard status token -> Pill tone. Diverges from
@@ -61,15 +62,18 @@ const DETAIL_LABEL = {
  * `status` arrives as one of eight tokens from `PrinterJson#printerSummaryJson` (Java) — see
  * `PrinterSummary`'s own JSDoc in bridge-contract.js for the full precedence table; `detailToken`
  * carries the sub-state within `paused`/`heating`/`busy`, and `jobLine` the current
- * `printJobLineNumber` while `status` is `printing` (still just a raw line number — no total line
- * count exists anywhere in the tree to turn it into a progress fraction).
+ * `printJobLineNumber` while `status` is `printing` (the bare line number, unless the app started
+ * the job and so knows its total — then `progress`/`progressText` carry the fraction).
  *
  * `connection` (`'stable'|'unstable'`, from `PrinterSummary#connection`) and `link` (`'network'`
  * for NETWORK printers) drive the design's signal-bars glyph beside the name and the
  * "Connection unstable" line — bars show for any non-offline network printer, only the unstable
  * state lights the first bar red and adds the line.
  *
- * `progress` (the design's printing-only bar) stays dropped for that reason. `children` (the
+ * `progress` (the design's bar, 0–100, `null` for none) is the job's percentage — the transfer's
+ * while the gcode is on its way to the printer, the printer's line number against the job's line
+ * count while it prints (`print-job.js#jobProgress` decides; a print this app didn't start has no
+ * total, so no bar, and `jobLine` stays the bare line number). `children` (the
  * design's nested per-printer `ProjectList`) is ported via the default slot — `workspace-mode.js`
  * renders a `<project-list>` into it, but only for the active card (`PrinterCard.prompt.md`: "Only
  * the active card renders children"). `colourHex` becomes the header dot's colour (the design's
@@ -88,6 +92,8 @@ class PrinterCard extends LitElement {
     detailToken: { type: String, attribute: 'detail-token' },
     jobLine: { type: Number, attribute: 'job-line' },
     meta: { type: String },
+    progress: { type: Number },
+    progressText: { type: String, attribute: 'progress-text' },
     colourHex: { type: String, attribute: 'colour-hex' },
     connection: { type: String },
     link: { type: String },
@@ -173,6 +179,10 @@ class PrinterCard extends LitElement {
       margin-top: 2px;
     }
 
+    .job-progress {
+      margin: 8px 0 0 16px;
+    }
+
     .swatch {
       width: 8px;
       height: 8px;
@@ -189,6 +199,8 @@ class PrinterCard extends LitElement {
     this.detailToken = null;
     this.jobLine = 0;
     this.meta = '';
+    this.progress = null;
+    this.progressText = '';
     this.colourHex = null;
     this.connection = 'stable';
     this.link = 'network';
@@ -203,7 +215,7 @@ class PrinterCard extends LitElement {
     const detail = this.detailToken ? DETAIL_LABEL[this.detailToken] || this.detailToken : null;
     const metaLine = [
       this.meta,
-      this.status === 'printing' && this.jobLine ? `line ${this.jobLine}` : detail,
+      this.progressText || (this.status === 'printing' && this.jobLine ? `line ${this.jobLine}` : detail),
     ].filter(Boolean).join(' · ');
     const unstable = this.connection === 'unstable' && this.status !== 'offline';
     const networked = this.link === 'network' && this.status !== 'offline';
@@ -228,6 +240,9 @@ class PrinterCard extends LitElement {
         </div>
         ${unstable ? html`<div class="unstable-note">Connection unstable</div>` : ''}
         ${metaLine ? html`<div class="meta">${metaLine}</div>` : ''}
+        ${typeof this.progress === 'number'
+          ? html`<progress-bar class="job-progress" .value=${this.progress} .height=${3} tone="info"></progress-bar>`
+          : ''}
         <slot></slot>
       </div>
     `;

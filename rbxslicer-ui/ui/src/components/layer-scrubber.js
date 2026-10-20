@@ -9,6 +9,11 @@ import { styleMap } from 'lit/directives/style-map.js';
  *
  * `value` is a zero-based layer index (shown 1-based). Dragging the track, or Arrow/Page/Home/End
  * on it, fires a composed `layer-change` `{layer}` with the new index; nothing changes locally.
+ *
+ * `readonly` turns it into a display that follows something else — the Monitor's live gcode view,
+ * where the print owns the layer (`Monitor.jsx`'s `LiveGcodeStage` rail): no pointer or key
+ * handling, not focusable, an informational `progressbar` rather than a `slider`. `caption` is the
+ * word under the number (the design says "printing" there).
  */
 class LayerScrubber extends LitElement {
   static properties = {
@@ -16,6 +21,10 @@ class LayerScrubber extends LitElement {
     count: { type: Number },
     /** Zero-based index of the selected layer. */
     value: { type: Number },
+    /** Display only: nothing can be dragged, focused or fired. */
+    readonly: { type: Boolean, reflect: true },
+    /** The word under the selected number. */
+    caption: { type: String },
   };
 
   static styles = css`
@@ -59,6 +68,12 @@ class LayerScrubber extends LitElement {
       position: absolute;
       inset: 0 -14px;
     }
+    :host([readonly]) .track {
+      cursor: default;
+    }
+    :host([readonly]) .track::before {
+      content: none;
+    }
     .track:focus-visible {
       outline: none;
       box-shadow: var(--focus-ring);
@@ -86,6 +101,8 @@ class LayerScrubber extends LitElement {
     super();
     this.count = 0;
     this.value = 0;
+    this.readonly = false;
+    this.caption = 'layer';
   }
 
   /** The selected index, clamped into range. */
@@ -137,18 +154,24 @@ class LayerScrubber extends LitElement {
     if (this.count < 1) return html``;
     const index = this.#index();
     const percent = `${this.#fraction() * 100}%`;
+    const bar = html`
+      <div class="fill" style=${styleMap({ height: percent })}></div>
+      <div class="handle" style=${styleMap({ bottom: `calc(${percent} - 2px)` })}></div>
+    `;
+    const track = this.readonly
+      ? html`<div class="track" role="progressbar" aria-orientation="vertical" aria-label="Layer"
+          aria-valuemin="1" aria-valuemax=${this.count} aria-valuenow=${index + 1}
+          aria-valuetext="Layer ${index + 1} of ${this.count}">${bar}</div>`
+      : html`<div class="track" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Layer"
+          aria-valuemin="1" aria-valuemax=${this.count} aria-valuenow=${index + 1}
+          aria-valuetext="Layer ${index + 1} of ${this.count}"
+          @pointerdown=${this.#onPointerDown} @pointermove=${this.#onPointerMove} @keydown=${this.#onKeyDown}>${bar}</div>`;
     return html`
       <div class="card">
         <div class="number">${this.count}</div>
-        <div class="track" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Layer"
-          aria-valuemin="1" aria-valuemax=${this.count} aria-valuenow=${index + 1}
-          aria-valuetext="Layer ${index + 1} of ${this.count}"
-          @pointerdown=${this.#onPointerDown} @pointermove=${this.#onPointerMove} @keydown=${this.#onKeyDown}>
-          <div class="fill" style=${styleMap({ height: percent })}></div>
-          <div class="handle" style=${styleMap({ bottom: `calc(${percent} - 2px)` })}></div>
-        </div>
+        ${track}
         <div class="number">${index + 1}</div>
-        <div class="caption">layer</div>
+        <div class="caption">${this.caption}</div>
       </div>
     `;
   }
