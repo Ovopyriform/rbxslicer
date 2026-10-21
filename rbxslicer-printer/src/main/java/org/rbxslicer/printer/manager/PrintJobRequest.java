@@ -32,14 +32,39 @@ public record PrintJobRequest(String jobId, Path gcodeFile, String statisticsJso
 	}
 
 	/**
-	 * One extruder's loaded filament, as {@link FilamentScalarNeutraliser#neutralise} needs it.
+	 * One extruder's loaded filament, as {@link FilamentScalarNeutraliser#neutralise} and
+	 * {@link MaterialTemperatureLoader#load} need it.
 	 *
-	 * @param fitted     whether the extruder is fitted
-	 * @param diameterMm the real filament diameter (mm); ignored when not {@code fitted}
+	 * @param fitted       whether the extruder is fitted
+	 * @param diameterMm   the real filament diameter (mm); ignored when not {@code fitted}
+	 * @param temperatures the material's heater targets to print at, or {@code null} to leave the
+	 *                     firmware's own (reel EEPROM) targets for this extruder alone — also the
+	 *                     right value for an extruder the job doesn't print with, so that it takes
+	 *                     no part in the shared bed and chamber targets
 	 */
-	public record FilamentFit(boolean fitted, double diameterMm)
+	public record FilamentFit(boolean fitted, double diameterMm, MaterialTemperatures temperatures)
 	{
 		/** No extruder fitted. */
 		public static final FilamentFit ABSENT = new FilamentFit(false, 0);
+
+		/** A fitted-or-not extruder whose reel temperatures are left as the firmware loaded them. */
+		public FilamentFit(boolean fitted, double diameterMm)
+		{
+			this(fitted, diameterMm, null);
+		}
+	}
+
+	/**
+	 * The heater targets (°C) a material prints at — the library's values, which may differ from the
+	 * ones on the physical reel's EEPROM after the user edited the material.
+	 *
+	 * @param nozzleC           nozzle target after the first layer
+	 * @param firstLayerNozzleC nozzle target for the first layer
+	 * @param bedC              bed target after the first layer
+	 * @param firstLayerBedC    bed target for the first layer
+	 * @param ambientC          chamber target
+	 */
+	public record MaterialTemperatures(int nozzleC, int firstLayerNozzleC, int bedC, int firstLayerBedC, int ambientC)
+	{
 	}
 }

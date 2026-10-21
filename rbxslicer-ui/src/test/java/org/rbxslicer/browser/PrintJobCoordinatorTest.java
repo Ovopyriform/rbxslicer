@@ -29,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.rbxslicer.macro.MacroExpander;
 import org.rbxslicer.macro.MacroId;
 import org.rbxslicer.material.MaterialLibraryManager;
+import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.manager.PrintJobProgress;
@@ -40,6 +41,7 @@ import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.project.data.GcodeMaterialRecord;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -110,10 +112,33 @@ class PrintJobCoordinatorTest
 
 	private ProjectCoordinator.PrintableSlice slice() throws IOException
 	{
-		Path gcode = Files.writeString(dir.resolve("output.gcode"), GCODE);
-		GcodeToolpath toolpath = GcodeToolpath.parse(new BufferedReader(new StringReader(GCODE)));
+		return slice(List.of());
+	}
+
+	private ProjectCoordinator.PrintableSlice slice(List<GcodeMaterialRecord> sliceMaterials) throws IOException
+	{
+		return slice(GCODE, sliceMaterials);
+	}
+
+	private ProjectCoordinator.PrintableSlice slice(String text, List<GcodeMaterialRecord> sliceMaterials) throws IOException
+	{
+		Path gcode = Files.writeString(dir.resolve("output.gcode"), text);
+		GcodeToolpath toolpath = GcodeToolpath.parse(new BufferedReader(new StringReader(text)));
 		return new ProjectCoordinator.PrintableSlice(printer, "My project", gcode, JOB_ID, "{\"printJobID\":\"" + JOB_ID + "\"}",
-				13974, 2, toolpath, List.of(), "2026-10-20T10:00:00Z");
+				13974, 2, toolpath, sliceMaterials, "2026-10-20T10:00:00Z");
+	}
+
+	private static RbxMaterial material(float diameterMm, int nozzleC, int firstLayerNozzleC, int bedC, int firstLayerBedC,
+			int ambientC)
+	{
+		RbxMaterial material = mock(RbxMaterial.class);
+		when(material.getDiameterMm()).thenReturn(diameterMm);
+		when(material.getNozzleTemperatureC()).thenReturn(nozzleC);
+		when(material.getFirstLayerNozzleTemperatureC()).thenReturn(firstLayerNozzleC);
+		when(material.getBedTemperatureC()).thenReturn(bedC);
+		when(material.getFirstLayerBedTemperatureC()).thenReturn(firstLayerBedC);
+		when(material.getAmbientTemperatureC()).thenReturn(ambientC);
+		return material;
 	}
 
 	/** Has {@code startPrintJob} hand back {@code result}, remembering the request and the progress callback. */
@@ -168,16 +193,101 @@ class PrintJobCoordinatorTest
 		when(projectCoordinator.printableSlice(null)).thenReturn(slice());
 		ReelState reel = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-ABS-RD123", null, "ABS Red", "FF0000", 1000f);
 		when(state.getReel0()).thenReturn(reel);
-		RbxMaterial abs = mock(RbxMaterial.class);
-		when(abs.getDiameterMm()).thenReturn(2.85f);
+		RbxMaterial abs = material(2.85f, 250, 255, 110, 115, 40);
 		when(materials.findById("RBX-ABS-RD123")).thenReturn(Optional.of(abs));
 		ArgumentCaptor<PrintJobRequest> request = ArgumentCaptor.forClass(PrintJobRequest.class);
 		startReturns(new CompletableFuture<>(), request);
 
 		coordinator.sendToPrinter(null);
 
-		assertThat(request.getValue().extruderE()).isEqualTo(new PrintJobRequest.FilamentFit(true, 2.85f));
+		assertThat(request.getValue().extruderE().fitted()).isTrue();
+		assertThat(request.getValue().extruderE().diameterMm()).isEqualTo(2.85f);
 		assertThat(request.getValue().extruderD()).isEqualTo(PrintJobRequest.FilamentFit.ABSENT);
+	}
+
+	@Test
+	void sendToPrinter_sendsTheSlicedMaterialsLibraryTemperatures_notWhatTheReelCarries() throws Exception
+	{
+		// The user edited RBX-PLA-NT001 in the library; the reel's EEPROM still holds the original values.
+		// The printer heats to its reel's targets unless the host sends these, so they must ride the request.
+		GcodeMaterialRecord sliced = new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox",
+				MaterialType.PLA, "F0F0F0", "sha256:abc");
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice(List.of(sliced)));
+		ReelState reel = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", null, "PLA Natural", "F0F0F0", 1000f);
+		when(state.getReel0()).thenReturn(reel);
+		RbxMaterial edited = material(1.75f, 225, 230, 70, 75, 30);
+		when(materials.findById("RBX-PLA-NT001")).thenReturn(Optional.of(edited));
+		ArgumentCaptor<PrintJobRequest> request = ArgumentCaptor.forClass(PrintJobRequest.class);
+		startReturns(new CompletableFuture<>(), request);
+
+		coordinator.sendToPrinter(null);
+
+		assertThat(request.getValue().extruderE().temperatures())
+				.isEqualTo(new PrintJobRequest.MaterialTemperatures(225, 230, 70, 75, 30));
+	}
+
+	/** Reels E and D both loaded and in the library; PLA on E, ABS on D. Returns after stubbing the printer. */
+	private void bothReelsLoaded() throws Exception
+	{
+		when(state.isExtruderDPresent()).thenReturn(true);
+		ReelState pla = new ReelState(0, EEPROMState.PROGRAMMED, "RBX-PLA-NT001", null, "PLA", "F0F0F0", 1000f);
+		ReelState abs = new ReelState(1, EEPROMState.PROGRAMMED, "RBX-ABS-RD123", null, "ABS", "FF0000", 1000f);
+		when(state.getReel0()).thenReturn(pla);
+		when(state.getReel1()).thenReturn(abs);
+		RbxMaterial plaMaterial = material(1.75f, 210, 215, 60, 65, 30);
+		RbxMaterial absMaterial = material(1.75f, 250, 255, 110, 115, 60);
+		when(materials.findById("RBX-PLA-NT001")).thenReturn(Optional.of(plaMaterial));
+		when(materials.findById("RBX-ABS-RD123")).thenReturn(Optional.of(absMaterial));
+	}
+
+	@Test
+	void sendToPrinter_aLoadedReelTheJobNeverExtrudesFrom_contributesNoTemperatures() throws Exception
+	{
+		// The ABS reel on D is loaded but the gcode only ever extrudes on E. If its 110°C bed and 60°C chamber
+		// counted, the idle reel would drag a PLA print's bed and chamber towards ABS.
+		bothReelsLoaded();
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice(List.of()));
+		ArgumentCaptor<PrintJobRequest> request = ArgumentCaptor.forClass(PrintJobRequest.class);
+		startReturns(new CompletableFuture<>(), request);
+
+		coordinator.sendToPrinter(null);
+
+		assertThat(request.getValue().extruderE().temperatures())
+				.isEqualTo(new PrintJobRequest.MaterialTemperatures(210, 215, 60, 65, 30));
+		assertThat(request.getValue().extruderD().fitted()).as("still neutralised").isTrue();
+		assertThat(request.getValue().extruderD().temperatures()).isNull();
+	}
+
+	@Test
+	void sendToPrinter_whenBothExtrudersPrint_bothContributeTemperatures() throws Exception
+	{
+		bothReelsLoaded();
+		String both = GCODE.replace("; Post print gcode", "G1 F600 X30 Y0 D1.5 ; the second material\n; Post print gcode");
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice(both, List.of()));
+		ArgumentCaptor<PrintJobRequest> request = ArgumentCaptor.forClass(PrintJobRequest.class);
+		startReturns(new CompletableFuture<>(), request);
+
+		coordinator.sendToPrinter(null);
+
+		assertThat(request.getValue().extruderE().temperatures()).isNotNull();
+		assertThat(request.getValue().extruderD().temperatures())
+				.isEqualTo(new PrintJobRequest.MaterialTemperatures(250, 255, 110, 115, 60));
+	}
+
+	@Test
+	void sendToPrinter_usesTheSlicesMaterial_whenTheReelCarriesNoId() throws Exception
+	{
+		GcodeMaterialRecord sliced = new GcodeMaterialRecord("RBX-PLA-NT001", "PLA Natural", "Robox",
+				MaterialType.PLA, "F0F0F0", "sha256:abc");
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice(List.of(sliced)));
+		RbxMaterial edited = material(1.75f, 225, 230, 70, 75, 30);
+		when(materials.findById("RBX-PLA-NT001")).thenReturn(Optional.of(edited));
+		ArgumentCaptor<PrintJobRequest> request = ArgumentCaptor.forClass(PrintJobRequest.class);
+		startReturns(new CompletableFuture<>(), request);
+
+		coordinator.sendToPrinter(null);
+
+		assertThat(request.getValue().extruderE().temperatures()).isNotNull();
 	}
 
 	@Test

@@ -77,16 +77,16 @@ are invoked by the post-processor, not the job catalogue.
 
 ### `before_print` (6 base + 6 RBX10 files)
 
-All variants: relative extruder → set bed/ambient from reel → home → wait (`M190 … P43`) →
+All variants: relative extruder → set bed/ambient (bare `M139`/`M170`: the host sends the targets) → home → wait (`M190 … P43`) →
 heat nozzle → level gantry → 7-point washout probing → short purge(s) → move to centre →
 wait for bed → prime → head light on. They differ in **which nozzle(s) heat/purge/prime**:
 
 | File | Heats | Purge | Prime (`G1 …`) | Notes |
 |---|---|---|---|---|
 | `before_print` (generic) | `M103` (reel default) | `short_purge#N0` then `#N1` | `E5 F1000` | Fallback; purges both nozzles explicitly, no `T0/T1` selection |
-| `#RBX01-DM#N0` | `S` only, `T0`, `M109` | `short_purge` (resolves to DM N0) | `D0.5 F400` | Uses `M140 D / M139 D / M170 D` (D-extruder reel) |
-| `#RBX01-DM#N1` | `T` only, `T1`, `M109` | `short_purge` (DM N1) | `E0.5 F400` | Same with `E` / `T` |
-| `#RBX01-DM#NB` | both (`S T`), heats/waits T0 then T1 | `short_purge#RBX01-DM#N0` **and** `#N1` | `E0.5 D0.5 F400` | Reel-agnostic (`M139`/`M170` no suffix) |
+| `#RBX01-DM#N0` | `S` only, `T0`, `M109` | `short_purge` (resolves to DM N0) | `D0.5 F400` | Bare `M139`/`M170`, like `NB` — originally `M140 D / M139 D / M170 D`, changed (ledger **G-1**) |
+| `#RBX01-DM#N1` | `T` only, `T1`, `M109` | `short_purge` (DM N1) | `E0.5 F400` | Same with `E` / `T`; likewise changed |
+| `#RBX01-DM#NB` | both (`S T`), heats/waits T0 then T1 | `short_purge#RBX01-DM#N0` **and** `#N1` | `E0.5 D0.5 F400` | Bare `M139`/`M170` (no `M140` line — the post-processor emits it after layer 1) |
 | `#RBXDV-S1` (= `#RBXDV-S3`) | single nozzle | **`short_purge#RBXDV-S1`** only | none — `G0 E25` un-retract before and after | Parks over wipe blade first (`G0 Y-6 X11 Z8`), lights on *before* levelling; no `X105 Y75 Z5` centre/prime |
 
 RBX10 copies differ in coordinates only: centre move `X150 Y105 Z5` instead of `X105 Y75 Z5`;

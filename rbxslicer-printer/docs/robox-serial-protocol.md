@@ -348,6 +348,14 @@ A print job uses the same data-file commands as a macro or a firmware image, wit
    after the END is acked.
 5. Before step 1 the host overwrites the firmware's own filament scalars with 1.0
    (`SET_E/D_FILAMENT_INFO`, `SET_E/D_FEED_RATE_MULTIPLIER`), because the slice already bakes them in.
+   It then sends one `SET_TEMPERATURES` (0xC3) with the sliced materials' library temperatures
+   (`MaterialTemperatureLoader`): the job's `M139`/`M103`/`M104 S`/`M140` are bare and heat to the firmware's
+   *present* targets, which it loads from the reel EEPROM — so without this an edited library material is
+   ignored. Skipped when no material is known. The firmware keeps the targets until the job ends, then
+   reloads the reel's own. Nozzle 0 takes extruder D's material on a dual-material head (E otherwise),
+   nozzle 1 takes E's. Bed and chamber are shared: of the materials the job prints with, the bed takes the
+   higher and the chamber (an inverted fan setpoint) the lower. Legacy's PLA override is not ported — see
+   `rbxslicer-printer/CLAUDE.md`, "Print jobs".
 
 Every packet gets an `ACK_WITH_ERRORS`; any error flag aborts the transfer (legacy only ever checked
 `SD_CARD` on the start, and its chunk check required every flag at once, so it never fired).

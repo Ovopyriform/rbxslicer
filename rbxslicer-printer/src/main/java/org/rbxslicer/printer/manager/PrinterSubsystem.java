@@ -443,10 +443,10 @@ public class PrinterSubsystem
 	// -------------------------------------------------------------------------
 
 	/** Highest bed target the host will command; the head library has no equivalent of a nozzle's maximum. */
-	private static final int MAX_BED_TARGET_C = 150;
+	static final int MAX_BED_TARGET_C = 150;
 
 	/** Highest chamber target the host will command. */
-	private static final int MAX_AMBIENT_TARGET_C = 60;
+	static final int MAX_AMBIENT_TARGET_C = 60;
 
 	/**
 	 * Sets one heater's target without changing whether it is on: {@code M104 S|T<t>} for a nozzle
@@ -744,10 +744,12 @@ public class PrinterSubsystem
 	/**
 	 * Sends a sliced, post-processed job to a printer and starts it, the way legacy printed:
 	 * <ul>
-	 *   <li><b>USB / virtual:</b> {@link FilamentScalarNeutraliser}, then {@code SEND_PRINT_FILE_START},
-	 *       the gcode as {@code DATA_FILE_CHUNK}s, {@code END_OF_DATA_FILE}, and {@code INITIATE_PRINT}.</li>
+	 *   <li><b>USB / virtual:</b> {@link FilamentScalarNeutraliser}, {@link MaterialTemperatureLoader}, then
+	 *       {@code SEND_PRINT_FILE_START}, the gcode as {@code DATA_FILE_CHUNK}s, {@code END_OF_DATA_FILE},
+	 *       and {@code INITIATE_PRINT}.</li>
 	 *   <li><b>Root:</b> the connection's {@link IRootPrintJobHost}: the statistics, then the whole file
-	 *       over SFTP, then neutralisation through the packet tunnel, then {@code remoteControl/printJob}
+	 *       over SFTP, then neutralisation and the material temperatures through the packet tunnel, then
+	 *       {@code remoteControl/printJob}
 	 *       — the Root then streams the file to its own printer. Streaming it through the tunnel instead
 	 *       would cost one HTTP round trip per 512 characters.</li>
 	 * </ul>
@@ -799,6 +801,7 @@ public class PrinterSubsystem
 	{
 		String what = "print job " + job.jobId();
 		return neutralise(channel, job)
+				.thenCompose(ignored -> loadMaterialTemperatures(printer, channel, job))
 				.thenCompose(ignored -> streamJobFile(channel, job, cancelled, progress))
 				.thenCompose(ignored ->
 				{
@@ -856,6 +859,7 @@ public class PrinterSubsystem
 				throwIfCancelled(cancelled, job);
 
 				neutralise(channel, job).join();
+				loadMaterialTemperatures(printer, channel, job).join();
 				throwIfCancelled(cancelled, job);
 
 				progress.accept(new PrintJobProgress(PrintJobProgress.Phase.STARTING, 1.0));
@@ -881,6 +885,13 @@ public class PrinterSubsystem
 		return FilamentScalarNeutraliser.neutralise(channel,
 				job.extruderE().diameterMm(), job.extruderE().fitted(),
 				job.extruderD().diameterMm(), job.extruderD().fitted());
+	}
+
+	/** Loads the job's material temperatures — see {@link MaterialTemperatureLoader}'s ordering contract. */
+	private static CompletableFuture<Void> loadMaterialTemperatures(RegisteredPrinter printer, PrinterCommsChannel channel,
+			PrintJobRequest job)
+	{
+		return MaterialTemperatureLoader.load(channel, printer.getState(), job.extruderE(), job.extruderD());
 	}
 
 	/** The printer has been told to start: show the job as running at once, rather than at the next poll. */

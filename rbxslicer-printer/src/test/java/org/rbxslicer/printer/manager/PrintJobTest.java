@@ -128,8 +128,13 @@ class PrintJobTest
 
 	private PrintJobRequest job(List<String> gcode) throws Exception
 	{
+		return job(gcode, E_ONLY);
+	}
+
+	private PrintJobRequest job(List<String> gcode, PrintJobRequest.FilamentFit extruderE) throws Exception
+	{
 		Path file = Files.write(dir.resolve("job_robox.gcode"), gcode);
-		return new PrintJobRequest(JOB_ID, file, "{\"printJobID\":\"" + JOB_ID + "\"}", gcode.size(), E_ONLY,
+		return new PrintJobRequest(JOB_ID, file, "{\"printJobID\":\"" + JOB_ID + "\"}", gcode.size(), extruderE,
 				PrintJobRequest.FilamentFit.ABSENT);
 	}
 
@@ -348,6 +353,59 @@ class PrintJobTest
 	// -------------------------------------------------------------------------
 	// Root: whole-file hand-off
 	// -------------------------------------------------------------------------
+
+	@Test
+	void usb_materialTemperatures_areLoadedAfterNeutralisingAndBeforeAnythingStreams() throws Exception
+	{
+		usbRig();
+		PrintJobRequest.FilamentFit pla = new PrintJobRequest.FilamentFit(true, 1.75,
+				new PrintJobRequest.MaterialTemperatures(210, 215, 60, 65, 25));
+
+		subsystem.startPrintJob(printer, job(List.of("G1 X10 Y10"), pla), progress -> { }).get(5, TimeUnit.SECONDS);
+
+		// Without these the firmware heats to the reel EEPROM's targets, whatever the library says; and a
+		// reel/head EEPROM interaction after them would reload the reel's own, so they go last before streaming.
+		List<TxPacketTypeEnum> types = sentTypes();
+		assertThat(types.indexOf(TxPacketTypeEnum.SET_TEMPERATURES))
+				.isGreaterThan(types.indexOf(TxPacketTypeEnum.SET_E_FEED_RATE_MULTIPLIER))
+				.isLessThan(types.indexOf(TxPacketTypeEnum.SEND_PRINT_FILE_START));
+		assertThat(types).containsOnlyOnce(TxPacketTypeEnum.SET_TEMPERATURES);
+	}
+
+	@Test
+	void usb_aMaterialTemperatureAboveALimit_failsTheJobBeforeAnythingStreams() throws Exception
+	{
+		usbRig();
+		PrintJobRequest.FilamentFit tooHotBed = new PrintJobRequest.FilamentFit(true, 1.75,
+				new PrintJobRequest.MaterialTemperatures(210, 215, 160, 160, 25));
+
+		assertThatThrownBy(() -> subsystem.startPrintJob(printer, job(List.of("G1 X10 Y10"), tooHotBed), progress -> { })
+				.get(5, TimeUnit.SECONDS)).hasRootCauseInstanceOf(IllegalArgumentException.class);
+
+		assertThat(sentTypes()).doesNotContain(TxPacketTypeEnum.SET_TEMPERATURES,
+				TxPacketTypeEnum.SEND_PRINT_FILE_START, TxPacketTypeEnum.INITIATE_PRINT);
+	}
+
+	@Test
+	void root_materialTemperatures_areLoadedAfterNeutralisingAndBeforeTheRootIsAskedToPrint() throws Exception
+	{
+		IRootPrintJobHost host = rootRig();
+		doAnswer(inv -> { events.add("host:statistics"); return null; }).when(host).sendStatistics(any());
+		doAnswer(inv -> { events.add("host:upload"); return null; }).when(host).uploadJobFile(any(), any(), any(), any());
+		doAnswer(inv -> { events.add("host:print " + inv.getArgument(0)); return null; }).when(host).startPrintJob(any());
+		PrintJobRequest.FilamentFit pla = new PrintJobRequest.FilamentFit(true, 1.75,
+				new PrintJobRequest.MaterialTemperatures(210, 215, 60, 65, 25));
+
+		subsystem.startPrintJob(printer, job(List.of("G1 X10 Y10"), pla), progress -> { }).get(5, TimeUnit.SECONDS);
+
+		assertThat(events).containsExactly(
+				"host:statistics",
+				"host:upload",
+				"send:SET_E_FILAMENT_INFO",
+				"send:SET_E_FEED_RATE_MULTIPLIER",
+				"send:SET_TEMPERATURES",
+				"host:print " + JOB_ID);
+	}
 
 	@Test
 	void root_sendsStatisticsThenUploadsThenNeutralisesThenAsksTheRootToPrint_andStreamsNothing() throws Exception

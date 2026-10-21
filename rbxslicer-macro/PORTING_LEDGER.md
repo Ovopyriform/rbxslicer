@@ -48,3 +48,12 @@ Storage, resolution, expansion, the `IMacroSource` seam, and the macro catalogue
 scoring (`LadderMatchesLegacyScoringTest`, 3720 combinations, zero unexpected divergences) and a
 byte-diff against real captured legacy output (`MacroExpanderTest`'s golden test). Nothing left
 deferred.
+
+## Bundled gcode content
+
+The bundled `.gcode` bodies are otherwise the legacy bodies verbatim (see `CLAUDE.md`); this is the one
+deliberate edit to a body.
+
+| # | Behaviour | Legacy citation | Verdict | Pinned by |
+|---|---|---|---|---|
+| G-1 | `before_print#RBX01-DM#N0`/`#N1` (and their `RBX10/` copies) no longer name a reel on the bed/chamber commands: legacy ran `M140 D`/`M139 D`/`M170 D` (N0) and `M140 E`/`M139 E`/`M170 E` (N1), which make the firmware read that one reel's EEPROM for the post-layer-1 bed target, the first-layer bed target and the chamber target. They now carry bare `M139`/`M170` like `#NB`, with no `M140` line (the post-processor emits the bare `M140` after layer 1). The host now sends the print's bed/chamber (and nozzle) targets in a `SET_TEMPERATURES` just before streaming (`rbxslicer-printer`'s `MaterialTemperatureLoader`), choosing between materials itself — bed the higher, chamber the lower, of the extruders the job prints with — so the reel letters ran *after* that and silently replaced it with one reel's EEPROM values, ignoring an edited library material. The letters existed so a single-nozzle print followed only its own reel rather than the firmware's "higher of both reels"; the host's used-extruders-only rule now provides that. **Trade-off:** a print whose material the host sends no temperatures for (no library entry for the loaded reel) falls back to the firmware's own "higher of both loaded reels" for bed and chamber, where legacy's letters would have used the printing reel's. In practice a loaded reel always has a library entry (`ReelMaterialSync` creates one for an unknown id). | `openautomaker-test-environment/.../macros/before_print#RBX01-DM#N0.gcode:2-4`, `#N1.gcode:2-4` (and `RBX10/`); firmware `heaters.c:1003-1036` (`set_bed_temperature`/`set_ambient_temperature` read the reel for `D`/`E`) | CHANGED | `BeforePrintBedAndChamberTest` (fails against the original files) |

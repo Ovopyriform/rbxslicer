@@ -1,7 +1,6 @@
 M83					;Set Extruder to Relative moves
-M140 E				;Set post layer 1 target from reel.
-M139 E				;Set & heat first layer Bed temp.
-M170 E				;Set Ambient temp.
+M139				;Set & heat first layer Bed temp.
+M170				;Set Ambient temp.
 
 Macro:home_all_axis_in_sequence
 

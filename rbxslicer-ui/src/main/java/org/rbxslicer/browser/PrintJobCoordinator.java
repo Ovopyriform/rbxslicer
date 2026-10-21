@@ -25,11 +25,11 @@ import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printer.manager.PrintJobProgress;
 import org.rbxslicer.printer.manager.PrintJobRequest;
 import org.rbxslicer.printer.manager.PrintJobRequest.FilamentFit;
+import org.rbxslicer.printer.manager.PrintJobRequest.MaterialTemperatures;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.state.PrinterState;
-import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
 
 import jakarta.inject.Inject;
@@ -252,7 +252,7 @@ public class PrintJobCoordinator extends APushCoordinator
 		{
 			requireReady(printer.getState());
 			PrintJobRequest request = new PrintJobRequest(slice.jobId(), slice.gcode(), slice.statisticsJson(),
-					slice.fileLines(), filamentFit(printer.getState(), 0), filamentFit(printer.getState(), 1));
+					slice.fileLines(), filamentFit(printer.getState(), slice, 0), filamentFit(printer.getState(), slice, 1));
 			job.index = indexQuietly(slice.gcode());
 			Job replaced = jobs.put(identity, job);
 			if (replaced != null)
@@ -349,25 +349,57 @@ public class PrintJobCoordinator extends APushCoordinator
 
 	/**
 	 * Reel {@code extruder} (0 = {@code E}, 1 = {@code D}) as {@link PrintJobRequest} needs it: whether
-	 * the extruder is fitted and the diameter of the filament on it, from the material library (the
-	 * reel's own id), else {@link #DEFAULT_FILAMENT_DIAMETER_MM}.
+	 * the extruder is fitted, and, from the material library, the diameter of the filament on it
+	 * (else {@link #DEFAULT_FILAMENT_DIAMETER_MM}) and the temperatures to print at.
+	 *
+	 * <p>The material is the one the slice was made with, falling back to the reel's own id. Its
+	 * temperatures are sent to the printer so an edited library material wins over the values on the
+	 * reel's EEPROM, which the firmware would otherwise heat to; none are sent for a material the
+	 * library doesn't know, nor for an extruder the job doesn't print with — a loaded but idle reel
+	 * must not pull the shared bed and chamber targets towards its own material.
 	 */
-	private FilamentFit filamentFit(PrinterState state, int extruder)
+	private FilamentFit filamentFit(PrinterState state, ProjectCoordinator.PrintableSlice slice, int extruder)
 	{
 		boolean fitted = extruder == 0 ? state.isExtruderEPresent() : state.isExtruderDPresent();
 		if (!fitted)
 			return FilamentFit.ABSENT;
 
-		ReelState reel = extruder == 0 ? state.getReel0() : state.getReel1();
-		double diameter = DEFAULT_FILAMENT_DIAMETER_MM;
-		String filamentId = reel.getFilamentId();
-		if (materials != null && filamentId != null && !filamentId.isBlank())
-		{
-			RbxMaterial material = materials.findById(filamentId).orElse(null);
-			if (material != null && material.getDiameterMm() > 0)
-				diameter = material.getDiameterMm();
-		}
-		return new FilamentFit(true, diameter);
+		RbxMaterial material = materialFor(state, slice, extruder);
+		if (material == null)
+			return new FilamentFit(true, DEFAULT_FILAMENT_DIAMETER_MM);
+
+		double diameter = material.getDiameterMm() > 0 ? material.getDiameterMm() : DEFAULT_FILAMENT_DIAMETER_MM;
+		if (!printsWith(slice, extruder))
+			return new FilamentFit(true, diameter);
+
+		return new FilamentFit(true, diameter, new MaterialTemperatures(material.getNozzleTemperatureC(),
+				material.getFirstLayerNozzleTemperatureC(), material.getBedTemperatureC(),
+				material.getFirstLayerBedTemperatureC(), material.getAmbientTemperatureC()));
+	}
+
+	/**
+	 * Whether the sliced gcode extrudes from {@code extruder} (0 = E, 1 = D) — measured from its E/D
+	 * words, the same figure Preview's reel usage falls back to.
+	 */
+	private static boolean printsWith(ProjectCoordinator.PrintableSlice slice, int extruder)
+	{
+		return slice.toolpath().volumeByExtruder()[extruder] > 0;
+	}
+
+	/** The library material for {@code extruder}: the slice's, else the reel's; {@code null} if neither resolves. */
+	private RbxMaterial materialFor(PrinterState state, ProjectCoordinator.PrintableSlice slice, int extruder)
+	{
+		if (materials == null)
+			return null;
+
+		String filamentId = null;
+		if (slice.materials() != null && extruder < slice.materials().size() && slice.materials().get(extruder) != null)
+			filamentId = slice.materials().get(extruder).materialId();
+		if (filamentId == null || filamentId.isBlank())
+			filamentId = (extruder == 0 ? state.getReel0() : state.getReel1()).getFilamentId();
+		if (filamentId == null || filamentId.isBlank())
+			return null;
+		return materials.findById(filamentId).orElse(null);
 	}
 
 	private void onProgress(Job job, PrintJobProgress progress)
