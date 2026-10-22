@@ -218,7 +218,8 @@ class MaterialJsonTest
 			"name", "materialCode", "materialName", "densityGcm3", "brand", "category",
 			"diameterMm", "filamentMultiplier", "feedRateMultiplier", "ambientTemperatureC",
 			"firstLayerBedTemperatureC", "bedTemperatureC", "firstLayerNozzleTemperatureC",
-			"nozzleTemperatureC", "displayColourHex", "costGbpPerKg", "defaultLengthM", "filled");
+			"nozzleTemperatureC", "displayColourHex", "costGbpPerKg", "defaultLengthM", "filled",
+			"fanEnabled", "fanSpeedMinPct", "fanSpeedMaxPct", "bridgeFanSpeedPct", "fanFullLayer");
 	}
 
 	@Test
@@ -274,6 +275,104 @@ class MaterialJsonTest
 		JsonNode json = MaterialJson.materialSummaryJson(entry, true);
 
 		assertThat(json.get("original").has("favourite")).isFalse();
+	}
+
+	// ── part cooling ────────────────────────────────────────────────────────
+
+	@Test
+	void materialFieldsJsonEmitsTheEffectiveCoolingValues()
+	{
+		// PLA has no overrides, so the type default (100/100/100/layer 2) is what the UI sees
+		JsonNode json = MaterialJson.materialFieldsJson(baseMaterial());
+
+		assertThat(json.get("fanEnabled").asBoolean()).isTrue();
+		assertThat(json.get("fanSpeedMinPct").asInt()).isEqualTo(100);
+		assertThat(json.get("fanSpeedMaxPct").asInt()).isEqualTo(100);
+		assertThat(json.get("bridgeFanSpeedPct").asInt()).isEqualTo(100);
+		assertThat(json.get("fanFullLayer").asInt()).isEqualTo(2);
+
+		JsonNode overridden = MaterialJson.materialFieldsJson(baseMaterial().withCooling(null, null, 40, null, null));
+		assertThat(overridden.get("fanSpeedMaxPct").asInt()).isEqualTo(40);
+		assertThat(overridden.get("fanSpeedMinPct").asInt()).isEqualTo(100); // still inherited
+	}
+
+	@Test
+	void materialTypeJsonCarriesTheTypesDefaultCooling()
+	{
+		JsonNode abs = MaterialJson.materialTypeJson(MaterialType.ABS).get("cooling");
+
+		assertThat(abs.get("fanSpeedMinPct").asInt()).isEqualTo(15);
+		assertThat(abs.get("fanSpeedMaxPct").asInt()).isEqualTo(40);
+		assertThat(abs.get("bridgeFanSpeedPct").asInt()).isEqualTo(60);
+		assertThat(abs.get("fanFullLayer").asInt()).isEqualTo(3);
+		assertThat(abs.get("fanEnabled").asBoolean()).isTrue();
+	}
+
+	@Test
+	void applyPatchStoresACoolingValueThatDiffersFromTheTypeDefaultAsAnOverride() throws Exception
+	{
+		ObjectNode patch = MAPPER.createObjectNode().put("fanSpeedMaxPct", 70).put("fanEnabled", false);
+
+		RbxMaterial patched = MaterialJson.applyPatch(baseMaterial(), patch);
+
+		assertThat(patched.getFanSpeedMaxPctOverride()).isEqualTo(70);
+		assertThat(patched.getFanEnabledOverride()).isFalse();
+		assertThat(patched.getFanSpeedMinPctOverride()).isNull();
+	}
+
+	@Test
+	void applyPatchStoresACoolingValueEqualToTheTypeDefaultAsInherit() throws Exception
+	{
+		// the user typed 100 into a PLA material (default 100) — that must stay "inherit", not become a pin
+		RbxMaterial overridden = baseMaterial().withCooling(null, null, 40, null, null);
+		ObjectNode patch = MAPPER.createObjectNode().put("fanSpeedMaxPct", 100);
+
+		RbxMaterial patched = MaterialJson.applyPatch(overridden, patch);
+
+		assertThat(patched.getFanSpeedMaxPctOverride()).isNull();
+		assertThat(patched.getCooling().fanSpeedMaxPct()).isEqualTo(100);
+	}
+
+	@Test
+	void applyPatchKeepsExistingCoolingOverridesWhenThePatchOmitsThem() throws Exception
+	{
+		RbxMaterial overridden = baseMaterial().withCooling(null, 30, 50, null, 4);
+
+		RbxMaterial patched = MaterialJson.applyPatch(overridden, MAPPER.createObjectNode().put("name", "Renamed"));
+
+		assertThat(patched.getFanSpeedMinPctOverride()).isEqualTo(30);
+		assertThat(patched.getFanSpeedMaxPctOverride()).isEqualTo(50);
+		assertThat(patched.getFanFullLayerOverride()).isEqualTo(4);
+	}
+
+	@Test
+	void validateRejectsAMinimumFanSpeedAboveTheMaximum()
+	{
+		// PLA inherits min 100, so overriding only the max to 40 makes an impossible pair
+		RbxMaterial bad = baseMaterial().withCooling(null, null, 40, null, null);
+
+		assertThatThrownBy(() -> MaterialJson.validate(bad))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("Minimum fan speed must not exceed the maximum");
+	}
+
+	@Test
+	void validateRejectsFanSpeedsOutsideZeroToOneHundred()
+	{
+		assertThatThrownBy(() -> MaterialJson.validate(baseMaterial().withCooling(null, null, 120, null, null)))
+			.hasMessageContaining("Maximum fan speed");
+		assertThatThrownBy(() -> MaterialJson.validate(baseMaterial().withCooling(null, null, null, -5, null)))
+			.hasMessageContaining("Bridge fan speed");
+		assertThatThrownBy(() -> MaterialJson.validate(baseMaterial().withCooling(null, null, null, null, 101)))
+			.hasMessageContaining("Full-speed layer");
+	}
+
+	@Test
+	void validateAcceptsEveryMaterialTypesOwnDefaults()
+	{
+		for (MaterialType type : MaterialType.values())
+			MaterialJson.validate(new RbxMaterial("X", "x", type, "", "", 1.75f, 1f, 1f, 30, 60, 55, 220, 215,
+				"888780", 20f, 240, false));
 	}
 
 	private static java.util.Set<String> fieldNames(JsonNode json)

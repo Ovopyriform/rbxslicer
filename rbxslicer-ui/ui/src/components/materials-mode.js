@@ -603,7 +603,10 @@ class MaterialsMode extends LitElement {
       const fallback = codes.includes(BLANK_DRAFT.materialCode) || !codes.length
         ? {}
         : { materialCode: this._materialTypes[0].code, materialName: this._materialTypes[0].name };
-      this._draft = { ...BLANK_DRAFT, ...fallback };
+      const draft = { ...BLANK_DRAFT, ...fallback };
+      // the fan settings are the picked type's defaults until the user edits them
+      const type = this._materialTypes.find((t) => t.code === draft.materialCode);
+      this._draft = { ...draft, ...type?.cooling };
       return;
     }
     // `original` is dropped: it's the bundled default the *source* shadows, and carrying it onto

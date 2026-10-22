@@ -27,6 +27,11 @@ const BASE = {
   costGbpPerKg: 22.5,
   defaultLengthM: 240,
   filled: false,
+  fanEnabled: true,
+  fanSpeedMinPct: 100,
+  fanSpeedMaxPct: 100,
+  bridgeFanSpeedPct: 100,
+  fanFullLayer: 2,
   origin: 'DEFAULT',
   mutable: false,
   deletable: false,
@@ -716,7 +721,7 @@ describe('material-detail-dialog', () => {
     expect(footerButton(el, 'Create material').disabled).to.equal(false);
   });
 
-  it('material-create carries {materialCode, patch} with all 13 patch keys and none of the derived fields', async () => {
+  it('material-create carries {materialCode, patch} with all 19 patch keys and none of the derived fields', async () => {
     const el = await fixture(html`
       <material-detail-dialog creating .material=${{ ...DRAFT, name: 'Workshop Black' }} .materialTypes=${TYPES}></material-detail-dialog>
     `);
@@ -730,6 +735,7 @@ describe('material-detail-dialog', () => {
       'ambientTemperatureC', 'firstLayerBedTemperatureC', 'bedTemperatureC',
       'firstLayerNozzleTemperatureC', 'nozzleTemperatureC', 'displayColourHex',
       'defaultLengthM', 'filled',
+      'fanEnabled', 'fanSpeedMinPct', 'fanSpeedMaxPct', 'bridgeFanSpeedPct', 'fanFullLayer',
     ]);
     expect(detail.patch).to.not.have.property('materialCode');
     expect(detail.patch).to.not.have.property('materialName');
@@ -772,4 +778,105 @@ describe('material-detail-dialog', () => {
     expect(btn.disabled).to.equal(true);
   });
 
+});
+
+describe('material-detail-dialog part cooling', () => {
+  const PLA_COOLING = { fanEnabled: true, fanSpeedMinPct: 100, fanSpeedMaxPct: 100, bridgeFanSpeedPct: 100, fanFullLayer: 2 };
+  const ABS_COOLING = { fanEnabled: true, fanSpeedMinPct: 15, fanSpeedMaxPct: 40, bridgeFanSpeedPct: 60, fanFullLayer: 3 };
+  const TYPES = [
+    { code: 'PLA', name: 'PLA', cooling: PLA_COOLING },
+    { code: 'ABS', name: 'ABS', cooling: ABS_COOLING },
+  ];
+
+  async function openCooling(material, extra = {}) {
+    const el = await fixture(html`
+      <material-detail-dialog .material=${material} .materialTypes=${TYPES} ?creating=${extra.creating}></material-detail-dialog>
+    `);
+    el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', { detail: { id: 'cooling' } }));
+    await el.updateComplete;
+    return el;
+  }
+
+  it('has a Cooling tab showing the material\'s effective fan settings', async () => {
+    const el = await openCooling(BASE);
+
+    expect(row(el, 'Part cooling fan')).to.exist;
+    expect(row(el, 'Regular speed').textContent).to.contain('100 %');
+    expect(row(el, 'Maximum speed').textContent).to.contain('100 %');
+    expect(row(el, 'Bridge speed').textContent).to.contain('100 %');
+    expect(row(el, 'Full speed at layer').textContent).to.contain('2');
+  });
+
+  it('shows no "default" hint while a value matches its type\'s default', async () => {
+    const el = await openCooling(BASE);
+    expect(el.shadowRoot.querySelector('.hint')).to.not.exist;
+  });
+
+  it('hints the type default beside a value that differs from it', async () => {
+    const el = await openCooling({ ...BASE, fanSpeedMaxPct: 60 });
+
+    expect(row(el, 'Maximum speed').querySelector('.hint').textContent).to.contain('default 100 %');
+    expect(row(el, 'Regular speed').querySelector('.hint')).to.not.exist;
+  });
+
+  it('flags a cooling value an override changed with a "was X" chip', async () => {
+    const overridden = { ...BASE, origin: 'OVERRIDDEN', mutable: true, resettable: true, deletable: true,
+      fanSpeedMaxPct: 60, original: { ...BASE } };
+    const el = await openCooling(overridden);
+
+    expect(row(el, 'Maximum speed').querySelector('.chip').textContent).to.contain('was 100 %');
+  });
+
+  it('turning the fan off locks the speed fields, and the patch carries the change', async () => {
+    const el = await openCooling(BASE);
+    click(footerButton(el, 'Override material'));
+    await el.updateComplete;
+    expect(row(el, 'Maximum speed').querySelector('text-input')).to.exist;
+
+    row(el, 'Part cooling fan').querySelector('rbx-toggle')
+      .dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: false } }));
+    await el.updateComplete;
+
+    expect(row(el, 'Maximum speed').querySelector('text-input')).to.not.exist;
+    let detail;
+    el.addEventListener('material-save', (e) => { detail = e.detail; });
+    click(footerButton(el, 'Save changes'));
+    expect(detail.patch.fanEnabled).to.equal(false);
+  });
+
+  it('an edited speed reaches the save patch as an integer', async () => {
+    const el = await openCooling(BASE);
+    click(footerButton(el, 'Override material'));
+    await el.updateComplete;
+
+    row(el, 'Maximum speed').querySelector('text-input')
+      .dispatchEvent(new CustomEvent('input-commit', { detail: { value: '55' } }));
+    await el.updateComplete;
+
+    let detail;
+    el.addEventListener('material-save', (e) => { detail = e.detail; });
+    click(footerButton(el, 'Save changes'));
+    expect(detail.patch.fanSpeedMaxPct).to.equal(55);
+    expect(detail.patch.fanSpeedMinPct).to.equal(100);
+  });
+
+  it('while creating, picking a type resets the fan settings to that type\'s defaults', async () => {
+    const draft = { ...BASE, id: '', name: 'New', origin: 'USER', category: 'User' };
+    const el = await openCooling(draft, { creating: true });
+
+    const select = el.shadowRoot.querySelector('select.type-select');
+    // the Material row lives on the Physical tab; switch back to change the type
+    el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', { detail: { id: 'physical' } }));
+    await el.updateComplete;
+    const typeSelect = el.shadowRoot.querySelector('select.type-select') ?? select;
+    typeSelect.value = 'ABS';
+    typeSelect.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', { detail: { id: 'cooling' } }));
+    await el.updateComplete;
+    // editing: each speed is a text-input, so read its value rather than the row's text
+    expect(row(el, 'Maximum speed').querySelector('text-input').value).to.equal('40');
+    expect(row(el, 'Full speed at layer').querySelector('text-input').value).to.equal('3');
+  });
 });

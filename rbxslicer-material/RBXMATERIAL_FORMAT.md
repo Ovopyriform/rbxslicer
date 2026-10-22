@@ -37,7 +37,7 @@ A real bundled file, byte-faithful (`src/main/resources/materials/RBX-PLA-BK001.
 
 ## Field reference
 
-All 17 fields, in constructor order (`RbxMaterial.java:41-58`):
+The 17 always-present fields, in constructor order, followed by five optional cooling overrides (see "Cooling" below):
 
 | Field | JSON type | Unit | Description |
 |---|---|---|---|
@@ -58,6 +58,49 @@ All 17 fields, in constructor order (`RbxMaterial.java:41-58`):
 | `costGbpPerKg` | number | £/kg | Cost estimation metadata. Legacy default `40` when the optional legacy key was absent. |
 | `defaultLengthM` | integer | m | Reel length estimation metadata. Legacy default `240` when the optional legacy key was absent. |
 | `filled` | boolean | — | Whether the material is filled (carbon/glass/metal fill, etc.). Legacy default `false` when the optional legacy key was absent. |
+| `fanEnabled` | boolean, optional | — | Part-cooling fan on/off → Cura `cool_fan_enabled`. Absent = inherit the `MaterialType` default. |
+| `fanSpeedMinPct` | integer, optional | % | Regular fan speed → `cool_fan_speed_min`. Absent = inherit. |
+| `fanSpeedMaxPct` | integer, optional | % | Fan speed on the minimum layer time → `cool_fan_speed_max`. Absent = inherit. |
+| `bridgeFanSpeedPct` | integer, optional | % | Fan speed while bridging → `bridge_fan_speed` (global in Cura — the highest among the loaded reels is used). Absent = inherit. |
+| `fanFullLayer` | integer, optional | layer | Layer at which the fan reaches regular speed → `cool_fan_full_layer`. Absent = inherit. |
+
+## Cooling
+
+The part-cooling (head) fan follows the plastic, so it is material data, not a head-profile setting.
+Each of the five fields above is **optional and inherited**: a field that is absent (omitted from the
+JSON entirely, never `null`) takes its value from the material's `MaterialType`
+(`MaterialType#getDefaultCooling`, a `MaterialCooling`), and `RbxMaterial#getCooling()` resolves the
+merge per field. A material that overrides nothing therefore serialises exactly as it did before these
+fields existed, so the bundled set and every earlier user file are unchanged. A UI save stores a value
+equal to the type's default as absent, so a material keeps inheriting rather than freezing today's
+default into its file.
+
+**Precedence at slice time**, lowest to highest (applied by `rbxslicer-workflow`'s
+`MaterialSettingsOverlay.applyCooling`/`applyBridgeFanSpeed`): schema default, the `MaterialType`
+default, the material's own override, then an explicit value in the print profile (a quality delta, a
+user/project profile or a project's `settingOverrides`). A head's bundled base profile no longer sets
+any of these keys, so a profile value is always a deliberate choice. `cool_min_layer_time`,
+`cool_min_layer_time_fan_speed_max`, `cool_min_speed`, `cool_lift_head` and `bridge_fan_speed_2`/`_3`
+stay in the profile: they depend on geometry and head, not the plastic.
+
+**`MaterialType` defaults** (enabled / min % / max % / bridge % / full-speed layer):
+
+| Types | Default | Reasoning |
+|---|---|---|
+| PLA, PLA/PHA, PCL | on / 100 / 100 / 100 / 2 | Wants full cooling; same as the legacy PLA hack |
+| PVB | on / 60 / 100 / 100 / 2 | PLA-like, slightly softer |
+| PETG, CO-PET, TPC | on / 30 / 60 / 100 / 3 | Too much fan weakens layer bonds |
+| TPU | on / 40 / 80 / 100 / 3 | |
+| BVOH, PVOH | on / 50 / 100 / 100 / 3 | Support materials |
+| ABS, ASA, mABS, HIPS | on / 15 / 40 / 60 / 3 | Warps with a strong fan; Robox is enclosed |
+| PC-ABS, PC, PA12, PA6, PA6/66 | on / 0 / 30 / 50 / 3 | Only short layers and bridges get cooling |
+| PP | on / 10 / 30 / 50 / 3 | |
+| PEEK, PEKK, PPSU, PPS, PSU, PEI, PVDF | off / 0 / 0 / 0 / 3 | High-temperature engineering plastics: no fan |
+| Special | on / 60 / 100 / 100 / 0 | Keeps the old head-profile behaviour for an unknown reel |
+
+These are **slicer-side only**: a reel's EEPROM has no fan field, so `ReelMaterialSync` carries a
+bundled material's cooling overrides across a resync and never creates them from a reel.
+The values are starting points chosen from general printing guidance, not tuned on Robox hardware.
 
 ## The two calibration scalars
 
@@ -196,6 +239,7 @@ file* rather than applying a default. This reader doesn't reproduce that failure
 ## Known limits
 
 - **No version field.** A future format change has no migration hook to key off, unlike `.rbxproj`.
+- **Cooling defaults are untested on hardware.** See "Cooling" above.
 - **Staleness is tracked by material id, not by scalar value.** Editing a material's
   `filamentMultiplier`/`feedRateMultiplier` in place does not invalidate a project's cached slice —
   the cached `GcodeMaterialRecord` only records which id was used, not what its scalars were at

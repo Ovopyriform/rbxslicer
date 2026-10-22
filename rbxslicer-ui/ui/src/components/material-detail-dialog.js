@@ -26,11 +26,12 @@ const NUMERIC_WIDTH = 96;
 const TABS = [
   { id: 'physical', label: 'Physical' },
   { id: 'temps', label: 'Temperatures' },
+  { id: 'cooling', label: 'Cooling' },
   { id: 'flow', label: 'Flow & speed' },
 ];
 
 /**
- * The 13 fields a user can edit here, each paired with how a raw `text-input` string is
+ * The 19 fields a user can edit here, each paired with how a raw `text-input` string is
  * coerced to its stored type. This one table is used for three things: building the save
  * patch, computing dirtiness, and (via `Object.keys`) the editable key set itself — see
  * `MaterialJson#applyPatch` on the Java side, which accepts exactly this set. `filled` and
@@ -52,6 +53,11 @@ const COERCE = {
   displayColourHex: (v) => v,
   defaultLengthM: (v) => parseInt(v, 10),
   filled: (v) => v,
+  fanEnabled: (v) => v,
+  fanSpeedMinPct: (v) => parseInt(v, 10),
+  fanSpeedMaxPct: (v) => parseInt(v, 10),
+  bridgeFanSpeedPct: (v) => parseInt(v, 10),
+  fanFullLayer: (v) => parseInt(v, 10),
 };
 const EDITABLE_KEYS = Object.keys(COERCE);
 
@@ -70,6 +76,10 @@ const BOUNDS = {
   firstLayerBedTemperatureC: { min: 0, max: 150, step: 1 },
   bedTemperatureC: { min: 0, max: 150, step: 1 },
   ambientTemperatureC: { min: 30, max: 80, step: 1 },
+  fanSpeedMinPct: { min: 0, max: 100, step: 1 },
+  fanSpeedMaxPct: { min: 0, max: 100, step: 1 },
+  bridgeFanSpeedPct: { min: 0, max: 100, step: 1 },
+  fanFullLayer: { min: 0, max: 100, step: 1 },
 };
 
 /** Confirmation copy for the one destructive-confirm mechanism shared by discard/reset/delete. */
@@ -307,6 +317,15 @@ class MaterialDetailDialog extends LitElement {
        of the auto-push keeps it clear of the input regardless of how narrow the cell gets. */
     .row.temps .chip {
       margin-left: 10px;
+    }
+
+    /* Shown on a cooling row whose value differs from the material type's default — muted, unlike
+       the info-toned override chip, because it names where the value would come from, not a change. */
+    .hint {
+      margin-left: auto;
+      font-size: var(--fs-11);
+      color: var(--text-3);
+      white-space: nowrap;
     }
 
     select.type-select {
@@ -550,7 +569,7 @@ class MaterialDetailDialog extends LitElement {
     }
   }
 
-  /** The 13 editable fields off the draft — identical for a save and a create, which is exactly
+  /** The 19 editable fields off the draft — identical for a save and a create, which is exactly
    *  why CMD_ADD_MATERIAL takes the same patch shape as CMD_SAVE_MATERIAL. */
   #buildPatch() {
     /** @type {MaterialPatch} */
@@ -583,7 +602,15 @@ class MaterialDetailDialog extends LitElement {
   #onMaterialTypeChange(e) {
     const code = e.target.value;
     const option = this.materialTypes.find((t) => t.code === code);
-    this._draft = { ...this._draft, materialCode: code, materialName: option?.name ?? code };
+    // a brand-new material's fan settings are its type's defaults until edited, so they follow the type
+    this._draft = { ...this._draft, ...option?.cooling, materialCode: code, materialName: option?.name ?? code };
+  }
+
+  /** The default part-cooling settings of the material type being viewed, or `{}` if the type list
+   *  hasn't loaded — in which case no "default" hint is shown rather than a wrong one. */
+  get _typeCooling() {
+    const option = (this.materialTypes ?? []).find((t) => t.code === this._view.materialCode);
+    return option?.cooling ?? {};
   }
 
   #emitDelete(mode) {
@@ -663,6 +690,8 @@ class MaterialDetailDialog extends LitElement {
               ${this._field('Ambient', 'ambientTemperatureC', { suffix: ' °C', width: NUMERIC_WIDTH, numeric: true })}
             ` : ''}
 
+            ${this._tab === 'cooling' ? this._renderCooling() : ''}
+
             ${this._tab === 'flow' ? html`
               ${this._trimRow('Extrusion trim', 'filamentMultiplier')}
               ${this._trimRow('Print speed trim', 'feedRateMultiplier')}
@@ -673,6 +702,50 @@ class MaterialDetailDialog extends LitElement {
       </div>
       ${this._confirm ? this._renderConfirm(m) : ''}
     `;
+  }
+
+  /** The part-cooling fan: a Material-owned default per type, overridable per material. The speed
+   *  fields are display-only while the fan is off — a value there would be dead weight. */
+  _renderCooling() {
+    const off = !this._view.fanEnabled;
+    const opts = { suffix: ' %', width: NUMERIC_WIDTH, numeric: true, locked: off };
+    return html`
+      <div class="columns">
+        <div>
+          ${this._fanEnabledRow()}
+          ${this._field('Regular speed', 'fanSpeedMinPct', { ...opts, typeDefault: this._typeCooling.fanSpeedMinPct })}
+          ${this._field('Maximum speed', 'fanSpeedMaxPct', { ...opts, typeDefault: this._typeCooling.fanSpeedMaxPct })}
+        </div>
+        <div>
+          ${this._field('Bridge speed', 'bridgeFanSpeedPct', { ...opts, typeDefault: this._typeCooling.bridgeFanSpeedPct })}
+          ${this._field('Full speed at layer', 'fanFullLayer', {
+            width: NUMERIC_WIDTH, numeric: true, locked: off, typeDefault: this._typeCooling.fanFullLayer,
+          })}
+        </div>
+      </div>
+    `;
+  }
+
+  /** Same branchless toggle shape as {@link _filledRow}. */
+  _fanEnabledRow() {
+    const value = this._view.fanEnabled;
+    const original = this.material.original;
+    const flagged = this._overridden('fanEnabled');
+    const typeDefault = this._typeCooling.fanEnabled;
+    return this._row(
+      'Part cooling fan',
+      html`
+        <rbx-toggle
+          ?checked=${value}
+          ?disabled=${!this._editing}
+          @toggle-change=${(e) => this.#set('fanEnabled', e.detail.checked)}
+        ></rbx-toggle>
+        ${flagged ? html`<span class="chip">was ${original.fanEnabled ? 'On' : 'Off'}</span>` : ''}
+        ${!flagged && typeDefault !== undefined && value !== typeDefault
+          ? html`<span class="hint">default ${typeDefault ? 'on' : 'off'}</span>` : ''}
+      `,
+      flagged,
+    );
   }
 
   _renderFooter(m) {
@@ -771,7 +844,7 @@ class MaterialDetailDialog extends LitElement {
    * this material shadows had a different value. In edit mode, renders a `text-input` bound
    * through {@link COERCE} instead of the formatted value.
    */
-  _field(label, key, { suffix = '', width, mono, format, numeric = false, locked = false } = {}) {
+  _field(label, key, { suffix = '', width, mono, format, numeric = false, locked = false, typeDefault } = {}) {
     const value = this._view[key];
     const fmt = (v) => (format ? format(v) : v) + (format ? '' : suffix);
     const original = this.material.original;
@@ -806,9 +879,12 @@ class MaterialDetailDialog extends LitElement {
             ></text-input>
           `
       : html`${fmt(value)}`;
+    // a value that differs from the material type's default says so (muted), unless an override chip already does
+    const hint = !flagged && typeDefault !== undefined && value !== typeDefault
+      ? html`<span class="hint">default ${fmt(typeDefault)}</span>` : '';
     return this._row(
       label,
-      html`${content}${flagged ? html`<span class="chip">was ${fmt(original[key])}</span>` : ''}`,
+      html`${content}${flagged ? html`<span class="chip">was ${fmt(original[key])}</span>` : ''}${hint}`,
       flagged,
     );
   }

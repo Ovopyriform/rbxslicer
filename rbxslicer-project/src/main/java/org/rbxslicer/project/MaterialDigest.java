@@ -6,6 +6,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.rbxslicer.material.MaterialCooling;
 import org.rbxslicer.material.RbxMaterial;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -17,8 +18,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * material is edited (a user override of a bundled material, or an edited user material) even
  * though its id did not change.
  *
- * <p>Covers only what the slice pipeline actually reads — the material family (PLA cooling and
- * ABS raft hacks), filament diameter, the two calibration scalars, and the four temperatures.
+ * <p>Covers only what the slice pipeline actually reads — the material family (ABS raft hack),
+ * filament diameter, the two calibration scalars, the four temperatures, and the <em>effective</em>
+ * part-cooling settings (so a changed {@code MaterialType} default goes stale too, not just a
+ * material's own override).
  * Display fields (name, brand, colour, cost, …) are tracked separately by the record and do not
  * change the output.
  */
@@ -42,6 +45,12 @@ public final class MaterialDigest
 		content.put("firstLayerNozzleTemperatureC", material.getFirstLayerNozzleTemperatureC());
 		content.put("bedTemperatureC", material.getBedTemperatureC());
 		content.put("firstLayerBedTemperatureC", material.getFirstLayerBedTemperatureC());
+		MaterialCooling cooling = material.getCooling();
+		content.put("fanEnabled", cooling.fanEnabled());
+		content.put("fanSpeedMinPct", cooling.fanSpeedMinPct());
+		content.put("fanSpeedMaxPct", cooling.fanSpeedMaxPct());
+		content.put("bridgeFanSpeedPct", cooling.bridgeFanSpeedPct());
+		content.put("fanFullLayer", cooling.fanFullLayer());
 
 		try
 		{

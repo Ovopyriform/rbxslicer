@@ -116,6 +116,19 @@ class ReelMaterialSyncTest
 	}
 
 	@Test
+	void coolingEditOnAMaterial_survivesAReelRead() throws Exception
+	{
+		// the reel EEPROM has no fan field, so reading it must never reset a user's cooling choice
+		RbxMaterial base = base();
+		library.saveUserMaterial(base.withCooling(null, null, 35, null, null));
+
+		var event = sync.reconcile("printer-1", 0, eepromFrom(base, BUNDLED_ID, base.getNozzleTemperatureC() + 10));
+
+		assertThat(event).isEmpty();
+		assertThat(library.findById(BUNDLED_ID).get().getCooling().fanSpeedMaxPct()).isEqualTo(35);
+	}
+
+	@Test
 	void secondReadOfSameReel_isNoOp()
 	{
 		ReelEEPROMDataResponse eeprom = eepromFrom(base(), "UNKNOWN-REEL-1", 215);

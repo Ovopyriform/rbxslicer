@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.rbxslicer.material.MaterialCooling;
 import org.rbxslicer.material.MaterialEntry;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
@@ -17,8 +18,8 @@ import org.rbxslicer.material.RbxMaterial;
  * <p>The outbound shape ({@link #materialSummaryJson}/{@link #materialFieldsJson}) is <b>not</b>
  * symmetric with {@link RbxMaterial}: it flattens the {@code material} enum into three derived
  * fields ({@code materialCode}/{@code materialName}/{@code densityGcm3}) and omits {@code id}.
- * Rather than invert that flattening, an inbound save posts only the 13 fields a user can
- * actually edit in the detail dialog (see {@link #EDITABLE_KEYS}); {@link #applyPatch} merges
+ * Rather than invert that flattening, an inbound save posts only the 19 fields a user can
+ * actually edit in the detail dialog (14, plus the five part-cooling fields); {@link #applyPatch} merges
  * them onto the existing entry's material, carrying the enum and {@code costGbpPerKg} — neither
  * of which the dialog shows — straight through untouched. This keeps the reel-EEPROM-ordinal
  * {@link org.rbxslicer.material.MaterialType} enum and the cost figure out of the UI's hands
@@ -89,13 +90,32 @@ final class MaterialJson
 			.put("displayColourHex", material.getDisplayColourHex())
 			.put("costGbpPerKg", material.getCostGbpPerKg())
 			.put("defaultLengthM", material.getDefaultLengthM())
-			.put("filled", material.isFilled());
+			.put("filled", material.isFilled())
+			.setAll(coolingJson(material.getCooling()));
+	}
+
+	/**
+	 * The five part-cooling fields as <em>effective</em> values (the material's own override, else its
+	 * {@link MaterialType} default) — the UI never sees whether a value is inherited; it compares with
+	 * {@link #materialTypeJson}'s {@code cooling} block to show a "default" hint.
+	 */
+	private static ObjectNode coolingJson(MaterialCooling cooling)
+	{
+		return MAPPER.createObjectNode()
+			.put("fanEnabled", cooling.fanEnabled())
+			.put("fanSpeedMinPct", cooling.fanSpeedMinPct())
+			.put("fanSpeedMaxPct", cooling.fanSpeedMaxPct())
+			.put("bridgeFanSpeedPct", cooling.bridgeFanSpeedPct())
+			.put("fanFullLayer", cooling.fanFullLayer());
 	}
 
 	/**
 	 * Merges {@code patch}'s editable fields onto {@code base}, preserving {@code base}'s id,
 	 * material type, and cost verbatim — those three never cross the wire inbound. A key absent
 	 * from {@code patch} keeps {@code base}'s value, so a partial patch is always well-formed.
+	 *
+	 * <p>A cooling value equal to the material type's default is stored as "inherit" (null), not as
+	 * an override, so the material keeps following the type if its default is ever tuned.
 	 */
 	static RbxMaterial applyPatch(RbxMaterial base, JsonNode patch)
 	{
@@ -116,16 +136,43 @@ final class MaterialJson
 			patch.path("displayColourHex").asText(base.getDisplayColourHex()).toUpperCase(java.util.Locale.ROOT),
 			base.getCostGbpPerKg(),
 			patch.path("defaultLengthM").asInt(base.getDefaultLengthM()),
-			patch.path("filled").asBoolean(base.isFilled()));
+			patch.path("filled").asBoolean(base.isFilled()),
+			coolingOverride(patch, "fanEnabled", base.getFanEnabledOverride(),
+				base.getMaterial().getDefaultCooling().fanEnabled(), JsonNode::asBoolean),
+			coolingOverride(patch, "fanSpeedMinPct", base.getFanSpeedMinPctOverride(),
+				base.getMaterial().getDefaultCooling().fanSpeedMinPct(), JsonNode::asInt),
+			coolingOverride(patch, "fanSpeedMaxPct", base.getFanSpeedMaxPctOverride(),
+				base.getMaterial().getDefaultCooling().fanSpeedMaxPct(), JsonNode::asInt),
+			coolingOverride(patch, "bridgeFanSpeedPct", base.getBridgeFanSpeedPctOverride(),
+				base.getMaterial().getDefaultCooling().bridgeFanSpeedPct(), JsonNode::asInt),
+			coolingOverride(patch, "fanFullLayer", base.getFanFullLayerOverride(),
+				base.getMaterial().getDefaultCooling().fanFullLayer(), JsonNode::asInt));
+	}
+
+	/**
+	 * One cooling field of a patch: absent keeps {@code current} (the base's own override, possibly
+	 * null), a value equal to the type default becomes null (inherit), anything else is an override.
+	 */
+	private static <T> T coolingOverride(JsonNode patch, String key, T current, T typeDefault,
+			java.util.function.Function<JsonNode, T> read)
+	{
+		JsonNode node = patch.path(key);
+		if (node.isMissingNode() || node.isNull())
+			return current;
+
+		T value = read.apply(node);
+		return value.equals(typeDefault) ? null : value;
 	}
 
 	/** One {@link MaterialType} flattened to the {@code {code, name}} shape the detail dialog's
 	 *  create-mode Material picker consumes. */
 	static ObjectNode materialTypeJson(MaterialType type)
 	{
-		return MAPPER.createObjectNode()
+		ObjectNode json = MAPPER.createObjectNode()
 			.put("code", type.name())
 			.put("name", type.getFriendlyName());
+		json.set("cooling", coolingJson(type.getDefaultCooling()));
+		return json;
 	}
 
 	/**
@@ -198,6 +245,19 @@ final class MaterialJson
 			"Print speed trim must be between 0.1 and 5.0");
 		require(material.getDefaultLengthM() >= 0 && material.getDefaultLengthM() <= 100_000,
 			"Length must be between 0 and 100000 m");
+
+		MaterialCooling cooling = material.getCooling();
+		require(inPercentRange(cooling.fanSpeedMinPct()), "Minimum fan speed must be between 0 and 100%");
+		require(inPercentRange(cooling.fanSpeedMaxPct()), "Maximum fan speed must be between 0 and 100%");
+		require(inPercentRange(cooling.bridgeFanSpeedPct()), "Bridge fan speed must be between 0 and 100%");
+		require(cooling.fanSpeedMinPct() <= cooling.fanSpeedMaxPct(),
+			"Minimum fan speed must not exceed the maximum (" + cooling.fanSpeedMinPct() + "% vs " + cooling.fanSpeedMaxPct() + "%)");
+		require(cooling.fanFullLayer() >= 0 && cooling.fanFullLayer() <= 100, "Full-speed layer must be between 0 and 100");
+	}
+
+	private static boolean inPercentRange(int pct)
+	{
+		return pct >= 0 && pct <= 100;
 	}
 
 	private static boolean inTempRange(int c)

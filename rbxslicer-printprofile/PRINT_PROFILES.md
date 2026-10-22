@@ -60,10 +60,8 @@ first layer at `15` (`speed_layer_0`/`speed_print_layer_0`/`skirt_brim_speed`), 
 unless adhesion type is switched to raft): `raft_airgap: 0.2`, `raft_surface_layers: 1`,
 `raft_base_thickness: 0.3`.
 
-**Cooling** — `cool_fan_enabled: true`, `bridge_fan_speed: 100`, `cool_fan_full_layer: 0`,
-`cool_min_layer_time_fan_speed_max: 60`. Per-extruder (`extruderSettings[0]`/`[1]`, identical for
-both): `cool_fan_speed_min: 60`, `cool_fan_speed_max: 100`, `cool_min_layer_time: 15`,
-`cool_min_speed: 8`.
+**Cooling** — `cool_min_layer_time_fan_speed_max: 60`. Per-extruder (`extruderSettings[0]`/`[1]`,
+identical for both): `cool_min_layer_time: 15`, `cool_min_speed: 8`. The fan itself (`cool_fan_enabled`, `cool_fan_speed_min`/`_max`, `bridge_fan_speed` and `cool_fan_full_layer`) is not in the profile: it follows the loaded material (see the Cooling glossary below).
 
 **Robox-only (`roboxSettings`)** — `ejectionVolume: [0.8, 0.8]` and `partialBMinimum: [50, 50]`
 (one entry per physical nozzle — see the format doc's "extruderSettings is index-positional"
@@ -123,10 +121,8 @@ from the slower, more accurate pass), `speed_topbottom`/`speed_infill`/`speed_ro
 angle/distance/z-distance/xy-distance as `RBX01-DM`. `adhesion_type: skirt`, `skirt_line_count: 2`,
 `skirt_gap: 3.0`, `brim_line_count: 0`, `brim_width: 0.0`.
 
-**Cooling** — `cool_fan_enabled: true`, `cool_fan_full_layer: 0`,
-`cool_min_layer_time_fan_speed_max: 60`. Per-extruder (both slots, identical):
-`cool_fan_speed_min: 60`, `cool_fan_speed_max: 100`, `cool_min_layer_time: 10`,
-`cool_min_speed: 10` — a shorter minimum layer time than `RBX01-DM`'s `15` before the cooling fan
+**Cooling** — `cool_min_layer_time_fan_speed_max: 60`. Per-extruder (both slots, identical):
+`cool_min_layer_time: 10`, `cool_min_speed: 10` — a shorter minimum layer time than `RBX01-DM`'s `15` before the cooling fan
 ramps up, since this is a smaller/lighter single-material head.
 
 **Robox-only** — `ejectionVolume: [0.8, 0.8]`, `partialBMinimum: [50, 50]` (fine + coarse nozzle),
@@ -210,7 +206,7 @@ Any change here edits the committed `base`/`draft`/`fine` files by hand (or the 
 Experimental unvalved single-nozzle head, 0.6mm, `zReductionMm: 4.0` (a hardware Z offset, not a
 print-profile setting). Only one Cura extruder (`extruders_enabled_count: 1`) — no dual-nozzle
 role assignment needed, so this base profile has an **empty `extruderSettings` array**; cooling
-settings that live per-extruder on the other four heads (`cool_fan_speed_min`, `cool_min_layer_time`,
+settings that live per-extruder on the other four heads (`cool_min_layer_time`,
 `cool_min_speed`, …) are instead flattened directly into the top-level `settings` map here.
 
 **Shell/infill** — `wall_line_count: 2` (thinner-walled default than the valved heads' `3`),
@@ -226,8 +222,8 @@ the other unvalved head).
 **Support/adhesion** — `support_pattern: zigzag`, same distance/angle values as the S2/SM heads.
 `skirt_gap: 2.0` (tighter than the valved heads' `3.0`).
 
-**Cooling (flattened, single extruder)** — `cool_fan_speed_min: 60`, `cool_fan_speed_max: 100`,
-`bridge_fan_speed: 100`, `cool_min_layer_time: 15`, `cool_min_speed: 8`.
+**Cooling (flattened, single extruder)** — `cool_min_layer_time_fan_speed_max: 60`,
+`cool_min_layer_time: 15`, `cool_min_speed: 8`.
 
 **Robox-only** — `ejectionVolume: 24.6` and `partialBMinimum: 50` are **bare scalars**, not
 arrays — the single-nozzle unvalved heads (`RBXDV-S1`/`RBXDV-S3`) store these Robox-only values
@@ -266,9 +262,11 @@ finer 0.4mm nozzle: `wall_line_width: 0.4`, `infill_line_width: 0.5`, `skin_line
 **Speeds** — identical to `RBXDV-S1`'s base (`speed_wall: 30`, `speed_infill: 30`,
 `speed_topbottom`/`speed_roofing: 25`, `speed_support: 35`, `bridge_skin_speed: 25`).
 
-**Cooling (flattened)** — `cool_fan_speed_min: 10` (far lower than `RBXDV-S1`'s `60` — this head
-starts cooling much earlier/gentler), `cool_fan_speed_max: 100`, `cool_min_layer_time: 20`,
-`cool_min_layer_time_fan_speed_max: 20` (both far tighter than `RBXDV-S1`'s `60`), `cool_min_speed: 10`.
+**Cooling (flattened)** — `cool_min_layer_time: 20`, `cool_min_layer_time_fan_speed_max: 20`
+(both far tighter than `RBXDV-S1`'s `60`), `cool_min_speed: 10`. This head used to carry
+`cool_fan_speed_min: 10` (far lower than every other head's `60`); that was dropped with the rest of
+the fan settings when they moved to the material, so its fan now follows the material like any
+other head's.
 
 **Robox-only** — same scalar-not-array shape as `RBXDV-S1`: `ejectionVolume: 24.6`,
 `partialBMinimum: 50`, `firstLayerNozzle: 0`, `supportGapEnabled: false`,
@@ -329,7 +327,8 @@ Robox-only (`roboxSettings`) fields. Full type/range/default data for any Cura i
 - `speed_topbottom`, `speed_infill`, `speed_roofing`, `speed_support`,
   `speed_support_interface`/`_roof`/`_bottom` — per-feature speeds.
 - `speed_layer_0` / `speed_print_layer_0` / `skirt_brim_speed` — first-layer speeds.
-- `bridge_skin_speed` / `bridge_fan_speed` — speed and fan level when bridging unsupported spans.
+- `bridge_skin_speed` — speed when bridging unsupported spans. (`bridge_fan_speed`, the fan level while
+  bridging, is material-owned — see Cooling below.)
 
 **Support**
 - `support_angle` — maximum overhang angle before support generates.
@@ -348,12 +347,22 @@ Robox-only (`roboxSettings`) fields. Full type/range/default data for any Cura i
 - `raft_airgap`, `raft_surface_layers`, `raft_base_thickness`, `raft_base_line_width` — raft
   geometry (also dormant unless `adhesion_type` is switched to `raft`).
 
-**Cooling**
-- `cool_fan_enabled` — master fan on/off.
-- `cool_fan_speed_min` / `cool_fan_speed_max` — fan speed range as layer time shrinks.
+**Cooling** — split between the material and the profile.
+
+Profile-owned (the layer-time / slow-down half):
 - `cool_min_layer_time` — layer time floor; printing slows down (or fan ramps) below this.
 - `cool_min_layer_time_fan_speed_max` — layer time at/below which fan hits `cool_fan_speed_max`.
 - `cool_min_speed` — floor on print speed itself when a layer is very short.
+- `bridge_fan_speed_2` / `bridge_fan_speed_3` — fan level for the second/third bridge skin layers.
+
+Material-owned (the fan itself). A bundled base profile no longer sets these; the loaded material
+supplies them (`rbxslicer-material`'s `MaterialType#getDefaultCooling`, per-material override on
+`.rbxmaterial`, applied by `rbxslicer-workflow`'s `MaterialSettingsOverlay`). A profile may still set
+any of them explicitly, and then the profile wins over the material:
+- `cool_fan_enabled` — master fan on/off.
+- `cool_fan_speed_min` / `cool_fan_speed_max` — fan speed range as layer time shrinks.
+- `bridge_fan_speed` — fan level while bridging (global in Cura, so a multi-material print takes the
+  highest value among the loaded reels).
 - `cool_fan_full_layer` — first layer number the fan is allowed to run at full configured speed.
 
 **`roboxSettings` (no Cura counterpart — consumed by `rbxslicer-postprocessor`)**

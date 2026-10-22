@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 44;
+	public static final int VERSION = 45;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js

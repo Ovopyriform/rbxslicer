@@ -36,4 +36,21 @@ class MaterialDigestTest {
 		assertThat(MaterialDigest.of(material("a", "FFFFFF", 210, 1.0f)))
 				.isEqualTo(MaterialDigest.of(material("renamed", "000000", 210, 1.0f)));
 	}
+
+	@Test
+	void aCoolingOverrideChangesTheDigest() {
+		RbxMaterial base = material("a", "FFFFFF", 210, 1.0f);
+
+		assertThat(MaterialDigest.of(base.withCooling(null, null, 40, null, null)))
+				.isNotEqualTo(MaterialDigest.of(base));
+	}
+
+	@Test
+	void anOverrideEqualToTheTypeDefaultDoesNotChangeTheDigest() {
+		RbxMaterial base = material("a", "FFFFFF", 210, 1.0f);
+		int typeDefault = MaterialType.PLA.getDefaultCooling().fanSpeedMaxPct();
+
+		assertThat(MaterialDigest.of(base.withCooling(null, null, typeDefault, null, null)))
+				.isEqualTo(MaterialDigest.of(base));
+	}
 }

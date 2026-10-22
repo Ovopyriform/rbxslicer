@@ -22,6 +22,7 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
 import org.rbxslicer.printprofile.CuraSettingSchema;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
+import org.rbxslicer.printprofile.ProfileResolver;
 import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.api.IProject;
@@ -287,6 +288,57 @@ class CuraSettingsAssemblerTest
 		assertThat(plaTrainFlow).as("the E nozzle's own material scalar (1.0) is a no-op").isNull();
 		assertThat(pvaTrainFlow).isEqualTo(CuraValueFormatter.format("wall_0_material_flow", baselineFlow * pva.getFilamentMultiplier()));
 		assertThat(pvaTrainSpeed).isEqualTo(CuraValueFormatter.format("speed_infill", baselineSpeed * pva.getFeedRateMultiplier()));
+	}
+
+	@Test
+	void partCoolingFollowsEachExtrudersMaterialNotTheHeadProfile(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager materialLibrary = new MaterialLibraryManager(null);
+		RbxMaterial pla = materialLibrary.findById("RBX-PLA-BK001").orElseThrow();
+		RbxMaterial abs = materialLibrary.findById("RBX-ABS-BK091").orElseThrow();
+		RbxPrintHead dualMaterialHead = new PrintHeadLibraryManager(null).findById("RBX01-DM").orElseThrow();
+
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-DM", "normal").orElseThrow();
+		// index 0 = E, 1 = D; on RBX01-DM nozzle 0 is D and nozzle 1 is E
+		PrintContext context = new PrintContext("RBX01", printer, dualMaterialHead, java.util.Arrays.asList(pla, abs), true, true, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test");
+
+		Map<String, String> absTrain = request.extruders().get(0).settings(); // D = ABS
+		Map<String, String> plaTrain = request.extruders().get(1).settings(); // E = PLA
+		assertThat(plaTrain.get("cool_fan_speed_max")).isEqualTo(CuraValueFormatter.format("cool_fan_speed_max", 100.0));
+		assertThat(absTrain.get("cool_fan_speed_max")).isEqualTo(CuraValueFormatter.format("cool_fan_speed_max", 40.0));
+		assertThat(absTrain.get("cool_fan_full_layer")).isEqualTo(CuraValueFormatter.format("cool_fan_full_layer", 3));
+		// bridge_fan_speed is global in Cura: the highest of the two reels (PLA 100, ABS 60)
+		assertThat(request.globalSettings().get("bridge_fan_speed")).isEqualTo(CuraValueFormatter.format("bridge_fan_speed", 100.0));
+	}
+
+	@Test
+	void anExplicitProfileFanValueBeatsTheMaterialEndToEnd(@TempDir Path tempDir) throws Exception
+	{
+		RbxMaterial pla = new MaterialLibraryManager(null).findById("RBX-PLA-BK001").orElseThrow();
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		RbxPrintProfile base = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+		// what a project's settingOverrides / a user profile layers on top of the resolved profile
+		RbxPrintProfile withUserFan = ProfileResolver.resolve(base, new RbxPrintProfile("user", "user", "RBX01-SM",
+				Map.of("cool_fan_speed_max", 20.0, "bridge_fan_speed", 30.0), null, null));
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(pla, null), true, false, false);
+
+		SliceRequest request = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), withUserFan, context, "test");
+
+		// the profile's value reaches the engine through the global map; the material must not shadow it
+		// with a per-extruder one (CuraEngine reads an extruder's own value before falling back to global)
+		assertThat(request.globalSettings().get("cool_fan_speed_max")).isEqualTo(CuraValueFormatter.format("cool_fan_speed_max", 20.0));
+		assertThat(request.globalSettings().get("bridge_fan_speed")).isEqualTo(CuraValueFormatter.format("bridge_fan_speed", 30.0));
+		assertThat(request.extruders().get(0).settings()).doesNotContainKeys("cool_fan_speed_max");
+		// an unset key still comes from the material
+		assertThat(request.extruders().get(0).settings().get("cool_fan_speed_min"))
+				.isEqualTo(CuraValueFormatter.format("cool_fan_speed_min", 100.0));
 	}
 
 	@Test

@@ -47,6 +47,28 @@ class RoboxPrintDefaultsTest
 			}
 	}
 
+	/**
+	 * Fan speed belongs to the material ({@code rbxslicer-material}'s {@code MaterialCooling}); a
+	 * head profile that still carried it would beat the material, because a profile value wins.
+	 */
+	@Test
+	void noBundledProfileCarriesAMaterialOwnedFanSetting()
+	{
+		List<String> materialOwned = List.of("cool_fan_enabled", "cool_fan_speed_min", "cool_fan_speed_max",
+				"bridge_fan_speed", "cool_fan_full_layer");
+
+		for (String head : HEADS)
+			for (String quality : QUALITIES)
+			{
+				var profile = library.resolveEffective(head, quality).orElseThrow();
+				String where = head + "/" + quality;
+
+				assertThat(profile.getSettings()).as(where).doesNotContainKeys(materialOwned.toArray(String[]::new));
+				for (Map<String, Object> extruder : profile.getExtruderSettings())
+					assertThat(extruder).as(where + " extruder").doesNotContainKeys(materialOwned.toArray(String[]::new));
+			}
+	}
+
 	@Test
 	void supportDefaultsAreLegacysNotCurasWhenTheUserTurnsSupportOn()
 	{

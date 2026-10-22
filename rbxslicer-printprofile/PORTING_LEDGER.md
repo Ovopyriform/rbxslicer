@@ -47,10 +47,8 @@ key their name and value clearly intended:
 
 | Legacy key | Renamed to | Notes |
 |---|---|---|
-| `bridgeFanSpeed_percent` | `bridge_fan_speed` | |
 | `bridgeSpeed_mm_per_s` | `bridge_skin_speed` | |
 | `coolIfLayerTimeLessThan_secs` | `cool_min_layer_time_fan_speed_max` | Distinct from `slowDownIfLayerTimeLessThan_secs` → `cool_min_layer_time`, which was already a live mapping. |
-| `disableFanFirstNLayers` | `cool_fan_full_layer` | Approximate semantic match (Cura's "first layer at full fan speed" vs. legacy's "layers with fan disabled"); no exact Cura equivalent exists. |
 | `extruders_enable_count` | `extruders_enabled_count` | Spelling fix only. |
 | `interfaceSpeed_mm_per_s` | `speed_support_interface`, `speed_support_roof`, `speed_support_bottom` (fan-out) | All three traced back to this one legacy value in the DSL's derived-expression block. |
 | `minPrintSpeed_mm_per_s` | `cool_min_speed` | `CURA_5`'s own mapping already expected a direct `cool_min_speed` key — `minPrintSpeed_mm_per_s` was a Cura-4-era leftover nobody updated. |
@@ -225,6 +223,34 @@ pattern, so these `slicermapping.dat` conditionals were left unimplemented in
 Add these to `CuraConfigEmitter` when a profile that actually reaches them is authored; building
 them now against no real input would be exactly the kind of speculative complexity the root
 CLAUDE.md's simplicity rule warns against.
+
+## Part-cooling fan moved to the material (DROPPED from profiles)
+
+| Legacy key | Was renamed to | Now |
+|---|---|---|
+| `enableCooling` | `cool_fan_enabled` | Dropped from every bundled profile; material-owned. |
+| `minFanSpeed_percent` | `cool_fan_speed_min` | Dropped; material-owned. |
+| `maxFanSpeed_percent` | `cool_fan_speed_max` | Dropped; material-owned. |
+| `bridgeFanSpeed_percent` | `bridge_fan_speed` | Dropped; material-owned (global in Cura — the highest among loaded reels). |
+| `disableFanFirstNLayers` | `cool_fan_full_layer` | Dropped; material-owned. Its approximate semantic match (Cura's "layer at which the fan reaches regular speed" vs. legacy's "layers with fan disabled") is unchanged, but it was always `0` in every bundled profile and the old UI never showed it. |
+
+**Why:** the right fan speed follows the plastic, not the head. Every head profile carried one fixed
+set (min 60 / max 100 / bridge 100 / full at layer 0), so PLA and ABS cooled identically, with
+`rbxslicer-workflow`'s PLA-only hack (`applyPlaCoolingHack`) as the lone exception. The defaults now
+live on `rbxslicer-material`'s `MaterialType` and are overridable per material; see that module's
+`RBXMATERIAL_FORMAT.md` "Cooling".
+
+**Behaviour changes:** (1) non-PLA materials now get less fan than the old blanket 60/100; (2) the
+first layers ramp up to full fan (`cool_fan_full_layer` 2 or 3 for most types) instead of running at
+full fan from layer 0; (3) **`RBXDV-S3`'s `cool_fan_speed_min: 10` is gone** — it was the one head with
+a different value, and its fan now follows the material like every other head's.
+
+**Kept in the profile:** `cool_min_layer_time`, `cool_min_layer_time_fan_speed_max`, `cool_min_speed`,
+`cool_lift_head`, `bridge_fan_speed_2`/`_3` — geometry/head-driven, not plastic-driven. A profile (or a
+project's `settingOverrides`) that sets any material-owned key explicitly still beats the material.
+
+Pinned by `RoboxPrintDefaultsTest.noBundledProfileCarriesAMaterialOwnedFanSetting` and
+`LegacyProfileMigratorTest.dropsTheMaterialOwnedFanKeysRatherThanTranslatingThem`.
 
 ## Verification scope note
 

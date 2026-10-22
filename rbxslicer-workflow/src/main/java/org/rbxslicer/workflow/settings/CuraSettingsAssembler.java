@@ -39,8 +39,8 @@ import org.rbxslicer.workflow.PrintContext;
  * {@code Settings::get} walks up that parent chain on a miss. So the global map here carries the
  * complete distilled schema's literal defaults (every key CuraEngine might resolve, from any
  * extruder, with no explicit override) plus the resolved profile's own global settings, machine
- * geometry, and the two legacy material hacks; the per-extruder maps carry only genuine
- * per-extruder overrides (profile deltas, nozzle geometry, material temperatures/flow) — nothing
+ * geometry, and the ABS raft hack plus the highest bridge fan speed among the loaded reels; the per-extruder maps carry only genuine
+ * per-extruder overrides (profile deltas, nozzle geometry, material temperatures/flow/part-cooling fan) — nothing
  * here needs to duplicate the schema defaults per extruder.
  *
  * <p>{@code machine_extruder_count} must land in the <em>global</em> map — confirmed by the same
@@ -83,7 +83,7 @@ public final class CuraSettingsAssembler
 		DerivedProfileSettings.apply(global, resolvedProfile.getSettings());
 		global.putAll(MachineSettings.global(printContext.printer(), nozzleCount));
 		RbxMaterial[] materials = printContext.materialsByExtruder().toArray(new RbxMaterial[0]);
-		MaterialSettingsOverlay.applyPlaCoolingHack(global, materials);
+		MaterialSettingsOverlay.applyBridgeFanSpeed(global, config.global(), materials);
 		MaterialSettingsOverlay.applyAbsRaftHack(global, resolvedProfile.getId(), materials);
 		followMeshExtruderOnDualMaterialHead(global, printContext.head());
 		forceSingleExtruderIfUnambiguous(global, orderedLeaves, printContext.head(), wholePrintNozzle);
@@ -92,8 +92,8 @@ public final class CuraSettingsAssembler
 		for (int i = 0; i < nozzleCount; i++)
 		{
 			Map<String, Object> perExtruder = new LinkedHashMap<>();
-			if (i < config.perExtruder().size())
-				perExtruder.putAll(config.perExtruder().get(i));
+			Map<String, Object> profileExtruder = i < config.perExtruder().size() ? config.perExtruder().get(i) : Map.of();
+			perExtruder.putAll(profileExtruder);
 			Nozzle nozzle = printContext.head().getNozzles().get(i);
 			perExtruder.putAll(MachineSettings.perExtruder(nozzle));
 			// the reel feeding this nozzle's extruder — materialsByExtruder is indexed by extruder (0 = E,
@@ -102,6 +102,7 @@ public final class CuraSettingsAssembler
 			printContext.material(extruderIndex).ifPresent(material ->
 			{
 				perExtruder.putAll(MaterialSettingsOverlay.perExtruder(material));
+				MaterialSettingsOverlay.applyCooling(perExtruder, config.global(), profileExtruder, material);
 				MaterialSettingsOverlay.applyMaterialScalars(global, perExtruder, material);
 			});
 			extruders.add(new ArcusExtruderSettings(i, formatAll(perExtruder)));

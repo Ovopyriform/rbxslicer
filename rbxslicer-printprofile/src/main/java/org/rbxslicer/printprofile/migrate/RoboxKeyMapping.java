@@ -47,7 +47,19 @@ final class RoboxKeyMapping
 			// (rbxslicer-curaengine's cura_resources copy) and the openautomaker fork's own
 			// Cura5/fdmprinter.def.json. A legacy authoring mistake, not a setting that exists
 			// anywhere to translate to.
-			"filter_out_tiny_gaps");
+			"filter_out_tiny_gaps",
+			// Part-cooling fan settings are material-owned now (rbxslicer-material's
+			// MaterialType#getDefaultCooling / RbxMaterial overrides, applied by rbxslicer-workflow's
+			// MaterialSettingsOverlay): the right fan speed follows the plastic, not the head, and a
+			// head's base profile carrying one fixed value made PLA and ABS cool identically. The
+			// profile keeps the layer-time/slow-down keys (cool_min_layer_time*, cool_min_speed,
+			// cool_lift_head, bridge_fan_speed_2/_3) and may still set any of these explicitly,
+			// which then wins over the material.
+			"enableCooling",
+			"minFanSpeed_percent",
+			"maxFanSpeed_percent",
+			"bridgeFanSpeed_percent",
+			"disableFanFirstNLayers");
 
 	/**
 	 * Legacy keys with no Cura counterpart that the postprocessor (or a future consumer) still
@@ -76,7 +88,6 @@ final class RoboxKeyMapping
 			Map.entry("adhesion_type", List.of("adhesion_type")),
 			Map.entry("brimWidth_mm", List.of("brim_line_count")),
 			Map.entry("connect_skin_polygons", List.of("connect_skin_polygons")),
-			Map.entry("enableCooling", List.of("cool_fan_enabled")),
 			Map.entry("externalPerimeterSpeed_mm_per_s", List.of("speed_wall_0")),
 			Map.entry("fillDensity_normalised", List.of("infill_sparse_density")),
 			Map.entry("fillExtrusionWidth_mm", List.of("infill_line_width")),
@@ -92,8 +103,6 @@ final class RoboxKeyMapping
 			Map.entry("inset_direction", List.of("inset_direction")),
 			Map.entry("layerHeight_mm", List.of("layer_height")),
 			Map.entry("machine_extruder_count", List.of("machine_extruder_count")),
-			Map.entry("maxFanSpeed_percent", List.of("cool_fan_speed_max")),
-			Map.entry("minFanSpeed_percent", List.of("cool_fan_speed_min")),
 			Map.entry("numberOfPerimeters", List.of("wall_line_count")),
 			Map.entry("optimize_wall_printing_order", List.of("optimize_wall_printing_order")),
 			Map.entry("outerPerimeterNozzle", List.of("wall_0_extruder_nr")),
@@ -146,11 +155,9 @@ final class RoboxKeyMapping
 
 			// defect fixes: orphaned Robox-named keys re-expressed under their real Cura name
 			// (see RBXPRINTPROFILE_FORMAT.md migration decisions / PORTING_LEDGER.md)
-			Map.entry("bridgeFanSpeed_percent", List.of("bridge_fan_speed")),
 			Map.entry("bridgeSpeed_mm_per_s", List.of("bridge_skin_speed")),
 			Map.entry("brimWidth", List.of("brim_width")), // was a dead mistype of "brim_width"
 			Map.entry("coolIfLayerTimeLessThan_secs", List.of("cool_min_layer_time_fan_speed_max")),
-			Map.entry("disableFanFirstNLayers", List.of("cool_fan_full_layer")),
 			Map.entry("extruders_enable_count", List.of("extruders_enabled_count")), // spelling fix
 			Map.entry("interfaceSpeed_mm_per_s", List.of("speed_support_interface", "speed_support_roof", "speed_support_bottom")),
 			Map.entry("minPrintSpeed_mm_per_s", List.of("cool_min_speed")),

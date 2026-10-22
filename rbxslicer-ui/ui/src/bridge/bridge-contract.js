@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 44;
+export const BRIDGE_VERSION = 45;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -74,7 +74,7 @@ export const CMD_GET_PRINT_HEADS = 'getPrintHeads';
 export const CMD_GET_MATERIALS = 'getMaterials';
 
 /**
- * Persists an edit to one material. Payload: { id, patch } where patch carries only the 13
+ * Persists an edit to one material. Payload: { id, patch } where patch carries only the 19
  * user-editable fields (see {@link MaterialPatch}) — never the material type or cost, which
  * Java preserves from the existing entry. Editing a bundled DEFAULT material writes a user
  * override, promoting it to OVERRIDDEN. Responds with the full refreshed MaterialSummary[],
@@ -1143,14 +1143,20 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {number}  costGbpPerKg
  * @property {number}  defaultLengthM
  * @property {boolean} filled
+ * @property {boolean} fanEnabled — part-cooling fan; the effective value (the material's own
+ *   override, else its type's default — see {@link MaterialTypeOption#cooling})
+ * @property {number}  fanSpeedMinPct — regular fan speed, percent
+ * @property {number}  fanSpeedMaxPct — fan speed on the minimum layer time, percent
+ * @property {number}  bridgeFanSpeedPct — fan speed while bridging, percent
+ * @property {number}  fanFullLayer — layer at which the fan reaches regular speed
  */
 
 /**
- * The 13 fields a user can actually edit in the detail dialog — a subset of
+ * The 19 fields a user can actually edit in the detail dialog — a subset of
  * {@link MaterialFields}. Deliberately excludes materialCode/materialName/densityGcm3 (derived
  * from the material type, which is a reel-EEPROM ordinal wire contract never exposed to the UI)
  * and costGbpPerKg (not shown in the dialog at all); Java preserves both from the existing
- * entry when merging a patch. All 13 keys are optional — an absent key keeps the material's
+ * entry when merging a patch. All 19 keys are optional — an absent key keeps the material's
  * current value (see AppBridge#handleSaveMaterial / MaterialJson#applyPatch).
  *
  * @typedef {Object} MaterialPatch
@@ -1168,6 +1174,12 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {string}  [displayColourHex] — bare "RRGGBB", no leading '#'
  * @property {number}  [defaultLengthM]
  * @property {boolean} [filled]
+ * @property {boolean} [fanEnabled] — a value equal to the material type's default is stored as
+ *   "inherit", not as an override (see MaterialJson#applyPatch)
+ * @property {number}  [fanSpeedMinPct]
+ * @property {number}  [fanSpeedMaxPct]
+ * @property {number}  [bridgeFanSpeedPct]
+ * @property {number}  [fanFullLayer]
  */
 
 /**
@@ -1176,6 +1188,9 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @typedef {Object} MaterialTypeOption
  * @property {string} code — the wire code, e.g. "PLA" — sent back as {@link CMD_ADD_MATERIAL}'s materialCode
  * @property {string} name — friendly name, e.g. "PLA"
+ * @property {{fanEnabled: boolean, fanSpeedMinPct: number, fanSpeedMaxPct: number,
+ *   bridgeFanSpeedPct: number, fanFullLayer: number}} cooling — the type's default part-cooling
+ *   fan settings; a material inherits each field it does not override
  */
 
 /**

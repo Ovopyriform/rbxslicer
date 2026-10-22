@@ -59,4 +59,58 @@ class RbxMaterialJsonTest
 		assertThat(json).contains("\"defaultLengthM\"");
 		assertThat(json).contains("\"filled\"");
 	}
+
+	@Test
+	void materialWithoutCoolingOverridesWritesNoCoolingFields() throws Exception
+	{
+		String json = RbxMaterialCodec.toJson(sample());
+
+		assertThat(json).doesNotContain("fanEnabled", "fanSpeedMinPct", "fanSpeedMaxPct",
+				"bridgeFanSpeedPct", "fanFullLayer", "cooling", "Override");
+	}
+
+	@Test
+	void coolingOverridesRoundTrip() throws Exception
+	{
+		RbxMaterial original = sample().withCooling(false, 20, 55, 70, 4);
+
+		String json = RbxMaterialCodec.toJson(original);
+		RbxMaterial parsed = RbxMaterialCodec.read(new java.io.ByteArrayInputStream(json.getBytes()));
+
+		assertThat(json).contains("\"fanEnabled\"", "\"fanSpeedMinPct\"", "\"fanSpeedMaxPct\"",
+				"\"bridgeFanSpeedPct\"", "\"fanFullLayer\"");
+		assertThat(parsed.getCooling()).isEqualTo(new MaterialCooling(false, 20, 55, 70, 4));
+	}
+
+	@Test
+	void coolingFallsBackToTheTypeDefaultPerField() throws Exception
+	{
+		RbxMaterial abs = new RbxMaterial("X", "X", MaterialType.ABS, "", "", 1.75f, 1f, 1f, 30, 90, 80, 250, 245,
+				"000000", 40f, 240, false).withCooling(null, null, 25, null, null);
+
+		MaterialCooling defaults = MaterialType.ABS.getDefaultCooling();
+		assertThat(abs.getCooling()).isEqualTo(new MaterialCooling(defaults.fanEnabled(),
+				defaults.fanSpeedMinPct(), 25, defaults.bridgeFanSpeedPct(), defaults.fanFullLayer()));
+	}
+
+	@Test
+	void everyTypeDefaultIsAValidFanRange()
+	{
+		for (MaterialType type : MaterialType.values())
+		{
+			MaterialCooling c = type.getDefaultCooling();
+			assertThat(c.fanSpeedMinPct()).as(type.name()).isBetween(0, 100);
+			assertThat(c.fanSpeedMaxPct()).as(type.name()).isBetween(c.fanSpeedMinPct(), 100);
+			assertThat(c.bridgeFanSpeedPct()).as(type.name()).isBetween(0, 100);
+			assertThat(c.fanFullLayer()).as(type.name()).isBetween(0, 100);
+		}
+	}
+
+	@Test
+	void copyKeepsCoolingOverrides()
+	{
+		RbxMaterial copy = sample().withCooling(true, 10, 20, 30, 5).copy("Y", "Y");
+
+		assertThat(copy.getCooling()).isEqualTo(new MaterialCooling(true, 10, 20, 30, 5));
+	}
 }

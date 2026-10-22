@@ -12,14 +12,39 @@ Each row cites the legacy source when one exists and names the test that pins th
 
 ## Rows
 
-### W-01 — PLA cooling hack (KEPT)
+### W-01 — PLA cooling hack (CHANGED: replaced by material-owned cooling)
 
 Legacy (`GCodeGeneratorTask.java:186-203`): either loaded reel being PLA forces
-`enableCooling=true`, `minFanSpeed_percent=100`, `maxFanSpeed_percent=100`. Mapped through
-`RoboxKeyMapping`'s authoritative legacy-key table (`enableCooling` -> `cool_fan_enabled`,
-`minFanSpeed_percent`/`maxFanSpeed_percent` -> `cool_fan_speed_min`/`max`), not guessed.
-**Pinned by:** `MaterialSettingsOverlayTest.plaOnEitherExtruderForcesFanTo100Percent`,
-`.nonPlaMaterialsLeaveCoolingSettingsUntouched`.
+`enableCooling=true`, `minFanSpeed_percent=100`, `maxFanSpeed_percent=100`. It was the only place
+the fan knew anything about the material; every other plastic got the head profile's one blanket
+value (min 60 / max 100 / bridge 100).
+
+Now the fan is material data. `rbxslicer-material`'s `MaterialType#getDefaultCooling` carries a
+default per family (PLA is 100/100, the same as the hack), an `.rbxmaterial` may override any of the
+five fields, and `MaterialSettingsOverlay.applyCooling` writes `cool_fan_enabled`,
+`cool_fan_speed_min`/`_max` and `cool_fan_full_layer` into **that extruder's** settings, so on a
+dual-material print CuraEngine switches fan speed per extruder itself. `bridge_fan_speed` is global
+in Cura, so `applyBridgeFanSpeed` sets one value: the highest among the loaded reels.
+
+**Precedence, lowest to highest:** schema default, `MaterialType` default, the material's override,
+then an explicit profile value (a quality delta, a user/project profile, or a project's
+`settingOverrides`). The overlay is handed the profile's own maps (`CuraConfig#global()`/
+`#perExtruder()`) to decide "did the profile set it", because the assembled global map already holds
+every schema default. Bundled base profiles no longer carry these keys (`rbxslicer-printprofile`'s
+`PORTING_LEDGER.md`), so a value present there is always a deliberate choice.
+
+**Differences from legacy:** (1) PLA is no longer forced — a profile or project override of the fan now
+beats it, where legacy's hack beat everything; (2) a PLA reel no longer drags a second, non-PLA
+extruder's *regular* fan to 100 — each extruder uses its own material's — but the bridge fan still
+follows "highest wins", which is the same direction as the hack; (3) every non-PLA material gets less
+fan than before, and the first layers ramp up to full fan rather than starting at it. An extruder with
+no reel loaded gets no cooling keys from the overlay and so keeps the schema defaults.
+**Pinned by:** `MaterialSettingsOverlayTest.coolingFollowsTheMaterialsTypeDefault`,
+`.aMaterialsOwnCoolingOverrideBeatsItsTypeDefault`, `.anExplicitProfileValueBeatsTheMaterial`,
+`.bridgeFanSpeedIsTheHighestAmongTheLoadedReels`, `.bridgeFanSpeedUsesTheOnlyLoadedReel`,
+`.bridgeFanSpeedIsLeftAloneWhenTheProfileSetsItOrNoReelIsLoaded`;
+`CuraSettingsAssemblerTest.partCoolingFollowsEachExtrudersMaterialNotTheHeadProfile`,
+`.anExplicitProfileFanValueBeatsTheMaterialEndToEnd`.
 
 ### W-02 — ABS raft hack, draft quality (KEPT)
 

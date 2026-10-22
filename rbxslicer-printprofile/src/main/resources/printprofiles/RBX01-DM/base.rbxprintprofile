@@ -70,9 +70,6 @@
     "speed_roofing" : 25.0,
     "speed_support" : 35.0,
     "bridge_skin_speed" : 25.0,
-    "cool_fan_enabled" : true,
-    "bridge_fan_speed" : 100.0,
-    "cool_fan_full_layer" : 0,
     "cool_min_layer_time_fan_speed_max" : 60.0,
     "magic_spiralize" : false,
     "support_infill_angles" : "[0]",
@@ -110,13 +107,9 @@
     "brim_width" : 0.0
   },
   "extruderSettings" : [ {
-    "cool_fan_speed_min" : 60.0,
-    "cool_fan_speed_max" : 100.0,
     "cool_min_layer_time" : 15.0,
     "cool_min_speed" : 8.0
   }, {
-    "cool_fan_speed_min" : 60.0,
-    "cool_fan_speed_max" : 100.0,
     "cool_min_layer_time" : 15.0,
     "cool_min_speed" : 8.0
   } ],

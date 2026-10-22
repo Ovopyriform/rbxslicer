@@ -191,6 +191,78 @@ class SliceWorkflowIT
 	 * override; the profiles' own count is 0, which prints no brim. Pins that the engine honours the
 	 * count, i.e. that the override is what puts the lines on the bed.
 	 */
+	/**
+	 * The part-cooling fan follows the loaded reel: the same cube, head and profile cool differently
+	 * for PLA (full fan) and ABS (a low ceiling, so it does not warp). Reads CuraEngine's own
+	 * {@code M106} words, i.e. what the engine actually did with the per-extruder settings.
+	 *
+	 * <p>Compares the fan in effect at the start of each layer, which is what the cooling settings
+	 * govern. It deliberately does not assert on the highest {@code M106} anywhere in the file:
+	 * CuraEngine briefly runs the infill directly under the top skin at 100% fan whatever the fan
+	 * settings say (observed with every fan-related setting forced to 20%), so a file-wide maximum
+	 * says nothing about whether the material's settings reached the engine.
+	 */
+	@Test
+	void thePartCoolingFanFollowsTheLoadedMaterial(@TempDir Path tempDir) throws Exception
+	{
+		MaterialLibraryManager materials = new MaterialLibraryManager(null);
+		SlicedCube pla = slice(Files.createDirectories(tempDir.resolve("pla")), "RBX01-SM", "normal",
+				buildProject(tempDir.resolve("pla"), 95, 65), java.util.Map.of(), true, false,
+				materials.findById("RBX-PLA-BK001").orElseThrow());
+		SlicedCube abs = slice(Files.createDirectories(tempDir.resolve("abs")), "RBX01-SM", "normal",
+				buildProject(tempDir.resolve("abs"), 95, 65), java.util.Map.of(), true, false,
+				materials.findById("RBX-ABS-BK091").orElseThrow());
+
+		assertThat(pla.outcome().status()).as(pla.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(abs.outcome().status()).as(abs.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+
+		java.util.Map<Integer, Double> plaFan = layerStartFan(pla.rawCura());
+		java.util.Map<Integer, Double> absFan = layerStartFan(abs.rawCura());
+		assertThat(plaFan).as("layers with a fan reading").hasSizeGreaterThan(10);
+
+		// both ramp up from off on layer 0; PLA reaches full fan (255) by its full-speed layer (2) and stays there
+		assertThat(plaFan.get(0)).as("PLA layer 0").isZero();
+		assertThat(absFan.get(0)).as("ABS layer 0").isZero();
+		plaFan.forEach((layer, fan) ->
+		{
+			if (layer >= 2)
+				assertThat(fan).as("PLA fan at layer " + layer).isEqualTo(255.0);
+		});
+		// ABS never goes above its 40% ceiling (102 of 255) once it is at its own full-speed layer (3), and is not off
+		absFan.forEach((layer, fan) ->
+		{
+			if (layer >= 3)
+				assertThat(fan).as("ABS fan at layer " + layer).isBetween(1.0, 102.5);
+		});
+	}
+
+	/** The fan speed ({@code M106 S}, 0 for {@code M107}) in effect at each layer's first {@code ;TYPE:} line. */
+	private static java.util.Map<Integer, Double> layerStartFan(String rawCura)
+	{
+		java.util.Map<Integer, Double> fans = new java.util.TreeMap<>();
+		double current = 0;
+		int layer = -1;
+		boolean recorded = false;
+		for (String line : rawCura.lines().toList())
+		{
+			if (line.startsWith(";LAYER:"))
+			{
+				layer = Integer.parseInt(line.substring(";LAYER:".length()).strip());
+				recorded = false;
+			}
+			else if (line.startsWith("M106 S"))
+				current = Double.parseDouble(line.substring("M106 S".length()).strip());
+			else if (line.startsWith("M107"))
+				current = 0;
+			else if (line.startsWith(";TYPE:") && layer >= 0 && !recorded)
+			{
+				fans.put(layer, current);
+				recorded = true;
+			}
+		}
+		return fans;
+	}
+
 	@Test
 	void aBrimOverrideAddsBrimLines(@TempDir Path tempDir) throws Exception
 	{
@@ -463,6 +535,13 @@ class SliceWorkflowIT
 	private SlicedCube slice(Path dir, String headId, String qualityId, IProject project,
 			java.util.Map<String, Object> overrides, boolean eFitted, boolean dFitted) throws Exception
 	{
+		return slice(dir, headId, qualityId, project, overrides, eFitted, dFitted,
+				new MaterialLibraryManager(null).getMaterials().stream().findFirst().orElseThrow());
+	}
+
+	private SlicedCube slice(Path dir, String headId, String qualityId, IProject project,
+			java.util.Map<String, Object> overrides, boolean eFitted, boolean dFitted, RbxMaterial material) throws Exception
+	{
 		assertThat(CuraEngineDistribution.isAvailable())
 				.as("rbxslicer-curaengine natives-<classifier> must be on the test classpath — see this module's CLAUDE.md")
 				.isTrue();
@@ -473,7 +552,6 @@ class SliceWorkflowIT
 
 		RbxPrinter printer = new PrinterDefinitionLibrary().findByModel("RBX01").orElseThrow();
 		RbxPrintHead head = new PrintHeadLibraryManager(null).findById(headId).orElseThrow();
-		RbxMaterial material = new MaterialLibraryManager(null).getMaterials().stream().findFirst().orElseThrow();
 		PrintContext printContext = new PrintContext("RBX01", printer, head,
 				java.util.Arrays.asList(material, dFitted ? material : null), eFitted, dFitted, false);
 

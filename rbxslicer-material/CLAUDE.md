@@ -46,7 +46,7 @@ mvn exec:exec                      # MaterialLibraryTestApp debug UI
 
 | Package | Purpose |
 |---|---|
-| `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code + density), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials, tracks per-user favourites), `MaterialFavouritesStore`/`PreferencesMaterialFavouritesStore` (persist favourited material ids — see "Favourites" below) |
+| `org.rbxslicer.material` | `RbxMaterial` (the `.rbxmaterial` JSON model), `MaterialType` (material family enum with wire code, density and default cooling), `MaterialCooling` (the part-cooling fan settings a material owns), `LegacyRoboxFilamentReader` (legacy `.roboxfilament` parser), `RbxMaterialCodec` (JSON read/write for `.rbxmaterial`), `MaterialLibraryManager` (loads bundled defaults + user materials, tracks per-user favourites), `MaterialFavouritesStore`/`PreferencesMaterialFavouritesStore` (persist favourited material ids — see "Favourites" below) |
 | `org.rbxslicer.material.migrate` | `LegacyFilamentMigrator` — one-time tool that converts a directory of `.roboxfilament` files to `.rbxmaterial` + an `index.json`. Its *output*, not the tool itself, is what ships: see below |
 | `org.rbxslicer.material.debug` | `MaterialLibraryTestApp` — Swing debug harness, `mvn exec:exec` — now with a favourites toggle column, a "Toggle favourite" button, and a "Show favourites only" filter |
 
@@ -58,6 +58,19 @@ is a breaking change for every bundled file and any user material saved by an ol
 `.roboxfilament` key mapping), and in particular for `filamentMultiplier`/`feedRateMultiplier` —
 the two calibration scalars `rbxslicer-workflow` now bakes into gcode, with a hard firmware
 neutralisation contract that document explains.
+
+## Cooling
+
+`MaterialCooling` (a record: fan enabled/min %/max %/bridge %/full-speed layer, each mapped to a Cura
+setting) is the part-cooling fan a material owns. `MaterialType#getDefaultCooling` is the default per
+family; `RbxMaterial` carries five **nullable** overrides (`fanEnabled`, `fanSpeedMinPct`,
+`fanSpeedMaxPct`, `bridgeFanSpeedPct`, `fanFullLayer`) and `getCooling()` merges them per field. Null
+means inherit and is omitted from the JSON (`@JsonInclude(NON_NULL)`), so existing files are unchanged
+and need no migration. The 17-arg `RbxMaterial` constructor is kept as an overload with no overrides;
+`withCooling(...)` replaces the five (it is how `rbxslicer-printer`'s `ReelMaterialSync` carries them
+over a resync, since the reel EEPROM has no fan field). Raw nullable getters are the `get*Override()`
+methods; use `getCooling()` unless you specifically need to know whether a field is overridden. See
+`RBXMATERIAL_FORMAT.md` "Cooling" for the defaults table and precedence against the print profile.
 
 ## Favourites
 

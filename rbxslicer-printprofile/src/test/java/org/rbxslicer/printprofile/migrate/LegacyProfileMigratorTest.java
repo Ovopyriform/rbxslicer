@@ -36,7 +36,8 @@ class LegacyProfileMigratorTest
 
 		assertThat(report.headCount()).isEqualTo(2); // RBX01-DM, RBX01-SM
 		assertThat(report.profileCount()).isEqualTo(6); // DM: base, draft, normal, fine; SM: base, draft
-		assertThat(report.droppedKeyOccurrences()).isEqualTo(12);
+		// 12 genuinely-dead keys, plus the 9 material-owned fan keys across the two fixture heads
+		assertThat(report.droppedKeyOccurrences()).isEqualTo(21);
 		assertThat(report.unmappedKeys()).isEmpty();
 	}
 
@@ -65,6 +66,19 @@ class LegacyProfileMigratorTest
 		RbxPrintProfile base = migrateAndRead(outputDir, "RBX01-DM", RbxPrintProfile.BASE_PROFILE_ID);
 
 		assertThat(base.getSettings()).containsEntry("support_infill_angles", "[0]");
+	}
+
+	@Test
+	void dropsTheMaterialOwnedFanKeysRatherThanTranslatingThem(@TempDir Path outputDir) throws IOException, URISyntaxException
+	{
+		RbxPrintProfile base = migrateAndRead(outputDir, "RBX01-DM", RbxPrintProfile.BASE_PROFILE_ID);
+
+		// the fan now follows the loaded material (rbxslicer-material's MaterialCooling), so a head's
+		// base profile must not pin one value for every plastic
+		assertThat(base.getSettings()).doesNotContainKeys("cool_fan_enabled", "cool_fan_speed_min",
+				"cool_fan_speed_max", "bridge_fan_speed", "cool_fan_full_layer");
+		// the layer-time / slow-down half of cooling stays with the profile
+		assertThat(base.getSettings()).containsKey("cool_min_layer_time_fan_speed_max");
 	}
 
 	@Test

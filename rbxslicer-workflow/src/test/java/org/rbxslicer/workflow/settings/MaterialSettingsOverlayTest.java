@@ -11,8 +11,10 @@ import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 
 /**
- * Pins the two legacy material hacks from
- * {@code GCodeGeneratorTask.prepareSettingsForSlicing} (see the class javadoc for line citations).
+ * Pins the material-derived settings: temperatures/flow, the part-cooling fan's precedence
+ * (type default, then the material's override, then an explicit profile value), and the surviving
+ * legacy ABS raft hack from {@code GCodeGeneratorTask.prepareSettingsForSlicing} (see the class
+ * javadoc for line citations).
  */
 class MaterialSettingsOverlayTest
 {
@@ -30,21 +32,76 @@ class MaterialSettingsOverlayTest
 	}
 
 	@Test
-	void plaOnEitherExtruderForcesFanTo100Percent()
+	void coolingFollowsTheMaterialsTypeDefault()
 	{
-		Map<String, Object> global = new LinkedHashMap<>();
-		MaterialSettingsOverlay.applyPlaCoolingHack(global, null, material(MaterialType.PLA));
+		Map<String, Object> pla = new LinkedHashMap<>();
+		Map<String, Object> abs = new LinkedHashMap<>();
 
-		assertThat(global.get("cool_fan_enabled")).isEqualTo(true);
-		assertThat(global.get("cool_fan_speed_min")).isEqualTo(100.0);
-		assertThat(global.get("cool_fan_speed_max")).isEqualTo(100.0);
+		MaterialSettingsOverlay.applyCooling(pla, Map.of(), Map.of(), material(MaterialType.PLA));
+		MaterialSettingsOverlay.applyCooling(abs, Map.of(), Map.of(), material(MaterialType.ABS));
+
+		// the old blanket profile value (min 60 / max 100) no longer applies to either
+		assertThat(pla).containsEntry("cool_fan_enabled", true).containsEntry("cool_fan_speed_min", 100.0)
+				.containsEntry("cool_fan_speed_max", 100.0).containsEntry("cool_fan_full_layer", 2);
+		assertThat(abs).containsEntry("cool_fan_enabled", true).containsEntry("cool_fan_speed_min", 15.0)
+				.containsEntry("cool_fan_speed_max", 40.0).containsEntry("cool_fan_full_layer", 3);
 	}
 
 	@Test
-	void nonPlaMaterialsLeaveCoolingSettingsUntouched()
+	void aMaterialsOwnCoolingOverrideBeatsItsTypeDefault()
+	{
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+		RbxMaterial tuned = material(MaterialType.ABS).withCooling(false, null, 25, null, 5);
+
+		MaterialSettingsOverlay.applyCooling(perExtruder, Map.of(), Map.of(), tuned);
+
+		assertThat(perExtruder).containsEntry("cool_fan_enabled", false)
+				.containsEntry("cool_fan_speed_min", 15.0)   // still inherited
+				.containsEntry("cool_fan_speed_max", 25.0)   // overridden
+				.containsEntry("cool_fan_full_layer", 5);
+	}
+
+	@Test
+	void anExplicitProfileValueBeatsTheMaterial()
+	{
+		Map<String, Object> perExtruder = new LinkedHashMap<>();
+
+		// a global profile setting and a per-extruder one, each for a different key
+		MaterialSettingsOverlay.applyCooling(perExtruder, Map.of("cool_fan_speed_max", 20.0),
+				Map.of("cool_fan_speed_min", 5.0), material(MaterialType.PLA));
+
+		assertThat(perExtruder).doesNotContainKeys("cool_fan_speed_max", "cool_fan_speed_min")
+				.containsEntry("cool_fan_enabled", true).containsEntry("cool_fan_full_layer", 2);
+	}
+
+	@Test
+	void bridgeFanSpeedIsTheHighestAmongTheLoadedReels()
 	{
 		Map<String, Object> global = new LinkedHashMap<>();
-		MaterialSettingsOverlay.applyPlaCoolingHack(global, material(MaterialType.ABS), null);
+
+		// ABS bridges at 60, PLA at 100; a PLA reel on either extruder wins, as legacy's PLA hack did
+		MaterialSettingsOverlay.applyBridgeFanSpeed(global, Map.of(), material(MaterialType.ABS), material(MaterialType.PLA));
+
+		assertThat(global).containsEntry("bridge_fan_speed", 100.0);
+	}
+
+	@Test
+	void bridgeFanSpeedUsesTheOnlyLoadedReel()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyBridgeFanSpeed(global, Map.of(), material(MaterialType.ABS), null);
+
+		assertThat(global).containsEntry("bridge_fan_speed", 60.0);
+	}
+
+	@Test
+	void bridgeFanSpeedIsLeftAloneWhenTheProfileSetsItOrNoReelIsLoaded()
+	{
+		Map<String, Object> global = new LinkedHashMap<>();
+
+		MaterialSettingsOverlay.applyBridgeFanSpeed(global, Map.of("bridge_fan_speed", 30.0), material(MaterialType.PLA), null);
+		MaterialSettingsOverlay.applyBridgeFanSpeed(global, Map.of(), null, null);
 
 		assertThat(global).isEmpty();
 	}

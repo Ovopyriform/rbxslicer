@@ -23,8 +23,8 @@ import org.rbxslicer.printer.protocol.packet.rx.ReelEEPROMDataResponse;
  *
  * <p>Compares every material field the EEPROM carries — except remaining length (belongs to the
  * reel, not the material) and name (see {@code matches}). An override keeps the base's name. Fields the EEPROM doesn't carry (brand, category, cost,
- * default length, filled) come from the bundled base for an override, and are left blank/zero for
- * a new material.
+ * default length, filled, cooling overrides) come from the bundled base for an override, and are
+ * left blank/zero/inherited for a new material.
  *
  * <p>Not thread-safe — {@link MaterialLibraryManager} is single-writer, so call from the one
  * event-dispatch thread.
@@ -73,8 +73,12 @@ final class ReelMaterialSync
 			}
 
 			RbxMaterial base = materials.findById(id).orElseThrow();
+			// the EEPROM has no fan field, so the base's own cooling overrides must survive the resync
 			RbxMaterial overridden = fromEeprom(id, base.getName(), eeprom, base.getBrand(), base.getCategory(),
-					base.getCostGbpPerKg(), base.getDefaultLengthM(), base.isFilled());
+					base.getCostGbpPerKg(), base.getDefaultLengthM(), base.isFilled())
+					.withCooling(base.getFanEnabledOverride(), base.getFanSpeedMinPctOverride(),
+							base.getFanSpeedMaxPctOverride(), base.getBridgeFanSpeedPctOverride(),
+							base.getFanFullLayerOverride());
 			if (matches(base, overridden))
 				return Optional.empty();
 

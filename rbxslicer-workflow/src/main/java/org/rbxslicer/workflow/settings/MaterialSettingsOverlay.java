@@ -4,16 +4,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import org.rbxslicer.material.MaterialCooling;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.material.RbxMaterial;
 import org.rbxslicer.printprofile.CuraSettingSchema;
 
 /**
- * Material-derived settings, plus the two legacy material hacks from
+ * Material-derived settings: diameter/flow/temperatures, the part-cooling fan, the calibration
+ * scalars, and the one surviving legacy material hack from
  * {@code GCodeGeneratorTask.prepareSettingsForSlicing}
- * ({@code openautomaker-base/.../gcodegenerator/GCodeGeneratorTask.java:186-217}) — each ported
- * against {@code RoboxKeyMapping}'s authoritative legacy-key-to-Cura-id table
- * ({@code rbxslicer-printprofile/.../migrate/RoboxKeyMapping.java}), not guessed.
+ * ({@code openautomaker-base/.../gcodegenerator/GCodeGeneratorTask.java:205-217}, the ABS raft
+ * override) — ported against {@code RoboxKeyMapping}'s authoritative legacy-key-to-Cura-id table
+ * ({@code rbxslicer-printprofile/.../migrate/RoboxKeyMapping.java}), not guessed. The other legacy
+ * hack (PLA forces the fan to 100%, {@code :186-203}) is gone: {@code MaterialType.PLA}'s default
+ * cooling says the same thing, as data, and a profile can now override it.
  */
 public final class MaterialSettingsOverlay
 {
@@ -137,25 +141,74 @@ public final class MaterialSettingsOverlay
 	}
 
 	/**
-	 * Legacy fan-speed hack ({@code GCodeGeneratorTask.java:186-203}): force cooling to 100% when
-	 * either loaded reel is PLA. Applied to the global settings map — Cura's cooling settings are
-	 * whole-print, not per-extruder, matching legacy's own {@code RoboxProfile}-level override.
+	 * The per-extruder part-cooling settings this material supplies — {@code cool_fan_enabled},
+	 * {@code cool_fan_speed_min}/{@code _max} and {@code cool_fan_full_layer} — written into
+	 * {@code perExtruder} only for a key the profile has not set itself. Precedence, lowest to
+	 * highest: schema default, {@code MaterialType} default, the material's own override
+	 * ({@link RbxMaterial#getCooling()} resolves those two), then an explicit profile value (a
+	 * quality delta, a user/project profile, or a project's {@code settingOverrides}).
 	 *
-	 * @param materials one entry per fitted extruder, in extruder order; a {@code null} slot means
-	 *        that extruder has no reel loaded
+	 * <p>The profile's own maps are passed in rather than read from the assembled settings: the
+	 * assembled global map already carries every schema default, so "has a value" there says
+	 * nothing about whether the profile chose one. A bundled base profile no longer sets these
+	 * keys, so a value present here is always an explicit choice.
+	 *
+	 * <p>These are per-extruder in Cura, so on a dual-material print CuraEngine switches the fan
+	 * speed itself as it changes extruder. {@code bridge_fan_speed} is not — see
+	 * {@link #applyBridgeFanSpeed}.
+	 *
+	 * @param profileGlobal the resolved profile's own global settings ({@code CuraConfig#global()})
+	 * @param profileExtruder this extruder's own profile settings ({@code CuraConfig#perExtruder()}
+	 *        entry), empty if it has none
 	 */
-	public static void applyPlaCoolingHack(Map<String, Object> global, RbxMaterial... materials)
+	public static void applyCooling(Map<String, Object> perExtruder, Map<String, Object> profileGlobal,
+			Map<String, Object> profileExtruder, RbxMaterial material)
 	{
+		MaterialCooling cooling = material.getCooling();
+		putUnlessProfileSets(perExtruder, profileGlobal, profileExtruder, "cool_fan_enabled", cooling.fanEnabled());
+		putUnlessProfileSets(perExtruder, profileGlobal, profileExtruder, "cool_fan_speed_min",
+				(double) cooling.fanSpeedMinPct());
+		putUnlessProfileSets(perExtruder, profileGlobal, profileExtruder, "cool_fan_speed_max",
+				(double) cooling.fanSpeedMaxPct());
+		putUnlessProfileSets(perExtruder, profileGlobal, profileExtruder, "cool_fan_full_layer", cooling.fanFullLayer());
+	}
+
+	private static void putUnlessProfileSets(Map<String, Object> perExtruder, Map<String, Object> profileGlobal,
+			Map<String, Object> profileExtruder, String key, Object value)
+	{
+		if (profileGlobal.containsKey(key) || profileExtruder.containsKey(key))
+			return;
+		perExtruder.put(key, value);
+	}
+
+	/**
+	 * {@code bridge_fan_speed} is global in Cura (it is not an extruder setting), so a multi-material
+	 * print has one value: the <em>highest</em> among the loaded reels, the same "any PLA wins"
+	 * direction legacy's PLA hack took — a bridge that needs strong cooling still gets it, at the
+	 * cost of a more heat-sensitive second material seeing more than its own default. Left alone
+	 * when the profile sets {@code bridge_fan_speed} itself, or when no reel is loaded.
+	 *
+	 * @param global the assembled global settings map, written to
+	 * @param profileGlobal the resolved profile's own global settings ({@code CuraConfig#global()})
+	 * @param materials one entry per fitted extruder; a {@code null} slot has no reel loaded
+	 */
+	public static void applyBridgeFanSpeed(Map<String, Object> global, Map<String, Object> profileGlobal,
+			RbxMaterial... materials)
+	{
+		if (profileGlobal.containsKey("bridge_fan_speed"))
+			return;
+
+		Integer highest = null;
 		for (RbxMaterial material : materials)
 		{
-			if (material != null && material.getMaterial() == MaterialType.PLA)
-			{
-				global.put("cool_fan_enabled", true);
-				global.put("cool_fan_speed_min", 100.0);
-				global.put("cool_fan_speed_max", 100.0);
-				return;
-			}
+			if (material == null)
+				continue;
+			int pct = material.getCooling().bridgeFanSpeedPct();
+			if (highest == null || pct > highest)
+				highest = pct;
 		}
+		if (highest != null)
+			global.put("bridge_fan_speed", (double) highest);
 	}
 
 	/**

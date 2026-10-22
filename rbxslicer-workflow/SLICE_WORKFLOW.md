@@ -89,12 +89,14 @@ walks up that parent chain on a miss. So:
   `PORTING_LEDGER.md` W-17) → the resolved profile's own `CuraConfigEmitter`-emitted
   global settings → `DerivedProfileSettings` (see below) → `MachineSettings.global` (bed dimensions, `machine_extruder_count` — which
   **must** be global, since the engine reads it from `scene.settings` before constructing the
-  extruder list at all) → the two material hacks (`MaterialSettingsOverlay.applyPlaCoolingHack`/
-  `applyAbsRaftHack`) → `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` (see
+  extruder list at all) → the highest bridge fan speed among the loaded reels and the ABS raft hack
+  (`MaterialSettingsOverlay.applyBridgeFanSpeed`/`applyAbsRaftHack`) → `CuraSettingsAssembler.forceSingleExtruderIfUnambiguous` (see
   `PORTING_LEDGER.md` W-13).
 - **Per-extruder maps** = only genuine per-extruder overrides: the resolved profile's own
   `extruderSettings[i]`, `MachineSettings.perExtruder` (nozzle size/offset/id), and
-  `MaterialSettingsOverlay.perExtruder` (diameter/flow/temperatures) for that extruder's material.
+  `MaterialSettingsOverlay.perExtruder` (diameter/flow/temperatures) and `applyCooling` (the part-cooling
+  fan — `cool_fan_enabled`/`cool_fan_speed_min`/`_max`/`cool_fan_full_layer`, skipped for any key the
+  profile sets itself; `PORTING_LEDGER.md` W-01) for that extruder's material.
   Nothing here duplicates the schema defaults — they're already reachable via the parent chain.
 
 **Formula-derived settings.** Cura's own frontend computes some settings from others by formula, but
