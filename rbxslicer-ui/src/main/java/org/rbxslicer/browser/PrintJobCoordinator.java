@@ -315,7 +315,8 @@ public class PrintJobCoordinator extends APushCoordinator
 	 * seconds.
 	 *
 	 * @throws NoSuchElementException (synchronously) if no printer is active
-	 * @throws IllegalStateException  (synchronously) if the printer isn't connected
+	 * @throws IllegalStateException  (synchronously) if the printer isn't connected, or its print isn't
+	 *         paused (a transfer still on its way is exempt)
 	 */
 	public CompletableFuture<Void> cancel()
 	{

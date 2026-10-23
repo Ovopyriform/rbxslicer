@@ -87,9 +87,10 @@ describe('jobProgress', () => {
 
 describe('printControls', () => {
   it('offers Pause while printing, Resume while paused, and nothing otherwise', () => {
-    expect(printControls({ status: 'printing' })).to.deep.equal({ action: 'pause', actionDisabled: false });
+    expect(printControls({ status: 'printing' }))
+      .to.deep.equal({ action: 'pause', actionDisabled: false, cancelDisabled: true });
     expect(printControls({ status: 'paused', detailToken: 'printerStatus.paused' }))
-      .to.deep.equal({ action: 'resume', actionDisabled: false });
+      .to.deep.equal({ action: 'resume', actionDisabled: false, cancelDisabled: false });
     for (const status of ['idle', 'busy', 'heating', 'offline', 'error', 'connecting'])
       expect(printControls({ status }), status).to.equal(null);
     expect(printControls(null)).to.equal(null);
@@ -97,6 +98,13 @@ describe('printControls', () => {
 
   it('will not ask to resume a print that is already resuming', () => {
     expect(printControls({ status: 'paused', detailToken: 'printerStatus.resuming' }).actionDisabled).to.be.true;
+  });
+
+  it('only allows cancelling once the print is fully paused', () => {
+    for (const detailToken of ['printerStatus.pausing', 'printerStatus.resuming', 'printerStatus.selfie'])
+      expect(printControls({ status: 'paused', detailToken }).cancelDisabled, detailToken).to.be.true;
+    expect(printControls({ status: 'printing' }).cancelDisabled).to.be.true;
+    expect(printControls({ status: 'paused', detailToken: 'printerStatus.paused' }).cancelDisabled).to.be.false;
   });
 });
 

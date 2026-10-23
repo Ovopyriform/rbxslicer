@@ -953,6 +953,10 @@ public class PrinterSubsystem
 	/**
 	 * Cancels a print — or a transfer still on its way to the printer — the way legacy did.
 	 * Any {@link #startPrintJob} in flight for this printer is stopped first.
+	 * <p>A print can only be cancelled once it is {@link PauseStatus#PAUSED}; a transfer still on its way
+	 * to the printer has nothing to pause yet, so it is cancellable regardless. Fails synchronously with
+	 * {@link IllegalStateException} (nothing sent) if the printer isn't {@code CONNECTED}, or isn't
+	 * paused and has no transfer in flight.
 	 * <ul>
 	 *   <li><b>Root:</b> {@code remoteControl/cancel}; the Root runs the whole sequence itself.</li>
 	 *   <li><b>USB / virtual:</b> bed and nozzle heaters off, {@code ABORT_PRINT}, wait for the printer
@@ -971,6 +975,8 @@ public class PrinterSubsystem
 	{
 		PrinterCommsChannel channel = requireConnectedChannel(printer);
 		AtomicBoolean transfer = transfersInFlight.get(printer.getIdentity());
+		if (transfer == null && printer.getState().getPauseStatus() != PauseStatus.PAUSED)
+			throw new IllegalStateException("Print must be paused before it can be cancelled: " + printer.getIdentity());
 		if (transfer != null)
 			transfer.set(true);
 

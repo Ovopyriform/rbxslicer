@@ -581,7 +581,8 @@ export const CMD_RESUME_PRINT = 'resumePrint';
  * Cancels the **active** printer's print, or the transfer of a job still on its way to it.
  * Payload: {}. Over USB this switches the heaters off, aborts, waits for the printer to settle and
  * runs the cancel macro, so it can take many seconds; a Root does all of that itself. Resolves
- * with {} when done. Rejects 404 (no printer is active) or 409 (not connected, or the printer
+ * with {} when done. A running print must be paused first (a transfer still on its way is exempt).
+ * Rejects 404 (no printer is active) or 409 (not connected, the print isn't paused, or the printer
  * never settled).
  *
  * @type {string}

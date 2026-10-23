@@ -889,7 +889,8 @@ class WorkspaceMode extends LitElement {
           () => (pausing ? bridge.pausePrint() : bridge.resumePrint()))}>
         <rbx-icon name=${pausing ? 'pause' : 'play'} size="11"></rbx-icon> ${pausing ? 'Pause' : 'Resume'}
       </rbx-button>
-      <rbx-button variant="danger" ?disabled=${this._printBusy}
+      <rbx-button variant="danger" ?disabled=${this._printBusy || controls.cancelDisabled}
+        title=${controls.cancelDisabled ? 'Pause the print before cancelling it' : ''}
         @click=${() => this.#runPrintCommand('cancelPrint', () => bridge.cancelPrint())}>
         <rbx-icon name="stop" size="11"></rbx-icon> Cancel print
       </rbx-button>

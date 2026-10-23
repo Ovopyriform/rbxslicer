@@ -3,6 +3,7 @@ package org.rbxslicer.printer.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -523,11 +524,46 @@ class PrintJobTest
 	// Cancel
 	// -------------------------------------------------------------------------
 
+	/** Puts the rig's printer into {@code pause} while it runs {@link #JOB_ID}. */
+	private void setPauseStatus(PauseStatus pause)
+	{
+		PrinterState u = PrinterState.UNKNOWN;
+		printer.updateState(new PrinterState(u.getNozzle0(), u.getNozzle1(), u.getBed(), 0, 0, false,
+				u.getHead(), u.getReel0(), u.getReel1(), false, false, 0,
+				u.getBusyStatus(), pause, u.getWhyAreWeWaitingState(),
+				JOB_ID, 0, false, false, false, false, false), System.currentTimeMillis());
+	}
+
+	@Test
+	void cancelPrint_ofARunningPrintThatIsNotPaused_isRejectedAndSentNothing() throws Exception
+	{
+		usbRig();
+		for (PauseStatus pause : List.of(PauseStatus.NOT_PAUSED, PauseStatus.PAUSE_PENDING,
+				PauseStatus.RESUME_PENDING, PauseStatus.SELFIE_PAUSE))
+		{
+			setPauseStatus(pause);
+			assertThatThrownBy(() -> subsystem.cancelPrint(printer, ABORT_JOB_ID, List.of("G28 Y"), true))
+					.as(pause.name()).isInstanceOf(IllegalStateException.class);
+		}
+		assertThat(sent).isEmpty();
+	}
+
+	@Test
+	void root_cancelPrint_ofARunningPrintThatIsNotPaused_isRejectedWithoutAskingTheRoot() throws Exception
+	{
+		IRootPrintJobHost host = rootRig();
+		setPauseStatus(PauseStatus.NOT_PAUSED);
+
+		assertThatThrownBy(() -> subsystem.cancelPrint(printer, ABORT_JOB_ID, List.of("G28 Y"), false))
+				.isInstanceOf(IllegalStateException.class);
+		verify(host, never()).cancelPrint(anyBoolean());
+	}
+
 	@Test
 	void usb_cancelPrint_switchesHeatersOff_aborts_thenRunsTheCancelMacro() throws Exception
 	{
 		usbRig();
-		printer.applyCommanded(state -> state.withRunningPrintJobID(JOB_ID));
+		setPauseStatus(PauseStatus.PAUSED);
 
 		CompletableFuture<Void> cancel = subsystem.cancelPrint(printer, ABORT_JOB_ID, List.of("G28 Y"), true);
 		// The abort leaves a command pending; only a state poll clears it, so stand in for the poll.
@@ -555,6 +591,7 @@ class PrintJobTest
 	void usb_cancelPrint_whenThePrinterNeverGoesIdle_failsRatherThanHanging() throws Exception
 	{
 		usbRig();
+		setPauseStatus(PauseStatus.PAUSED);
 
 		CompletableFuture<Void> cancel = subsystem.cancelPrint(printer, ABORT_JOB_ID, List.of("G28 Y"), true);
 
@@ -566,6 +603,7 @@ class PrintJobTest
 	void root_cancelPrint_asksTheRootToCancel_andSendsNoPacketsOfItsOwn() throws Exception
 	{
 		IRootPrintJobHost host = rootRig();
+		setPauseStatus(PauseStatus.PAUSED);
 
 		subsystem.cancelPrint(printer, ABORT_JOB_ID, List.of("G28 Y"), false).get(5, TimeUnit.SECONDS);
 

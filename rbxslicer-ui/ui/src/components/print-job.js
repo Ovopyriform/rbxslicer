@@ -98,15 +98,20 @@ export function jobProgress(printer, printJob) {
 /**
  * The Monitor tab bar's print controls for `printer`: `null` unless it is printing or paused
  * (Monitor.jsx shows Pause and Cancel print only while a print runs); otherwise which of Pause /
- * Resume to offer. A resume already on its way can't be asked for again.
+ * Resume to offer. A resume already on its way can't be asked for again, and a print can only be
+ * cancelled once it is fully paused — not while still printing, pausing, resuming or in a selfie pause.
  *
  * @param {?{status: string, detailToken: ?string}} printer
- * @returns {?{action: 'pause'|'resume', actionDisabled: boolean}}
+ * @returns {?{action: 'pause'|'resume', actionDisabled: boolean, cancelDisabled: boolean}}
  */
 export function printControls(printer) {
-  if (printer?.status === 'printing') return { action: 'pause', actionDisabled: false };
+  if (printer?.status === 'printing') return { action: 'pause', actionDisabled: false, cancelDisabled: true };
   if (printer?.status === 'paused')
-    return { action: 'resume', actionDisabled: printer.detailToken === 'printerStatus.resuming' };
+    return {
+      action: 'resume',
+      actionDisabled: printer.detailToken === 'printerStatus.resuming',
+      cancelDisabled: printer.detailToken !== 'printerStatus.paused',
+    };
   return null;
 }
 

@@ -161,7 +161,7 @@ below) calls it for every print job; any other path that streams a print job mus
 sliced, post-processed job and starts it; `#pausePrint`/`#resumePrint`/`#cancelPrint` control it. Ported from
 legacy `TransferGCodeToPrinterTask`/`HardwarePrinter`/`RemoteClient` (wire detail in
 `docs/robox-serial-protocol.md`'s "Print Job Flow"). Guards: connected, idle, and at most one job being sent per
-printer (`transfersInFlight`, which `#cancelPrint` also uses to stop a transfer mid-way).
+printer (`transfersInFlight`, which `#cancelPrint` also uses to stop a transfer mid-way). `#cancelPrint` additionally requires the printer to be `PauseStatus.PAUSED` (`IllegalStateException`, nothing sent) unless a transfer is still in flight — a transfer has nothing to pause yet.
 
 - **Material temperatures (`MaterialTemperatureLoader`):** right after the neutraliser, before anything streams (USB,
   virtual and Root alike), one `SET_TEMPERATURES` carries `PrintJobRequest.FilamentFit#temperatures` — the sliced

@@ -579,8 +579,9 @@ public final class BridgeContract
 	 * Cancels the <b>active</b> printer's print, or the transfer of a job still on its way to it.
 	 * Payload: {@code {} }. Over USB this switches the heaters off, aborts, waits for the printer to
 	 * settle and runs the cancel macro, so the response can take many seconds; a Root does all of
-	 * that itself. Responds {@code {} } when done. Fails with 404 if no printer is active, 409 if it
-	 * isn't connected or the printer never settled.
+	 * that itself. Responds {@code {} } when done. A running print must be paused first (a transfer
+	 * still on its way is exempt). Fails with 404 if no printer is active, 409 if it isn't connected,
+	 * the print isn't paused, or the printer never settled.
 	 */
 	public static final String CMD_CANCEL_PRINT = "cancelPrint";
 
