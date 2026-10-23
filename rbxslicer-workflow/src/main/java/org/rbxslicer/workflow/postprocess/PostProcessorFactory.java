@@ -125,9 +125,13 @@ public final class PostProcessorFactory
 	}
 
 	/**
-	 * Only the three features the legacy pipeline ever actually enables are turned on here —
+	 * Only the features the legacy pipeline ever actually enables are turned on here —
 	 * {@code rbxslicer-postprocessor}'s own CLAUDE.md confirms the rest have "no enabling code
-	 * anywhere" in the ported pipeline, so setting them would be a no-op. Stylus-head suppression
+	 * anywhere" in the ported pipeline, so setting them would be a no-op.
+	 * {@link PostProcessorFeature#INSERT_CAMERA_CONTROL_POINTS} is deliberately <em>not</em> enabled:
+	 * legacy gated it on the user turning the camera on, and there is no camera support here yet. Left on,
+	 * it put an {@code M1 C} pause at every layer change and closed the valve at the end of every layer
+	 * (see {@code PORTING_LEDGER.md} W-29). Stylus-head suppression
 	 * of nozzle open/close mirrors {@code PostProcessorTask.java:87-107} — gated on
 	 * {@link org.rbxslicer.printhead.HeadType#STYLUS_HEAD} itself rather than legacy's literal
 	 * {@code "RBX01-SL"}/{@code "RBX01-DL"} id list, since neither id (nor any
@@ -145,7 +149,6 @@ public final class PostProcessorFactory
 	{
 		PostProcessorFeatureSet featureSet = new PostProcessorFeatureSet();
 		featureSet.enableFeature(PostProcessorFeature.REMOVE_ALL_UNRETRACTS);
-		featureSet.enableFeature(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS);
 
 		if (head.getType() != org.rbxslicer.printhead.HeadType.STYLUS_HEAD)
 			featureSet.enableFeature(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES);

@@ -62,14 +62,14 @@ class PostProcessorFactoryTest
 	}
 
 	@Test
-	void enablesTheThreeLiveFeaturesForANonStylusHead() throws Exception
+	void enablesTheValveFeaturesButNotCameraControlPointsForANonStylusHead() throws Exception
 	{
 		RbxPrintHead singleMaterialHead = new PrintHeadLibraryManager(null).findById("RBX01-SM").orElseThrow();
 
 		PostProcessorFeatureSet featureSet = PostProcessorFactory.buildFeatureSet(singleMaterialHead);
 
 		assertThat(featureSet.isEnabled(PostProcessorFeature.REMOVE_ALL_UNRETRACTS)).isTrue();
-		assertThat(featureSet.isEnabled(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS)).isTrue();
+		assertThat(featureSet.isEnabled(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS)).isFalse();
 		assertThat(featureSet.isEnabled(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES)).isTrue();
 	}
 
@@ -105,7 +105,7 @@ class PostProcessorFactoryTest
 
 			assertThat(featureSet.isEnabled(PostProcessorFeature.OPEN_AND_CLOSE_NOZZLES)).as(id).isFalse();
 			assertThat(featureSet.isEnabled(PostProcessorFeature.REMOVE_ALL_UNRETRACTS)).as(id).isFalse();
-			assertThat(featureSet.isEnabled(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS)).as(id).isTrue();
+			assertThat(featureSet.isEnabled(PostProcessorFeature.INSERT_CAMERA_CONTROL_POINTS)).as(id).isFalse();
 		}
 	}
 

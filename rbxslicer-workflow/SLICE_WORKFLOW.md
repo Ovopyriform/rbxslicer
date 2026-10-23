@@ -254,8 +254,11 @@ runs (`MonitorCoordinator`), which do have `#U` variants.
   statistics written into the `.rbxproj`. Sending that gcode to a printer lives in `rbxslicer-printer`
   (`PrinterSubsystem#startPrintJob`), driven from `rbxslicer-ui`.
 - `CameraTriggerInfo` has no producer anywhere yet — `SliceWorkflow` always passes
-  `PostProcessorFactory.NO_CAMERA_TRIGGER`. A future caller wanting camera control points needs to
-  thread a real `CameraTriggerInfo` through `SliceJob` or `PrintContext`.
+  `PostProcessorFactory.NO_CAMERA_TRIGGER`, and `buildFeatureSet` does not enable
+  `INSERT_CAMERA_CONTROL_POINTS` (W-29: enabled, it pauses every layer change and closes the valve at
+  every layer end). A future caller wanting camera control points needs to thread a real
+  `CameraTriggerInfo` through `SliceJob` or `PrintContext` **and** enable the feature only when a camera
+  is in use; spiral prints are expected to need a different strategy from regular ones.
 - Object-number inference (`PORTING_LEDGER.md` W-10) is proven correct for a single-object slice
   by `SliceWorkflowIT`; no multi-object real-engine fixture exists yet to confirm ordering holds
   when CuraEngine's own internal mesh-group processing reorders anything (no evidence it does, but

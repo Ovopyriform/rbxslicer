@@ -89,9 +89,9 @@ Legacy (`PostProcessorTask.java:87-107`) enables `OPEN_NOZZLE_FULLY_AT_START` an
 `REPLENISH_BEFORE_OPEN` alongside `REMOVE_ALL_UNRETRACTS`/`OPEN_AND_CLOSE_NOZZLES`. Per
 `rbxslicer-postprocessor`'s own CLAUDE.md, only `REMOVE_ALL_UNRETRACTS`, `OPEN_AND_CLOSE_NOZZLES`,
 and `INSERT_CAMERA_CONTROL_POINTS` have any enabling code anywhere in the ported pipeline — setting
-the other two would be a no-op. Not enabled here, for clarity (a feature flag that does nothing
+the other two would be a no-op. (Camera control points are live but are *not* enabled here — W-29.) Not enabled here, for clarity (a feature flag that does nothing
 would be misleading in a fresh implementation, unlike carrying it forward silently in an already-
-ported module). **Pinned by:** `PostProcessorFactoryTest.enablesTheThreeLiveFeaturesForANonStylusHead`.
+ported module). **Pinned by:** `PostProcessorFactoryTest.enablesTheValveFeaturesButNotCameraControlPointsForANonStylusHead`.
 
 ### W-06 — Extruder-number-to-letter convention (KEPT)
 
@@ -506,6 +506,34 @@ the machine was never established; they are simply no longer emitted.
 valve-less heads: no `B` word in the print, one retract/unretract pair of equal and opposite volume).
 `PostProcessorFactoryTest.suppressesNozzleOpenCloseForStylusHeads` now builds its synthetic stylus head
 with valves fitted so it still isolates the stylus gate (a valve-less stylus head loses both features).
+
+### W-29 — Camera control points were enabled for every print (FIXED)
+
+Found while checking why a real-engine spiral print closed and re-opened the valve at the end of every
+layer. `PostProcessorFactory.buildFeatureSet` enabled `INSERT_CAMERA_CONTROL_POINTS` unconditionally;
+legacy enabled it only when the user had turned the camera on (`PostProcessorTask.java:109`,
+`printableMeshes.isCameraEnabled()`), and `rbxslicer-workflow` has no camera support at all
+(`SliceWorkflow` always passes `NO_CAMERA_TRIGGER`). The flag had two effects on every print:
+
+- **A camera pause at every layer change.** `CameraTriggerInserter` emits its selfie pause (`M1 C`) and a
+  return move whatever the `CameraTriggerInfo` says — `NO_CAMERA_TRIGGER` only suppresses the bed move and
+  the head lights. `W-05`'s "only the live features" reasoning had listed the flag as live, but live only
+  *given a camera*.
+- **A valve close at the end of every layer.** `ToolchangeManager.insertCameraTriggersAndCloses`'s second
+  half runs `closeAtEndOfToolSelectIfNecessary` whether or not a trigger was inserted. A normal layer ends in
+  a retract, so the valve is already closed and it does nothing; a spiralised wall has no retracts, so it
+  closed the valve at each of ~100 layer ends and the next layer re-opened it (~100 close/open pairs on a
+  20 mm vase-mode cube, where the wall wants one open and one close).
+
+Fixed: the flag is no longer enabled. Golden fixtures never saw this (camera is off in all of
+`rbxslicer-postprocessor`'s rungs). **Open:** camera support, when it is built, must enable the flag only
+when a camera is in use, and — per the owner — will use a different strategy for spiral prints, so the
+layer-end close must not simply be switched back on for them.
+**Pinned by:** `PostProcessorFactoryTest.enablesTheValveFeaturesButNotCameraControlPointsForANonStylusHead`,
+`.valvelessHeadsKeepRetractsInsteadOfOpeningAndClosingNozzles`, `SliceWorkflowIT.aPrintCarriesNoCameraPauses`,
+`.aSpiralisedWallRunsOnOneValveOpen` (real engine; both fail with the flag restored).
+**Unverified:** how the spiral prints on a machine, and what the firmware does with `M1 C` when no camera
+is attached.
 
 ## Module status: complete for its stated scope
 

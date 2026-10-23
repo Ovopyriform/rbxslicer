@@ -308,6 +308,45 @@ class SliceWorkflowIT
 	}
 
 	/**
+	 * There is no camera support yet, so nothing may pause the print for one: no selfie pause
+	 * ({@code M1 C}) or camera-trigger block at a layer change (W-29).
+	 */
+	@Test
+	void aPrintCarriesNoCameraPauses(@TempDir Path tempDir) throws Exception
+	{
+		SlicedCube sliced = slice(tempDir, "RBX01-SM", "normal");
+
+		assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+		assertThat(sliced.robox()).doesNotContain("camera trigger");
+		assertThat(sliced.robox().lines().map(SliceWorkflowIT::code)).doesNotContain("M1 C");
+	}
+
+	/**
+	 * A spiral is one unbroken extrusion, so on a valved head its wall runs on a single open: the valve
+	 * opens once when the wall starts and closes once at the end, not once per layer (W-29). Without
+	 * camera support nothing at a layer boundary may close it.
+	 */
+	@Test
+	void aSpiralisedWallRunsOnOneValveOpen(@TempDir Path tempDir) throws Exception
+	{
+		SlicedCube sliced = slice(tempDir, "RBX01-SM", "normal", 95, 65,
+				java.util.Map.of("magic_spiralize", true, "wall_extruder_nr", 0));
+		assertThat(sliced.outcome().status()).as(sliced.outcome().message()).isEqualTo(SliceStatus.SUCCEEDED);
+
+		// the first few layers are ordinary solid bottom; by layer 6 the wall is well under way, so the
+		// valve is already open: no further open, and exactly one close — the one that ends the print
+		java.util.List<String> lines = sliced.robox().lines().toList();
+		int wall = IntStream.range(0, lines.size()).filter(i -> lines.get(i).startsWith(";LAYER:6 ")).findFirst().orElseThrow();
+		int end = lines.indexOf(";End of Gcode"); // the after_print macro closes the valve again, outside the wall
+		java.util.List<String> spiral = lines.subList(wall, end);
+
+		assertThat(spiral.stream().map(SliceWorkflowIT::code).filter(l -> l.matches("G1 B1 F150\\b.*")).count())
+				.as("valve opens once the wall is under way").isZero();
+		assertThat(spiral.stream().map(SliceWorkflowIT::code).filter(l -> l.matches(".* B0\\b.*")).count())
+				.as("valve closes before the wall ends").isEqualTo(1);
+	}
+
+	/**
 	 * CuraEngine emits ironing as plain {@code ;TYPE:SKIN} at the end of the top layer, so to the
 	 * post-processor it is just more skin extrusion: no new valve open, the extruder keeps metering the
 	 * (tiny) ironing flow with the valve fully open, and the closing ramp, which spans the last
