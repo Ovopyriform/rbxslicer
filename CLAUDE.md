@@ -106,6 +106,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-mesh` | Mesh library: binary/ASCII STL and Wavefront OBJ readers producing a flat triangle-soup `TriangleMesh`, a binary `StlMeshWriter`, `MeshSeparator` (splits a mesh into its connected pieces — how a multi-part import becomes a group), a `ModelTransformData` bed-placement applier, and `ProjectMeshLoader` (loads geometry for an `rbxslicer-project` `IProject`'s leaf models via each model's own `IProjectModel#openContent()` — never opens a `.rbxproj` archive itself) — see `rbxslicer-mesh/CLAUDE.md` |
 | `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API + an Arcus protocol client (`ArcusClient`/`SliceRequest`/`SliceResult`). Not in `rbxslicer-parent`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
 | `rbxslicer-workflow` | Slice-pipeline orchestrator: wires `rbxslicer-mesh`/`rbxslicer-project`/`rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead`/`rbxslicer-macro`/`rbxslicer-postprocessor`/`rbxslicer-curaengine`/`rbxslicer-printer` together into `project + materials + profile -> CuraEngine (Arcus) -> post processor -> gcode written back into the .rbxproj`, replacing the legacy `GCodeGeneratorTask`/`SlicerTask`/`PostProcessorTask` chain. Port complete (M1-M5, including a real-CuraEngine integration test) — see `rbxslicer-workflow/CLAUDE.md`, `SLICE_WORKFLOW.md`, `PORTING_LEDGER.md` |
+| `rbxslicer-jvm` | Bundled Java runtime: downloads standard JetBrains Runtime `jbr_jcef` builds (no JVM compilation) and, on macOS, `lipo`-merges the aarch64 + x64 builds into one universal runtime with two `java.home` views (`lib/modules` is arch-specific). Linux/Windows: host JBR repackaged. Bundling-time only; not in `rbxslicer-parent`'s `<modules>` — see `rbxslicer-jvm/CLAUDE.md` |
 | `rbxslicer-ui` | Swing/AWT shell + embedded JCEF browser rendering the Lit.js web UI |
 
 ### Build Commands
@@ -172,6 +173,11 @@ cd rbxslicer-curaengine
 mvn clean install
 mvn install -Dcuraengine.ref=5.12.1        # build a different pinned ref
 mvn verify -Pnative                         # + run the smoke IT against the packaged natives jar
+
+# bundled/universal JBR runtime (not in rbxslicer-parent's <modules> — always standalone;
+# downloads ~500MB, macOS needs lipo/codesign — see rbxslicer-jvm/CLAUDE.md)
+cd rbxslicer-jvm
+mvn clean install
 
 # slice-pipeline orchestrator + debug app (depends on rbxslicer-curaengine — build that
 # standalone first; see rbxslicer-workflow/CLAUDE.md if `mvn test` fails at JVM boot)

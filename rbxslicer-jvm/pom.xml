@@ -1,0 +1,256 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-jvm</artifactId>
+	<packaging>pom</packaging>
+	<name>rbxslicer-jvm</name>
+
+	<!--
+	  Produces the Java runtime the application bundle ships: JetBrains Runtime (jbr_jcef, JCEF
+	  built in), downloaded as the standard JetBrains builds — no JVM source is compiled.
+
+	    macOS            osx-aarch64 + osx-x64 tarballs lipo-merged into one universal runtime
+	                     (classifier jbr-osx-universal), re-signed ad hoc.
+	    Linux / Windows  the host's own tarball, repackaged as is (jbr-linux-x64, ...).
+
+	  Only the host platform is built; each OS's runtime is produced on that OS. Bundling the
+	  application (jpackage, Developer ID signing, notarization) is a later iteration that
+	  consumes the attached artifact. See CLAUDE.md.
+
+	  NOT listed in rbxslicer-parent's <modules> — it downloads ~500MB and must not sit in the
+	  default `mvn clean install` of the Java reactor. Build standalone:
+	    cd rbxslicer-jvm && mvn clean install
+	-->
+
+	<properties>
+		<jbr.flavour>jbr_jcef</jbr.flavour>
+		<!-- A JBR bump also means: jbr-checksums.properties, rbxslicer-ui's jbr.home, ~/.m2/toolchains.xml -->
+		<jbr.version>25.0.3</jbr.version>
+		<jbr.build>b496.62</jbr.build>
+		<!-- Outside target/ so `mvn clean` doesn't re-download; checksums are re-verified on every use -->
+		<jbr.downloadDir>${user.home}/.cache/rbxslicer/jbr</jbr.downloadDir>
+
+		<build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
+	</properties>
+
+	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for the host platform -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+		<plugins>
+
+			<!--
+			  Build orchestrator (src/build/java/BuildJvm.java) — a Java 25 single-file source
+			  program (JEP 330), launched directly with `java BuildJvm.java <phase> ...`. Same
+			  shape as rbxslicer-curaengine's BuildCuraEngine. Rerun any one phase manually,
+			  e.g. mvn exec:exec@jvm-assemble
+			-->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>jvm-download</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildJvm.java</argument>
+								<argument>download</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${jbr.flavour}</argument>
+								<argument>${jbr.version}</argument>
+								<argument>${jbr.build}</argument>
+								<argument>${jbr.downloadDir}</argument>
+								<argument>${os.detected.name}</argument>
+								<argument>${os.detected.arch}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>jvm-assemble</id>
+						<phase>compile</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildJvm.java</argument>
+								<argument>assemble</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${jbr.flavour}</argument>
+								<argument>${jbr.version}</argument>
+								<argument>${jbr.build}</argument>
+								<argument>${jbr.downloadDir}</argument>
+								<argument>${os.detected.name}</argument>
+								<argument>${os.detected.arch}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>jvm-verify</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildJvm.java</argument>
+								<argument>verify</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${jbr.flavour}</argument>
+								<argument>${jbr.version}</argument>
+								<argument>${jbr.build}</argument>
+								<argument>${jbr.downloadDir}</argument>
+								<argument>${os.detected.name}</argument>
+								<argument>${os.detected.arch}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<!-- System tar, not maven-assembly: symlinks and Mach-O modes must survive exactly -->
+					<execution>
+						<id>jvm-package</id>
+						<phase>package</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildJvm.java</argument>
+								<argument>package</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${jbr.flavour}</argument>
+								<argument>${jbr.version}</argument>
+								<argument>${jbr.build}</argument>
+								<argument>${jbr.downloadDir}</argument>
+								<argument>${os.detected.name}</argument>
+								<argument>${os.detected.arch}</argument>
+								<argument>${project.artifactId}-${project.version}</argument>
+								<argument>${jvm.classifier}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Attaches the packaged runtime; the classifier is read back from the script's output -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<version>${build-helper-maven-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>attach-jvm</id>
+						<phase>package</phase>
+						<goals>
+							<goal>attach-artifact</goal>
+						</goals>
+						<configuration>
+							<artifacts>
+								<artifact>
+									<file>${project.build.directory}/jvm/${project.artifactId}-${project.version}-jbr.tar.gz</file>
+									<type>tar.gz</type>
+									<classifier>jbr-${jvm.classifier}</classifier>
+								</artifact>
+							</artifacts>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+		</plugins>
+	</build>
+
+	<profiles>
+		<!--
+		  The classifier depends on the host (osx-universal, linux-x64, ...). Maven properties
+		  can't be computed by the script, so derive it here from os-maven-plugin's values.
+		-->
+		<profile>
+			<id>classifier-osx</id>
+			<activation>
+				<os>
+					<family>mac</family>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>osx-universal</jvm.classifier>
+			</properties>
+		</profile>
+		<profile>
+			<id>classifier-linux-x64</id>
+			<activation>
+				<os>
+					<family>unix</family>
+					<name>linux</name>
+					<arch>amd64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>linux-x64</jvm.classifier>
+			</properties>
+		</profile>
+		<profile>
+			<id>classifier-linux-aarch64</id>
+			<activation>
+				<os>
+					<family>unix</family>
+					<name>linux</name>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>linux-aarch64</jvm.classifier>
+			</properties>
+		</profile>
+		<profile>
+			<id>classifier-windows-x64</id>
+			<activation>
+				<os>
+					<family>windows</family>
+					<arch>amd64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>windows-x64</jvm.classifier>
+			</properties>
+		</profile>
+		<profile>
+			<id>classifier-windows-aarch64</id>
+			<activation>
+				<os>
+					<family>windows</family>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>windows-aarch64</jvm.classifier>
+			</properties>
+		</profile>
+	</profiles>
+
+</project>
