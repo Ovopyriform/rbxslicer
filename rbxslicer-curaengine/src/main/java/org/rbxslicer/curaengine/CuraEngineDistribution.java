@@ -35,6 +35,7 @@ public final class CuraEngineDistribution
 	/** Overrides auto-extraction — points directly at an existing, already-relocated dist dir. */
 	public static final String HOME_PROPERTY = "curaengine.home";
 
+	private static final String MAC_UNIVERSAL_CLASSIFIER = "osx-universal";
 	private static final String RESOURCE_ROOT = "curaengine";
 	private static final String MANIFEST_FILE = "manifest.properties";
 	private static final String WINDOWS_EXE = "CuraEngine.exe";
@@ -241,8 +242,18 @@ public final class CuraEngineDistribution
 
 	private static String currentClassifier()
 	{
-		String osName = System.getProperty("os.name", "").toLowerCase();
-		String osArch = System.getProperty("os.arch", "").toLowerCase();
+		return classifierFor(System.getProperty("os.name", ""), System.getProperty("os.arch", ""), classLoader());
+	}
+
+	/**
+	 * On macOS, prefers the lipo-merged {@value #MAC_UNIVERSAL_CLASSIFIER} natives when they are on the
+	 * classpath — the universal app's x86_64 JVM view reports {@code os.arch=x86_64} even on Apple
+	 * silicon, and one jar serves both — else the per-arch classifier a default build produces.
+	 */
+	static String classifierFor(String osNameProperty, String osArchProperty, ClassLoader loader)
+	{
+		String osName = osNameProperty.toLowerCase();
+		String osArch = osArchProperty.toLowerCase();
 
 		String os;
 		if (osName.contains("mac") || osName.contains("darwin"))
@@ -256,6 +267,11 @@ public final class CuraEngineDistribution
 		else
 		{
 			os = "linux";
+		}
+
+		if (os.equals("osx") && isAvailable(MAC_UNIVERSAL_CLASSIFIER, loader))
+		{
+			return MAC_UNIVERSAL_CLASSIFIER;
 		}
 
 		String arch = (osArch.equals("aarch64") || osArch.equals("arm64")) ? "aarch_64" : "x86_64";

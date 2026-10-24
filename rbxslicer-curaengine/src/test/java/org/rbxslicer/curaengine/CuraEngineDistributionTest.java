@@ -113,6 +113,34 @@ class CuraEngineDistributionTest
 		assertThat(Files.readString(definitionsDir.resolve("fdmextruder.def.json"))).isEqualTo("FAKE-FDM-EXTRUDER");
 	}
 
+	@Test
+	void macPrefersTheUniversalNativesOnEitherCpuViewWhenPresent(@TempDir Path classpathRoot) throws IOException
+	{
+		URLClassLoader loader = syntheticNatives(classpathRoot, "osx-universal", "5.13.0");
+
+		// the universal app's x86_64 JVM view reports os.arch=x86_64, even on Apple silicon
+		assertThat(CuraEngineDistribution.classifierFor("Mac OS X", "aarch64", loader)).isEqualTo("osx-universal");
+		assertThat(CuraEngineDistribution.classifierFor("Mac OS X", "x86_64", loader)).isEqualTo("osx-universal");
+	}
+
+	@Test
+	void macFallsBackToThePerArchClassifierWithoutUniversalNatives(@TempDir Path classpathRoot) throws IOException
+	{
+		URLClassLoader loader = syntheticNatives(classpathRoot, "osx-aarch_64", "5.13.0");
+
+		assertThat(CuraEngineDistribution.classifierFor("Mac OS X", "aarch64", loader)).isEqualTo("osx-aarch_64");
+		assertThat(CuraEngineDistribution.classifierFor("Mac OS X", "x86_64", loader)).isEqualTo("osx-x86_64");
+	}
+
+	@Test
+	void universalNativesAreIgnoredOffMac(@TempDir Path classpathRoot) throws IOException
+	{
+		URLClassLoader loader = syntheticNatives(classpathRoot, "osx-universal", "5.13.0");
+
+		assertThat(CuraEngineDistribution.classifierFor("Linux", "amd64", loader)).isEqualTo("linux-x86_64");
+		assertThat(CuraEngineDistribution.classifierFor("Windows 11", "aarch64", loader)).isEqualTo("windows-aarch_64");
+	}
+
 	private static URLClassLoader syntheticNatives(Path classpathRoot, String classifier, String version) throws IOException
 	{
 		Path dir = classpathRoot.resolve("curaengine").resolve(classifier);

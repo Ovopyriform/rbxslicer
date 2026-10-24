@@ -25,12 +25,29 @@ import java.util.stream.Stream;
  * Java's single-file source launcher (JEP 330) from exec-maven-plugin, one execution per
  * lifecycle phase, so the same implementation drives macOS/Linux/Windows builds.
  *
- * Usage: java BuildCuraEngine.java <phase> <basedir> <targetdir> <ref> <repo> <classifier> <skipBuild>
+ * Usage: java BuildCuraEngine.java <phase> <basedir> <targetdir> <ref> <repo> <classifier> <skipBuild> <universal>
  *   phase: clone | build | relocate | verify
+ *   universal: opt-in macOS arm64+x86_64 build (classifier must then be {@code osx-universal}); off by
+ *              default, in which case every OS builds host-arch only exactly as before
  */
 public class BuildCuraEngine
 {
 	private static final Set<String> MAC_SYSTEM_PREFIXES = Set.of("/usr/lib/", "/System/");
+
+	private static final String MAC_UNIVERSAL_CLASSIFIER = "osx-universal";
+
+	// Conan arch setting -> the name lipo/otool/arch use for the same slice.
+	private static final Map<String, String> MAC_UNIVERSAL_ARCHS = Map.of("armv8", "arm64", "x86_64", "x86_64");
+
+	// Minimum macOS for a CuraEngine 5 build, pinned for every macOS build (thin and universal). Without
+	// it Conan targets the host SDK (macOS 26), which almost no Mac in the wild could run. Higher than
+	// the bundled JBR's 11.0, so CuraEngine sets the floor for the app.
+	private static final String MAC_MIN_OS = "13.0";
+
+	// range-v3 0.12.0's meta.hpp forward-declares std::pair/hash/... on Apple clang; against the libc++
+	// shipped with the Xcode 27 SDK (clang 21) that is "redefinition of 'pair' as different kind of
+	// symbol". The header's own opt-out. A compiler flag, not a package_id input: no extra rebuilds.
+	private static final String MAC_CXX_FLAGS = "tools.build:cxxflags=[\"-DMETA_NO_STD_FORWARD_DECLARATIONS\"]";
 
 	private static final Set<String> LINUX_SYSTEM_LIBS = Set.of(
 			"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1",
@@ -38,10 +55,10 @@ public class BuildCuraEngine
 
 	public static void main(String[] args) throws Exception
 	{
-		if (args.length != 7)
+		if (args.length != 8)
 		{
 			throw new IllegalArgumentException(
-					"usage: BuildCuraEngine <clone|build|relocate|verify> <basedir> <targetdir> <ref> <repo> <classifier> <skipBuild>");
+					"usage: BuildCuraEngine <clone|build|relocate|verify> <basedir> <targetdir> <ref> <repo> <classifier> <skipBuild> <universal>");
 		}
 
 		String phase = args[0];
@@ -51,6 +68,20 @@ public class BuildCuraEngine
 		String repo = args[4];
 		String classifier = args[5];
 		boolean skipBuild = Boolean.parseBoolean(args[6]);
+		boolean universalRequested = Boolean.parseBoolean(args[7]);
+
+		boolean mac = classifier.startsWith("osx");
+		if (universalRequested && !mac)
+		{
+			log("curaengine.universal ignored — only supported on macOS (classifier " + classifier + ")");
+		}
+		boolean universal = universalRequested && mac;
+		// The classifier names the dist dir and natives jar, so it has to agree with what is built.
+		if (universal != classifier.equals(MAC_UNIVERSAL_CLASSIFIER))
+		{
+			throw new IllegalStateException("classifier '" + classifier + "' does not match curaengine.universal=" + universalRequested
+					+ " — universal builds use classifier '" + MAC_UNIVERSAL_CLASSIFIER + "' and nothing else does");
+		}
 
 		Path srcDir = targetDir.resolve("curaengine-src");
 		Path deployDir = targetDir.resolve("deploy");
@@ -76,7 +107,18 @@ public class BuildCuraEngine
 					log("skipBuild=true — skipping conan build");
 					return;
 				}
-				build(srcDir, deployDir, ref);
+				if (universal)
+				{
+					for (String conanArch : MAC_UNIVERSAL_ARCHS.keySet())
+					{
+						build(srcDir, universalDeployDir(targetDir, conanArch), ref,
+								List.of("-s:h", "arch=" + conanArch, "-s:h", "os.version=" + MAC_MIN_OS, "-c", MAC_CXX_FLAGS));
+					}
+				}
+				else
+				{
+					build(srcDir, deployDir, ref, mac ? List.of("-s:h", "os.version=" + MAC_MIN_OS, "-c", MAC_CXX_FLAGS) : List.of());
+				}
 			}
 			case "relocate" ->
 			{
@@ -85,7 +127,14 @@ public class BuildCuraEngine
 					log("skipBuild=true — skipping relocation, reusing " + distDir);
 					return;
 				}
-				relocate(deployDir, distDir, classifier, ref, srcDir);
+				if (universal)
+				{
+					relocateUniversal(targetDir, distDir, classifier, ref, srcDir);
+				}
+				else
+				{
+					relocate(deployDir, distDir, classifier, ref, srcDir);
+				}
 			}
 			case "verify" -> verify(distDir, classifier);
 			default -> throw new IllegalArgumentException("unknown phase: " + phase);
@@ -120,7 +169,13 @@ public class BuildCuraEngine
 
 	// ------------------------------------------------------------------ build
 
-	private static void build(Path srcDir, Path deployDir, String ref) throws Exception
+	/**
+	 * @param hostSettings extra {@code conan} arguments appended after the profile — empty for the
+	 *        default host-arch build, so that command line is unchanged; the universal build passes
+	 *        {@code -s:h arch=... -s:h os.version=...} here, once per slice (macOS also adds the
+	 *        {@link #MAC_CXX_FLAGS} conf)
+	 */
+	private static void build(Path srcDir, Path deployDir, String ref, List<String> hostSettings) throws Exception
 	{
 		if (!Files.isDirectory(srcDir))
 		{
@@ -137,20 +192,20 @@ public class BuildCuraEngine
 		// never copies it anywhere, so relocate() below fishes fdmprinter.def.json/
 		// fdmextruder.def.json out of the full_deploy tree itself.
 		log("conan create " + srcDir + " (version=" + ref + ")");
-		run(srcDir, "conan", "create", ".",
+		run(srcDir, conanCommand(hostSettings, "create", ".",
 				"--version=" + ref,
 				"--build=missing",
 				"-pr:a", "cura.jinja",
 				"-c", "tools.build:skip_test=True",
 				"-o", "&:enable_arcus=True",
 				"-o", "&:enable_plugins=False",
-				"-o", "&:with_cura_resources=True");
+				"-o", "&:with_cura_resources=True"));
 
 		deleteRecursive(deployDir);
 		Files.createDirectories(deployDir);
 
 		log("conan install --deployer=full_deploy into " + deployDir);
-		run(srcDir, "conan", "install",
+		run(srcDir, conanCommand(hostSettings, "install",
 				"--requires=curaengine/" + ref,
 				"--deployer=full_deploy",
 				"--deployer-folder=" + deployDir,
@@ -159,7 +214,22 @@ public class BuildCuraEngine
 				"-c", "tools.build:skip_test=True",
 				"-o", "curaengine/*:enable_arcus=True",
 				"-o", "curaengine/*:enable_plugins=False",
-				"-o", "curaengine/*:with_cura_resources=True");
+				"-o", "curaengine/*:with_cura_resources=True"));
+	}
+
+	/** {@code conan <args...> <hostSettings...>}; {@code -s:h} must follow {@code -pr:a} to override it. */
+	private static String[] conanCommand(List<String> hostSettings, String... args)
+	{
+		List<String> command = new ArrayList<>();
+		command.add("conan");
+		command.addAll(List.of(args));
+		command.addAll(hostSettings);
+		return command.toArray(String[]::new);
+	}
+
+	private static Path universalDeployDir(Path targetDir, String conanArch)
+	{
+		return targetDir.resolve("deploy-" + conanArch);
 	}
 
 	private static void ensureConanConfig() throws Exception
@@ -246,6 +316,171 @@ public class BuildCuraEngine
 
 		// .../cura_resources/<version>/res/definitions/fdmprinter.def.json
 		return fdmPrinter.getParent().getParent().getParent().getFileName().toString();
+	}
+
+	// -- macOS universal: relocate each arch's deploy tree on its own, then lipo-merge
+
+	private static void relocateUniversal(Path targetDir, Path distDir, String classifier, String ref, Path srcDir) throws Exception
+	{
+		Path thinRoot = targetDir.resolve("dist-thin");
+		deleteRecursive(thinRoot);
+
+		// Two thin, fully relocated dists (exe + dylibs + definitions + LICENSE). otool/install_name_tool
+		// don't care about the slice's arch, so relocateMac is reused as-is. No manifest yet: it carries
+		// a build date, so the thin copies would never match each other.
+		Map<String, Path> thinDirs = new java.util.TreeMap<>();
+		Map<String, String> resourcesVersions = new java.util.TreeMap<>();
+		for (String conanArch : MAC_UNIVERSAL_ARCHS.keySet())
+		{
+			Path deployDir = universalDeployDir(targetDir, conanArch);
+			if (!Files.isDirectory(deployDir))
+			{
+				throw new IllegalStateException("no deploy tree at " + deployDir + " — did the build phase run?");
+			}
+
+			Path thinDir = thinRoot.resolve(conanArch);
+			Files.createDirectories(thinDir);
+			Path builtExe = findFile(deployDir, "CuraEngine")
+					.orElseThrow(() -> new IllegalStateException("could not find CuraEngine under " + deployDir));
+			Path thinExe = thinDir.resolve("CuraEngine");
+			Files.copy(builtExe, thinExe, StandardCopyOption.REPLACE_EXISTING);
+			makeExecutable(thinExe);
+
+			relocateMac(builtExe, thinExe, thinDir.resolve("lib"));
+			resourcesVersions.put(conanArch, copyDefinitions(deployDir, thinDir));
+			copyLicense(deployDir, thinDir);
+			thinDirs.put(conanArch, thinDir);
+		}
+
+		if (new HashSet<>(resourcesVersions.values()).size() != 1)
+		{
+			throw new IllegalStateException("the two slices resolved different cura_resources versions: " + resourcesVersions);
+		}
+
+		mergeUniversal(thinDirs.get("armv8"), thinDirs.get("x86_64"), distDir);
+		writeManifest(distDir, classifier, ref, srcDir, resourcesVersions.get("armv8"));
+
+		log("relocated universal dist ready at " + distDir);
+	}
+
+	/**
+	 * Merges the arm64 and x86_64 thin dists into {@code outDir}. Same strictness as rbxslicer-jvm's
+	 * {@code BuildJvm.merge}: any difference not covered below fails the build, listing every offender,
+	 * rather than shipping a half-universal dist.
+	 * <ul>
+	 * <li>Mach-O at the same relative path in both: must be single-arch (arm64 / x86_64 respectively —
+	 * guards against a cross-build that silently produced the host arch), then {@code lipo -create}d.</li>
+	 * <li>anything else (definitions, LICENSE): must be byte-identical.</li>
+	 * <li>present on one side only: fail.</li>
+	 * </ul>
+	 * Every merged Mach-O is re-signed ad hoc afterwards, since lipo output carries no valid signature.
+	 */
+	private static void mergeUniversal(Path armDir, Path x64Dir, Path outDir) throws Exception
+	{
+		Set<String> armFiles = relativeFiles(armDir);
+		Set<String> x64Files = relativeFiles(x64Dir);
+		List<String> problems = new ArrayList<>();
+
+		for (String f : armFiles)
+		{
+			if (!x64Files.contains(f))
+			{
+				problems.add("only in arm64 build: " + f);
+			}
+		}
+		for (String f : x64Files)
+		{
+			if (!armFiles.contains(f))
+			{
+				problems.add("only in x86_64 build: " + f);
+			}
+		}
+
+		deleteRecursive(outDir);
+		Files.createDirectories(outDir);
+
+		List<Path> merged = new ArrayList<>();
+		for (String rel : new java.util.TreeSet<>(armFiles))
+		{
+			if (!x64Files.contains(rel))
+			{
+				continue;
+			}
+
+			Path arm = armDir.resolve(rel);
+			Path x64 = x64Dir.resolve(rel);
+			Path out = outDir.resolve(rel);
+			Files.createDirectories(out.getParent());
+
+			boolean armMachO = isMachO(arm);
+			if (armMachO != isMachO(x64))
+			{
+				problems.add("Mach-O in one build but not the other: " + rel);
+			}
+			else if (armMachO)
+			{
+				String armArchs = lipoArchs(arm);
+				String x64Archs = lipoArchs(x64);
+				if (!armArchs.equals("arm64") || !x64Archs.equals("x86_64"))
+				{
+					problems.add("unexpected slice arch for " + rel + " (arm64 build: '" + armArchs + "', x86_64 build: '" + x64Archs + "')");
+					continue;
+				}
+				run(null, false, "lipo", "-create", "-output", out.toString(), arm.toString(), x64.toString());
+				makeExecutable(out);
+				merged.add(out);
+			}
+			else if (java.util.Arrays.equals(Files.readAllBytes(arm), Files.readAllBytes(x64)))
+			{
+				Files.copy(arm, out, StandardCopyOption.REPLACE_EXISTING);
+			}
+			else
+			{
+				problems.add("non-Mach-O file differs between builds: " + rel);
+			}
+		}
+
+		if (!problems.isEmpty())
+		{
+			throw new IllegalStateException("universal merge failed:\n  " + String.join("\n  ", problems));
+		}
+
+		for (Path file : merged)
+		{
+			codesignAdHoc(file);
+		}
+		log("universal merge: lipo'd " + merged.size() + " Mach-O files into " + outDir);
+	}
+
+	private static Set<String> relativeFiles(Path root) throws IOException
+	{
+		try (Stream<Path> walk = Files.walk(root))
+		{
+			Set<String> files = new HashSet<>();
+			walk.filter(Files::isRegularFile).forEach(p -> files.add(root.relativize(p).toString()));
+			return files;
+		}
+	}
+
+	/** Thin 64-bit Mach-O (either byte order) or a fat header. A Java class's CAFEBABE doesn't occur here. */
+	private static boolean isMachO(Path file) throws IOException
+	{
+		byte[] magic = new byte[4];
+		try (java.io.InputStream in = Files.newInputStream(file))
+		{
+			if (in.readNBytes(magic, 0, 4) < 4)
+			{
+				return false;
+			}
+		}
+		int m = ((magic[0] & 0xFF) << 24) | ((magic[1] & 0xFF) << 16) | ((magic[2] & 0xFF) << 8) | (magic[3] & 0xFF);
+		return m == 0xCFFAEDFE || m == 0xFEEDFACF || m == 0xCAFEBABE;
+	}
+
+	/** Space-joined {@code lipo -archs} output, e.g. {@code arm64} or {@code x86_64 arm64}. */
+	private static String lipoArchs(Path macho) throws Exception
+	{
+		return String.join(" ", run(null, false, "lipo", "-archs", macho.toString())).strip();
 	}
 
 	// -- macOS: recursive otool -L / rpath closure, then rpath surgery + ad-hoc codesign
@@ -604,15 +839,24 @@ public class BuildCuraEngine
 			else if (classifier.startsWith("osx"))
 			{
 				checkNoConanRpaths(distDir, true);
+				if (!classifier.equals(MAC_UNIVERSAL_CLASSIFIER))
+				{
+					checkThinMinOs(distDir);
+				}
 			}
 			else
 			{
 				checkNoConanRpaths(distDir, false);
 			}
 
+			if (classifier.equals(MAC_UNIVERSAL_CLASSIFIER))
+			{
+				verifyUniversal(distDir, exe);
+			}
+
 			checkDefinitionsBundled(distDir);
 
-			log("verify ok: " + distDir + " is relocatable (no .conan2 in load-command paths, binary runs standalone)");
+			log("verify ok:" + distDir + " is relocatable (no .conan2 in load-command paths, binary runs standalone)");
 		}
 		finally
 		{
@@ -621,6 +865,173 @@ public class BuildCuraEngine
 			// temp dir, accumulating across retries.
 			deleteRecursive(tmp);
 		}
+	}
+
+	/**
+	 * Universal-only checks: every Mach-O carries exactly the arm64 and x86_64 slices, both built for
+	 * {@link #MAC_MIN_OS}, and each slice actually runs ({@code arch -<a>}; the x86_64 one needs Rosetta
+	 * on Apple silicon and is skipped with a loud warning if absent, like rbxslicer-jvm's verify).
+	 * The {@code .conan2} load-command check in {@link #checkNoConanRpaths} already covers both slices —
+	 * {@code otool} prints every slice of a fat file.
+	 *
+	 * @param exe the executable in a scratch copy of the dist (with its exec bit set)
+	 */
+	private static void verifyUniversal(Path distDir, Path exe) throws Exception
+	{
+		List<Path> machOs;
+		try (Stream<Path> walk = Files.walk(distDir))
+		{
+			machOs = walk.filter(Files::isRegularFile).filter(p ->
+			{
+				try
+				{
+					return isMachO(p);
+				}
+				catch (IOException e)
+				{
+					throw new UncheckedIOException(e);
+				}
+			}).toList();
+		}
+
+		Set<String> wantArchs = new HashSet<>(MAC_UNIVERSAL_ARCHS.values());
+		List<String> problems = new ArrayList<>();
+		for (Path macho : machOs)
+		{
+			if (!new HashSet<>(List.of(lipoArchs(macho).split("\\s+"))).equals(wantArchs))
+			{
+				problems.add(distDir.relativize(macho) + " has archs '" + lipoArchs(macho) + "', want " + wantArchs);
+				continue;
+			}
+			for (String arch : wantArchs)
+			{
+				String minos = macMinOs(macho, arch);
+				if (!MAC_MIN_OS.equals(minos))
+				{
+					problems.add(distDir.relativize(macho) + " " + arch + " slice has minos " + minos + ", want " + MAC_MIN_OS);
+				}
+			}
+		}
+		if (machOs.isEmpty())
+		{
+			problems.add("no Mach-O files found under " + distDir);
+		}
+		if (!problems.isEmpty())
+		{
+			throw new IllegalStateException("universal verify failed:\n  " + String.join("\n  ", problems));
+		}
+		log("universal ok: " + machOs.size() + " Mach-O files, all " + wantArchs + " at minos " + MAC_MIN_OS);
+
+		for (String arch : wantArchs)
+		{
+			if (!canRunAs(arch))
+			{
+				log("WARNING: cannot run " + arch + " code on this machine (Rosetta missing?) — " + arch
+						+ " slice NOT runtime-verified");
+				continue;
+			}
+			String output = String.join("\n", runCleanEnv("/usr/bin/arch", "-" + arch, exe.toString(), "help"));
+			if (!output.contains("Cura_SteamEngine version"))
+			{
+				throw new IllegalStateException(arch + " slice smoke test failed: " + output);
+			}
+			log(arch + " slice smoke test ok");
+		}
+	}
+
+	/** Every Mach-O in a thin (single-arch) macOS dist must target {@link #MAC_MIN_OS}. */
+	private static void checkThinMinOs(Path distDir) throws Exception
+	{
+		List<String> problems = new ArrayList<>();
+		List<Path> files;
+		try (Stream<Path> walk = Files.walk(distDir))
+		{
+			files = walk.filter(Files::isRegularFile).sorted().toList();
+		}
+		int checked = 0;
+		for (Path file : files)
+		{
+			if (!isMachO(file))
+			{
+				continue;
+			}
+			checked++;
+			String minos = macMinOs(file, null);
+			if (!MAC_MIN_OS.equals(minos))
+			{
+				problems.add(distDir.relativize(file) + " has minos " + minos + ", want " + MAC_MIN_OS);
+			}
+		}
+		if (checked == 0)
+		{
+			problems.add("no Mach-O files found under " + distDir);
+		}
+		if (!problems.isEmpty())
+		{
+			throw new IllegalStateException("macOS deployment target check failed:\n  " + String.join("\n  ", problems));
+		}
+		log("minos ok: " + checked + " Mach-O files at " + MAC_MIN_OS);
+	}
+
+	/**
+	 * The {@code minos} (or legacy {@code version}) of one slice of a Mach-O, or null if it has neither.
+	 *
+	 * @param arch the slice to read, or null for a thin file (no {@code -arch} flag)
+	 */
+	private static String macMinOs(Path binary, String arch) throws Exception
+	{
+		List<String> lines = arch == null
+				? run(null, false, "otool", "-l", binary.toString())
+				: run(null, false, "otool", "-arch", arch, "-l", binary.toString());
+		for (int i = 0; i < lines.size(); i++)
+		{
+			String cmd = lines.get(i).strip();
+			String key = cmd.equals("cmd LC_BUILD_VERSION") ? "minos " : cmd.equals("cmd LC_VERSION_MIN_MACOSX") ? "version " : null;
+			if (key == null)
+			{
+				continue;
+			}
+			for (int j = i + 1; j < Math.min(i + 8, lines.size()); j++)
+			{
+				String line = lines.get(j).strip();
+				if (line.startsWith(key))
+				{
+					return line.substring(key.length());
+				}
+			}
+		}
+		return null;
+	}
+
+	private static boolean canRunAs(String arch) throws Exception
+	{
+		try
+		{
+			Process p = new ProcessBuilder("/usr/bin/arch", "-" + arch, "/usr/bin/true").redirectErrorStream(true).start();
+			p.getInputStream().readAllBytes();
+			return p.waitFor() == 0;
+		}
+		catch (IOException e)
+		{
+			return false;
+		}
+	}
+
+	/** Runs with a scrubbed environment (PATH only), so a dist that leans on the build machine's env fails. */
+	private static List<String> runCleanEnv(String... command) throws Exception
+	{
+		ProcessBuilder pb = new ProcessBuilder(command);
+		pb.environment().clear();
+		pb.environment().put("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
+		pb.redirectErrorStream(true);
+		Process p = pb.start();
+		List<String> lines = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+		int exit = p.waitFor();
+		if (exit != 0)
+		{
+			throw new IllegalStateException("command failed (exit=" + exit + "): " + String.join(" ", command) + "\n" + String.join("\n", lines));
+		}
+		return lines;
 	}
 
 	/**

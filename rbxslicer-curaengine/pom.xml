@@ -41,6 +41,10 @@
 		<curaengine.repo>https://github.com/Ultimaker/CuraEngine.git</curaengine.repo>
 		<!-- Reuse an existing target/dist/<classifier> instead of re-running clone/conan/relocate -->
 		<curaengine.skipBuild>false</curaengine.skipBuild>
+		<!-- Opt-in macOS arm64+x86_64 build, lipo-merged into classifier osx-universal. Enable with
+		     -Dcuraengine.universal=true (the "universal" profile below keys off the user property, so
+		     it has to be given on the command line, not edited here). Ignored off macOS. -->
+		<curaengine.universal>false</curaengine.universal>
 		<curaengine.classifier>${os.detected.name}-${os.detected.arch}</curaengine.classifier>
 
 		<maven-assembly-plugin.version>3.7.1</maven-assembly-plugin.version>
@@ -128,6 +132,7 @@
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
+									<argument>${curaengine.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -148,6 +153,7 @@
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
+									<argument>${curaengine.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -168,6 +174,7 @@
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
+									<argument>${curaengine.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -188,6 +195,7 @@
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
+									<argument>${curaengine.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -294,6 +302,22 @@
 	</build>
 
 	<profiles>
+		<!-- mvn install -Dcuraengine.universal=true (macOS only; both conditions must hold) -->
+		<profile>
+			<id>universal</id>
+			<activation>
+				<os>
+					<family>mac</family>
+				</os>
+				<property>
+					<name>curaengine.universal</name>
+					<value>true</value>
+				</property>
+			</activation>
+			<properties>
+				<curaengine.classifier>osx-universal</curaengine.classifier>
+			</properties>
+		</profile>
 		<profile>
 			<id>native</id>
 			<build>

@@ -27,6 +27,7 @@ mvn clean install                          # full: clone -> conan build -> reloc
 mvn install -Dcuraengine.ref=5.12.1         # build a different pinned ref
 mvn install -Dcuraengine.skipBuild=true     # repackage/re-verify an existing target/dist without rebuilding
 mvn verify -Pnative                         # also run CuraEngineSmokeIT against the packaged natives jar
+mvn install -Dcuraengine.universal=true     # macOS only: arm64+x86_64 lipo-merged build, classifier osx-universal
 ```
 
 A clean build compiles CuraEngine's dependency tree from source where `conancenter` has no
@@ -99,6 +100,76 @@ real Release C++ build that doesn't use `-ffile-prefix-map`; don't reintroduce i
 Empirically confirmed (macOS arm64, this repo): the relocated binary, copied to an unrelated
 directory and run with a fully scrubbed environment, executes correctly and reports
 `Cura_SteamEngine version 5.13.0`.
+
+## Universal macOS build (opt-in: `-Dcuraengine.universal=true`)
+
+For the macOS universal app (see `rbxslicer-jvm`). **Off by default** — without the flag every OS,
+macOS included, builds host-arch only (`osx-aarch_64` / `osx-x86_64`), with one macOS change: the
+`os.version=13.0` pin below applies to the thin build too. The flag is ignored with a log line off macOS.
+
+The flag does three things: the `universal` profile in `pom.xml` (needs the flag **and** macOS)
+sets `curaengine.classifier=osx-universal`; `BuildCuraEngine` (new 8th arg) runs the conan
+create/install **once per arch** (`-s:h arch=armv8|x86_64 -s:h os.version=13.0`, deploying into
+`target/deploy-<arch>/`); and `relocate` relocates each into `target/dist-thin/<arch>/` (the
+unchanged `relocateMac` — `otool`/`install_name_tool` don't care about arch) then `mergeUniversal`s
+them. The orchestrator throws if the flag and the classifier disagree (e.g. an explicit
+`-Dcuraengine.classifier=osx-aarch_64` alongside the flag).
+
+Two thin builds plus `lipo` rather than Conan's single-pass multi-arch mode, which only
+`CMakeToolchain` supports and every dependency recipe would have to cooperate with. Same shape as
+`rbxslicer-jvm`'s `BuildJvm.merge`, and as strict: a Mach-O must be single-arch (`arm64` / `x86_64`
+respectively — catches a cross-build that silently produced the host arch) and is `lipo -create`d;
+every other file (definitions, LICENSE) must be byte-identical; a file on one side only fails the
+build; all offenders are listed together. Merged files are re-signed ad hoc (`lipo` output has no
+valid signature; arm64 refuses to run it). The manifest is written once, after the merge (it carries a
+build date, so the thin copies could never match).
+
+**`os.version=13.0` is pinned for every macOS build, thin and universal** (`-s:h os.version=13.0`;
+Linux/Windows untouched). 13.0 is the minimum macOS for a CuraEngine 5 build — above the bundled
+JBR's `minos 11.0`, so CuraEngine sets the floor for the app. Before the pin there was no
+`os.version`, so Conan targeted the host SDK: the old `osx-aarch_64` binary and all its dylibs have
+`minos 26.0` (confirmed with `otool -l`), i.e. they only run on macOS 26+. Changing `os.version`
+changes every dependency's package_id, so the first build after the pin is a **cold rebuild of the
+whole dependency tree** (~30-60 min thin, ~1-2h universal, as both arches build; fast once warm), and
+the pre-pin `~/.conan2` packages are no longer reused.
+
+**Every macOS Conan call also passes `-c tools.build:cxxflags=["-DMETA_NO_STD_FORWARD_DECLARATIONS"]`**
+(`MAC_CXX_FLAGS`; thin and universal). Without it `curaengine` itself fails to compile against the
+Xcode 27 SDK's libc++ (clang 21): range-v3 0.12.0's `meta.hpp` forward-declares `std::pair`/`std::hash`
+on Apple clang → `error: redefinition of 'pair' as different kind of symbol`. The define is the
+header's own opt-out. It is a compiler flag, not a `package_id` input, so it does not trigger extra
+dependency rebuilds, and a Conan cache clear does not fix this error. Confirmed by recompiling a
+failing TU (`GCodePathConfig.cpp`) with the define; the full Conan build with the conf was not run.
+Drop it if a newer range-v3 (or an older SDK) makes it unnecessary.
+
+`verify` enforces the pin on thin macOS dists too (`checkThinMinOs`: every Mach-O at `minos 13.0`), so
+**a `target/dist` built before the pin now fails `verify`** — including under `-Dcuraengine.skipBuild=true`,
+which skips building but not verifying. Rebuild once.
+
+`verify` for `osx-universal` additionally checks: every Mach-O has exactly `{arm64, x86_64}`, both at
+`minos 13.0`; and each slice actually runs `CuraEngine help` via `arch -arm64` / `arch -x86_64`
+(the x86_64 one needs Rosetta on Apple silicon; if absent it prints a loud `WARNING: ... slice NOT
+runtime-verified`, it does not fail). The `.conan2` load-command check needed no change: `otool`
+prints every slice of a fat file.
+
+`CuraEngineDistribution` picks `osx-universal` on macOS whenever its manifest is on the classpath,
+whatever `os.arch` says — the universal app's x86_64 JVM view (`Home-x64`) reports `x86_64` even on
+Apple silicon — else the per-arch classifier. To bundle it from `rbxslicer-ui`:
+`mvn -Pnative exec:exec -Dcuraengine.classifier=osx-universal` (after
+`cd rbxslicer-curaengine && mvn install -Dcuraengine.universal=true`).
+
+**What was verified, and what was not.** Verified: the orchestrator compiles; conan accepts the host
+profile (`conan profile show -pr:a cura.jinja -s:h arch=x86_64 -s:h os.version=13.0` → host
+`x86_64`/`13.0`, build profile stays `armv8`); `relocateUniversal` + `verify` pass end to end on
+tiny real per-arch Mach-O fixtures (exe + dylib, rpath into a `.conan2` dir) with both slices run
+(x86_64 under Rosetta), and `verify` rejects a thin dist presented as universal; the pom profile
+yields `osx-universal` only with the flag; the classifier-mismatch guard fires;
+`CuraEngineDistributionTest` green; the thin-dist `minos` gate passes a 13.0 fixture and rejects the
+real pre-pin `minos 26.0` dist. **Not verified: a real CuraEngine cross-build for x86_64** — the
+Conan dependency tree (boost, onetbb, libArcus, protobuf, …) has never been compiled for
+`x86_64` here, so a cross-compile failure in a dependency recipe is the main remaining risk. Also
+not verified: the universal natives running in the app on a physical Intel Mac, or which slice runs
+when spawned from the Rosetta-translated x64 JVM view.
 
 ## FDM definitions (`fdmprinter.def.json` / `fdmextruder.def.json`)
 
