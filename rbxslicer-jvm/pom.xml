@@ -18,8 +18,9 @@
 	  Produces the Java runtime the application bundle ships: JetBrains Runtime (jbr_jcef, JCEF
 	  built in), downloaded as the standard JetBrains builds — no JVM source is compiled.
 
-	    macOS            osx-aarch64 + osx-x64 tarballs lipo-merged into one universal runtime
-	                     (classifier jbr-osx-universal), re-signed ad hoc.
+	    macOS            the host's own tarball, repackaged as is (jbr-osx-aarch64 / jbr-osx-x64).
+	                     Opt-in -Djvm.universal=true: osx-aarch64 + osx-x64 tarballs lipo-merged into
+	                     one universal runtime (classifier jbr-osx-universal), re-signed ad hoc.
 	    Linux / Windows  the host's own tarball, repackaged as is (jbr-linux-x64, ...).
 
 	  Only the host platform is built; each OS's runtime is produced on that OS. Bundling the
@@ -38,6 +39,10 @@
 		<jbr.build>b496.62</jbr.build>
 		<!-- Outside target/ so `mvn clean` doesn't re-download; checksums are re-verified on every use -->
 		<jbr.downloadDir>${user.home}/.cache/rbxslicer/jbr</jbr.downloadDir>
+		<!-- Opt-in macOS aarch64+x64 build, lipo-merged into classifier osx-universal. Enable with
+		     -Djvm.universal=true (the "universal" profile below keys off the user property, so it has
+		     to be given on the command line, not edited here). Ignored off macOS. -->
+		<jvm.universal>false</jvm.universal>
 
 		<build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
 	</properties>
@@ -82,6 +87,7 @@
 								<argument>${jbr.downloadDir}</argument>
 								<argument>${os.detected.name}</argument>
 								<argument>${os.detected.arch}</argument>
+								<argument>${jvm.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -104,6 +110,7 @@
 								<argument>${jbr.downloadDir}</argument>
 								<argument>${os.detected.name}</argument>
 								<argument>${os.detected.arch}</argument>
+								<argument>${jvm.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -126,6 +133,7 @@
 								<argument>${jbr.downloadDir}</argument>
 								<argument>${os.detected.name}</argument>
 								<argument>${os.detected.arch}</argument>
+								<argument>${jvm.universal}</argument>
 							</arguments>
 						</configuration>
 					</execution>
@@ -149,6 +157,7 @@
 								<argument>${jbr.downloadDir}</argument>
 								<argument>${os.detected.name}</argument>
 								<argument>${os.detected.arch}</argument>
+								<argument>${jvm.universal}</argument>
 								<argument>${project.artifactId}-${project.version}</argument>
 								<argument>${jvm.classifier}</argument>
 							</arguments>
@@ -187,15 +196,45 @@
 
 	<profiles>
 		<!--
-		  The classifier depends on the host (osx-universal, linux-x64, ...). Maven properties
+		  The classifier depends on the host (osx-aarch64, linux-x64, ...). Maven properties
 		  can't be computed by the script, so derive it here from os-maven-plugin's values.
 		-->
 		<profile>
-			<id>classifier-osx</id>
+			<id>classifier-osx-aarch64</id>
+			<activation>
+				<os>
+					<family>mac</family>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>osx-aarch64</jvm.classifier>
+			</properties>
+		</profile>
+		<profile>
+			<id>classifier-osx-x64</id>
+			<activation>
+				<os>
+					<family>mac</family>
+					<arch>x86_64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>osx-x64</jvm.classifier>
+			</properties>
+		</profile>
+		<!-- mvn install -Djvm.universal=true (macOS only; both conditions must hold). Declared after
+		     the thin osx profiles so its classifier wins when several are active. -->
+		<profile>
+			<id>universal</id>
 			<activation>
 				<os>
 					<family>mac</family>
 				</os>
+				<property>
+					<name>jvm.universal</name>
+					<value>true</value>
+				</property>
 			</activation>
 			<properties>
 				<jvm.classifier>osx-universal</jvm.classifier>

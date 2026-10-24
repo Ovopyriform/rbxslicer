@@ -8,13 +8,15 @@ Produces the Java runtime the rbxslicer application bundle ships: **JetBrains Ru
 25.0.3 (JBR-25.0.3+9-496.62-jcef)**, downloaded as JetBrains' standard builds — no JVM source is
 compiled. JCEF is built into this runtime, which is why it is JBR and not Temurin.
 
-- **macOS**: downloads the `osx-aarch64` and `osx-x64` tarballs and `lipo`-merges them into one
-  **universal** runtime (classifier `jbr-osx-universal`), re-signed ad hoc. The reason this module
-  exists.
-- **Linux / Windows**: downloads the host's own tarball and repackages it unchanged
-  (`jbr-linux-x64`, `jbr-linux-aarch64`, `jbr-windows-x64`, `jbr-windows-aarch64`). **Only the macOS
-  path has been run.** The Linux/Windows paths are small (download, verify, copy, `java -version`)
-  but untested until run on those hosts.
+- **Default, every OS**: downloads the host's own tarball and repackages it unchanged
+  (`jbr-osx-aarch64`, `jbr-osx-x64`, `jbr-linux-x64`, `jbr-linux-aarch64`, `jbr-windows-x64`,
+  `jbr-windows-aarch64`). JetBrains' own signature and layout are untouched. **Only the macOS
+  aarch64 path has been run.** The Intel-macOS, Linux and Windows paths are small (download, verify,
+  copy, `java -version`) but untested until run on those hosts.
+- **macOS, opt-in `-Djvm.universal=true`**: downloads the `osx-aarch64` and `osx-x64` tarballs and
+  `lipo`-merges them into one **universal** runtime (classifier `jbr-osx-universal`), re-signed ad
+  hoc. The reason this module exists. Same opt-in shape as `rbxslicer-curaengine`'s
+  `-Dcuraengine.universal=true`; ignored with a log line off macOS.
 
 Only the host platform is built; each OS's runtime is produced on that OS.
 
@@ -26,23 +28,31 @@ its `<modules>`** (it downloads ~500MB; same reason as `rbxslicer-curaengine`). 
 
 ```bash
 cd rbxslicer-jvm
-mvn clean install            # download -> assemble -> package -> verify -> install
-mvn exec:exec@jvm-assemble   # rerun one phase (jvm-download | jvm-assemble | jvm-verify | jvm-package)
+mvn clean install                       # host-only: download -> assemble -> package -> verify -> install
+mvn clean install -Djvm.universal=true  # macOS only: aarch64+x64 lipo-merged, classifier osx-universal
+mvn exec:exec@jvm-assemble              # rerun one phase (jvm-download | jvm-assemble | jvm-verify | jvm-package)
+                                        # (pass the same -Djvm.universal as the original build)
 ```
 
-Prerequisites on macOS: `lipo`, `codesign`, `tar` (Xcode CLT / system). Rosetta is optional but
-without it the Intel slice is **not run** — `verify` prints a loud `WARNING: x86_64 slice NOT
-runtime-verified`. Install with `softwareupdate --install-rosetta --agree-to-license`.
-Rosetta is installed on the dev machine, so a normal `mvn verify` runs the x64 view for real.
+The flag is a user property: the `universal` profile in `pom.xml` (needs the flag **and** macOS) sets
+`jvm.classifier=osx-universal`, and `BuildJvm` gets it as its 10th arg. `package` throws if the two
+disagree (e.g. an explicit `-Djvm.classifier=osx-aarch64` alongside the flag).
+
+Prerequisites on macOS: `tar`, `codesign` (Xcode CLT / system); `lipo` too for the universal build.
+For universal, Rosetta is optional but without it the Intel slice is **not run** — `verify` prints a
+loud `WARNING: x86_64 slice NOT runtime-verified`. Install with
+`softwareupdate --install-rosetta --agree-to-license`. Rosetta is installed on the dev machine, so a
+normal universal `mvn verify` runs the x64 view for real.
 
 Output: `target/jvm/dist/jbr/` and an attached `rbxslicer-jvm-<ver>-jbr-<classifier>.tar.gz`
-(~430MB on macOS) in `~/.m2`. Downloads are cached in `~/.cache/rbxslicer/jbr` (outside `target/`,
+(~430MB universal, ~226MB macOS aarch64) in `~/.m2`. Downloads are cached in `~/.cache/rbxslicer/jbr` (outside `target/`,
 so `mvn clean` doesn't re-download) and re-verified against pinned sha512 on every use. Maven runs
 `package` before `verify`; a failed verify still blocks `install`.
 
 `src/build/java/BuildJvm.java` is a Java 25 single-file-source orchestrator (same shape as
 `rbxslicer-curaengine`'s `BuildCuraEngine`). The pom's `classifier-*` profiles duplicate its
 OS/arch mapping because Maven needs the classifier as a property; `package` fails if they disagree.
+The macOS thin profiles (`classifier-osx-aarch64` / `classifier-osx-x64`) key on `os.arch`.
 
 ## Bumping the JBR version
 
@@ -52,7 +62,10 @@ to each download), **and** `rbxslicer-ui/pom.xml`'s `jbr.home` + `~/.m2/toolchai
 hardcode the same JBR independently. A missing checksum fails the build; there is no fallback to
 the remote `.checksum` (it comes from the same host as the tarball, so it can't vouch for it).
 
-## The universal macOS layout
+## The universal macOS layout (opt-in: `-Djvm.universal=true`)
+
+Everything from here through "Signing" applies only to the universal build. The default build copies
+the host tarball as is (`Contents/Home` only, one `java.home`, JetBrains' signature intact).
 
 ```
 jbr/Contents/
@@ -124,6 +137,12 @@ bundling iteration re-signs everything with the real identity. `verify` runs
 `codesign --verify --deep --strict` and, after the tar round-trip, so should any consumer.
 
 ## Verify
+
+Host-only (default): `codesign --verify --deep --strict` on macOS (JetBrains' own signature), then
+`java -XshowSettings:properties -version` — JBR version/build/jcef string, no CDS warnings, and on
+macOS `java.home` ending in `Contents/Home`. Run 2026-10-24 on macOS aarch64 only.
+
+Universal (`-Djvm.universal=true`):
 
 - every Mach-O is `arm64 x86_64` (the six JOGL libs `x86_64` only);
 - `codesign --verify --deep --strict` passes;

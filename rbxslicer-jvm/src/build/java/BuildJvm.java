@@ -31,11 +31,14 @@ import java.util.stream.Stream;
  * phase.
  *
  * Usage: java BuildJvm.java <phase> <basedir> <targetdir> <flavour> <version> <build>
- *                           <downloadDir> <osName> <osArch> [<artifactBase> <expectedClassifier>]
+ *                           <downloadDir> <osName> <osArch> <universal> [<artifactBase> <expectedClassifier>]
  *   phase: download | assemble | verify | package   (the last two extra args are package-only)
+ *   universal: opt-in macOS aarch64+x64 build (classifier must then be {@code osx-universal}); off by
+ *              default, ignored (with a log line) off macOS
  *
- * macOS: downloads the osx-aarch64 and osx-x64 JBR tarballs and lipo-merges them into one
- * universal runtime, then re-signs it ad hoc. Linux/Windows: the host's own tarball, as is.
+ * Default, every OS: the host's own tarball, as is. macOS with universal=true: downloads the
+ * osx-aarch64 and osx-x64 JBR tarballs and lipo-merges them into one universal runtime, then
+ * re-signs it ad hoc.
  */
 public class BuildJvm
 {
@@ -121,16 +124,20 @@ public class BuildJvm
 		}
 	}
 
-	private record Host(boolean mac, boolean windows, List<String> platforms, String classifier)
+	private record Host(boolean mac, boolean windows, boolean universal, List<String> platforms, String classifier)
 	{
-		static Host of(String osName, String osArch)
+		static Host of(String osName, String osArch, boolean universalRequested)
 		{
-			if (osName.equals("osx"))
-				return new Host(true, false, List.of("osx-aarch64", "osx-x64"), "osx-universal");
-
+			boolean mac = osName.equals("osx");
 			boolean windows = osName.equals("windows");
-			if (!windows && !osName.equals("linux"))
+			if (!mac && !windows && !osName.equals("linux"))
 				throw new IllegalArgumentException("unsupported OS: " + osName);
+
+			if (universalRequested && !mac)
+				log("jvm.universal ignored — only supported on macOS (host " + osName + ")");
+
+			if (universalRequested && mac)
+				return new Host(true, false, true, List.of("osx-aarch64", "osx-x64"), "osx-universal");
 
 			String arch = switch (osArch)
 			{
@@ -138,21 +145,21 @@ public class BuildJvm
 				case "aarch_64" -> "aarch64";
 				default -> throw new IllegalArgumentException("unsupported architecture: " + osArch);
 			};
-			return new Host(false, windows, List.of(osName + "-" + arch), osName + "-" + arch);
+			return new Host(mac, windows, false, List.of(osName + "-" + arch), osName + "-" + arch);
 		}
 	}
 
 	public static void main(String[] args) throws Exception
 	{
-		if (args.length != 9 && args.length != 11)
+		if (args.length != 10 && args.length != 12)
 		{
 			throw new IllegalArgumentException(
 					"usage: BuildJvm <download|assemble|verify|package> <basedir> <targetdir> <flavour> <version> <build> "
-							+ "<downloadDir> <osName> <osArch> [<artifactBase> <expectedClassifier>]");
+							+ "<downloadDir> <osName> <osArch> <universal> [<artifactBase> <expectedClassifier>]");
 		}
 
 		Config cfg = new Config(Path.of(args[1]), Path.of(args[2]), args[3], args[4], args[5],
-				Path.of(args[6]), Host.of(args[7], args[8]));
+				Path.of(args[6]), Host.of(args[7], args[8], Boolean.parseBoolean(args[9])));
 
 		switch (args[0])
 		{
@@ -161,9 +168,9 @@ public class BuildJvm
 			case "verify" -> verify(cfg);
 			case "package" ->
 			{
-				if (args.length != 11)
+				if (args.length != 12)
 					throw new IllegalArgumentException("package needs <artifactBase> <expectedClassifier>");
-				pack(cfg, args[9], args[10]);
+				pack(cfg, args[10], args[11]);
 			}
 			default -> throw new IllegalArgumentException("unknown phase: " + args[0]);
 		}
@@ -268,7 +275,7 @@ public class BuildJvm
 			roots.put(platform, findRuntimeRoot(into, cfg.host()));
 		}
 
-		if (cfg.host().mac())
+		if (cfg.host().universal())
 		{
 			Path arm = roots.get("osx-aarch64");
 			merge(arm, roots.get("osx-x64"), cfg.distRoot());
@@ -614,7 +621,7 @@ public class BuildJvm
 		if (!Files.isDirectory(root))
 			throw new IllegalStateException(root + " missing — run the assemble phase");
 
-		if (cfg.host().mac())
+		if (cfg.host().universal())
 		{
 			int checked = 0;
 			List<String> problems = new ArrayList<>();
@@ -640,10 +647,19 @@ public class BuildJvm
 			log("codesign --verify --deep --strict ok");
 		}
 
-		if (!cfg.host().mac())
+		if (!cfg.host().universal())
 		{
-			Path java = root.resolve(cfg.host().windows() ? "bin/java.exe" : "bin/java");
-			checkJavaVersion(cfg, "native", List.of(java.toString(), "-XshowSettings:properties", "-version"), null, true);
+			// Host-only runtime, JetBrains' own signature and layout untouched
+			if (cfg.host().mac())
+			{
+				run(root, "codesign", "--verify", "--deep", "--strict", root.toString());
+				log("codesign --verify --deep --strict ok");
+			}
+			Path java = root.resolve(cfg.host().mac() ? "Contents/Home/bin/java"
+					: cfg.host().windows() ? "bin/java.exe"
+					: "bin/java");
+			checkJavaVersion(cfg, "native", List.of(java.toString(), "-XshowSettings:properties", "-version"),
+					cfg.host().mac() ? HOME : null, true);
 			return;
 		}
 
