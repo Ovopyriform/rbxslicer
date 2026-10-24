@@ -9,6 +9,9 @@ G0 X5			;Move to front corner
 
 ;Open Door
 G37 S			;Unlock door
+G91				;Relative positioning
+G0 Y-10			;Move bed back 10mm so the door can close
+G90 			;Absolute positioning
 
 ;Every thing off
 M170 S0			;Ambient control off

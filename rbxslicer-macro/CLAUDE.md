@@ -16,11 +16,13 @@ sibling module — see root CLAUDE.md) and still builds standalone from this dir
 concept of a user macro shadowing a bundled one (matches `PrinterDefinitionLibrary`'s precedent,
 not `PrintHeadLibraryManager`'s shadow-and-restore pattern).
 
-**GCode bodies are unchanged, with one exception; filenames and `Macro:` targets are canonicalised.**
+**GCode bodies are unchanged, with two exceptions; filenames and `Macro:` targets are canonicalised.**
 There is no new file format — bundled resources are the same plain `.gcode` text as the legacy catalog.
-The exception is `before_print#RBX01-DM#N0`/`#N1` (and their `RBX10/` copies), whose reel-naming
+The exceptions are `before_print#RBX01-DM#N0`/`#N1` (and their `RBX10/` copies), whose reel-naming
 `M140`/`M139`/`M170 D|E` lines were made bare like `#NB`'s so they don't overwrite the targets the
-host sends — `PORTING_LEDGER.md` row G-1, pinned by `BeforePrintBedAndChamberTest`.
+host sends — `PORTING_LEDGER.md` row G-1, pinned by `BeforePrintBedAndChamberTest`. And the four
+`RBX10/finish-abort_print*` copies, which pull the bed back 10mm after `G37` so the door can close —
+row G-2, pinned by `Rbx10DoorClearanceTest`.
 The one normalisation applied: base names are lowercased, qualifier tokens (head/nozzle/safety)
 stay uppercase, and brackets are stripped (`Level_Gantry_(2-points)` →
 `level_gantry_2-points`) — legacy casing was arbitrary (`PurgeMaterial`, `before_Nozzle_Cal`,

@@ -119,7 +119,9 @@ off, motors off) — four files, three independent switches:
 | `#RBXDV-S1` | **no** (SingleX has no valve here) | `G37` |
 | `#RBXDV-S1#U` | no | `G37 S` |
 
-`abort_print` = `Macro:finish-abort_print`. The `RBX10/` copies are byte-identical.
+`abort_print` = `Macro:finish-abort_print`. The `RBX10/` copies are identical except that each adds
+`G91` / `G0 Y-10` / `G90` right after `G37`: `G37` parks the RBX10's bed far enough forward that the
+door can't be closed again, so the bed is pulled back 10mm (PORTING_LEDGER.md G-2).
 
 ---
 
@@ -300,7 +302,7 @@ Not for normal user flows. Base directory only (except the two axis macros).
 
 46 files override 44 base names (+2 new: `remove_head#RBXDV-S1[#U]`). Mostly the same macros with
 **RBX10 bed coordinates** (`X150 Y105` centre, `X300`/`Y210` travel, `Z400`, door/eject at `X308 Y210`) and
-bigger purge volumes. Byte-identical to base: `abort_print`, all four `finish-abort_print`.
+bigger purge volumes. Byte-identical to base: `abort_print`. The four `finish-abort_print` copies add a 10mm bed retreat after `G37` (ledger G-2).
 
 **Fall-through rule (ledger R-4):** if RBX10 has *any* file for a base name, resolution stays
 inside `RBX10/` for that name. Consequence: these base-dir files can never be chosen for an
