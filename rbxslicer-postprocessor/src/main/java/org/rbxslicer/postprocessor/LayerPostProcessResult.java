@@ -27,6 +27,7 @@ public class LayerPostProcessResult
 	private int lastLineNumber = 0;
 	private double lastXPosition = 0;
 	private double lastYPosition = 0;
+	private double lastHeadHeight = 0;
 
 	public LayerPostProcessResult(
 			LayerNode layerData,
@@ -135,5 +136,16 @@ public class LayerPostProcessResult
 	public void setLastYPosition(double lastYPosition)
 	{
 		this.lastYPosition = lastYPosition;
+	}
+
+	/** The last head height that the parser saw. */
+	public double getLastHeadHeight()
+	{
+		return lastHeadHeight;
+	}
+
+	public void setLastHeadHeight(double lastHeadHeight)
+	{
+		this.lastHeadHeight = lastHeadHeight;
 	}
 }

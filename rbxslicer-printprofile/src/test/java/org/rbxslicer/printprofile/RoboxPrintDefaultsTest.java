@@ -85,6 +85,24 @@ class RoboxPrintDefaultsTest
 	}
 
 	/**
+	 * Deliberate deviation from legacy: a one-element angle list points every layer's support lines
+	 * the same way, and the {@code lines} pattern leaves each line a separate valve open/close.
+	 * Support must alternate direction and be connected (see {@code PORTING_LEDGER.md} "Support
+	 * pattern and angles").
+	 */
+	@Test
+	void supportIsConnectedAndAlternatesDirectionEachLayer()
+	{
+		for (String head : HEADS)
+		{
+			Map<String, Object> settings = effective(head, "normal");
+
+			assertThat(settings).as(head).containsEntry("support_pattern", "zigzag")
+					.containsEntry("support_infill_angles", "[0, 90]");
+		}
+	}
+
+	/**
 	 * Legacy's UI defaults filled the gaps the migrated RBXDV profiles left, so they printed with
 	 * legacy's speeds and wall order rather than the engine's. Brim defaults off everywhere (the
 	 * profiles default to a skirt).

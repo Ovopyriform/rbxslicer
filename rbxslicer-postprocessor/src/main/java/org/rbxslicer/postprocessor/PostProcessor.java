@@ -437,7 +437,8 @@ public class PostProcessor
 				lastLayerParseResult.getLastObjectNumber().orElse(-1),
 				lastLayerParseResult.getLastSection(),
 				lastLayerParseResult.getLastXPosition(),
-				lastLayerParseResult.getLastYPosition());
+				lastLayerParseResult.getLastYPosition(),
+				lastLayerParseResult.getLastHeadHeight());
 
 		LayerParseResult parseResult;
 		try
@@ -457,6 +458,7 @@ public class PostProcessor
 		postProcessResult.setLastSection(stateOut.currentSection());
 		postProcessResult.setLastXPosition(stateOut.currentX());
 		postProcessResult.setLastYPosition(stateOut.currentY());
+		postProcessResult.setLastHeadHeight(stateOut.currentZ());
 		return postProcessResult;
 	}
 

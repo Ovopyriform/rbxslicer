@@ -252,6 +252,24 @@ project's `settingOverrides`) that sets any material-owned key explicitly still 
 Pinned by `RoboxPrintDefaultsTest.noBundledProfileCarriesAMaterialOwnedFanSetting` and
 `LegacyProfileMigratorTest.dropsTheMaterialOwnedFanKeysRatherThanTranslatingThem`.
 
+## Support pattern and angles (CHANGED — deliberate deviation from legacy)
+
+| Key | Legacy/migrated | Now |
+|---|---|---|
+| `support_pattern` | `lines` for `RBX01-DM` (the other four heads already `zigzag`) | `zigzag` for every head |
+| `support_infill_angles` | `"[0]"` for every head | `"[0, 90]"` for every head |
+
+Why: CuraEngine indexes the angle list by layer (`angles[layer % size]`), so `[0]` points every
+layer's support lines the same way, and `lines` leaves each line a separate path — on the valved
+head every line costs a B open/close plus a partial-open prime. Observed on a tree-support cup
+slice (`RBX01-DM`): every support extrusion on every layer was Y-direction, disconnected. These
+values are the new defaults until a later iteration lets the user choose them. Existing `.rbxproj`
+files keep the profile snapshot embedded at slice time.
+
+Pinned by `RoboxPrintDefaultsTest.supportIsConnectedAndAlternatesDirectionEachLayer`.
+(`LegacyProfileMigratorTest` still asserts `"[0]"` — it tests the one-time migrator against legacy
+input, which is unchanged; the migrator was not re-run.)
+
 ## Verification scope note
 
 The plan for this migration called for byte-diffing translated profiles against the real legacy

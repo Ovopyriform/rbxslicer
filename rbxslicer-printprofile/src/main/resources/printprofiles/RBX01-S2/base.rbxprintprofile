@@ -77,7 +77,7 @@
     "speed_support" : 35.0,
     "cool_min_layer_time_fan_speed_max" : 60.0,
     "magic_spiralize" : false,
-    "support_infill_angles" : "[0]",
+    "support_infill_angles" : "[0, 90]",
     "infill_before_walls" : false,
     "roofing_monotonic" : false,
     "retraction_min_travel" : 0.5,

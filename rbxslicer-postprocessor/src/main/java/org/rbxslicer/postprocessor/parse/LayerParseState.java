@@ -8,7 +8,9 @@ package org.rbxslicer.postprocessor.parse;
  * reset to 0 at the start of every layer; that is a real bug for a layer whose first move is
  * Z-only (Cura's Z-hop on a tool switch at a layer boundary), which then rendered as a travel to
  * {@code X0 Y0} — see {@code PORTING_LEDGER.md}. X/Y are therefore carried forward here as well.
- * Head height and layer height still reset per layer, as in legacy.
+ * So is the head height: a layer whose own body holds no Z move (its Z move sits at the end of
+ * the layer before) otherwise reported {@code ;LAYER:n height:0.000}. The layer height itself is
+ * still derived per layer, from the head height at the layer's last extrusion, as in legacy.
  *
  * @param startingLineNumber the {@code gCodeLineNumber} counter to continue from.
  * @param feedrateInForce the last feedrate seen, used when a movement line omits {@code F}.
@@ -18,13 +20,14 @@ package org.rbxslicer.postprocessor.parse;
  * or {@code null} if none yet.
  * @param currentX the last X position seen, used when a movement line omits {@code X}.
  * @param currentY the last Y position seen, used when a movement line omits {@code Y}.
+ * @param currentZ the last head height seen, the height of a layer that holds no Z move of its own.
  */
 public record LayerParseState(int startingLineNumber, double feedrateInForce, int currentObject, String currentSection,
-		double currentX, double currentY)
+		double currentX, double currentY, double currentZ)
 {
 	/** The state a fresh, first-layer parse starts from. */
 	public static LayerParseState initial()
 	{
-		return new LayerParseState(0, -1, -1, null, 0, 0);
+		return new LayerParseState(0, -1, -1, null, 0, 0, 0);
 	}
 }

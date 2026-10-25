@@ -336,8 +336,8 @@ Robox-only (`roboxSettings`) fields. Full type/range/default data for any Cura i
   infill geometry and density (as a line spacing, not a percentage).
 - `support_z_distance` / `support_xy_distance` — gap left between support and model, vertically
   and horizontally, so support can be broken away cleanly.
-- `support_infill_angles` — infill angle list for support (JSON-array-as-string, `"[0]"` in every
-  bundled profile).
+- `support_infill_angles` — infill angle list for support (JSON-array-as-string, `"[0, 90]"` in every
+  bundled profile, so support lines alternate direction per layer).
 
 **Adhesion/raft**
 - `adhesion_type` — `skirt` in every bundled profile (vs. `brim`/`raft`).

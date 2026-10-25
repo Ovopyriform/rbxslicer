@@ -72,7 +72,7 @@
     "cool_min_layer_time" : 20.0,
     "cool_min_speed" : 10.0,
     "magic_spiralize" : false,
-    "support_infill_angles" : "[0]",
+    "support_infill_angles" : "[0, 90]",
     "infill_before_walls" : false,
     "roofing_monotonic" : false,
     "retraction_min_travel" : 0.5,

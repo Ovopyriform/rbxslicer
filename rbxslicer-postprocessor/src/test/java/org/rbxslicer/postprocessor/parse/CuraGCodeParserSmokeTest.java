@@ -144,6 +144,106 @@ class CuraGCodeParserSmokeTest
 	}
 
 	@Test
+	void layerWithNoZMoveOfItsOwnKeepsThePreviousLayersHeight()
+	{
+		// Cura writes the Z move to the next layer at the end of the layer before it. A layer that opens
+		// straight onto an extrusion therefore has no Z move in its own body and used to report
+		// ";LAYER:n height:0.000" because the head height reset to 0 per layer.
+		String buffer1 = String.join("\n", ";LAYER:0", "T0", ";TYPE:WALL-INNER", "G1 F900 X1.000 Y1.000 Z20.100 E0.02000", "") + "\n";
+		LayerParseResult r1 = parser.parseLayer(buffer1, LayerParseState.initial(), NO_BOUNDS);
+
+		String buffer2 = String.join("\n", ";LAYER:1", "G1 F900 X2.000 Y2.000 E0.02000", "") + "\n";
+		LayerParseResult r2 = parser.parseLayer(buffer2, r1.stateOut(), NO_BOUNDS);
+
+		assertThat(r1.layer().getLayerHeight_mm()).isEqualTo(20.1);
+		assertThat(r2.layer().getLayerHeight_mm()).isEqualTo(20.1);
+	}
+
+	@Test
+	void zMoveCarryingAnUnretractIsSplitIntoUnretractThenMove()
+	{
+		// CuraEngine 5 folds the extruder-switch prime into the hop-down when a layer opens on a tool
+		// change. Parsed as one line it is an ExtrusionNode: the 32.47 prime is printed as material
+		// on the valve-open plunge (a blob). It must parse as the unretract and the move a normal
+		// tool switch has separately.
+		String buffer = String.join("\n",
+				";LAYER:99",
+				"T0",
+				";TYPE:WALL-INNER",
+				"G1 F5400 Z20.1 E32.47131",
+				"G1 F858.7 X145.602 Y100.792 E0.00965",
+				"") + "\n";
+		LayerParseResult result = parser.parseLayer(buffer, LayerParseState.initial(), NO_BOUNDS);
+
+		java.util.List<GCodeEventNode> movesAndExtrusions = nodesOfInterest(result.layer());
+
+		assertThat(movesAndExtrusions).hasSize(3);
+		org.rbxslicer.postprocessor.node.UnretractNode unretract =
+				(org.rbxslicer.postprocessor.node.UnretractNode) movesAndExtrusions.get(0);
+		assertThat(unretract.getExtrusion().getE()).isEqualTo(32.47131);
+		org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode drop =
+				(org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode) movesAndExtrusions.get(1);
+		assertThat(drop.getMovement().getZ()).isEqualTo(20.1);
+		assertThat(drop.getFeedrate().getFeedRate_mmPerMin()).as("the move keeps the line's own feedrate").isEqualTo(5400.0);
+		ExtrusionNode wall = (ExtrusionNode) movesAndExtrusions.get(2);
+		assertThat(wall.getExtrusion().getE()).as("only the real wall segment extrudes").isEqualTo(0.00965);
+	}
+
+	@Test
+	void zMoveCarryingARetractIsSplitIntoRetractThenMove()
+	{
+		String buffer = String.join("\n",
+				";LAYER:1",
+				"T0",
+				";TYPE:WALL-INNER",
+				"G1 F1200 Z21.1 E-3.00000",
+				"") + "\n";
+		LayerParseResult result = parser.parseLayer(buffer, LayerParseState.initial(), NO_BOUNDS);
+
+		java.util.List<GCodeEventNode> movesAndExtrusions = nodesOfInterest(result.layer());
+
+		assertThat(movesAndExtrusions).hasSize(2);
+		assertThat(movesAndExtrusions.get(0)).isInstanceOf(RetractNode.class);
+		assertThat(((RetractNode) movesAndExtrusions.get(0)).getExtrusion().getE()).isEqualTo(-3.0);
+		assertThat(movesAndExtrusions.get(1)).isInstanceOf(org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode.class);
+	}
+
+	@Test
+	void extrudingMoveWithXYAndZIsStillAnExtrusion()
+	{
+		// Only a Z-only move with an extruder word is a folded retraction; anything that also moves
+		// in X/Y is a real extruding move and must not be split.
+		String buffer = String.join("\n",
+				";LAYER:1",
+				"T0",
+				";TYPE:WALL-INNER",
+				"G1 F858.7 X10.000 Y10.000 Z0.3 E0.02000",
+				"") + "\n";
+		LayerParseResult result = parser.parseLayer(buffer, LayerParseState.initial(), NO_BOUNDS);
+
+		java.util.List<GCodeEventNode> movesAndExtrusions = nodesOfInterest(result.layer());
+
+		assertThat(movesAndExtrusions).hasSize(1);
+		assertThat(movesAndExtrusions.get(0)).isInstanceOf(ExtrusionNode.class);
+	}
+
+	private static java.util.List<GCodeEventNode> nodesOfInterest(LayerNode layer)
+	{
+		java.util.List<GCodeEventNode> found = new java.util.ArrayList<>();
+		var it = layer.treeSpanningIterator(null);
+		while (it.hasNext())
+		{
+			GCodeEventNode node = it.next();
+			if (node instanceof org.rbxslicer.postprocessor.node.UnretractNode || node instanceof RetractNode
+					|| node instanceof org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode || node instanceof ExtrusionNode)
+			{
+				found.add(node);
+			}
+		}
+		return found;
+	}
+
+	@Test
 	void commentLineIsPreserved()
 	{
 		String buffer = String.join("\n", ";LAYER:0", ";Generated with Cura_SteamEngine DEV", "") + "\n";

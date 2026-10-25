@@ -91,10 +91,11 @@ public final class CuraGCodeParser
 		List<String> lines = new ArrayList<>();
 		for (String line : layerBuffer.split("\n", -1))
 		{
-			if (!line.isEmpty())
+			if (line.isEmpty())
 			{
-				lines.add(line);
+				continue;
 			}
+			splitZMoveWithRetraction(line, lines);
 		}
 
 		Cursor cursor = new Cursor(lines, stateIn, printerInfo);
@@ -126,7 +127,7 @@ public final class CuraGCodeParser
 
 		LayerParseState stateOut = new LayerParseState(
 				cursor.currentLineNumber, cursor.feedrateInForce, cursor.currentObject, cursor.currentSection,
-				cursor.currentXPosition, cursor.currentYPosition);
+				cursor.currentXPosition, cursor.currentYPosition, cursor.currentHeadHeight);
 		return new LayerParseResult(layerNode, stateOut);
 	}
 
@@ -490,6 +491,56 @@ public final class CuraGCodeParser
 		return new GLine(command, tokens, order, comment);
 	}
 
+	/**
+	 * Adds {@code line} to {@code lines}, splitting a Z-only move that carries an extruder word
+	 * ({@code G1 F5400 Z20.1 E32.47131}) into the retract/unretract and the move. CuraEngine 5
+	 * folds the extruder-switch prime into the hop-down this way when a layer opens on a tool
+	 * change; everywhere else it writes the same two things as separate lines. Left whole, the line
+	 * fails the retract/unretract and travel shapes (both reject {@code Z}) and parses as a real
+	 * extrusion, so the prime is printed as material on the valve-open plunge.
+	 *
+	 * <p>The retract/unretract goes first, matching the separate-line order, so the node sequence
+	 * downstream is the one a normal tool switch produces. An extruding move always has X/Y, so a
+	 * Z-only move with E/D is never a real extrusion.
+	 */
+	private void splitZMoveWithRetraction(String line, List<String> lines)
+	{
+		GLine gLine = tokenizeGLine(line);
+		boolean zOnlyWithExtruder = gLine != null
+				&& gLine.tokens().containsKey('Z')
+				&& !gLine.tokens().containsKey('X') && !gLine.tokens().containsKey('Y')
+				&& (gLine.tokens().containsKey('E') || gLine.tokens().containsKey('D'));
+		if (!zOnlyWithExtruder)
+		{
+			lines.add(line);
+			return;
+		}
+
+		StringBuilder retraction = new StringBuilder("G1");
+		String f = gLine.tokens().get('F');
+		if (f != null)
+		{
+			retraction.append(" F").append(f);
+		}
+		for (char letter : new char[] { 'E', 'D' })
+		{
+			String value = gLine.tokens().get(letter);
+			if (value != null)
+			{
+				retraction.append(' ').append(letter).append(value);
+			}
+		}
+		lines.add(retraction.toString());
+
+		// The move inherits the feedrate in force, which the line above just set.
+		StringBuilder move = new StringBuilder().append('G').append(gLine.command()).append(" Z").append(gLine.tokens().get('Z'));
+		if (gLine.comment() != null)
+		{
+			move.append(" ;").append(gLine.comment());
+		}
+		lines.add(move.toString());
+	}
+
 	private GCodeEventNode tryParseLayerChangeDirective(Cursor cursor)
 	{
 		if (!cursor.hasNext())
@@ -811,6 +862,7 @@ public final class CuraGCodeParser
 			this.currentSection = stateIn.currentSection();
 			this.currentXPosition = stateIn.currentX();
 			this.currentYPosition = stateIn.currentY();
+			this.currentHeadHeight = stateIn.currentZ();
 			this.printerInfo = printerInfo;
 		}
 
