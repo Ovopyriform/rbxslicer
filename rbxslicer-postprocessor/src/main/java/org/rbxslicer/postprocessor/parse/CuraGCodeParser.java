@@ -125,7 +125,8 @@ public final class CuraGCodeParser
 		layerNode.setLayerHeight_mm(cursor.currentLayerHeight);
 
 		LayerParseState stateOut = new LayerParseState(
-				cursor.currentLineNumber, cursor.feedrateInForce, cursor.currentObject, cursor.currentSection);
+				cursor.currentLineNumber, cursor.feedrateInForce, cursor.currentObject, cursor.currentSection,
+				cursor.currentXPosition, cursor.currentYPosition);
 		return new LayerParseResult(layerNode, stateOut);
 	}
 
@@ -808,6 +809,8 @@ public final class CuraGCodeParser
 			this.feedrateInForce = stateIn.feedrateInForce();
 			this.currentObject = stateIn.currentObject();
 			this.currentSection = stateIn.currentSection();
+			this.currentXPosition = stateIn.currentX();
+			this.currentYPosition = stateIn.currentY();
 			this.printerInfo = printerInfo;
 		}
 

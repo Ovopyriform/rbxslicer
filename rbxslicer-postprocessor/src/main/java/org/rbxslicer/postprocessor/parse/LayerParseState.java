@@ -4,10 +4,11 @@ package org.rbxslicer.postprocessor.parse;
  * Carry-over state threaded between layers. Legacy creates a fresh parser instance per layer
  * (`PostProcessor.java:577`) but explicitly injects exactly four fields from the previous
  * layer's result before parsing the next (`:592-597`): the starting line number, the feedrate in
- * force, the current object, and the current section. Everything else (X/Y position, head
- * height, layer height) implicitly resets to its Java default at the start of every layer — that
- * reset is legacy behaviour, not a bug, and is preserved here by simply not carrying those
- * fields forward.
+ * force, the current object, and the current section. Legacy let the X/Y position implicitly
+ * reset to 0 at the start of every layer; that is a real bug for a layer whose first move is
+ * Z-only (Cura's Z-hop on a tool switch at a layer boundary), which then rendered as a travel to
+ * {@code X0 Y0} — see {@code PORTING_LEDGER.md}. X/Y are therefore carried forward here as well.
+ * Head height and layer height still reset per layer, as in legacy.
  *
  * @param startingLineNumber the {@code gCodeLineNumber} counter to continue from.
  * @param feedrateInForce the last feedrate seen, used when a movement line omits {@code F}.
@@ -15,12 +16,15 @@ package org.rbxslicer.postprocessor.parse;
  * legacy's sentinel).
  * @param currentSection the last section designator seen (one of the seven designator constants),
  * or {@code null} if none yet.
+ * @param currentX the last X position seen, used when a movement line omits {@code X}.
+ * @param currentY the last Y position seen, used when a movement line omits {@code Y}.
  */
-public record LayerParseState(int startingLineNumber, double feedrateInForce, int currentObject, String currentSection)
+public record LayerParseState(int startingLineNumber, double feedrateInForce, int currentObject, String currentSection,
+		double currentX, double currentY)
 {
 	/** The state a fresh, first-layer parse starts from. */
 	public static LayerParseState initial()
 	{
-		return new LayerParseState(0, -1, -1, null);
+		return new LayerParseState(0, -1, -1, null, 0, 0);
 	}
 }

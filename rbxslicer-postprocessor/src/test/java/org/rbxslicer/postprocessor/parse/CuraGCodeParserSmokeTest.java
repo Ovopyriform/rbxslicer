@@ -121,9 +121,26 @@ class CuraGCodeParserSmokeTest
 				(org.rbxslicer.postprocessor.node.TravelNode) r2.layer().getChildren().get(0).getChildren().get(0);
 		// No F on this line -> inherits feedrateInForce carried over from layer 0.
 		assertThat(secondLayerFirstMove.getFeedrate().getFeedRate_mmPerMin()).isEqualTo(900.0);
-		// X/Y reset to 0 at the start of a new layer (not carried) -> X starts fresh at 2.0, not
-		// relative to layer 0's position. Confirmed here by the value simply being what was set.
 		assertThat(secondLayerFirstMove.getMovement().getX()).isEqualTo(2.0);
+	}
+
+	@Test
+	void zOnlyFirstMoveOfLayerInheritsXYFromPreviousLayer()
+	{
+		// Cura emits a Z-only hop at a layer boundary when the extruder switches. Without X/Y
+		// carry-over it rendered as a travel to the bed corner (X0 Y0), and the valve-open that
+		// followed dragged a thread from there to the model.
+		String buffer1 = String.join("\n", ";LAYER:0", "G0 F900 X150.000 Y100.000", "") + "\n";
+		LayerParseResult r1 = parser.parseLayer(buffer1, LayerParseState.initial(), NO_BOUNDS);
+
+		String buffer2 = String.join("\n", ";LAYER:1", "G1 F5400 Z21.100", "") + "\n";
+		LayerParseResult r2 = parser.parseLayer(buffer2, r1.stateOut(), NO_BOUNDS);
+
+		org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode hop =
+				(org.rbxslicer.postprocessor.node.LayerChangeDirectiveNode) unwrapOrphan(r2.layer());
+		assertThat(hop.getMovement().getX()).isEqualTo(150.0);
+		assertThat(hop.getMovement().getY()).isEqualTo(100.0);
+		assertThat(hop.getMovement().getZ()).isEqualTo(21.1);
 	}
 
 	@Test

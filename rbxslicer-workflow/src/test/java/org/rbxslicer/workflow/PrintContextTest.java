@@ -63,6 +63,49 @@ class PrintContextTest
 	}
 
 	@Test
+	void anUnpolledPrinterWithRememberedReelsStillHasItsExtrudersFitted()
+	{
+		RbxMaterial material = new MaterialLibraryManager(null).getMaterials().stream()
+				.filter(m -> m.getMaterial() == MaterialType.PLA)
+				.findFirst().orElseThrow();
+		RbxPrintHead head = mock(RbxPrintHead.class);
+		HeadState headState = new HeadState(EEPROMState.PROGRAMMED, head.getId(), "unique", true, head);
+		ReelState reel0 = new ReelState(0, EEPROMState.PROGRAMMED, material.getId(), material.getMaterial(), material.getName(), material.getDisplayColourHex(), 0f);
+
+		// Restored state: remembered head + reels, but extruder presence is the UNKNOWN placeholder's false/false.
+		PrinterState restored = PrinterState.UNKNOWN.withHead(headState).withReel0(reel0).withReel1(ReelState.absent(1));
+
+		RbxPrinter definition = mock(RbxPrinter.class);
+		DiscoveredPrinter discovered = new DiscoveredPrinter("NETWORK", "10.0.0.2", null, "RBX01", "", "SN1", "1.0", "My Printer", "FFFFFF");
+		RegisteredPrinter registeredPrinter = mock(RegisteredPrinter.class);
+		when(registeredPrinter.getDefinition()).thenReturn(Optional.of(definition));
+		when(registeredPrinter.getState()).thenReturn(restored);
+		when(registeredPrinter.getDiscoveredPrinter()).thenReturn(discovered);
+
+		PrintContext context = PrintContext.fromRegisteredPrinter(registeredPrinter, new MaterialLibraryManager(null), true);
+
+		assertThat(context.eFitted()).isTrue();
+		assertThat(context.dFitted()).isFalse();
+	}
+
+	@Test
+	void throwsIfNoFittedExtruderHasAMaterial()
+	{
+		RbxPrintHead head = mock(RbxPrintHead.class);
+		HeadState headState = new HeadState(EEPROMState.PROGRAMMED, head.getId(), "unique", true, head);
+		PrinterState noReels = PrinterState.UNKNOWN.withHead(headState);
+
+		RegisteredPrinter registeredPrinter = mock(RegisteredPrinter.class);
+		when(registeredPrinter.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
+		when(registeredPrinter.getState()).thenReturn(noReels);
+		when(registeredPrinter.getIdentity()).thenReturn("offline-printer");
+
+		assertThatThrownBy(() -> PrintContext.fromRegisteredPrinter(registeredPrinter, new MaterialLibraryManager(null), true))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("No material loaded");
+	}
+
+	@Test
 	void throwsIfThePrinterHasNoResolvedHardwareDefinition()
 	{
 		RegisteredPrinter registeredPrinter = mock(RegisteredPrinter.class);

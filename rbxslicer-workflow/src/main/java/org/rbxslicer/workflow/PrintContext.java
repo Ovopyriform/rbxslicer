@@ -49,8 +49,8 @@ public record PrintContext(
 	 * @param materialLibrary resolves each loaded reel's {@code filamentId} to a full
 	 *        {@link RbxMaterial}; an unresolvable or absent reel yields a {@code null} slot
 	 * @param safetyFeaturesRequired the caller's job-scoped safety-features preference
-	 * @throws IllegalStateException if the printer has no resolved hardware definition, or no
-	 *         head attached/resolved
+	 * @throws IllegalStateException if the printer has no resolved hardware definition, no
+	 *         head attached/resolved, or no fitted extruder with a resolvable material
 	 */
 	public static PrintContext fromRegisteredPrinter(RegisteredPrinter printer, MaterialLibraryManager materialLibrary,
 			boolean safetyFeaturesRequired)
@@ -66,8 +66,23 @@ public record PrintContext(
 		materials.add(resolveMaterial(state.getReel0(), materialLibrary));
 		materials.add(resolveMaterial(state.getReel1(), materialLibrary));
 
+		// A printer that hasn't been polled yet (e.g. a remembered network printer that is offline) is seeded
+		// with its last head and reels but reports no extruders at all; treat a remembered reel as its extruder
+		// being fitted, as a virtual printer does, or a dual-material head has "no available extruders".
+		boolean eFitted = state.isExtruderEPresent() || hasFilament(state.getReel0());
+		boolean dFitted = state.isExtruderDPresent() || hasFilament(state.getReel1());
+
+		boolean hasMaterial = (eFitted && materials.get(0) != null) || (dFitted && materials.get(1) != null);
+		if (!hasMaterial)
+			throw new IllegalStateException("No material loaded for printer " + printer.getIdentity());
+
 		return new PrintContext(printer.getDiscoveredPrinter().getModel(), definition, head, materials,
-				state.isExtruderEPresent(), state.isExtruderDPresent(), safetyFeaturesRequired);
+				eFitted, dFitted, safetyFeaturesRequired);
+	}
+
+	private static boolean hasFilament(ReelState reel)
+	{
+		return reel != null && reel.getFilamentId() != null && !reel.getFilamentId().isBlank();
 	}
 
 	private static RbxMaterial resolveMaterial(ReelState reel, MaterialLibraryManager materialLibrary)

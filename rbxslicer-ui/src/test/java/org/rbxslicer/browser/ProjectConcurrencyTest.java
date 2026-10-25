@@ -85,7 +85,10 @@ class ProjectConcurrencyTest
 		when(printer.getIdentity()).thenReturn("printer-a");
 		ReelState reel0 = mock(ReelState.class);
 		when(reel0.getEepromState()).thenReturn(EEPROMState.PROGRAMMED);
+		when(reel0.getFilamentId()).thenReturn("pla");
 		when(printerState.getReel0()).thenReturn(reel0);
+		when(printerState.isExtruderEPresent()).thenReturn(true);
+		when(materialLibrary.findById("pla")).thenReturn(Optional.of(mock(org.rbxslicer.material.RbxMaterial.class)));
 		HeadState headState = mock(HeadState.class);
 		when(headState.getHead()).thenReturn(Optional.of(mock(RbxPrintHead.class)));
 		when(printerState.getHead()).thenReturn(headState);

@@ -1306,6 +1306,16 @@ class ProjectCoordinatorTest
 				.hasMessageContaining("Add a model");
 	}
 
+	/** A fitted E extruder whose reel's material resolves — what {@code PrintContext} needs before it will slice. */
+	private void givenLoadedMaterial()
+	{
+		ReelState reel = mock(ReelState.class);
+		when(reel.getFilamentId()).thenReturn("pla");
+		when(printerState.getReel0()).thenReturn(reel);
+		when(printerState.isExtruderEPresent()).thenReturn(true);
+		when(materialLibrary.findById("pla")).thenReturn(Optional.of(mock(org.rbxslicer.material.RbxMaterial.class)));
+	}
+
 	/** Stubs the printer well enough for {@code PrintContext}, and makes {@code live} slice-ready at {@code rbxproj}. */
 	private IProject givenSliceable(IProject live, Path rbxproj)
 	{
@@ -1315,6 +1325,7 @@ class ProjectCoordinatorTest
 		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
 		when(printerState.getHead()).thenReturn(headState);
 		when(printer.getState()).thenReturn(printerState);
+		givenLoadedMaterial();
 		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
 		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
 		when(discovered.getModel()).thenReturn("RBX01");
@@ -1449,6 +1460,7 @@ class ProjectCoordinatorTest
 		when(headState.getHead()).thenReturn(Optional.of(mock(org.rbxslicer.printhead.RbxPrintHead.class)));
 		when(printerState.getHead()).thenReturn(headState);
 		when(printer.getState()).thenReturn(printerState);
+		givenLoadedMaterial();
 		when(printer.getDefinition()).thenReturn(Optional.of(mock(RbxPrinter.class)));
 		org.rbxslicer.printer.DiscoveredPrinter discovered = mock(org.rbxslicer.printer.DiscoveredPrinter.class);
 		when(discovered.getModel()).thenReturn("RBX01");

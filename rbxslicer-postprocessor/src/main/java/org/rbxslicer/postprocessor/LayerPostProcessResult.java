@@ -25,6 +25,8 @@ public class LayerPostProcessResult
 	private final ToolSelectNode lastToolSelectOfSameNumber;
 	private SectionNode lastSectionNodeInForce = null;
 	private int lastLineNumber = 0;
+	private double lastXPosition = 0;
+	private double lastYPosition = 0;
 
 	public LayerPostProcessResult(
 			LayerNode layerData,
@@ -111,5 +113,27 @@ public class LayerPostProcessResult
 	public void setLastLineNumber(int lastLineNumber)
 	{
 		this.lastLineNumber = lastLineNumber;
+	}
+
+	/** The last X position that the parser saw. */
+	public double getLastXPosition()
+	{
+		return lastXPosition;
+	}
+
+	public void setLastXPosition(double lastXPosition)
+	{
+		this.lastXPosition = lastXPosition;
+	}
+
+	/** The last Y position that the parser saw. */
+	public double getLastYPosition()
+	{
+		return lastYPosition;
+	}
+
+	public void setLastYPosition(double lastYPosition)
+	{
+		this.lastYPosition = lastYPosition;
 	}
 }

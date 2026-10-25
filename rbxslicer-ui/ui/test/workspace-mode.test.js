@@ -1065,6 +1065,7 @@ describe('workspace-mode', () => {
     const PRINTER = {
       identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
       meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true,
+      reels: [{ reel: 0, present: true }, { reel: 1, present: false }],
     };
     const PROJECT = { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
     const MODEL = { index: 0, name: 'part' };
@@ -1099,6 +1100,10 @@ describe('workspace-mode', () => {
 
       el = await ready({ projects: [{ ...PROJECT, path: null, state: 'unsaved' }] });
       expect(sliceButton(el).disabled).to.be.true;
+
+      el = await ready({ printers: [{ ...PRINTER, reels: [{ reel: 0, present: false }, { reel: 1, present: false }] }] });
+      expect(sliceButton(el).disabled).to.be.true;
+      expect(sliceButton(el).title).to.contain('Load a material');
 
       el = await ready();
       expect(sliceButton(el).disabled).to.be.false;

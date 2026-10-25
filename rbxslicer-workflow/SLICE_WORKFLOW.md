@@ -162,6 +162,26 @@ full key lists and the firmware-neutralisation dependency this creates: gcode no
 scalar, so whatever streams the job to a printer must first zero out firmware's own reel-loaded
 copy (`org.rbxslicer.printer.manager.FilamentScalarNeutraliser`) or it applies twice.
 
+**ABS raft hack.** `MaterialSettingsOverlay.applyAbsRaftHack`, called from `CuraSettingsAssembler.assemble`
+after project overrides, writes raft overrides into the *global* map whenever ABS is loaded on either reel:
+
+| Profile id | Overrides |
+|---|---|
+| `draft` | `raft_base_line_width` 1.250, `raft_airgap` 0.285, `raft_interface_layers` 1 |
+| `normal` | `raft_airgap` 0.4 |
+| `fine`, any custom profile id | none |
+
+It is keyed on the profile *id*, not on a profile's ancestry — a user profile "derived from" `draft` gets
+nothing, same as legacy, which gated on the UI's quality enum that a custom profile never matched
+(`PORTING_LEDGER.md` W-23). Ported from legacy `GCodeGeneratorTask.java:205-217`, whose source states no
+rationale for the values — they are carried over as-is, not explained. Two deliberate deviations: legacy's
+`draft` branch read extruder 0's material twice, so ABS on extruder 1 alone never triggered it (a
+copy-paste bug, fixed — W-03); and legacy's `interfaceLayers` has no `RoboxKeyMapping` entry, so it maps
+to Cura's `raft_interface_layers` by inspecting the schema (W-02). The material family is part of
+`MaterialDigest`, so loading or unloading ABS makes a cached slice stale. Pinned by
+`MaterialSettingsOverlayTest.absOnDraftQualityOverridesRaftSettings` and
+`.absHackChecksBothExtrudersUnlikeTheLegacyCopyPasteBug`.
+
 ## Adapters this module owns
 
 Nothing else in `rbxslicer-*` had a natural home for these — see the root CLAUDE.md's module

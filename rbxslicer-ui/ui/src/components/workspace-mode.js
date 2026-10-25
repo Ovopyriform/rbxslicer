@@ -827,6 +827,8 @@ class WorkspaceMode extends LitElement {
     if (state.slices?.[activeProject.id]) return 'This project is already being sliced';
     if (!(state.projectModels?.length > 0)) return 'Add a model first';
     if (state.printProfiles?.unavailable) return 'Fit a print head and choose a print profile first';
+    const printer = state.printers?.find((p) => p.identity === state.activePrinterId);
+    if (!printer?.reels?.some((r) => r.present)) return 'Load a material on the printer first';
     return '';
   }
 
