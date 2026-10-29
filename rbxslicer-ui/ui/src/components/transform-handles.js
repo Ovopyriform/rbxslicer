@@ -10,7 +10,7 @@
  * model, one per Euler component, oriented like gimbal rings (`ZYX`, the placement's order): the
  * Z ring spins about the world vertical, the Y ring about `Rz·ŷ`, the X ring about `Rz·Ry·x̂` — so
  * dragging a ring edits exactly one of turn/twist/lean. Every handle has a circular cross-section
- * (cylinder + cone arrows, torus rings) and is drawn in its own overlay scene, on top of the model.
+ * (cylinder + cone arrows, torus rings) and is drawn in its own overlay scene, depth-tested against the models (not the bed).
  *
  * Sizes are screen-constant: arrows and tube thicknesses are specified in pixels and converted to
  * world units at the handle's distance from the camera on every layout.
@@ -181,7 +181,12 @@ export function createHandles(THREE) {
   const hidden = new THREE.MeshBasicMaterial({ visible: false });
   const materials = {};
   for (const axis of AXES)
-    materials[axis] = new THREE.MeshLambertMaterial({ depthTest: false, transparent: true });
+    materials[axis] = new THREE.MeshLambertMaterial({ transparent: true });
+
+  // Depth-only stand-ins for the models: the rings are depth-tested against these (and not the bed),
+  // so a ring's far half goes behind the model but stays visible over the build plate.
+  const occluderMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
+  const occluders = [];
 
   const pickables = [];
   const rings = {};
@@ -220,6 +225,27 @@ export function createHandles(THREE) {
 
   const state = { visible: false };
 
+  /** Poses one depth-only proxy per source mesh, growing the pool as needed and hiding any surplus. */
+  function syncOccluders(meshes) {
+    meshes.forEach((source, i) => {
+      if (!occluders[i]) {
+        const proxy = new THREE.Mesh(undefined, occluderMaterial);
+        proxy.matrixAutoUpdate = false;
+        proxy.frustumCulled = false;
+        scene.add(proxy);
+        occluders.push(proxy);
+      }
+      const proxy = occluders[i];
+      source.updateWorldMatrix(true, false);
+      proxy.geometry = source.geometry;
+      // matrixAutoUpdate is off, so `matrix` is what scene.updateMatrixWorld turns into the world pose.
+      proxy.matrix.copy(source.matrixWorld);
+      proxy.matrixWorldNeedsUpdate = true;
+      proxy.visible = true;
+    });
+    for (let i = meshes.length; i < occluders.length; i++) occluders[i].visible = false;
+  }
+
   /** Rebuilds a ring's torus geometry when its (radius, tube) pair changes. */
   function shapeRing(ring, radius, tube, hitTube) {
     const key = `${radius.toFixed(2)}|${tube.toFixed(3)}`;
@@ -235,9 +261,11 @@ export function createHandles(THREE) {
     scene,
     /**
      * Places everything for the selected `mesh`. `hover`/`active` are handle ids (`move:z`, `move:xy`,
-     * `rotate:x`…) or null; with an `active` drag every other handle fades.
+     * `rotate:x`…) or null; with an `active` drag every other handle fades. `occluders` are the
+     * scene's model meshes, which hide the far side of the handles.
      */
-    layout({ camera, height, mesh, hover = null, active = null }) {
+    layout({ camera, height, mesh, hover = null, active = null, occluders: occluding = [] }) {
+      syncOccluders(occluding);
       const { box } = worldBounds(THREE, mesh);
       const centre = box.getCenter(new THREE.Vector3());
       const unitsPerPx = (point) =>
@@ -279,10 +307,14 @@ export function createHandles(THREE) {
       state.visible = true;
     },
 
-    /** The handle id under `raycaster` (its ray already set from the pointer), or null. */
-    pick(raycaster) {
+    /**
+     * The handle id under `raycaster` (its ray already set from the pointer), or null. A handle
+     * further than `modelDistance` (the nearest model hit) is behind the model and not pickable.
+     */
+    pick(raycaster, modelDistance = Infinity) {
       if (!state.visible) return null;
-      return raycaster.intersectObjects(pickables, false)[0]?.object.userData.handle ?? null;
+      const hit = raycaster.intersectObjects(pickables, false)[0];
+      return hit && hit.distance <= modelDistance ? hit.object.userData.handle : null;
     },
 
     /** Re-reads the `--axis-*` tokens from `style`. */
@@ -312,7 +344,7 @@ export function createHandles(THREE) {
         ring.mesh.geometry.dispose();
         ring.hit.geometry.dispose();
       }
-      for (const m of [...Object.values(materials), hidden]) m.dispose();
+      for (const m of [...Object.values(materials), hidden, occluderMaterial]) m.dispose();
       scene.clear();
     },
   };

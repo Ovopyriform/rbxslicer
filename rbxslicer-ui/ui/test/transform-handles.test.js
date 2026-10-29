@@ -155,6 +155,32 @@ describe('createHandles layout', () => {
     return hits;
   }
 
+  it('poses its depth-only model stand-ins where the models are, after the scene matrices update', () => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 60));
+    mesh.position.set(100, 100, 30);
+    const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 1, 2000);
+    camera.position.set(100, -300, 200);
+    camera.lookAt(100, 100, 30);
+    camera.updateMatrixWorld();
+    const handles = createHandles(THREE);
+    handles.layout({ camera, height: HEIGHT, mesh, occluders: [mesh] });
+    const standIn = handles.scene.children.find((c) => c.isMesh && c.material.colorWrite === false && c.visible && c.geometry === mesh.geometry);
+    expect(standIn, 'stand-in mesh').to.exist;
+    expect(new THREE.Vector3().setFromMatrixPosition(standIn.matrixWorld).toArray()).to.deep.equal([100, 100, 30]);
+    handles.dispose();
+  });
+
+  it('lets the model win a press where it is nearer than the handle (a ring\'s far half is behind it)', () => {
+    const scene = laidOut(0);
+    const hits = sweep(scene);
+    const spot = hits['rotate:z'][0];
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(new THREE.Vector2((spot.x / WIDTH) * 2 - 1, -(spot.y / HEIGHT) * 2 + 1), scene.camera);
+    expect(scene.handles.pick(raycaster)).to.be.a('string');
+    expect(scene.handles.pick(raycaster, 1)).to.equal(null);
+    scene.handles.dispose();
+  });
+
   for (const azimuth of [-Math.PI / 2, 0, Math.PI / 4, Math.PI]) {
     it(`puts one Z arrow left of every ring at mid-height (camera azimuth ${Math.round(azimuth * 180 / Math.PI)}°)`, () => {
       const scene = laidOut(azimuth);

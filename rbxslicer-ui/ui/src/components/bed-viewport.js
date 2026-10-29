@@ -99,7 +99,7 @@ export function markOutsideVolume(material, uniforms) {
  *
  * **Transform handles.** A selected model also gets grab handles (`transform-handles.js`): a
  * double-headed Z (height) arrow left of the rings at the model's mid-height, and three gimbal-oriented
- * rotate rings around it, all drawn in an overlay pass on top of the model (circular cross-sections,
+ * rotate rings around it, all drawn in an overlay pass that wraps the model (hidden behind it) but never sits behind the bed (circular cross-sections,
  * screen-constant thickness). X/Y have no handle: pressing on any model's body selects it and dragging
  * slides it across the bed, the grabbed point staying under the cursor (`groundPoint`). A drag previews on the local mesh with
  * no bridge traffic and commits once, on release, as bubbling, composed `model-placement-change`
@@ -774,8 +774,9 @@ class BedViewport extends LitElement {
       return;
     }
     const { raycaster } = this.#pointerRay(e);
-    this.#setHover(this.#handlesShown() ? this.#handles.pick(raycaster) : null);
-    this.#syncCursor(!!this.#modelHit(raycaster));
+    const modelHit = this.#modelHit(raycaster);
+    this.#setHover(this.#handlesShown() ? this.#handles.pick(raycaster, modelHit?.distance) : null);
+    this.#syncCursor(!!modelHit);
   }
 
   /**
@@ -785,8 +786,9 @@ class BedViewport extends LitElement {
   #handleDown(e) {
     if (e.button !== 0 || this.busy || !this.#handles || this.#handleDrag || !this.#modelGroup) return;
     const { raycaster, rect, point } = this.#pointerRay(e);
-    const id = (this.#handlesShown() && this.#handles.pick(raycaster)) || null;
-    const bodyHit = id ? null : this.#modelHit(raycaster);
+    const modelHit = this.#modelHit(raycaster);
+    const id = (this.#handlesShown() && this.#handles.pick(raycaster, modelHit?.distance)) || null;
+    const bodyHit = id ? null : modelHit;
     if (!id && !bodyHit) return;
     const THREE = this.#THREE;
     // Pressing a part of the selected group (or one of its parts) grabs the whole group, but the
@@ -923,7 +925,7 @@ class BedViewport extends LitElement {
     }));
   }
 
-  /** Draws the grab handles over the selected model (own pass, cleared depth — always on top). */
+  /** Draws the grab handles over the selected model (own pass, cleared depth — tested against the models only, so rings wrap them but clear the bed). */
   #renderHandles() {
     const mesh = this.#selectedObject();
     const width = this.clientWidth;
@@ -934,6 +936,7 @@ class BedViewport extends LitElement {
     }
     this.#handles.layout({
       camera: this.#camera, width, height, mesh, hover: this.#hover, active: this.#handleDrag?.id ?? null,
+      occluders: this.#meshes(),
     });
     this.#renderer.autoClear = false;
     this.#renderer.clearDepth();
