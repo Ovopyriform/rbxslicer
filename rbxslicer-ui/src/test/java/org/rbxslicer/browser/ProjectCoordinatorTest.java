@@ -511,7 +511,7 @@ class ProjectCoordinatorTest
 				.hasSize(4);
 		verify(projectManager).saveProject(sessionOf(real));
 		assertThat(pushes).isNotEmpty();
-		assertThat(pushes.get(pushes.size() - 1)).contains("\"layer_height\":{\"value\":0.15,\"profileValue\":0.3}");
+		assertThat(pushes.get(pushes.size() - 1)).contains("\"layer_height\":{\"value\":0.15,\"profileValue\":0.3,\"overridden\":true}");
 	}
 
 	@Test
@@ -554,7 +554,7 @@ class ProjectCoordinatorTest
 				.containsEntry("adhesion_type", "brim")
 				.containsEntry("brim_line_count", 5)
 				.hasSize(2);
-		assertThat(pushes.get(pushes.size() - 1)).contains("\"brim_line_count\":{\"value\":5,\"profileValue\":0}");
+		assertThat(pushes.get(pushes.size() - 1)).contains("\"brim_line_count\":{\"value\":5,\"profileValue\":0,\"overridden\":true}");
 	}
 
 	@Test
@@ -722,11 +722,89 @@ class ProjectCoordinatorTest
 	}
 
 	@Test
+	void aSettingCuraDerivesFromAnOverriddenOne_followsItWithoutBeingOverriddenItself() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+
+		coordinator.setPrintSettings(Map.of("speed_topbottom", 45));
+
+		var settings = coordinator.printProfilesJson().get("settings");
+		assertThat(settings.get("speed_topbottom").get("overridden").asBoolean()).isTrue();
+		// speed_ironing is two thirds of speed_topbottom in Cura, and nothing overrides it
+		var ironing = settings.get("speed_ironing");
+		assertThat(ironing.get("overridden").asBoolean()).isFalse();
+		assertThat(ironing.get("value").asDouble()).isEqualTo(45.0 * 20 / 30, org.assertj.core.api.Assertions.within(1e-9));
+		assertThat(ironing.get("profileValue").asDouble()).isNotEqualTo(ironing.get("value").asDouble());
+		assertThat(real.getSettingOverrides()).containsOnlyKeys("speed_topbottom");
+	}
+
+	@Test
+	void setPrintSettings_aValueEqualToTheDerivedProfileValue_isNotStoredAsAnOverride() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+		double derived = coordinator.printProfilesJson().get("settings").get("speed_support_infill").get("profileValue").asDouble();
+
+		coordinator.setPrintSettings(Map.of("speed_support_infill", derived));
+
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
+	void setPrintSettings_anAdvancedSetting_isStoredPushedAndClearable() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
+
+		coordinator.setPrintSettings(Map.of("speed_infill", 45, "top_layers", 5, "z_seam_type", "random", "bridge_settings_enabled", false));
+
+		assertThat(real.getSettingOverrides())
+				.containsEntry("speed_infill", 45.0)
+				.containsEntry("top_layers", 5)
+				.containsEntry("z_seam_type", "random")
+				.containsEntry("bridge_settings_enabled", false);
+		var settings = coordinator.printProfilesJson().get("settings");
+		assertThat(settings.get("speed_infill").get("value").asDouble()).isEqualTo(45.0);
+		assertThat(settings.get("speed_infill").get("profileValue").asDouble()).isNotEqualTo(45.0);
+
+		Map<String, Object> clear = new LinkedHashMap<>();
+		clear.put("speed_infill", null);
+		clear.put("top_layers", null);
+		coordinator.setPrintSettings(clear);
+
+		assertThat(real.getSettingOverrides()).doesNotContainKeys("speed_infill", "top_layers");
+		assertThat(coordinator.printProfilesJson().get("settings").get("speed_infill").get("value").asDouble())
+				.isEqualTo(coordinator.printProfilesJson().get("settings").get("speed_infill").get("profileValue").asDouble());
+	}
+
+	@Test
+	void setPrintSettings_rejectsAnAdvancedSettingOutOfRangeOrOffItsChoices() throws IOException
+	{
+		fitHead("RBX01-DM");
+		RbxProject real = withRealProject("RBX01-DM", "normal", null);
+
+		for (Map<String, Object> bad : List.of(
+				Map.<String, Object>of("speed_infill", 0),               // below 1 mm/s
+				Map.<String, Object>of("speed_infill", 500),
+				Map.<String, Object>of("top_layers", 2.5),               // not whole
+				Map.<String, Object>of("support_angle", 120),
+				Map.<String, Object>of("z_seam_type", "bogus"),
+				Map.<String, Object>of("infill_pattern", "hilbert"),
+				Map.<String, Object>of("skin_monotonic", "yes"),
+				Map.<String, Object>of("speed_print", 40)))             // a parent: not on the whitelist
+			assertThatThrownBy(() -> coordinator.setPrintSettings(bad))
+					.as(bad.toString())
+					.isInstanceOf(IllegalArgumentException.class);
+		assertThat(real.getSettingOverrides()).isEmpty();
+	}
+
+	@Test
 	void setPrintProfile_clearsTheOverrides() throws IOException
 	{
 		fitHead("RBX01-DM");
 		RbxProject real = withRealProject("RBX01-DM", "normal", Path.of("/tmp/a.rbxproj"));
-		real.setSettingOverrides(Map.of("layer_height", 0.15));
+		real.setSettingOverrides(Map.of("layer_height", 0.15, "speed_infill", 45.0));
 
 		coordinator.setPrintProfile("fine");
 

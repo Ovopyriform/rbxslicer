@@ -535,6 +535,35 @@ layer-end close must not simply be switched back on for them.
 **Unverified:** how the spiral prints on a machine, and what the firmware does with `M1 C` when no camera
 is attached.
 
+### W-26 — Children of the parents a profile sets (FIXED, with deliberate changes — `DerivedProfileSettings`)
+
+**Legacy:** `slicermapping.dat` sent the engine each of these from its own profile key —
+`speed_support_infill`/`speed_support_roof`/`_bottom` from `supportSpeed_mm_per_s`/`interfaceSpeed_mm_per_s`,
+`support_roof_pattern`/`support_bottom_pattern` from `support_interface_pattern`,
+`top_skin_preshrink`/`bottom_skin_preshrink`, `support_top_distance`/`support_bottom_distance`.
+
+**Gap:** the migration kept the parent (`speed_support`, `support_interface_pattern`, `skin_preshrink`,
+`expand_skins_expand_distance`, `speed_wall_0`/`_x`, `speed_topbottom`, …) but not the fan-out, and Cura
+hands a parent's value to its children by formula, which the distilled schema drops. The children therefore
+sat at their schema defaults: support infill printed at 60 mm/s whatever `speed_support` said (35), support
+roof/floor used `concentric` instead of the profiles' `grid`, and top skin kept Cura's 1 mm pre-shrink and
+expansion instead of the profiles' 0 / 2.8 mm. `speed_wall_0`/`_x`'s roofing and flooring variants
+(`speed_wall_0_roofing`, …), `speed_flooring` and `speed_travel_layer_0` likewise ignored their source.
+
+**Fix:** `DerivedProfileSettings` copies or scales the parent into the child unless the resolved profile
+sets the child itself — the whole `speed_print` tree (`speed_wall`/`speed_topbottom` = half, `speed_layer_0`
+= ×30/60, the `_x` ×2, `speed_support_interface` ÷1.5, ironing and raft speeds, `speed_travel` = the print
+speed while spiralizing), plus `speed_travel_layer_0` and `support_bottom_distance`, which are formulas
+rather than copies. A parent the profile sets stops the chain from above and feeds its own children, and an
+override of a parent (e.g. the Advanced dialog's `speed_wall_0`) carries to its children because overrides
+are merged into the profile first. `bridge_wall_speed`/`bridge_skin_speed` (they depend on the per-extruder
+`cool_min_speed`) and the jerk family are not derived. **Baseline slices change:** support infill speed, support
+interface pattern and top skin expansion now follow the profiles. Only the formulas the bundled profiles
+feed are implemented (see W-24 for the support-gap ones that stay deferred). **Pinned by:**
+`DerivedProfileSettingsTest` (copies, the whole speed tree from the print speed alone, an explicit parent
+stopping the chain, spiral travel speed, profile-wins, parent absent, plate-only support, zero print speed,
+every written key a real Cura setting, no bundled profile's own speed overwritten), `CuraSettingsAssemblerTest.parentSettingsOfTheBundledProfileReachTheChildrenTheEngineReads`.
+
 ## Module status: complete for its stated scope
 
 Per the approved plan's milestones (M1-M5): mesh/geometry, settings assembly, engine drive,

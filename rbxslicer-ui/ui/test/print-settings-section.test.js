@@ -307,9 +307,16 @@ describe('print-settings-section', () => {
 
     it('does not count spiral-only changes while in regular mode', async () => {
       const el = await fixture(html`<print-settings-section
-        .state=${STATE({ settings: SETTINGS({ bottom_layers: S(6, 3), smooth_spiralized_contours: S(false, true) }) })}></print-settings-section>`);
+        .state=${STATE({ settings: SETTINGS({ wall_extruder_nr: S(1, 0), smooth_spiralized_contours: S(false, true) }) })}></print-settings-section>`);
 
       expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('counts bottom layers in regular mode too: the Advanced dialog edits it there', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: SETTINGS({ bottom_layers: S(6, 3) }) })}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
     });
 
     it('marks each changed control against the profile value', async () => {
@@ -331,7 +338,7 @@ describe('print-settings-section', () => {
       expect(sent(calls)).to.deep.equal([['setPrintSettings', { infill_sparse_density: null }]]);
     });
 
-    it('"Reset all" clears every setting of the current mode, but not the spiralize mode', async () => {
+    it('"Reset all" clears every changed setting of the current mode, but not the spiralize mode', async () => {
       const calls = installMock({});
       const el = await fixture(html`<print-settings-section .state=${CHANGED}></print-settings-section>`);
 
@@ -340,8 +347,7 @@ describe('print-settings-section', () => {
 
       expect(calls).to.have.length(1);
       expect(calls[0].overrides).to.deep.equal({
-        layer_height: null, infill_sparse_density: null, wall_line_count: null, support_enable: null, support_structure: null,
-        adhesion_type: null, ironing_enabled: null,
+        layer_height: null, infill_sparse_density: null, support_enable: null, support_structure: null, ironing_enabled: null,
       });
     });
   });
@@ -536,6 +542,129 @@ describe('print-settings-section', () => {
       finish();
       await settle(el);
       expect(slider(el, 'Infill').disabled).to.equal(false);
+    });
+  });
+  describe('advanced settings', () => {
+    const SPECS = {
+      speed_infill: { kind: 'float', min: 1, max: 200, unit: 'mm/s' },
+      top_layers: { kind: 'int', min: 0, max: 60 },
+      z_seam_type: { kind: 'enum', choices: ['back', 'random'] },
+      bridge_settings_enabled: { kind: 'bool' },
+    };
+    const ADV = (over = {}) => SETTINGS({
+      speed_infill: S(25),
+      top_layers: S(3),
+      z_seam_type: S('back'),
+      bridge_settings_enabled: S(false),
+      ...over,
+    });
+    const advancedButton = (el) => el.shadowRoot.querySelector('.advanced rbx-button');
+    const dialog = (el) => el.shadowRoot.querySelector('advanced-print-settings-dialog');
+
+    it('offers an Advanced settings button at the foot of the panel, in both modes', async () => {
+      for (const magic of [false, true]) {
+        const el = await fixture(html`<print-settings-section
+          .state=${STATE({ settings: ADV({ magic_spiralize: S(magic, false) }) })} .specs=${SPECS}></print-settings-section>`);
+
+        expect(advancedButton(el).textContent.trim()).to.equal('Advanced settings');
+        expect(section(el, 'Build').contains(advancedButton(el))).to.equal(true);
+      }
+    });
+
+    it('has no button, and no dialog, while nothing can be chosen', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ unavailable: 'noProject', options: [], selectedId: undefined, settings: undefined })}></print-settings-section>`);
+
+      expect(advancedButton(el)).to.equal(null);
+      expect(dialog(el)).to.equal(null);
+    });
+
+    it('opens the dialog, and cancelling it closes without writing', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE({ settings: ADV() })} .specs=${SPECS}></print-settings-section>`);
+
+      advancedButton(el).shadowRoot.querySelector('button').click();
+      await el.updateComplete;
+      expect(dialog(el).open).to.equal(true);
+
+      dialog(el).dispatchEvent(new CustomEvent('cancel'));
+      await el.updateComplete;
+      expect(dialog(el).open).to.equal(false);
+      expect(calls).to.have.length(0);
+    });
+
+    it('applies the dialog\'s overrides in one write and closes', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE({ settings: ADV() })} .specs=${SPECS}></print-settings-section>`);
+      advancedButton(el).shadowRoot.querySelector('button').click();
+      await el.updateComplete;
+
+      dialog(el).dispatchEvent(new CustomEvent('apply', { detail: { overrides: { speed_infill: 40, top_layers: null } } }));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { speed_infill: 40, top_layers: null }]]);
+      expect(dialog(el).open).to.equal(false);
+    });
+
+    it('keeps the dialog open and shows the refusal in it when Java rejects the write', async () => {
+      installMock(new Error("'speed_infill' must be between 1.0 and 200.0"));
+      const el = await fixture(html`<print-settings-section .state=${STATE({ settings: ADV() })} .specs=${SPECS}></print-settings-section>`);
+      advancedButton(el).shadowRoot.querySelector('button').click();
+      await el.updateComplete;
+
+      dialog(el).dispatchEvent(new CustomEvent('apply', { detail: { overrides: { speed_infill: 500 } } }));
+      await settle(el);
+
+      expect(dialog(el).open).to.equal(true);
+      expect(dialog(el).error).to.contain('speed_infill');
+      expect(el.shadowRoot.querySelector('.error')).to.equal(null); // not behind the dialog, under the Spiralize row
+    });
+
+    it('closes the dialog if the project goes away under it', async () => {
+      const el = await fixture(html`<print-settings-section .state=${STATE({ settings: ADV() })} .specs=${SPECS}></print-settings-section>`);
+      advancedButton(el).shadowRoot.querySelector('button').click();
+      await el.updateComplete;
+
+      el.state = STATE({ unavailable: 'noProject', options: [], selectedId: undefined, settings: undefined });
+      await el.updateComplete;
+      el.state = STATE({ settings: ADV() });
+      await el.updateComplete;
+
+      expect(dialog(el).open).to.equal(false);
+    });
+
+    it('counts a setting changed in the dialog, and Reset all clears it', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ speed_infill: S(40, 25) }) })} .specs=${SPECS}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
+      el.shadowRoot.querySelector('.changed button').click();
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { speed_infill: null }]]);
+    });
+
+    it('does not count a setting that the current mode hides', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ magic_spiralize: S(true, false), speed_infill: S(40, 25) }) })} .specs=${SPECS}></print-settings-section>`);
+
+      // speed_infill (infill speed) means nothing to a spiral print
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('does not count a setting that merely follows an overridden one', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ speed_infill: { value: 40, profileValue: 25, overridden: false } }) })} .specs=${SPECS}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('counts choosing brim once, although the host also overrides brim_line_count', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ adhesion_type: S('brim', 'skirt'), brim_line_count: S(5, 0) }) })} .specs=${SPECS}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
     });
   });
 });

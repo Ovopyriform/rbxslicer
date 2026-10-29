@@ -2,6 +2,9 @@ import { LitElement, html, css, nothing } from 'lit';
 import '../design-system/side-panel-section.js';
 import '../design-system/rbx-slider.js';
 import '../design-system/rbx-toggle.js';
+import '../design-system/rbx-button.js';
+import './advanced-print-settings-dialog.js';
+import { isOverridden, modeKeys, sameValue } from './advanced-print-settings.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 
@@ -35,9 +38,21 @@ const SUPPORTS = [
  */
 const SUPPORT_KEYS = ['support_enable', 'support_structure'];
 
-/** Cura ids a "N settings changed" count and "Reset all" cover, per mode (spiralize itself is the mode). */
-const REGULAR_KEYS = ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type', 'ironing_enabled'];
-const SPIRAL_KEYS = ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'];
+/**
+ * Cura ids a "N settings changed" count and "Reset all" cover, per mode (spiralize itself is the
+ * mode): this panel's own controls plus every setting the Advanced dialog shows for the mode, so
+ * an override made there is counted and reset here too. `support_enable`/`support_structure` are
+ * covered by the folded `support` entry instead (regular mode only; the dialog shows neither while
+ * spiralizing).
+ */
+const PANEL_KEYS = {
+  regular: ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type', 'ironing_enabled'],
+  spiral: ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'],
+};
+const keysFor = (spiral) => [...new Set([
+  ...PANEL_KEYS[spiral ? 'spiral' : 'regular'],
+  ...modeKeys(spiral).filter((k) => !SUPPORT_KEYS.includes(k)),
+])];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
 const MAX_WALL_THICKNESS = 2.4;
@@ -46,7 +61,6 @@ const MAX_BOTTOM_THICKNESS = 3;
 const round2 = (n) => Math.round(n * 100) / 100;
 const mm1 = (n) => `${n.toFixed(1)} mm`;
 const mm2 = (n) => `${n.toFixed(2)} mm`;
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : a === b);
 
 /**
  * `<print-settings-section .state=${printProfiles}>` — the Prepare screen's "Print settings"
@@ -68,6 +82,11 @@ const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.ab
  * spiralizing re-snaps `bottom_layers` in the same write so the bottom keeps (at least) its
  * thickness, as the design does.
  *
+ * An **Advanced settings** button at the foot of the panel opens `advanced-print-settings-dialog.js`
+ * (net-new, no design source): a curated, Cura-category-grouped set of further overrides, edited as
+ * a draft and written by one `setPrintSettings` on Apply. "N settings changed" and Reset all cover
+ * every setting that dialog shows for the current mode, not just this panel's own controls.
+ *
  * Deltas from the design: the profiles are the real per-head list, not "Standard 0.2"-style
  * names; the **Wall nozzle** picker exists only on a single-material head with two nozzle sizes
  * (`state.wallNozzles`, one diameter per nozzle) and chooses the nozzle the whole spiralised print
@@ -83,10 +102,15 @@ class PrintSettingsSection extends LitElement {
   static properties = {
     /** @type {?PrintProfileState} */
     state: { type: Object },
+    /** @type {Object<string, import('../bridge/bridge-contract.js').PrintSettingSpec>} `AppState#printSettingSpecs`, for the Advanced dialog */
+    specs: { type: Object },
     _busy: { state: true },
     _error: { state: true },
     /** @type {Object<string, number>} slider values mid-drag, by control name */
     _pending: { state: true },
+    _advancedOpen: { state: true },
+    /** The Advanced dialog's last refusal, kept apart from `_error` (which shows under the Spiralize row, behind the dialog). */
+    _advancedError: { state: true },
   };
 
   static styles = css`
@@ -189,6 +213,14 @@ class PrintSettingsSection extends LitElement {
       opacity: 0.6;
     }
 
+    .advanced {
+      display: flex;
+      padding-top: 10px;
+    }
+    .advanced rbx-button {
+      width: 100%;
+    }
+
     .note,
     .error {
       font-size: var(--fs-12);
@@ -212,11 +244,16 @@ class PrintSettingsSection extends LitElement {
     this._busy = false;
     this._error = '';
     this._pending = {};
+    this.specs = {};
+    this._advancedOpen = false;
+    this._advancedError = '';
   }
 
   willUpdate(changed) {
     // A push landed: whatever was being previewed is now either the real value or was refused.
     if (changed.has('state') && Object.keys(this._pending).length) this._pending = {};
+    // The project, printer or head went away under an open dialog: close it rather than have it reappear later.
+    if (changed.has('state') && this._advancedOpen && !this.state?.settings) this._advancedOpen = false;
   }
 
   // ---- state access -------------------------------------------------------------------------
@@ -239,7 +276,8 @@ class PrintSettingsSection extends LitElement {
   }
 
   #modified(key) {
-    return !same(this.#value(key), this.#profileValue(key));
+    if (key === 'support') return !sameValue(this.#value(key), this.#profileValue(key));
+    return isOverridden(this.state?.settings?.[key]);
   }
 
   get #spiral() {
@@ -248,17 +286,22 @@ class PrintSettingsSection extends LitElement {
 
   // ---- writes -------------------------------------------------------------------------------
 
-  /** One write at a time; a failure is shown under the Spiralize row until the next attempt. */
+  /**
+   * One write at a time; a failure is shown under the Spiralize row until the next attempt.
+   * Resolves `true` when the write landed, `false` when it was refused or skipped.
+   */
   async #run(label, write) {
-    if (this._busy) return;
+    if (this._busy) return false;
     this._error = '';
     this._busy = true;
     try {
       await write();
+      return true;
     } catch (err) {
       console.error(`${label} failed:`, err);
       this._error = err.message;
       this._pending = {};
+      return false;
     } finally {
       this._busy = false;
     }
@@ -288,6 +331,22 @@ class PrintSettingsSection extends LitElement {
   #onSupports(choice) {
     if (choice === 'none') return this.#set({ support_enable: false, support_structure: null });
     return this.#set({ support_enable: true, support_structure: choice });
+  }
+
+  #openAdvanced() {
+    this._advancedError = '';
+    this._advancedOpen = true;
+  }
+
+  /** One all-or-nothing write of the dialog's draft; a refusal keeps the dialog (and its draft) open. */
+  async #onAdvancedApply(e) {
+    const ok = await this.#run('setPrintSettings', () => bridge.setPrintSettings(e.detail.overrides));
+    if (ok) {
+      this._advancedOpen = false;
+      return;
+    }
+    this._advancedError = this._error || 'The settings could not be applied';
+    this._error = '';
   }
 
   #preview(name, value) {
@@ -427,6 +486,22 @@ class PrintSettingsSection extends LitElement {
     `;
   }
 
+  #advancedButton() {
+    return html`
+      <div class="advanced">
+        <rbx-button variant="outlined" ?disabled=${this._busy} @click=${this.#openAdvanced}>Advanced settings</rbx-button>
+      </div>
+    `;
+  }
+
+  #advancedDialog(spiral) {
+    return html`
+      <advanced-print-settings-dialog ?open=${this._advancedOpen} .settings=${this.state.settings}
+        .specs=${this.specs} ?spiral=${spiral} ?busy=${this._busy} .error=${this._advancedError}
+        @apply=${this.#onAdvancedApply} @cancel=${() => { this._advancedOpen = false; }}></advanced-print-settings-dialog>
+    `;
+  }
+
   #regularSections() {
     const infill = this._pending.infill ?? this.#value('infill_sparse_density');
     const infillProfile = this.#profileValue('infill_sparse_density');
@@ -448,6 +523,7 @@ class PrintSettingsSection extends LitElement {
         ${this.#supportsRow()}
         ${this.#adhesionRow()}
         ${this.#toggleRow('Ironing', 'ironing_enabled')}
+        ${this.#advancedButton()}
       </side-panel-section>
     `;
   }
@@ -471,6 +547,7 @@ class PrintSettingsSection extends LitElement {
         <div class="note small">
           Infill, top layers and supports are off while spiralizing. Walls print as one line.
         </div>
+        ${this.#advancedButton()}
       </side-panel-section>
     `;
   }
@@ -481,8 +558,9 @@ class PrintSettingsSection extends LitElement {
     const options = state?.options ?? [];
     const usable = !reason && Boolean(state.settings);
     const spiral = usable && this.#spiral;
-    const keys = spiral ? SPIRAL_KEYS : REGULAR_KEYS;
-    const changed = usable ? keys.filter((k) => this.#modified(k)) : [];
+    const keys = keysFor(spiral);
+    // brim_line_count follows the adhesion pick (PrintSettings.syncBrimLines), so choosing brim counts once
+    const changed = usable ? keys.filter((k) => this.#modified(k) && !(k === 'brim_line_count' && this.#modified('adhesion_type'))) : [];
     return html`
       <side-panel-section class=${usable ? 'head' : ''} title="Print settings" ?last=${!usable}>
         <div class="row">
@@ -498,7 +576,7 @@ class PrintSettingsSection extends LitElement {
           <div class="changed ${changed.length ? 'visible' : ''}" aria-hidden=${changed.length === 0}>
             <span class="dot"></span>
             <span class="text">${changed.length === 1 ? '1 setting' : `${changed.length} settings`} changed from profile</span>
-            <button type="button" ?disabled=${this._busy || !changed.length} @click=${() => this.#clear(...keys)}>Reset all</button>
+            <button type="button" ?disabled=${this._busy || !changed.length} @click=${() => this.#clear(...changed)}>Reset all</button>
           </div>
           <div class="row spiralize">
             <span class="row-label stacked">Spiralize print<span class="sub">Single continuous outer wall</span></span>
@@ -509,6 +587,7 @@ class PrintSettingsSection extends LitElement {
         ${this._error ? html`<div class="error">${this._error}</div>` : nothing}
       </side-panel-section>
       ${usable ? (spiral ? this.#spiralSections() : this.#regularSections()) : nothing}
+      ${usable ? this.#advancedDialog(spiral) : nothing}
     `;
   }
 }

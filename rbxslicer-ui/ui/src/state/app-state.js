@@ -39,6 +39,7 @@ const defaultState = {
   printJobs: {},
   discovery: { scanning: false, roots: [], discoveredPrinters: [] },
   printerModels: [],
+  printSettingSpecs: {},
 };
 
 /** @type {AppState} — the one shared state object every controller instance reads/writes. */

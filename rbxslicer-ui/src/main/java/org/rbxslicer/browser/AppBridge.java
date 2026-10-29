@@ -335,6 +335,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * serialise against on the handshake path. Including {@code discovery} here means the Add
 	 * Printer modal renders real state if opened before the first scan tick, rather than the JS
 	 * default fallback; {@code printerModels} is never pushed afterward since it never changes.
+	 * {@code printSettingSpecs} ({@link PrintSettings#specsJson}, the Advanced print settings
+	 * dialog's per-setting type/range/choices) is likewise a static table, hydrated here only.
 	 * {@code activePrinterId} is a plain synchronized read of {@link PrinterPanelCoordinator}'s own
 	 * field — safe to call straight from this thread. {@code projects} is read via
 	 * {@link ProjectCoordinator#projectsArrayJson()}, which itself serialises the underlying
@@ -359,6 +361,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("printJobs", printJobCoordinator.printJobsJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
+			state.set("printSettingSpecs", PrintSettings.specsJson(MAPPER));
 			callback.success(state.toString());
 		}
 		catch (Exception e)

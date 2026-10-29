@@ -110,8 +110,32 @@ otherwise have any effect. `DerivedProfileSettings` now derives `infill_line_dis
 formula: 0 at 0% density, else `infill_line_width * 100 / density` scaled by the pattern's lines per
 repeat) and `wall_line_width_0`/`_x` (= `wall_line_width`) from the merged global map, unless the
 resolved profile sets that key itself. **This changes baseline slices**: draft/normal/fine now
-actually differ in infill spacing, and walls follow the profile's width. Other formula-valued Cura
-settings are not derived — add them there if a profile starts relying on their source keys.
+actually differ in infill spacing, and walls follow the profile's width.
+
+The same class also carries Cura's **whole speed tree** and hands the **parents the bundled profiles
+set** down to their children, which the engine reads and which otherwise sat at their schema defaults.
+Speeds: every child of `speed_print` (`speed_wall` and `speed_topbottom` = half, `speed_layer_0` = ×30/60,
+`speed_infill`/`speed_support`/`speed_prime_tower` = the same), `speed_wall_0`/`_x` (= `speed_wall` ×1/×2)
+with their roofing/flooring variants, `speed_roofing`/`speed_flooring`, `speed_ironing`
+(`speed_topbottom * 20 / 30`), `speed_support_infill`, `speed_support_interface` (= `speed_support / 1.5`)
+with its roof/bottom, `speed_print_layer_0`, `skirt_brim_speed`, `speed_travel_layer_0`
+(`speed_layer_0 * speed_travel / speed_print`), the raft speeds, and `speed_travel` (the print speed while
+`magic_spiralize`, else Cura's 120). Not speeds: the support roof/floor line width and pattern
+(= `support_interface_*`), `support_top_distance`/`support_bottom_distance` (`support_z_distance`; the
+bottom is 0 unless `support_type` is `everywhere`) and the top/bottom `skin_preshrink` and
+`expand_skins_expand_distance` children. A key the profile sets itself, or an override merged into the
+profile, always wins and feeds its own children (an explicit `speed_wall` stops the chain from
+`speed_print` and drives `speed_wall_0`/`_x`); a parent that is absent leaves the child alone. Legacy sent
+these explicitly (`PORTING_LEDGER.md` W-26). Deliberately not derived: `bridge_wall_speed`/
+`bridge_skin_speed` (they also depend on the per-extruder `cool_min_speed`, which this global map does not
+carry) and the jerk family. Only the non-speed formulas the bundled profiles feed are implemented, not
+Cura's whole tree: add more when a profile starts relying on their source keys. The two support distances
+matter only for a profile with `supportGapEnabled: true` — every bundled one has it false, and
+`CuraConfigEmitter` zeroes `support_z_distance`/`_top_`/`_bottom_distance` before this runs.
+`DerivedProfileSettings.effectiveSettings(profile)` (public) layers schema defaults, the emitter and these
+derivations for one profile — what the engine will use, minus printer/machine/material — and is what
+`rbxslicer-ui`'s Advanced print settings dialog shows, so a derived row reads its real value rather than
+the schema default.
 
 **Value formatting** (`CuraValueFormatter`) is typed off `CuraSettingSchema`, not the Java runtime
 type of the value alone (a JSON-sourced `Integer/Double` can't reliably distinguish

@@ -77,6 +77,36 @@ class CuraSettingsAssemblerTest
 	}
 
 	/**
+	 * The bundled profiles set the parent keys (speeds, support pattern, skin expansion) and Cura's
+	 * formulas hand them down to the children CuraEngine reads; left at their schema defaults the
+	 * children silently ignored the profile.
+	 */
+	@Test
+	void parentSettingsOfTheBundledProfileReachTheChildrenTheEngineReads(@TempDir Path tempDir) throws Exception
+	{
+		IProject project = oneModelProject(tempDir);
+		Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+		PrintContext context = new PrintContext("RBX01", printer, head, java.util.Arrays.asList(material, null), true, false, false);
+		RbxPrintProfile resolved = profileLibrary.resolveEffective("RBX01-SM", "normal").orElseThrow();
+
+		Map<String, String> global = CuraSettingsAssembler.assemble(project, meshes,
+				CuraSettingsAssembler.leafModelsInGcodeOrder(project, meshes), resolved, context, "test").globalSettings();
+
+		Map<String, Object> profile = resolved.getSettings();
+		for (String[] childAndParent : new String[][] {
+				{"speed_support_infill", "speed_support"},
+				{"speed_wall_0_roofing", "speed_wall_0"},
+				{"support_roof_pattern", "support_interface_pattern"},
+				{"top_skin_expand_distance", "expand_skins_expand_distance"},
+				{"top_skin_preshrink", "skin_preshrink"}})
+			assertThat(global.get(childAndParent[0])).as(childAndParent[0])
+					.isEqualTo(CuraValueFormatter.format(childAndParent[1], profile.get(childAndParent[1])));
+		// and they really are not the schema's own defaults
+		assertThat(global.get("speed_support_infill")).isNotEqualTo("60");
+		assertThat(global.get("top_skin_expand_distance")).isNotEqualTo("1");
+	}
+
+	/**
 	 * Robox's {@code before_print}/{@code after_print} macros own heating and homing, and its
 	 * firmware and the post-processor read E/D as per-move amounts — CuraEngine's own defaults
 	 * (Ultimaker start/end gcode, M109/M190, absolute E) would corrupt a print.

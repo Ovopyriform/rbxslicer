@@ -356,6 +356,7 @@ public class ProjectCoordinator extends APushCoordinator
 
 			Map<String, Object> previous = project.getSettingOverrides();
 			Map<String, Object> updated = new LinkedHashMap<>(previous);
+			Map<String, Object> profileValues = PrintSettings.effectiveSettings(profile);
 			for (Map.Entry<String, Object> change : changes.entrySet())
 			{
 				String key = change.getKey();
@@ -366,7 +367,7 @@ public class ProjectCoordinator extends APushCoordinator
 					continue;
 				}
 				Object value = PrintSettings.normalise(key, change.getValue());
-				if (PrintSettings.sameValue(value, PrintSettings.valueOf(profile, key)))
+				if (PrintSettings.sameValue(value, profileValues.get(key)))
 					updated.remove(key);
 				else
 					updated.put(key, value);
@@ -1842,7 +1843,7 @@ public class ProjectCoordinator extends APushCoordinator
 		if (profileOnly.isEmpty())
 			return;
 		RbxPrintProfile effective = ProjectProfileCatalog.applyOverrides(profileOnly.get(), project.getSettingOverrides());
-		json.set("settings", PrintSettings.toJson(MAPPER, effective, profileOnly.get()));
+		json.set("settings", PrintSettings.toJson(MAPPER, effective, profileOnly.get(), project.getSettingOverrides()));
 
 		PrinterState state = printer.getState();
 		HeadState head = state == null ? null : state.getHead();

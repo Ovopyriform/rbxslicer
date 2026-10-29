@@ -55,6 +55,8 @@ class PrepareView extends LitElement {
     printer: { type: Object },
     /** @type {?PrintProfileState} the Quality picker's state, from `AppState#printProfiles` */
     printProfiles: { type: Object },
+    /** @type {Object<string, import('../bridge/bridge-contract.js').PrintSettingSpec>} the Advanced settings dialog's controls, from `AppState#printSettingSpecs` */
+    printSettingSpecs: { type: Object },
     /** @type {import('../bridge/bridge-contract.js').ProjectModel[]} the active project's models */
     models: { type: Array },
     /** Show the "no projects" overlay (create / open a project) over the dimmed stage and panel. */
@@ -226,6 +228,7 @@ class PrepareView extends LitElement {
     super();
     this.printer = null;
     this.printProfiles = null;
+    this.printSettingSpecs = {};
     this.models = [];
     this.noProjects = false;
     this.slicing = false;
@@ -362,7 +365,7 @@ class PrepareView extends LitElement {
         <printer-materials-section .printer=${this.printer}></printer-materials-section>
         <div class="settings">
           <div class="scroller" @scroll=${this.#measure}>
-            <print-settings-section .state=${this.printProfiles}></print-settings-section>
+            <print-settings-section .state=${this.printProfiles} .specs=${this.printSettingSpecs}></print-settings-section>
           </div>
           ${this.#renderScrollButton()}
         </div>

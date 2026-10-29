@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 45;
+export const BRIDGE_VERSION = 46;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -673,12 +673,17 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
 
 /**
  * One overridable print setting: `value` is what the next slice will use, `profileValue` what the
- * selected profile alone gives (what a reset returns to). Numbers/booleans/strings in the type
- * Cura stores them in (`wall_line_count` and `bottom_layers` are integers).
+ * selected profile alone gives (what a reset returns to). Both are what the engine will use, so a
+ * setting Cura derives from another (e.g. `speed_ironing` from `speed_topbottom`) reads as its derived
+ * value. Numbers/booleans/strings in the type Cura stores them in (`wall_line_count` and
+ * `bottom_layers` are integers).
  *
  * @typedef {Object} PrintSetting
  * @property {number|boolean|string} value
  * @property {number|boolean|string} profileValue
+ * @property {boolean} overridden — the project overrides this very setting. This, not
+ *   `value !== profileValue`, marks it changed: a derived setting follows an override of its parent
+ *   without being overridden itself, so it differs from the profile yet has nothing to reset
  */
 
 /**
@@ -1025,6 +1030,10 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {PrinterModelSummary[]} printerModels — the virtual-printer model dropdown's choices;
  *   hydrated once via {@link CMD_GET_APP_STATE} and never pushed afterward — the bundled printer
  *   hardware definition set never changes at runtime
+ * @property {Object<string, PrintSettingSpec>} printSettingSpecs — what the Advanced print settings
+ *   dialog builds its controls from, by Cura setting id (the same ids `printProfiles.settings` is
+ *   keyed by); hydrated once via {@link CMD_GET_APP_STATE} and never pushed — the whitelist of
+ *   overridable settings is fixed at build time
  * @property {?string} activePrinterId — the printers panel's current selection; `null` whenever
  *   nothing is selected — no printer tracked at all, or an active printer was ejected and nothing
  *   has selected a replacement (there is no implicit fallback to "the first printer"; the one
@@ -1482,6 +1491,17 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
  * @property {boolean} scanning — whether discovery is currently running
  * @property {RootSummary[]} roots
  * @property {DiscoveredPrinterSummary[]} discoveredPrinters
+ */
+
+/**
+ * One overridable print setting's control spec, from `PrintSettings#specsJson` (Java).
+ *
+ * @typedef {Object} PrintSettingSpec
+ * @property {'float'|'int'|'bool'|'enum'} kind
+ * @property {number} [min] — inclusive lower bound (`float`/`int`)
+ * @property {number} [max] — inclusive upper bound (`float`/`int`)
+ * @property {string[]} [choices] — the allowed values, in Cura's order (`enum`)
+ * @property {string} [unit] — Cura's display unit, e.g. `mm`, `mm/s`, `%`
  */
 
 /**

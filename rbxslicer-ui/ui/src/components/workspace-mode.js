@@ -719,6 +719,7 @@ class WorkspaceMode extends LitElement {
             : this._view === 'prepare'
               ? html`<prepare-view .printer=${activePrinter}
                 .printProfiles=${this.appState.state.printProfiles}
+                .printSettingSpecs=${this.appState.state.printSettingSpecs}
                 .models=${this.appState.state.projectModels}
                 ?noProjects=${!!activePrinter && projects.length === 0}
                 ?slicing=${!!sliceProgress}
