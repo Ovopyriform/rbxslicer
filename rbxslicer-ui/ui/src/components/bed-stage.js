@@ -126,21 +126,48 @@ export function buildBed(THREE, variant, objects, graphic, volume) {
 
 /** Aims the orbit at the volume's floor centre and backs off to fit its bounding sphere. */
 export function frameBed(THREE, camera, controls, volume) {
-  const x = volume?.x ?? 210;
-  const y = volume?.y ?? 150;
-  const z = volume?.z ?? 100;
-  const target = new THREE.Vector3(x / 2, y / 2, z / 3);
-  const radius = Math.hypot(x, y, z) / 2;
-  const fit = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.2;
+  const { centre, radius } = bedFocus(THREE, volume);
+  const fit = fitDistance(THREE, camera, radius);
   // Front-left, above — the front of the bed is y = 0.
   camera.position.copy(
-    new THREE.Vector3(-0.5, -1.1, 0.8).normalize().multiplyScalar(fit).add(target),
+    new THREE.Vector3(-0.5, -1.1, 0.8).normalize().multiplyScalar(fit).add(centre),
   );
   camera.far = fit * 4;
   camera.updateProjectionMatrix();
-  controls.target.copy(target);
+  controls.target.copy(centre);
   controls.minDistance = fit * 0.4;
   controls.maxDistance = fit * 2;
+  controls.update();
+}
+
+/** The point and bounding-sphere radius {@link frameBed} frames: the volume's floor centre, a third of the way up. */
+export function bedFocus(THREE, volume) {
+  const x = volume?.x ?? 210;
+  const y = volume?.y ?? 150;
+  const z = volume?.z ?? 100;
+  return { centre: new THREE.Vector3(x / 2, y / 2, z / 3), radius: Math.hypot(x, y, z) / 2 };
+}
+
+/** How far back the camera must be for a sphere of `radius` to fit its field of view. */
+function fitDistance(THREE, camera, radius) {
+  return (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.2;
+}
+
+/**
+ * Re-aims the orbit at `centre` and backs off to fit a sphere of `radius`, keeping the direction the
+ * camera is already looking from (unlike {@link frameBed}, which resets it). The zoom limits stay
+ * the bed's, apart from a minimum low enough to get as close as `radius` asks for.
+ */
+export function focusCamera(THREE, camera, controls, centre, radius, volume) {
+  const fit = fitDistance(THREE, camera, radius);
+  const bedFit = fitDistance(THREE, camera, bedFocus(THREE, volume).radius);
+  const direction = camera.position.clone().sub(controls.target).normalize();
+  camera.position.copy(direction.multiplyScalar(fit).add(centre));
+  camera.far = bedFit * 4;
+  camera.updateProjectionMatrix();
+  controls.target.copy(centre);
+  controls.minDistance = Math.min(fit, bedFit) * 0.4;
+  controls.maxDistance = bedFit * 2;
   controls.update();
 }
 

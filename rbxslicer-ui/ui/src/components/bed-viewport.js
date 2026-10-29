@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, sameSelection, selectables } from './bed-scene.js';
-import { bedKey, buildBed, createStage, disposeObject, frameBed, loadBedAssets, tintBed } from './bed-stage.js';
+import { bedFocus, bedKey, buildBed, createStage, disposeObject, focusCamera, frameBed, loadBedAssets, tintBed } from './bed-stage.js';
+import '../design-system/icon-button.js';
 import './model-toolbar.js';
 import './transform-panel.js';
 import {
@@ -10,6 +11,8 @@ import {
 
 /** How far (mm) past the print volume a point may sit before it's flagged — float noise at a wall or the bed. */
 const OUTSIDE_TOLERANCE_MM = 0.05;
+/** The smallest sphere the centre button zooms to, so a tiny model doesn't fill the view. */
+const MIN_FOCUS_RADIUS_MM = 15;
 
 /**
  * Tints the parts of `material`'s meshes that lie outside the print volume. `uniforms` is shared by
@@ -121,6 +124,8 @@ class BedViewport extends LitElement {
     _live: { state: true },
     /** @type {?{kind: string, axis: string}} the handle being dragged */
     _dragging: { state: true },
+    /** @type {'bed'|'model'} what the camera is centred on — the centre button toggles it */
+    _focus: { state: true },
     _state: { state: true }, // 'empty' | 'loading' | 'ready' | 'error'
     _errorMessage: { state: true },
   };
@@ -145,6 +150,12 @@ class BedViewport extends LitElement {
       position: absolute;
       top: 16px;
       left: 16px;
+      z-index: 2;
+    }
+    .centre {
+      position: absolute;
+      top: 16px;
+      right: 16px;
       z-index: 2;
     }
     .anchor {
@@ -222,6 +233,7 @@ class BedViewport extends LitElement {
     this._selected = null;
     this._live = null;
     this._dragging = null;
+    this._focus = 'bed';
     this._state = 'empty';
     this._errorMessage = '';
   }
@@ -361,6 +373,38 @@ class BedViewport extends LitElement {
     this.#scene.add(group);
     this.#content = group;
     frameBed(THREE, this.#camera, this.#controls, volume);
+    this._focus = 'bed';
+  }
+
+  /**
+   * Toggles the camera between the models and the build volume, keeping the angle it is viewed
+   * from: the selected model (or group), else every model together, then back to the volume.
+   */
+  #toggleFocus() {
+    if (!this.#THREE || !this.#camera) return;
+    const THREE = this.#THREE;
+    const volume = this.printer?.buildVolume;
+    const box = this._focus === 'bed' ? this.#modelsBounds() : null;
+    if (this._focus === 'bed' && !box) return;
+    if (box) {
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      focusCamera(THREE, this.#camera, this.#controls, sphere.center, Math.max(sphere.radius, MIN_FOCUS_RADIUS_MM), volume);
+    } else {
+      const { centre, radius } = bedFocus(THREE, volume);
+      focusCamera(THREE, this.#camera, this.#controls, centre, radius, volume);
+    }
+    this._focus = box ? 'model' : 'bed';
+    this.#render();
+  }
+
+  /** World bounds of the selected model or group, else of every model; null with none on the bed. */
+  #modelsBounds() {
+    const selected = this.#selectedObject();
+    const objects = selected ? [selected] : (this.#modelGroup?.children ?? []);
+    if (!objects.length) return null;
+    const box = new this.#THREE.Box3();
+    for (const object of objects) box.union(worldBounds(this.#THREE, object).box);
+    return box;
   }
 
   /** Re-reads the design tokens into every tinted material (also runs on a theme flip). */
@@ -1033,12 +1077,22 @@ class BedViewport extends LitElement {
       .busy=${this.busy} @placement-change=${(e) => this.#forwardPlacement(e)}></transform-panel>`;
   }
 
+  #renderCentre() {
+    const onModel = this._focus === 'model';
+    const hasModels = (this.models?.length ?? 0) > 0;
+    return html`<icon-button class="centre" variant="viewport" icon="fullscreen" ?active=${onModel}
+      ?disabled=${!onModel && !hasModels}
+      label=${onModel ? 'Centre on build volume' : (hasModels ? 'Centre on model' : 'Centre on model (no models on the bed)')}
+      @click=${() => this.#toggleFocus()}></icon-button>`;
+  }
+
   render() {
     return html`
       <canvas ?hidden=${this._state !== 'ready'} role="img" tabindex="0"
         aria-label="3D view of the print bed. Arrow keys switch the selected model; Delete removes it; Escape clears the selection."
         @pointerdown=${this.#onPointerDown} @pointerup=${this.#onPointerUp} @keydown=${this.#onKeyDown}></canvas>
       ${this.#renderPanel()}
+      ${this._state === 'ready' ? this.#renderCentre() : ''}
       <div class="anchor">
         ${this._selected && this.#modelFor(this._selected) ? html`
           <model-toolbar .model=${this.#modelFor(this._selected)} .printer=${this.printer} .scalable=${!this.#isPart()}
