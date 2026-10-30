@@ -28,7 +28,7 @@ class MenuBar extends LitElement {
     _open: { state: true },
     /** @private whether a text field was focused when the Edit menu opened (gates Cut/Paste/…) */
     _editable: { state: true },
-    /** @private the Prepare view's undo availability when the Edit menu opened (also gates Undo/Redo) */
+    /** @private the Prepare view's undo/paste availability when the Edit menu opened (also gates Undo/Redo/Paste) */
     _undo: { state: true },
   };
 
@@ -117,7 +117,7 @@ class MenuBar extends LitElement {
     super();
     this._open = null;
     this._editable = false;
-    this._undo = { canUndo: false, canRedo: false };
+    this._undo = { canUndo: false, canRedo: false, canPaste: false };
     this._onDocPointerDown = this._onDocPointerDown.bind(this);
     this._onDocKeyDown = this._onDocKeyDown.bind(this);
   }
@@ -181,7 +181,7 @@ class MenuBar extends LitElement {
         <div class="sep"></div>
         ${this._renderItem('edit.cut', 'Cut', 'Ctrl+X', !e)}
         ${this._renderItem('edit.copy', 'Copy', 'Ctrl+C')}
-        ${this._renderItem('edit.paste', 'Paste', 'Ctrl+V', !e)}
+        ${this._renderItem('edit.paste', 'Paste', 'Ctrl+V', !e && !this._undo.canPaste)}
         <div class="sep"></div>
         ${this._renderItem('edit.selectAll', 'Select all', 'Ctrl+A', !e)}
       </div>
@@ -212,7 +212,7 @@ class MenuBar extends LitElement {
     if (menu === 'edit') {
       this._editable = isEditableFocus();
       const target = undoTarget();
-      this._undo = { canUndo: !!target?.canUndo, canRedo: !!target?.canRedo };
+      this._undo = { canUndo: !!target?.canUndo, canRedo: !!target?.canRedo, canPaste: !!target?.canPaste };
     }
     this._open = this._open === menu ? null : menu;
   }

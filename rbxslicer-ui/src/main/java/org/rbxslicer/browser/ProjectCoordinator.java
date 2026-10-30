@@ -136,7 +136,7 @@ import jakarta.inject.Singleton;
  * the UI can cache geometry by URL). Top-level groups are skipped — nothing in rbxslicer creates
  * them yet, and composing group transforms is out of scope.
  *
- * <p><b>Undo.</b> Every edit of a project's model tree (add, delete, scale, placement, group,
+ * <p><b>Undo.</b> Every edit of a project's model tree (add, paste, delete, scale, placement, group,
  * ungroup, extruder, lock, Arrange) is one undo step: {@link #recordedEdit} captures the tree
  * ({@link ModelTreeSnapshot}) before the edit and keeps it in the project's {@link UndoHistory} only
  * if the edit succeeds. {@link #undo}/{@link #redo} swap the tree back and save. Stacks live in
@@ -565,6 +565,151 @@ public class ProjectCoordinator extends APushCoordinator
 		if (done)
 			pushProjects();
 		return done;
+	}
+
+	/** How far, in mm along X and Y, a pasted model sits from the one it was copied from. */
+	static final double PASTE_OFFSET_MM = 10.0;
+
+	/**
+	 * A copied model or group, independent of any project: a leaf carries its mesh {@code content}
+	 * (file bytes, in a file named with {@code extension}), a group its {@code origin}, {@code locked}
+	 * flag and {@code children}.
+	 */
+	private record ClipNode(String name, int extruder, ModelTransformData transform, GroupOrigin origin, boolean locked,
+			String extension, byte[] content, List<ClipNode> children)
+	{
+		ClipNode withTransform(ModelTransformData placed)
+		{
+			return new ClipNode(name, extruder, placed, origin, locked, extension, content, children);
+		}
+	}
+
+	/** What {@link #copyModel} last copied, for {@link #pasteModel}; app-wide, so it can go to another project. */
+	private volatile ClipNode clipboard;
+
+	/**
+	 * Copies the active project's top-level model or group {@code index} to the model clipboard. The
+	 * project is not changed. See {@link BridgeContract#CMD_COPY_PROJECT_MODEL}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active or {@code index} is not a model
+	 * @throws IllegalArgumentException if the model has no stored mesh
+	 */
+	public void copyModel(int index)
+	{
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		clipboard = session.<ClipNode>call(project -> {
+			IProjectModel model = topLevelModel(project, index);
+			requireStored(model, "copied");
+			return clipOf(model);
+		});
+	}
+
+	private static ClipNode clipOf(IProjectModel node)
+	{
+		if (!node.getChildren().isEmpty())
+			return new ClipNode(node.getModelName(), node.getExtruder(), node.getTransform(), node.getGroupOrigin(),
+					node.isLocked(), null, null, node.getChildren().stream().map(ProjectCoordinator::clipOf).toList());
+		try (InputStream in = node.openContent())
+		{
+			return new ClipNode(node.getModelName(), node.getExtruder(), node.getTransform(), null, false,
+					meshExtension(node), in.readAllBytes(), List.of());
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** The mesh file extension of a stored leaf ({@code stl} or {@code obj}), which the archive's reader goes by. */
+	private static String meshExtension(IProjectModel leaf)
+	{
+		String name = leaf.getSourcePath() != null ? leaf.getSourcePath().getFileName().toString() : leaf.getRbxprojEntryPath();
+		int dot = name == null ? -1 : name.lastIndexOf('.');
+		String extension = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+		return extension.equals("obj") ? "obj" : "stl";
+	}
+
+	/**
+	 * Pastes the model clipboard into the active project as a new top-level node, {@link #PASTE_OFFSET_MM}
+	 * along X and Y from where it was copied and kept inside the build volume, and saves. One undo step.
+	 * A repeated paste steps on from the last one. See {@link BridgeContract#CMD_PASTE_PROJECT_MODEL}.
+	 *
+	 * @return the new node's top-level index
+	 * @throws NoSuchElementException if no printer is active, or it has no active project
+	 * @throws IllegalStateException  if nothing was copied, the project has never been saved, or it is being sliced
+	 */
+	public int pasteModel()
+	{
+		ClipNode clip = clipboard;
+		if (clip == null)
+			throw new IllegalStateException("Nothing has been copied");
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
+		ProjectSession session = requireActiveSession(active);
+		int index = this.<Integer>recordedEdit(session, project -> {
+			if (project.getProjectPath() == null)
+				throw new IllegalStateException("Save the project before pasting models");
+
+			Path directory = null;
+			try
+			{
+				directory = Files.createTempDirectory("rbxslicer-paste");
+				IProjectModel node = materialise(clip, directory, new AtomicInteger());
+				ModelTransformData t = node.getTransform();
+				node.applyTransform(new ModelTransformData(t.x + PASTE_OFFSET_MM, t.y + PASTE_OFFSET_MM, t.z,
+						t.xScale, t.yScale, t.zScale, t.rotationTurn, t.rotationLean, t.rotationTwist));
+				project.addModel(node);
+				projectManager.saveProject(session); // records each leaf's archive entry, so the temp files can go
+
+				// Bounds need the stored entries, so the volume fit follows the first save.
+				ModelTransformData offset = node.getTransform();
+				MeshBounds b = placedBounds(node, offset);
+				double[] at = fitToVolume(b, bottomCentreX(b), bottomCentreY(b), b.minZ(), volume);
+				double dx = at[0] - bottomCentreX(b), dy = at[1] - bottomCentreY(b), dz = at[2] - b.minZ();
+				if (dx != 0 || dy != 0 || dz != 0)
+				{
+					node.applyTransform(new ModelTransformData(offset.x + dx, offset.y + dy, offset.z + dz,
+							offset.xScale, offset.yScale, offset.zScale, offset.rotationTurn, offset.rotationLean,
+							offset.rotationTwist));
+					saveQuietly(session, project);
+				}
+				clipboard = clip.withTransform(node.getTransform());
+				return project.getTopLevelModels().size() - 1;
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			finally
+			{
+				deleteDirectoryQuietly(directory);
+			}
+		});
+		pushProjects();
+		return index;
+	}
+
+	/** Builds a fresh, unattached node for {@code clip}; each leaf's mesh is written into {@code directory} for the factory to read. */
+	private IProjectModel materialise(ClipNode clip, Path directory, AtomicInteger counter) throws IOException
+	{
+		if (clip.children().isEmpty())
+		{
+			String stem = clip.name().replaceAll("[\\\\/:*?\"<>|]", "_");
+			Path file = directory.resolve(counter.incrementAndGet() + "-" + stem + "." + clip.extension());
+			Files.write(file, clip.content());
+			IProjectModel leaf = projectFactory.createModel(file, clip.name());
+			leaf.setExtruder(clip.extruder());
+			leaf.applyTransform(clip.transform());
+			return leaf;
+		}
+		List<IProjectModel> children = new ArrayList<>(clip.children().size());
+		for (ClipNode child : clip.children())
+			children.add(materialise(child, directory, counter));
+		IProjectModel group = projectFactory.createGroup(children, clip.transform(), clip.origin());
+		group.setModelName(clip.name());
+		if (clip.locked())
+			group.setLocked(true);
+		return group;
 	}
 
 	/** The node {@code path} leads to below {@code top} — {@code top} itself for a {@code null} or empty path. */

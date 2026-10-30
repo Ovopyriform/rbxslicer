@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 51;
+	public static final int VERSION = 52;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -567,6 +567,27 @@ public final class BridgeContract
 
 	/** Redoes what {@link #CMD_UNDO_PROJECT} undid, until the next edit. Same payload, response and errors. */
 	public static final String CMD_REDO_PROJECT = "redoProject";
+
+	/**
+	 * Copies a top-level model or group of the *active* project to the app's model clipboard (a deep
+	 * copy held in memory: names, extruders, placements, group kind and lock, and every leaf's mesh
+	 * bytes, so it can be pasted into another project too). Payload {@code { index }} — a
+	 * {@code projectModels} index. Replaces whatever was copied before. Nothing in the project
+	 * changes, so it is not an undo step. Fails with 400 for a bad payload or a model with no stored
+	 * mesh, 404 if no printer, project or model. Responds {@code {}}.
+	 */
+	public static final String CMD_COPY_PROJECT_MODEL = "copyProjectModel";
+
+	/**
+	 * Pastes the model clipboard into the *active* project as a new top-level model or group and
+	 * saves the {@code .rbxproj}. Payload {@code {}}. The copy is offset 10 mm in X and Y from the
+	 * model it was copied from (from the previous paste, on a repeated paste) and kept inside the
+	 * printer's build volume. One undo step ({@link #CMD_UNDO_PROJECT}). Fails with 409 if nothing was
+	 * copied, the project has never been saved, or it is slicing; 404 if no printer or project is
+	 * active. Responds {@code { index }} — the new model's; it reaches the UI via
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 */
+	public static final String CMD_PASTE_PROJECT_MODEL = "pasteProjectModel";
 
 	/**
 	 * Slices one project through {@code SliceWorkflow} (project → CuraEngine → post processor →

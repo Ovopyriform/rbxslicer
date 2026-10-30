@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 51;
+export const BRIDGE_VERSION = 52;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -574,6 +574,26 @@ export const CMD_UNDO_PROJECT = 'undoProject';
  * @type {string}
  */
 export const CMD_REDO_PROJECT = 'redoProject';
+
+/**
+ * Copies a top-level model or group of the active project to the app's model clipboard (a deep copy
+ * held in memory, so it can be pasted into another project too). Payload `{index}`. The project is
+ * unchanged, so it is not an undo step. Responds `{}`; rejects 400 (bad payload, no stored mesh),
+ * 404 (no printer/project/model).
+ *
+ * @type {string}
+ */
+export const CMD_COPY_PROJECT_MODEL = 'copyProjectModel';
+
+/**
+ * Pastes the model clipboard into the active project as a new top-level model or group, offset 10 mm
+ * in X and Y and kept inside the build volume; one undo step. Payload `{}`. Responds `{index}` — the
+ * new model's; it arrives via the `projectModels` push. Rejects 409 (nothing copied, project never
+ * saved, or slicing), 404 (no printer/project).
+ *
+ * @type {string}
+ */
+export const CMD_PASTE_PROJECT_MODEL = 'pasteProjectModel';
 
 /**
  * Slices one project (project → CuraEngine → post processor → gcode written back into the

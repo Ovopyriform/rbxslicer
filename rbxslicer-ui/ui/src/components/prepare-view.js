@@ -49,6 +49,13 @@ import { setUndoTarget, undoTarget } from '../state/project-undo.js';
  * withheld while there is no project or it is slicing. Other views never register, so the menu is
  * unavailable there.
  *
+ * **Copy and paste.** The same target carries Edit > Copy/Paste and Cmd/Ctrl+C / +V. Copy needs
+ * exactly one top-level model or group selected (`bed-viewport`'s `selection-change` `{copyIndex}`;
+ * nothing, several picks, or a node inside a group is `null`) and makes the `CMD_COPY_PROJECT_MODEL`
+ * round trip; Paste (enabled once anything was copied this session) makes `CMD_PASTE_PROJECT_MODEL`
+ * under the same lock — one undo step — and has the viewport select the new model when it arrives.
+ * The clipboard itself lives in Java, so it also pastes into another project.
+ *
  * **No projects.** With `noProjects` set (an active printer that has no open project, decided by
  * `workspace-mode.js`), the stage and side panel are dimmed and `inert` and a centred card offers
  * "Create new project" / "Open existing project". Ported from `Prepare.jsx`'s `empty` state, with
@@ -61,6 +68,12 @@ import { setUndoTarget, undoTarget } from '../state/project-undo.js';
  * Those halves instead name themselves honestly rather than hiding — "the app never hides an
  * unavailable action" (Rule L-9's source guidance), extended here to an unavailable screen.
  */
+/**
+ * Whether anything has been copied since the app started. The clipboard is in Java; this only lets a
+ * freshly mounted view (the user came back from another mode) know Paste is available.
+ */
+let clipboardFilled = false;
+
 class PrepareView extends LitElement {
   static properties = {
     /** @type {?PrinterSummary} the active printer, for the Print head / Materials sections */
@@ -79,6 +92,10 @@ class PrepareView extends LitElement {
     projectUndo: { type: Object },
     _busy: { state: true },
     _error: { state: true },
+    /** The top-level index of the one model or group selected on the stage (what Copy would take), or `null`. */
+    _copyIndex: { state: true },
+    /** A model has been copied (see {@link clipboardFilled}). */
+    _clipped: { state: true },
     /** The settings scroller's overflow: `over` = content taller than the region, `atEnd` = scrolled to the bottom. */
     _scroll: { state: true },
   };
@@ -249,6 +266,8 @@ class PrepareView extends LitElement {
     this.projectUndo = { canUndo: false, canRedo: false };
     this._busy = false;
     this._error = '';
+    this._copyIndex = null;
+    this._clipped = clipboardFilled;
     this._scroll = { over: false, atEnd: false };
   }
 
@@ -281,8 +300,12 @@ class PrepareView extends LitElement {
     this.#undoTarget = {
       canUndo: editable && !!this.projectUndo?.canUndo,
       canRedo: editable && !!this.projectUndo?.canRedo,
+      canCopy: editable && this._copyIndex !== null,
+      canPaste: editable && this._clipped,
       undo: () => this.#editModel('undoProject', () => bridge.undoProject()),
       redo: () => this.#editModel('redoProject', () => bridge.redoProject()),
+      copy: () => this.#copySelection(),
+      paste: () => this.#paste(),
     };
     setUndoTarget(this.#undoTarget);
   }
@@ -326,6 +349,29 @@ class PrepareView extends LitElement {
     } finally {
       this._busy = false;
     }
+  }
+
+  #onSelectionChange(e) {
+    this._copyIndex = e.detail.copyIndex;
+  }
+
+  /** Copies the selected top-level model or group; the project is untouched, so there is nothing to wait for on the stage. */
+  #copySelection() {
+    const index = this._copyIndex;
+    if (index === null) return;
+    return this.#editModel('copyProjectModel', async () => {
+      await bridge.copyProjectModel(index);
+      clipboardFilled = true;
+      this._clipped = true;
+    });
+  }
+
+  /** Pastes the copied model and selects it once it arrives in the push. */
+  #paste() {
+    return this.#editModel('pasteProjectModel', async () => {
+      const { index } = await bridge.pasteProjectModel();
+      this.renderRoot.querySelector('bed-viewport')?.selectModel(index);
+    });
   }
 
   #onExtruderChange(e) {
@@ -402,6 +448,7 @@ class PrepareView extends LitElement {
           <div class="viewport" ?inert=${this.noProjects || this.slicing}>
             <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
               .busy=${this._busy} .error=${this._error}
+              @selection-change=${this.#onSelectionChange}
               @model-extruder-change=${this.#onExtruderChange}
               @model-scale-change=${this.#onScaleChange}
               @model-placement-change=${this.#onPlacementChange}

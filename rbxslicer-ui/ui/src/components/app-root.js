@@ -293,9 +293,21 @@ class AppRoot extends LitElement {
         undo ? target.undo() : target.redo();
         break;
       }
-      case 'edit.cut':
       case 'edit.copy':
-      case 'edit.paste':
+      case 'edit.paste': {
+        // A focused text field keeps its own clipboard; otherwise the Prepare view's selected model
+        // (Copy) or copied model (Paste); otherwise the browser's own, which copies selected page text.
+        // Reached from the accelerators on every platform: MenuBarFactory pushes these like Undo/Redo.
+        const target = isEditableFocus() ? null : undoTarget();
+        const copy = action === 'edit.copy';
+        if (target && (copy ? target.canCopy : target.canPaste)) {
+          copy ? target.copy() : target.paste();
+          break;
+        }
+        bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
+        break;
+      }
+      case 'edit.cut':
       case 'edit.selectAll':
         // Only reachable from menu-bar.js (win/linux) — macOS's Edit items call Java directly.
         bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));

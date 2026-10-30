@@ -114,6 +114,23 @@ describe('installEditMenuSync', () => {
       }
     });
 
+    it('enables Paste from a target that has a copied model, and Copy stays on regardless', async () => {
+      const calls = [];
+      const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
+      const uninstall = installEditMenuSync(api);
+      try {
+        expect(calls.at(-1)['edit.paste']).to.equal(false);
+        setUndoTarget({ canUndo: false, canRedo: false, canPaste: true, undo() {}, redo() {} });
+        expect(calls.at(-1)['edit.paste']).to.equal(true);
+        expect(calls.at(-1)['edit.copy']).to.equal(true);
+        expect(calls.at(-1)['edit.cut']).to.equal(false);
+        setUndoTarget(null);
+        expect(calls.at(-1)['edit.paste']).to.equal(false);
+      } finally {
+        uninstall();
+      }
+    });
+
     it('follows the target as its availability changes, and not otherwise', async () => {
       const calls = [];
       const api = { setMenuState: async (s) => { calls.push(s); return {}; } };

@@ -86,6 +86,98 @@ describe('prepare-view', () => {
     });
   });
 
+  describe('copy and paste', () => {
+    let calls;
+    let realJavaCall;
+
+    beforeEach(() => {
+      calls = [];
+      realJavaCall = window.javaCall;
+      window.javaCall = ({ request, onSuccess }) => {
+        const msg = JSON.parse(request);
+        calls.push(msg);
+        onSuccess(msg.command === 'pasteProjectModel' ? JSON.stringify({ index: 3 }) : '{}');
+      };
+    });
+
+    afterEach(() => {
+      window.javaCall = realJavaCall;
+      setUndoTarget(null);
+    });
+
+    const select = (el, copyIndex) => el.shadowRoot.querySelector('bed-viewport')
+      .dispatchEvent(new CustomEvent('selection-change', { detail: { copyIndex }, bubbles: true, composed: true }));
+
+    it('can copy only while exactly one top-level model or group is selected', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      expect(undoTarget().canCopy).to.equal(false);
+
+      select(el, 2);
+      await el.updateComplete;
+      expect(undoTarget().canCopy).to.equal(true);
+
+      select(el, null); // nothing, several picks, or a node inside a group
+      await el.updateComplete;
+      expect(undoTarget().canCopy).to.equal(false);
+    });
+
+    it('copies the selected model through the bridge, which makes Paste available', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      select(el, 2);
+      await el.updateComplete;
+      expect(undoTarget().canPaste).to.equal(false);
+
+      await undoTarget().copy();
+      await el.updateComplete;
+
+      expect(calls).to.have.length(1);
+      expect(calls[0]).to.deep.include({ command: 'copyProjectModel', index: 2 });
+      expect(undoTarget().canPaste).to.equal(true);
+    });
+
+    it('copies nothing with nothing selected', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      await undoTarget().copy();
+      expect(calls).to.deep.equal([]);
+      expect(el.shadowRoot).to.not.equal(null);
+    });
+
+    it('pastes through the bridge and asks the viewport to select what came back', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const selected = [];
+      el.shadowRoot.querySelector('bed-viewport').selectModel = (index) => selected.push(index);
+      select(el, 0);
+      await undoTarget().copy();
+      await el.updateComplete;
+
+      await undoTarget().paste();
+
+      expect(calls.map((c) => c.command)).to.deep.equal(['copyProjectModel', 'pasteProjectModel']);
+      expect(selected).to.deep.equal([3]);
+    });
+
+    it('offers neither while there is no project or it is being sliced', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      select(el, 0);
+      await undoTarget().copy();
+      await el.updateComplete;
+      expect(undoTarget().canCopy && undoTarget().canPaste).to.equal(true);
+
+      el.slicing = true;
+      await el.updateComplete;
+      expect(undoTarget().canCopy).to.equal(false);
+      expect(undoTarget().canPaste).to.equal(false);
+    });
+
+    it('shows a refused paste on the viewport', async () => {
+      window.javaCall = ({ onFailure }) => onFailure(409, 'Nothing has been copied');
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      await undoTarget().paste();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('bed-viewport').error).to.contain('Nothing has been copied');
+    });
+  });
+
   it('hands the print profile state to the Print settings panel', async () => {
     const printProfiles = { headType: 'RBX01-DM', selectedId: 'normal', options: [], unavailable: null };
     const el = await fixture(html`<prepare-view .printProfiles=${printProfiles}></prepare-view>`);

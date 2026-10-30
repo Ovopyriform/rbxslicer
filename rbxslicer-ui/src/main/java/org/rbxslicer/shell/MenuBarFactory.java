@@ -46,7 +46,7 @@ import org.rbxslicer.i18n.Messages;
  * <li><b>Quit/Exit</b> — its {@code Action} calls {@link MainWindow#requestClose} directly, and
  *     on win/linux the Lit menu bar's own "Quit" click reaches the identical close path through
  *     {@link org.rbxslicer.browser.BridgeContract#CMD_REQUEST_QUIT} instead (see {@code AppBridge}).
- * <li><b>Edit</b> — cut/copy/paste/select-all are native editing commands on the browser
+ * <li><b>Edit</b> — cut/select-all are native editing commands on the browser
  *     surface, so their {@code Action}s call {@link BrowserPanel#edit} directly, and on win/linux the
  *     Lit menu bar's Edit items reach it through
  *     {@link org.rbxslicer.browser.BridgeContract#CMD_EDIT}. Chromium no-ops cut/paste on a
@@ -89,8 +89,8 @@ public final class MenuBarFactory
 		items.put("edit.undo", undoRedoAction("edit.undo", "menu.edit.undo", false, browserPanel));
 		items.put("edit.redo", undoRedoAction("edit.redo", "menu.edit.redo", true, browserPanel));
 		items.put("edit.cut", editAction("cut", "menu.edit.cut", KeyEvent.VK_X, false, browserPanel));
-		items.put("edit.copy", editAction("copy", "menu.edit.copy", KeyEvent.VK_C, false, browserPanel));
-		items.put("edit.paste", editAction("paste", "menu.edit.paste", KeyEvent.VK_V, false, browserPanel));
+		items.put("edit.copy", pushedEditAction("edit.copy", "menu.edit.copy", KeyEvent.VK_C, browserPanel));
+		items.put("edit.paste", pushedEditAction("edit.paste", "menu.edit.paste", KeyEvent.VK_V, browserPanel));
 		items.put("edit.selectAll", editAction("selectAll", "menu.edit.selectAll", KeyEvent.VK_A, false,
 			browserPanel));
 
@@ -215,6 +215,26 @@ public final class MenuBarFactory
 		};
 		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | (shift ? InputEvent.SHIFT_DOWN_MASK : 0);
 		action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(KeyEvent.VK_Z, mask));
+		return action;
+	}
+
+	/**
+	 * Copy/Paste: pushed to the JS layer like Undo/Redo, because a focused text field and the Prepare
+	 * view's selected model both claim them (see {@code app-root.js}'s {@code _handleMenuAction}, which
+	 * falls back to {@link BrowserPanel#edit} when neither applies).
+	 */
+	private static AbstractAction pushedEditAction(String commandId, String labelKey, int keyEvent,
+		BrowserPanel browserPanel)
+	{
+		AbstractAction action = new AbstractAction(Messages.get(labelKey))
+		{
+			@Override
+			public void actionPerformed(ActionEvent e)
+			{
+				browserPanel.pushMenuAction(commandId);
+			}
+		};
+		action.putValue(Action.ACCELERATOR_KEY, shortcut(keyEvent));
 		return action;
 	}
 

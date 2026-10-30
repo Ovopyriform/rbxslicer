@@ -231,6 +231,10 @@ class BedViewport extends LitElement {
   #mac = isMacPlatform(globalThis.navigator?.platform);
   /** The group `model-group` asked for, selected once it arrives in `.models`: `{index, name}`. */
   #pendingGroup = null;
+  /** The top-level index `selectModel` asked for, selected once it arrives in `.models`. */
+  #pendingSelect = null;
+  /** The last `copyIndex` announced in `selection-change`. */
+  #announcedCopyIndex = null;
   #onModifierKey = (e) => { this._modifier = isMultiSelectKey(e, this.#mac); };
   #onWindowBlur = () => { this._modifier = false; };
   /** Transform handles (overlay scene), built with the stage; `#hover` is the handle id under the pointer. */
@@ -311,6 +315,7 @@ class BedViewport extends LitElement {
 
   updated(changed) {
     if (changed.has('models')) this.#syncModels();
+    if (changed.has('_selected') || changed.has('_picked')) this.#announceSelection();
     // A write just ended: put every mesh back to its pushed placement (undoes a failed write's preview).
     if (changed.has('busy') && changed.get('busy') && !this.busy) this.#restorePlacements();
     const signature = this.#reelSigFor(this.printer);
@@ -688,12 +693,42 @@ class BedViewport extends LitElement {
       const kept = this._picked.filter((p) => this.#modelFor(p));
       if (kept.length !== this._picked.length) this.#setPicks(kept);
     }
+    if (this.#pendingSelect !== null && this.#selectPending()) return;
     const pending = this.#pendingGroup;
     const group = pending && (this.models ?? []).find((m) => m.index === pending.index && m.parts && m.name === pending.name);
     if (!group) return;
     this.#pendingGroup = null;
     this._picked = [];
     this._selected = groupSelection(group);
+  }
+
+  /**
+   * Selects the top-level model or group at `index` — now if `.models` already has it, else as soon
+   * as it arrives (a paste answers before or after its push).
+   *
+   * @param {number} index
+   */
+  selectModel(index) {
+    this.#pendingSelect = index;
+    this.#selectPending();
+  }
+
+  /** @returns {boolean} whether the pending selection was made */
+  #selectPending() {
+    const selection = nodeSelection(this.models, this.#pendingSelect, []);
+    if (!selection) return false;
+    this.#pendingSelect = null;
+    this._picked = [];
+    this._selected = selection;
+    return true;
+  }
+
+  /** Tells the host which top-level model or group Copy would take (`null`: none, several, or a node inside a group). */
+  #announceSelection() {
+    const copyIndex = this._selected && !this._selected.path?.length ? this._selected.index : null;
+    if (copyIndex === this.#announcedCopyIndex) return;
+    this.#announcedCopyIndex = copyIndex;
+    this.dispatchEvent(new CustomEvent('selection-change', { detail: { copyIndex }, bubbles: true, composed: true }));
   }
 
   /** Builds the composer + outline pass on first use. */

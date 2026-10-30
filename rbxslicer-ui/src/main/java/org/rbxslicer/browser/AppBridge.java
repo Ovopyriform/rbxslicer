@@ -251,6 +251,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_PROJECT_GROUP_LOCKED -> handleSetProjectGroupLocked(msg, callback);
 				case BridgeContract.CMD_UNDO_PROJECT -> handleUndoRedoProject(true, callback);
 				case BridgeContract.CMD_REDO_PROJECT -> handleUndoRedoProject(false, callback);
+				case BridgeContract.CMD_COPY_PROJECT_MODEL -> handleCopyProjectModel(msg, callback);
+				case BridgeContract.CMD_PASTE_PROJECT_MODEL -> handlePasteProjectModel(callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
@@ -1846,6 +1848,35 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			boolean done = undo ? projectCoordinator.undo() : projectCoordinator.redo();
 			return MAPPER.createObjectNode().put("done", done).toString();
 		});
+	}
+
+	/**
+	 * Copies a top-level project model or group to the model clipboard. See
+	 * {@link BridgeContract#CMD_COPY_PROJECT_MODEL}.
+	 */
+	public void handleCopyProjectModel(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		if (!index.isInt())
+		{
+			callback.failure(400, "'index' must be an integer");
+			return;
+		}
+		submitPrinterIo(callback, "copyProjectModel " + index.asInt(), () ->
+		{
+			projectCoordinator.copyModel(index.asInt());
+			return "{}";
+		});
+	}
+
+	/**
+	 * Pastes the model clipboard into the active project. See {@link BridgeContract#CMD_PASTE_PROJECT_MODEL}.
+	 * The new model reaches the UI via {@link ProjectCoordinator}'s push; the response names its index.
+	 */
+	public void handlePasteProjectModel(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "pasteProjectModel", () ->
+				MAPPER.createObjectNode().put("index", projectCoordinator.pasteModel()).toString());
 	}
 
 	/**

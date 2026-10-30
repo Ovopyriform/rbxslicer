@@ -73,6 +73,15 @@ describe('menu-bar Edit menu', () => {
       expect(item(el, 'Cut').classList.contains('disabled')).to.equal(true);
     });
 
+    it('enables Paste from a target with a copied model, leaving Cut off', async () => {
+      setUndoTarget({ canUndo: false, canRedo: false, canPaste: true, undo() {}, redo() {} });
+      const el = await fixture(html`<menu-bar></menu-bar>`);
+      openEdit(el);
+      await el.updateComplete;
+      expect(item(el, 'Paste').classList.contains('disabled')).to.equal(false);
+      expect(item(el, 'Cut').classList.contains('disabled')).to.equal(true);
+    });
+
     it('emits edit.undo from the enabled item', async () => {
       setUndoTarget({ canUndo: true, canRedo: true, undo() {}, redo() {} });
       const el = await fixture(html`<menu-bar></menu-bar>`);

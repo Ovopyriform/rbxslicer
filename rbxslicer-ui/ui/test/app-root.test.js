@@ -178,4 +178,76 @@ describe('app-root', () => {
       expect(commands.filter((c) => c.command === 'edit')).to.deep.equal([]);
     });
   });
+  // Edit > Copy/Paste (the accelerators arrive here on every platform): a focused text field keeps
+  // the browser's clipboard, else the Prepare view's model, else the browser's own.
+  describe('edit.copy / edit.paste', () => {
+    let commands;
+    let originalJavaCall;
+
+    beforeEach(() => {
+      commands = [];
+      originalJavaCall = window.javaCall;
+      window.javaCall = (req) => {
+        commands.push(JSON.parse(req.request));
+        return originalJavaCall(req);
+      };
+    });
+
+    afterEach(() => {
+      window.javaCall = originalJavaCall;
+      setUndoTarget(null);
+      document.activeElement?.blur();
+    });
+
+    const target = (flags) => {
+      const calls = [];
+      setUndoTarget({
+        canUndo: false, canRedo: false, ...flags,
+        undo() {}, redo() {},
+        copy: () => { calls.push('copy'); return Promise.resolve(); },
+        paste: () => { calls.push('paste'); return Promise.resolve(); },
+      });
+      return calls;
+    };
+    const nativeOps = () => commands.filter((c) => c.command === 'edit').map((c) => c.op);
+
+    it('copies and pastes the project\'s model when no text field is focused', async () => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+      const calls = target({ canCopy: true, canPaste: true });
+
+      window.__appBridge.onMenuAction('edit.copy');
+      window.__appBridge.onMenuAction('edit.paste');
+
+      expect(calls).to.deep.equal(['copy', 'paste']);
+      expect(nativeOps()).to.deep.equal([]);
+    });
+
+    it('leaves the model alone and uses the browser clipboard while a text field is focused', async () => {
+      const input = await fixture(html`<input type="text" />`);
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+      const calls = target({ canCopy: true, canPaste: true });
+      input.focus();
+
+      window.__appBridge.onMenuAction('edit.copy');
+      window.__appBridge.onMenuAction('edit.paste');
+
+      expect(calls).to.deep.equal([]);
+      expect(nativeOps()).to.deep.equal(['copy', 'paste']);
+    });
+
+    it('falls back to the browser when the project has nothing to copy or paste, or no Prepare view is showing', async () => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+
+      window.__appBridge.onMenuAction('edit.copy'); // no target at all
+      const calls = target({ canCopy: false, canPaste: false });
+      window.__appBridge.onMenuAction('edit.copy'); // e.g. text selected on the page, or several models picked
+      window.__appBridge.onMenuAction('edit.paste');
+
+      expect(calls).to.deep.equal([]);
+      expect(nativeOps()).to.deep.equal(['copy', 'copy', 'paste']);
+    });
+  });
 });

@@ -63,6 +63,8 @@ import {
   CMD_SET_PROJECT_GROUP_LOCKED,
   CMD_UNDO_PROJECT,
   CMD_REDO_PROJECT,
+  CMD_COPY_PROJECT_MODEL,
+  CMD_PASTE_PROJECT_MODEL,
   CMD_SET_PROJECT_MODEL_PLACEMENT,
   CMD_SLICE_PROJECT,
   CMD_CANCEL_SLICE,
@@ -534,6 +536,10 @@ export const bridge = {
   undoProject: () => call(CMD_UNDO_PROJECT, {}),
   /** Redoes what {@link undoProject} undid; resolves `{done}`. */
   redoProject: () => call(CMD_REDO_PROJECT, {}),
+  /** Copies the active project's top-level model or group `index` to the model clipboard. */
+  copyProjectModel: (index) => call(CMD_COPY_PROJECT_MODEL, { index }),
+  /** Pastes the model clipboard into the active project; resolves `{index}` of the new model. */
+  pasteProjectModel: () => call(CMD_PASTE_PROJECT_MODEL, {}),
   /**
    * Slices a project (default: the active one); resolves when the slice ends — see
    * {@link CMD_SLICE_PROJECT}.
