@@ -4,10 +4,33 @@ import { bridge } from '../bridge/java-bridge.js';
 import '../design-system/rbx-icon.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-toggle.js';
+import '../design-system/rbx-slider.js';
+import '../design-system/segmented-control.js';
+import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import '../design-system/settings-section.js';
 import '../design-system/settings-row.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').LibraryPreference} LibraryPreference */
+/** @typedef {import('../bridge/bridge-contract.js').ArrangePreferences} ArrangePreferences */
+
+/** Rotation choices for Arrange, in the order the segmented control shows them. */
+const ARRANGE_ROTATIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'quarter', label: '90°' },
+  { value: 'fine', label: '15° steps' },
+];
+
+/** Where Arrange puts the packed cluster on the bed. */
+const ARRANGE_ANCHORS = [
+  { value: 'centre', label: 'Centre' },
+  { value: 'frontLeft', label: 'Front left' },
+  { value: 'frontRight', label: 'Front right' },
+  { value: 'backLeft', label: 'Back left' },
+  { value: 'backRight', label: 'Back right' },
+];
+
+/** The stored defaults, shown when there is no live Java backend (Vite dev server). */
+const ARRANGE_DEFAULTS = { spacingMm: 2.5, rotation: 'quarter', anchor: 'centre', regroupUserGroups: false };
 
 /** Placeholder app metadata for the Information page's About card — see `pom.xml`; not backed by
  *  a real build-info source yet, so this is presentational, not wired to a live version check. */
@@ -83,6 +106,11 @@ class SettingsMode extends LitElement {
     _enforceHardened: { state: true },
     _safetyFeatures: { state: true },
     _printingError: { state: true },
+    /** @type {?ArrangePreferences} null until loaded */
+    _arrange: { state: true },
+    /** @type {?number} the spacing slider's value while it is being dragged (written on release) */
+    _spacingDraft: { state: true },
+    _arrangeError: { state: true },
     _pendingId: { state: true },
     _writeError: { state: true },
   };
@@ -170,6 +198,15 @@ class SettingsMode extends LitElement {
       color: var(--text-3);
     }
 
+    .control {
+      max-width: 360px;
+    }
+
+    select {
+      ${nativeSelectBase}
+      padding: 5px 10px;
+    }
+
     .about-footer {
       margin-top: var(--sp-6);
       padding-top: var(--sp-6);
@@ -203,6 +240,9 @@ class SettingsMode extends LitElement {
     this._enforceHardened = null;
     this._safetyFeatures = null;
     this._printingError = '';
+    this._arrange = null;
+    this._spacingDraft = null;
+    this._arrangeError = '';
   }
 
   connectedCallback() {
@@ -210,6 +250,7 @@ class SettingsMode extends LitElement {
     if (this.initialPage) this._page = this.initialPage;
     this._load();
     this._loadPrinting();
+    this._loadArrange();
   }
 
   async _load() {
@@ -243,6 +284,31 @@ class SettingsMode extends LitElement {
         this._enforceHardened = true;
         this._safetyFeatures = true;
       } else this._printingError = err.message;
+    }
+  }
+
+  async _loadArrange() {
+    try {
+      this._arrange = await bridge.getArrangePreferences();
+    } catch (err) {
+      console.error('getArrangePreferences failed:', err);
+      // Dev mode (Vite server, no live Java) — show the defaults rather than an error.
+      if (window.location.hostname === 'localhost') this._arrange = { ...ARRANGE_DEFAULTS };
+      else this._arrangeError = err.message;
+    }
+  }
+
+  /** Writes arrange preferences (all or nothing). Nothing flips locally: the controls show only
+   *  what comes back, so a refusal leaves them where they were and shows under the section title. */
+  async #setArrange(changes) {
+    this._arrangeError = '';
+    try {
+      this._arrange = await bridge.setArrangePreference(changes);
+    } catch (err) {
+      console.error('setArrangePreference failed:', err);
+      this._arrangeError = err.message;
+    } finally {
+      this._spacingDraft = null;
     }
   }
 
@@ -360,6 +426,60 @@ class SettingsMode extends LitElement {
             Applies to maintenance commands such as Remove head, which open the door. When off they use
             the unsafe variant and unlock it without the usual safety check. It does not change what
             slicing produces.
+          </span>
+        </settings-row>
+      </settings-section>
+
+      ${this.#renderArrange()}
+    `;
+  }
+
+  /** Prepare's Arrange options. Hidden until the preferences have loaded (there is nothing true to show before). */
+  #renderArrange() {
+    if (this._arrangeError && !this._arrange) return html`<div class="state error">${this._arrangeError}</div>`;
+    const a = this._arrange;
+    if (!a) return '';
+    const spacing = this._spacingDraft ?? a.spacingMm;
+    return html`
+      ${this._arrangeError ? html`<div class="state error">${this._arrangeError}</div>` : ''}
+      <settings-section title="Arrange">
+        <settings-row first label="Spacing between models">
+          <div class="control">
+            <rbx-slider label="Gap" min="0" max="20" step="0.5" .value=${spacing}
+              display=${`${spacing} mm`} .marks=${['0 mm', '20 mm']}
+              @slider-change=${(e) => { this._spacingDraft = e.detail.value; }}
+              @slider-commit=${(e) => this.#setArrange({ spacingMm: e.detail.value })}></rbx-slider>
+          </div>
+          <span class="note">The least room Arrange leaves between any two models. It can end up a little more.</span>
+        </settings-row>
+        <settings-row label="Turning models">
+          <div class="control">
+            <rbx-segmented-control .options=${ARRANGE_ROTATIONS} .value=${a.rotation}
+              @sc-change=${(e) => this.#setArrange({ rotation: e.detail.value })}></rbx-segmented-control>
+          </div>
+          <span class="note">
+            Whether Arrange may turn models flat on the bed to fit more in. 90° tries each model as it is
+            and turned a quarter; 15° steps tries every 15 degrees, which packs tighter but takes longer.
+          </span>
+        </settings-row>
+        <settings-row label="Placement">
+          <div class="control">
+            <select aria-label="Placement" @change=${(e) => this.#setArrange({ anchor: e.target.value })}>
+              ${ARRANGE_ANCHORS.map((o) => html`<option value=${o.value} ?selected=${o.value === a.anchor}>${o.label}</option>`)}
+            </select>
+          </div>
+          <span class="note">Where the arranged models sit on the bed.</span>
+        </settings-row>
+        <settings-row label="Pack grouped models separately">
+          <rbx-toggle
+            ?checked=${a.regroupUserGroups}
+            label="Pack grouped models separately"
+            @toggle-change=${(e) => this.#setArrange({ regroupUserGroups: e.detail.checked })}
+          ></rbx-toggle>
+          <span class="note">
+            For a group made from several models: pack its members one by one, keeping them in the group,
+            instead of moving the group as one block. A group split from a single imported model always
+            moves as one block.
           </span>
         </settings-row>
       </settings-section>

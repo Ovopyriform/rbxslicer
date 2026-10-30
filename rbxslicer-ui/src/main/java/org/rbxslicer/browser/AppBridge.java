@@ -241,6 +241,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_EXTRUDER -> handleSetProjectModelExtruder(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
+				case BridgeContract.CMD_ARRANGE_PROJECT -> handleArrangeProject(callback);
+				case BridgeContract.CMD_GET_ARRANGE_PREFERENCES -> handleGetArrangePreferences(callback);
+				case BridgeContract.CMD_SET_ARRANGE_PREFERENCE -> handleSetArrangePreference(msg, callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
@@ -1645,6 +1648,68 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			projectCoordinator.setModelScale(index.asInt(), scale.asDouble());
 			return "{}";
 		});
+	}
+
+	/**
+	 * Arranges the active project's models on the build volume. See {@link BridgeContract#CMD_ARRANGE_PROJECT}.
+	 * The new placements reach the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleArrangeProject(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "arrangeProject", () ->
+		{
+			ProjectCoordinator.ArrangeOutcome outcome = projectCoordinator.arrange();
+			ObjectNode out = MAPPER.createObjectNode();
+			out.put("placed", outcome.placed());
+			ArrayNode unplaced = out.putArray("unplaced");
+			outcome.unplaced().forEach(unplaced::add);
+			return out.toString();
+		});
+	}
+
+	/** Reads the arrange preferences. See {@link BridgeContract#CMD_GET_ARRANGE_PREFERENCES}. */
+	public void handleGetArrangePreferences(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "getArrangePreferences", () -> projectCoordinator.arrangePreferencesJson().toString());
+	}
+
+	/** Sets arrange preferences. See {@link BridgeContract#CMD_SET_ARRANGE_PREFERENCE}. */
+	public void handleSetArrangePreference(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode spacing = msg.path("spacingMm");
+		JsonNode rotation = msg.path("rotation");
+		JsonNode anchor = msg.path("anchor");
+		JsonNode regroup = msg.path("regroupUserGroups");
+		if (spacing.isMissingNode() && rotation.isMissingNode() && anchor.isMissingNode() && regroup.isMissingNode())
+		{
+			callback.failure(400, "'spacingMm', 'rotation', 'anchor' or 'regroupUserGroups' is required");
+			return;
+		}
+		if (!spacing.isMissingNode() && !spacing.isNumber())
+		{
+			callback.failure(400, "'spacingMm' must be a number");
+			return;
+		}
+		if (!rotation.isMissingNode() && !rotation.isTextual())
+		{
+			callback.failure(400, "'rotation' must be a string");
+			return;
+		}
+		if (!anchor.isMissingNode() && !anchor.isTextual())
+		{
+			callback.failure(400, "'anchor' must be a string");
+			return;
+		}
+		if (!regroup.isMissingNode() && !regroup.isBoolean())
+		{
+			callback.failure(400, "'regroupUserGroups' must be a boolean");
+			return;
+		}
+		submitPrinterIo(callback, "setArrangePreference", () -> projectCoordinator.setArrangePreferences(
+				spacing.isNumber() ? spacing.asDouble() : null,
+				rotation.isTextual() ? rotation.asText() : null,
+				anchor.isTextual() ? anchor.asText() : null,
+				regroup.isBoolean() ? regroup.asBoolean() : null).toString());
 	}
 
 	/**

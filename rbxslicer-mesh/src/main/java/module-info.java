@@ -7,4 +7,5 @@ module org.rbxslicer.mesh
 	requires org.apache.logging.log4j;
 
 	exports org.rbxslicer.mesh;
+	exports org.rbxslicer.mesh.arrange;
 }

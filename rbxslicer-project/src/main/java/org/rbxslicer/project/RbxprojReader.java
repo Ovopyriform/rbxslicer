@@ -318,7 +318,7 @@ public class RbxprojReader implements IProjectReader {
 					children.add(childModel);
 				}
 			}
-			IProjectModel group = projectFactory.createGroup(children, groupNode.transform);
+			IProjectModel group = projectFactory.createGroup(children, groupNode.transform, groupNode.origin());
 			if (groupNode.name != null)
 				group.setModelName(groupNode.name);
 			return group;

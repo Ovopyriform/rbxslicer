@@ -6,6 +6,7 @@ import java.util.List;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 
 import jakarta.inject.Singleton;
@@ -31,8 +32,8 @@ public final class RbxProjectFactory implements IProjectFactory
 	}
 
 	@Override
-	public IProjectModel createGroup(List<IProjectModel> children, ModelTransformData transform)
+	public IProjectModel createGroup(List<IProjectModel> children, ModelTransformData transform, GroupOrigin origin)
 	{
-		return RbxProjectModel.group(children, transform);
+		return RbxProjectModel.group(children, transform, origin);
 	}
 }

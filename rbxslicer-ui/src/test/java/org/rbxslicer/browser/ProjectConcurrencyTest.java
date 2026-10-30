@@ -51,6 +51,7 @@ import org.rbxslicer.workflow.SliceOutcome;
 import org.rbxslicer.workflow.SlicePhase;
 import org.rbxslicer.workflow.SliceStatus;
 import org.rbxslicer.workflow.SliceWorkflow;
+import org.rbxslicer.settings.ArrangePreferences;
 
 /**
  * The per-project threading, end to end through a <i>real</i> {@link ProjectManager}, real
@@ -71,6 +72,7 @@ class ProjectConcurrencyTest
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
 	@Mock private PrintingPreferences printingPreferences;
+	@Mock private ArrangePreferences arrangePreferences;
 
 	@TempDir Path dir;
 
@@ -107,7 +109,7 @@ class ProjectConcurrencyTest
 		RbxprojReader reader = new RbxprojReader(factory, dir.resolve("tmp"));
 		manager = new ProjectManager(factory, reader, new RbxprojWriter(), null);
 		coordinator = new ProjectCoordinator(manager, panelCoordinator, subsystem, new PrintProfileLibraryManager(null),
-				factory, sliceWorkflow, materialLibrary, printingPreferences, reader, 4);
+				factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, reader, 4);
 		coordinator.setStateSink(json -> {});
 
 		stl = dir.resolve("box.stl");

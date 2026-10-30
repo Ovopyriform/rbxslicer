@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 
 /**
@@ -28,6 +29,7 @@ public final class RbxProjectModel implements IProjectModel
 
 	private final Path sourcePath;
 	private final List<IProjectModel> children;
+	private final GroupOrigin groupOrigin;
 
 	private RbxProject owner;
 	private String rbxprojEntryPath;
@@ -45,21 +47,23 @@ public final class RbxProjectModel implements IProjectModel
 	{
 		this.sourcePath = sourcePath;
 		this.children = List.of();
+		this.groupOrigin = null;
 		this.modelName = modelName;
 	}
 
 	/** A group node — {@link #getSourcePath()} is always {@code null}, {@link #openContent()} always fails. */
-	static RbxProjectModel group(List<IProjectModel> children, ModelTransformData transform)
+	static RbxProjectModel group(List<IProjectModel> children, ModelTransformData transform, GroupOrigin origin)
 	{
-		return new RbxProjectModel(children, transform);
+		return new RbxProjectModel(children, transform, origin);
 	}
 
-	private RbxProjectModel(List<IProjectModel> children, ModelTransformData transform)
+	private RbxProjectModel(List<IProjectModel> children, ModelTransformData transform, GroupOrigin origin)
 	{
 		this.sourcePath = null;
 		this.children = new ArrayList<>(children);
 		this.modelName = "Group";
 		this.transform = transform != null ? transform : IDENTITY;
+		this.groupOrigin = origin != null ? origin : GroupOrigin.SPLIT;
 	}
 
 	/** Set by {@link RbxProject#addModel} when this node (or an ancestor group) is attached. */
@@ -120,6 +124,12 @@ public final class RbxProjectModel implements IProjectModel
 	public void setExtruder(int extruder)
 	{
 		this.extruder = extruder;
+	}
+
+	@Override
+	public GroupOrigin getGroupOrigin()
+	{
+		return groupOrigin;
 	}
 
 	@Override

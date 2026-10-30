@@ -54,9 +54,11 @@ import { cssColour } from '../design-system/css-colour.js';
  * closes the modal and, if that project is still the active one, switches to the Preview tab; a
  * failure is kept per project and shown in the modal whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
  * it can't be; the card shows the transfer and then the print as a bar) and, while Monitor shows a
- * printing or paused printer, the strip is Pause/Resume and Cancel print. The rest of the tab bar's
- * actions stay permanently disabled with a `title` explaining why (Rule L-9's source guidance,
- * "never hide an unavailable action") — there is no bridge command to arrange or save g-code yet;
+ * printing or paused printer, the strip is Pause/Resume and Cancel print. Prepare's Arrange is
+ * live (`CMD_ARRANGE_PROJECT`; the host packs the models per the Settings > Printing > Arrange
+ * preferences and the new placements arrive by push). The one remaining action, Save G-code, stays
+ * permanently disabled with a `title` explaining why (Rule L-9's source guidance,
+ * "never hide an unavailable action") — there is no bridge command to save g-code yet;
  * only the layout and copy are ported. The info bar likewise omits the design's per-view metrics (model count/size,
  * layer count/weight) — nothing in `AppState` carries them, and fabricating them would be a lie on
  * screen. It names the active project (each row's own `active` flag — see `ProjectJson`), or `—`
@@ -114,6 +116,7 @@ class WorkspaceMode extends LitElement {
     _slicesPending: { state: true },
     _slicesCancelling: { state: true },
     _printBusy: { state: true },
+    _arrangeBusy: { state: true },
   };
 
   static styles = css`
@@ -323,6 +326,7 @@ class WorkspaceMode extends LitElement {
     this._slicesCancelling = new Set();
     /** @type {boolean} a send / pause / resume / cancel command is out (one at a time) */
     this._printBusy = false;
+    this._arrangeBusy = false;
   }
 
   willUpdate(changed) {
@@ -632,6 +636,35 @@ class WorkspaceMode extends LitElement {
     return next;
   }
 
+  /** Why the active project can't be arranged right now, or `''` when it can — Arrange's disabled title. */
+  #arrangeBlockedReason(activeProject) {
+    const state = this.appState.state;
+    if (activeProject?.state !== 'saved') return 'Select or create a saved project first';
+    if (state.slices?.[activeProject.id]) return 'This project is being sliced';
+    if (!(state.projectModels?.length > 0)) return 'Add a model first';
+    return '';
+  }
+
+  /** "Arrange" click: the host packs the active project's models onto the build volume. Nothing moves
+   *  locally — the new placements arrive by the `projectModels` push (indices don't change, so the
+   *  selection survives). Anything too big to fit is left where it was and named in the error slot,
+   *  as is a refusal. One call at a time. */
+  async #onArrangeClick() {
+    if (this._arrangeBusy) return;
+    this._actionError = '';
+    this._arrangeBusy = true;
+    try {
+      const { unplaced } = await bridge.arrangeProject();
+      if (unplaced?.length)
+        this._actionError = `${unplaced.length === 1 ? '1 model' : `${unplaced.length} models`} didn't fit on the build plate: ${unplaced.join(', ')}`;
+    } catch (err) {
+      console.error('arrangeProject failed:', err);
+      this._actionError = err.message;
+    } finally {
+      this._arrangeBusy = false;
+    }
+  }
+
   /** "Add model" click: asks library-vs-file first (`<add-model-modal>`). */
   #onAddModelClick() {
     this._actionError = '';
@@ -834,9 +867,10 @@ class WorkspaceMode extends LitElement {
   }
 
   /** The tab bar's per-view action strip. Add model and Slice are live (see the class Javadoc), as
-   *  is Preview's "Send to <printer>" (`print-job.js#sendBlockedReason` says when it can't be); Save
-   *  G-code and Arrange are always disabled with a `title` explaining why (Rule L-9's source guidance,
-   *  "never hides an unavailable action"): no bridge command arranges or saves g-code yet. While
+   *  is Preview's "Send to <printer>" (`print-job.js#sendBlockedReason` says when it can't be) and
+   *  Prepare's Arrange (`#arrangeBlockedReason`); Save G-code is always disabled with a `title`
+   *  explaining why (Rule L-9's source guidance, "never hides an unavailable action"): no bridge
+   *  command saves g-code yet. While
    *  Monitor shows a printer that is printing or paused, the strip is Pause/Resume and Cancel print
    *  (`App.jsx`'s `actions.monitor`); `App.jsx` renders no actions on the Monitor idle branch, so
    *  neither does this. */
@@ -845,6 +879,7 @@ class WorkspaceMode extends LitElement {
     if (this._view === 'prepare') {
       const canAdd = activeProject?.state === 'saved' && !this.appState.state.slices?.[activeProject.id];
       const sliceBlocked = this.#sliceBlockedReason(activeProject);
+      const arrangeBlocked = this.#arrangeBlockedReason(activeProject);
       return html`
         <rbx-button variant="toolbar" ?disabled=${!canAdd}
           title=${canAdd ? 'Add a model to this project'
@@ -852,7 +887,9 @@ class WorkspaceMode extends LitElement {
           @click=${this.#onAddModelClick}>
           <rbx-icon name="plus" size="12"></rbx-icon> Add model
         </rbx-button>
-        <rbx-button variant="toolbar" disabled title="Not built yet — no models to arrange">
+        <rbx-button variant="toolbar" ?disabled=${!!arrangeBlocked || this._arrangeBusy}
+          title=${arrangeBlocked || 'Pack the models onto the build plate'}
+          @click=${this.#onArrangeClick}>
           <rbx-icon name="arrange" size="12"></rbx-icon> Arrange
         </rbx-button>
         <rbx-button variant="primary" ?disabled=${!!sliceBlocked} title=${sliceBlocked || 'Slice this project'}

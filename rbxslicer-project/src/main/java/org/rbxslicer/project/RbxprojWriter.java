@@ -32,6 +32,7 @@ import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelFileEntry;
 import org.rbxslicer.project.data.ModelPlacementNode;
@@ -524,7 +525,8 @@ public class RbxprojWriter implements IProjectWriter {
 			if (childNode != null)
 				childNodes.add(childNode);
 		}
-		return new GroupPlacementNode(node.getModelName(), node.getTransform(), childNodes);
+		return new GroupPlacementNode(node.getModelName(), node.getTransform(), childNodes,
+				node.getGroupOrigin() == GroupOrigin.USER ? GroupOrigin.USER : null);
 	}
 
 	private static String sha256(Path file) throws IOException {

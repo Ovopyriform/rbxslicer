@@ -99,6 +99,114 @@ describe('advanced-print-settings-dialog', () => {
     });
   });
 
+  describe('adhesion', () => {
+    const ADHESION_SPECS = {
+      adhesion_type: { kind: 'enum', choices: ['none', 'skirt', 'brim', 'raft'] },
+      skirt_line_count: { kind: 'int', min: 0, max: 20 },
+      brim_gap: { kind: 'float', min: 0, max: 10, unit: 'mm' },
+      raft_airgap: { kind: 'float', min: 0, max: 5, unit: 'mm' },
+    };
+    const withAdhesion = (type, over = {}) => ({
+      adhesion_type: S(type),
+      skirt_line_count: S(1),
+      brim_gap: S(0),
+      raft_airgap: S(0.3),
+      ...over,
+    });
+    const openAdhesion = async (settings) => {
+      const el = await fixture(html`<advanced-print-settings-dialog open .settings=${settings} .specs=${ADHESION_SPECS}></advanced-print-settings-dialog>`);
+      return el;
+    };
+    const labels = (el) => rows(el).map((r) => r.querySelector('.row-label').textContent.trim());
+    const choose = async (el, value) => {
+      const select = row(el, 'Adhesion type').querySelector('select');
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await el.updateComplete;
+    };
+
+    it('shows only the rows of the project\'s adhesion type', async () => {
+      expect(labels(await openAdhesion(withAdhesion('skirt')))).to.deep.equal(['Adhesion type', 'Skirt line count']);
+      expect(labels(await openAdhesion(withAdhesion('brim')))).to.deep.equal(['Adhesion type', 'Brim distance']);
+      expect(labels(await openAdhesion(withAdhesion('raft')))).to.deep.equal(['Adhesion type', 'Raft air gap']);
+      expect(labels(await openAdhesion(withAdhesion('none')))).to.deep.equal(['Adhesion type']);
+    });
+
+    it('swaps the rows as soon as the type is changed in the draft, before Apply', async () => {
+      const el = await openAdhesion(withAdhesion('skirt'));
+
+      await choose(el, 'raft');
+
+      expect(labels(el)).to.deep.equal(['Adhesion type', 'Raft air gap']);
+    });
+
+    it('does not count or send an edit to a row the new type hides', async () => {
+      const el = await openAdhesion(withAdhesion('skirt'));
+      const applied = listen(el, 'apply');
+
+      await type(el, 'Skirt line count', 3);
+      await choose(el, 'raft');
+      press(button(el, 'Apply'));
+
+      expect(applied).to.deep.equal([{ overrides: { adhesion_type: 'raft' } }]);
+    });
+
+    it('does not count a changed setting the current type hides', async () => {
+      const el = await openAdhesion(withAdhesion('raft', { brim_gap: { value: 2, profileValue: 0, overridden: true } }));
+
+      expect(el.shadowRoot.querySelector('.summary').textContent).to.contain('0 settings changed');
+    });
+  });
+
+  describe('switches', () => {
+    const BRIDGE_SPECS = {
+      bridge_settings_enabled: { kind: 'bool' },
+      bridge_wall_speed: { kind: 'float', min: 1, max: 100, unit: 'mm/s' },
+    };
+    const withBridge = (enabled, over = {}) => ({
+      bridge_settings_enabled: S(enabled),
+      bridge_wall_speed: S(15),
+      ...over,
+    });
+    const openBridge = (settings) =>
+      fixture(html`<advanced-print-settings-dialog open .settings=${settings} .specs=${BRIDGE_SPECS}></advanced-print-settings-dialog>`);
+    const labels = (el) => rows(el).map((r) => r.querySelector('.row-label').textContent.trim());
+    const flip = async (el, label, checked) => {
+      row(el, label).querySelector('rbx-toggle').dispatchEvent(new CustomEvent('toggle-change', { detail: { checked }, bubbles: true, composed: true }));
+      await el.updateComplete;
+    };
+
+    it('shows a switch\'s dependent rows only while it is on', async () => {
+      expect(labels(await openBridge(withBridge(false)))).to.deep.equal(['Enable bridge settings']);
+      expect(labels(await openBridge(withBridge(true)))).to.deep.equal(['Enable bridge settings', 'Bridge wall speed']);
+    });
+
+    it('does not count a changed dependent row while its switch is off', async () => {
+      const el = await openBridge(withBridge(false, { bridge_wall_speed: { value: 30, profileValue: 15, overridden: true } }));
+
+      expect(el.shadowRoot.querySelector('.summary').textContent).to.contain('0 settings changed');
+    });
+
+    it('reveals the dependent rows as soon as the switch is turned on in the draft, before Apply', async () => {
+      const el = await openBridge(withBridge(false));
+
+      await flip(el, 'Enable bridge settings', true);
+
+      expect(labels(el)).to.deep.equal(['Enable bridge settings', 'Bridge wall speed']);
+    });
+
+    it('does not send an edit to a dependent row once its switch is turned off', async () => {
+      const el = await openBridge(withBridge(true));
+      const applied = listen(el, 'apply');
+
+      await type(el, 'Bridge wall speed', 30);
+      await flip(el, 'Enable bridge settings', false);
+      press(button(el, 'Apply'));
+
+      expect(applied).to.deep.equal([{ overrides: { bridge_settings_enabled: false } }]);
+    });
+  });
+
   describe('controls', () => {
     it('uses a bounded number input for numbers, with the unit', async () => {
       const el = await open();

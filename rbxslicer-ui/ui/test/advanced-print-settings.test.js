@@ -31,6 +31,137 @@ describe('advanced-print-settings', () => {
       expect(visibleCategories(true).map((c) => c.id)).to.include('blackmagic');
     });
 
+    describe('by controlling setting', () => {
+      const rows = (categoryId, values, spiral = false) =>
+        visibleCategories(spiral, (id) => values[id]).find((c) => c.id === categoryId)?.settings.map((s) => s.id) ?? [];
+      const adhesionRows = (adhesion, spiral = false) => rows('platform_adhesion', { adhesion_type: adhesion }, spiral);
+
+      describe('adhesion type', () => {
+        it('shows the skirt settings, and the shared minimum length, for a skirt', () => {
+          expect(adhesionRows('skirt')).to.deep.equal(['adhesion_type', 'skirt_line_count', 'skirt_gap', 'skirt_brim_minimal_length']);
+        });
+
+        it('shows the brim settings, then the shared minimum length, for a brim', () => {
+          expect(adhesionRows('brim')).to.deep.equal(['adhesion_type', 'brim_line_count', 'brim_gap', 'skirt_brim_minimal_length']);
+        });
+
+        it('shows only the raft settings for a raft', () => {
+          expect(adhesionRows('raft')).to.deep.equal(['adhesion_type', 'raft_airgap', 'raft_surface_layers', 'raft_base_thickness']);
+        });
+
+        it('leaves just the type itself for no adhesion', () => {
+          expect(adhesionRows('none')).to.deep.equal(['adhesion_type']);
+        });
+
+        it('hides nothing when the adhesion type is not known', () => {
+          expect(adhesionRows(undefined)).to.include.members(['skirt_gap', 'brim_gap', 'raft_airgap']);
+          expect(modeKeys(false)).to.include.members(['skirt_gap', 'brim_gap', 'raft_airgap']);
+        });
+
+        it('composes with the spiral filter', () => {
+          expect(adhesionRows('brim', true)).to.deep.equal(['adhesion_type', 'brim_line_count', 'brim_gap', 'skirt_brim_minimal_length']);
+          expect(modeKeys(true, (id) => ({ adhesion_type: 'none' })[id])).to.not.include.members(['skirt_gap', 'brim_gap', 'raft_airgap']);
+        });
+
+        it('takes the skirt/brim speed along with the skirt and brim, not the raft', () => {
+          const speed = (adhesion) => rows('speed', { adhesion_type: adhesion }).includes('skirt_brim_speed');
+          expect([speed('skirt'), speed('brim'), speed('raft'), speed('none')]).to.deep.equal([true, true, false, false]);
+        });
+      });
+
+      describe('support', () => {
+        const SUPPORT_ONLY = ['support_enable'];
+        const supportRows = (values) => rows('support', values);
+
+        it('leaves just the switch while supports are off', () => {
+          expect(supportRows({ support_enable: false })).to.deep.equal(SUPPORT_ONLY);
+        });
+
+        it('takes the support line width and infill speed, which live elsewhere, off with it', () => {
+          const off = { support_enable: false };
+          expect(rows('resolution', off)).to.not.include('support_line_width');
+          expect(rows('speed', off)).to.not.include('speed_support_infill');
+          expect(rows('resolution', { support_enable: true })).to.include('support_line_width');
+          expect(rows('speed', { support_enable: true })).to.include('speed_support_infill');
+        });
+
+        it('shows the tree rows for tree supports and the towers for normal ones', () => {
+          const tree = supportRows({ support_enable: true, support_structure: 'tree' });
+          const normal = supportRows({ support_enable: true, support_structure: 'normal' });
+
+          expect(tree).to.include.members(['support_tree_angle', 'support_tree_branch_diameter']);
+          expect(tree).to.not.include('support_use_towers');
+          expect(normal).to.include('support_use_towers');
+          expect(normal).to.not.include.members(['support_tree_angle', 'support_tree_branch_diameter']);
+        });
+
+        it('puts the rows specific to a structure directly below the structure choice', () => {
+          expect(supportRows({ support_enable: true, support_structure: 'tree' }).slice(0, 4))
+            .to.deep.equal(['support_enable', 'support_structure', 'support_tree_angle', 'support_tree_branch_diameter']);
+          expect(supportRows({ support_enable: true, support_structure: 'normal' }).slice(0, 3))
+            .to.deep.equal(['support_enable', 'support_structure', 'support_use_towers']);
+        });
+
+        it('shows the support brim line count only once the support brim is on', () => {
+          expect(supportRows({ support_enable: true, support_brim_enable: false })).to.not.include('support_brim_line_count');
+          expect(supportRows({ support_enable: true, support_brim_enable: true })).to.include('support_brim_line_count');
+        });
+      });
+
+      it('shows the ironing rows only while ironing is on', () => {
+        const ironing = ['ironing_only_highest_layer', 'ironing_pattern', 'ironing_flow', 'speed_ironing'];
+        const all = (values) => [...rows('top_bottom', values), ...rows('speed', values)];
+
+        expect(all({ ironing_enabled: false }).filter((id) => ironing.includes(id))).to.deep.equal([]);
+        expect(all({ ironing_enabled: true })).to.include.members(ironing);
+      });
+
+      it('shows the bridge speeds only while bridge settings are on', () => {
+        expect(rows('experimental', { bridge_settings_enabled: false })).to.deep.equal(['bridge_settings_enabled']);
+        expect(rows('experimental', { bridge_settings_enabled: true })).to.include.members(['bridge_wall_speed', 'bridge_skin_speed']);
+      });
+
+      describe('travel', () => {
+        it('hides both avoid rows with combing off, and the distance alone while avoiding parts is off', () => {
+          expect(rows('travel', { retraction_combing: 'off', travel_avoid_other_parts: true })).to.deep.equal(['retraction_combing']);
+          expect(rows('travel', { retraction_combing: 'all', travel_avoid_other_parts: false }, true))
+            .to.deep.equal(['retraction_combing', 'travel_avoid_other_parts']);
+          expect(rows('travel', { retraction_combing: 'noskin', travel_avoid_other_parts: true }, true))
+            .to.deep.equal(['retraction_combing', 'travel_avoid_other_parts', 'travel_avoid_distance']);
+        });
+      });
+
+      it('hides the seam corner preference for a random seam', () => {
+        expect(rows('shell', { z_seam_type: 'random' })).to.not.include('z_seam_corner');
+        expect(rows('shell', { z_seam_type: 'sharpest_corner' })).to.include('z_seam_corner');
+      });
+
+      it('shows connect infill lines only for the patterns it applies to', () => {
+        expect(rows('infill', { infill_pattern: 'concentric' })).to.not.include('zig_zaggify_infill');
+        expect(rows('infill', { infill_pattern: 'gyroid' })).to.include('zig_zaggify_infill');
+      });
+
+      it('needs every controller to allow a row, not just one', () => {
+        // tree angle needs support on AND a tree structure
+        expect(rows('support', { support_enable: false, support_structure: 'tree' })).to.not.include('support_tree_angle');
+      });
+
+      it('is driven by controllers the catalogue itself offers, so a hidden row can always be revealed', () => {
+        const listed = new Set(CATEGORIES.flatMap((c) => c.settings.map((s) => s.id)));
+        const controllers = CATEGORIES.flatMap((c) => c.settings).flatMap((s) => Object.keys(s.when ?? {}));
+        expect(controllers.filter((id) => !listed.has(id))).to.deep.equal([]);
+      });
+
+      it('keeps a row in the print mode that shows its controller, or it could never be revealed', () => {
+        // a spiral-visible row must not hang off a controller that spiralizing hides
+        const byId = new Map(CATEGORIES.flatMap((c) => c.settings).map((s) => [s.id, s]));
+        const stranded = [...byId.values()]
+          .filter((s) => s.spiral)
+          .flatMap((s) => Object.keys(s.when ?? {}).filter((id) => !(byId.get(id).spiral || byId.get(id).spiralOnly)).map((id) => `${s.id}<-${id}`));
+        expect(stranded).to.deep.equal([]);
+      });
+    });
+
     it('lists a setting once, under one category', () => {
       const all = CATEGORIES.flatMap((c) => c.settings.map((s) => s.id));
       expect(new Set(all).size).to.equal(all.length);

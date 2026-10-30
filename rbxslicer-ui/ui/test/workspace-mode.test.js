@@ -21,6 +21,10 @@ let modelLibraries = [];
  *  promise of one when a test needs the slice to stay pending. */
 let sliceResult = { status: 'SUCCEEDED', message: 'ok' };
 
+/** What `arrangeProject` answers with: a `{placed, unplaced}` object, or a function returning a
+ *  promise that resolves to one (to stay pending) or rejects (its message becomes the 409's). */
+let arrangeResult = { placed: 1, unplaced: [] };
+
 /** What `sendToPrinter` answers with: `null` succeeds at once; a function returns a promise that
  *  resolves to succeed or rejects (its message becomes the 409's) to refuse. */
 let sendResult = null;
@@ -66,6 +70,10 @@ function installMock(failure) {
         return;
       case 'cancelSlice':
         onSuccess('{}');
+        return;
+      case 'arrangeProject':
+        Promise.resolve(typeof arrangeResult === 'function' ? arrangeResult() : arrangeResult)
+          .then((r) => onSuccess(JSON.stringify(r)), (e) => onFailure(409, e.message));
         return;
       case 'sendToPrinter':
         Promise.resolve(typeof sendResult === 'function' ? sendResult() : null)
@@ -1059,6 +1067,107 @@ describe('workspace-mode', () => {
 
     expect(modal.open).to.equal(true);
     expect(modal.errorMessage).to.equal('Unknown printer');
+  });
+
+  describe('Arrange', () => {
+    const PRINTER = {
+      identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
+      meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true,
+      reels: [{ reel: 0, present: true }, { reel: 1, present: false }],
+    };
+    const PROJECT = { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+    const MODELS = [{ index: 0, name: 'part' }, { index: 1, name: 'other' }];
+
+    const arrangeButton = (el) => [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+      .find((b) => b.textContent.trim() === 'Arrange');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    async function ready(patch = {}) {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [PRINTER], activePrinterId: '0002', projects: [PROJECT], projectModels: MODELS, slices: {}, ...patch,
+      });
+      await el.updateComplete;
+      return el;
+    }
+
+    beforeEach(() => { arrangeResult = { placed: 2, unplaced: [] }; });
+
+    it('is enabled for a saved project with models, and says why it is not otherwise', async () => {
+      let el = await ready();
+      expect(arrangeButton(el).disabled).to.be.false;
+      expect(arrangeButton(el).title).to.contain('Pack the models');
+
+      el = await ready({ projectModels: [] });
+      expect(arrangeButton(el).disabled).to.be.true;
+      expect(arrangeButton(el).title).to.contain('Add a model');
+
+      el = await ready({ projects: [{ ...PROJECT, path: null, state: 'unsaved' }] });
+      expect(arrangeButton(el).disabled).to.be.true;
+      expect(arrangeButton(el).title).to.contain('saved project');
+
+      el = await ready({ slices: { p1: { phase: 'SLICE', progress: 0.5 } } });
+      expect(arrangeButton(el).disabled).to.be.true;
+      expect(arrangeButton(el).title).to.contain('being sliced');
+    });
+
+    it('calls arrangeProject once, however fast it is clicked, and shows nothing when everything fits', async () => {
+      let release;
+      arrangeResult = () => new Promise((r) => { release = () => r({ placed: 2, unplaced: [] }); });
+      const el = await ready();
+      calls.length = 0;
+
+      arrangeButton(el).click();
+      await el.updateComplete;
+      expect(arrangeButton(el).disabled, 'busy while the host works').to.be.true;
+      arrangeButton(el).click();
+      release();
+      await settle();
+      await el.updateComplete;
+
+      expect(calls.filter((c) => c.command === 'arrangeProject')).to.have.length(1);
+      expect(el.shadowRoot.querySelector('.action-error')).to.equal(null);
+      expect(arrangeButton(el).disabled).to.be.false;
+    });
+
+    it('names what did not fit, and the rest are still arranged', async () => {
+      arrangeResult = { placed: 1, unplaced: ['huge', 'wide'] };
+      const el = await ready();
+
+      arrangeButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.action-error').textContent)
+        .to.contain("2 models didn't fit on the build plate: huge, wide");
+    });
+
+    it('says "1 model" for a single misfit', async () => {
+      arrangeResult = { placed: 1, unplaced: ['huge'] };
+      const el = await ready();
+
+      arrangeButton(el).click();
+      await settle();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.action-error').textContent).to.contain("1 model didn't fit");
+    });
+
+    it('shows a refusal in the error slot, and clears it on the next try', async () => {
+      arrangeResult = () => Promise.reject(new Error('No build volume is known for this printer'));
+      const el = await ready();
+
+      arrangeButton(el).click();
+      await settle();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('.action-error').textContent).to.contain('No build volume');
+
+      arrangeResult = { placed: 2, unplaced: [] };
+      arrangeButton(el).click();
+      await settle();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('.action-error')).to.equal(null);
+    });
   });
 
   describe('Slice', () => {

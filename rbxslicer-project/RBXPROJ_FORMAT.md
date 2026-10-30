@@ -257,6 +257,7 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 | `name` | string | Optional. The group's display name. Omitted when unnamed (every file written before this field existed); a reader then keeps `IProjectFactory.createGroup`'s default name |
 | `transform` | object | The group container's own placement — applied to the group as a whole, not to individual children |
 | `children` | array | Nested placement nodes — models and/or further groups |
+| `origin` | string | Optional; only ever `"user"`. A group made by gathering several models, which Arrange may pack member by member (the "pack grouped models separately" preference). Omitted for a group split from one imported model, which must never come apart — and a reader treats an absent `origin` as exactly that, so every file written before the field existed is unchanged (and its geometry hash with it: `origin` is not part of the digest). Additive and optional, so the format stays at version 2 |
 
 ### Transform fields
 

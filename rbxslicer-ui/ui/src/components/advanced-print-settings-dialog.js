@@ -301,7 +301,9 @@ class AdvancedPrintSettingsDialog extends LitElement {
   /** The categories with something to show: needs both the setting's spec and its pushed value. */
   get #categories() {
     const present = (s) => this.specs?.[s.id] && this.settings?.[s.id];
-    return visibleCategories(this.spiral)
+    // Rows follow their controller as drafted (a ticked switch, a changed adhesion type), so they swap before Apply.
+    const valueOf = (id) => (this.settings?.[id] ? this.#current(id) : undefined);
+    return visibleCategories(this.spiral, valueOf)
       .map((category) => ({ ...category, settings: category.settings.filter(present) }))
       .filter((category) => category.settings.length > 0);
   }
@@ -343,8 +345,14 @@ class AdvancedPrintSettingsDialog extends LitElement {
     this.dispatchEvent(new CustomEvent('cancel', { bubbles: true, composed: true }));
   }
 
+  /** The draft without edits to rows no longer shown (e.g. a brim row after switching to skirt). */
+  get #shownDraft() {
+    const shown = new Set(this.#categories.flatMap((c) => c.settings.map((s) => s.id)));
+    return Object.fromEntries(Object.entries(this._draft).filter(([id]) => shown.has(id)));
+  }
+
   #apply() {
-    const overrides = draftChanges(this._draft, this.settings);
+    const overrides = draftChanges(this.#shownDraft, this.settings);
     if (!Object.keys(overrides).length) return;
     this.dispatchEvent(new CustomEvent('apply', { detail: { overrides }, bubbles: true, composed: true }));
   }
@@ -406,7 +414,7 @@ class AdvancedPrintSettingsDialog extends LitElement {
     const categories = this.#categories;
     const selected = this.#selected;
     const changed = categories.flatMap((c) => c.settings).filter((s) => this.#differsFromProfile(s.id)).length;
-    const pending = Object.keys(draftChanges(this._draft, this.settings ?? {})).length;
+    const pending = Object.keys(draftChanges(this.#shownDraft, this.settings ?? {})).length;
     return html`
       <div class="scrim" @click=${this.#onScrimClick}>
         <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="Advanced settings">

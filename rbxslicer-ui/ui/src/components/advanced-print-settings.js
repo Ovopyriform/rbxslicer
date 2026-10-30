@@ -18,6 +18,13 @@
  * `spiral: true` marks a setting that still matters when the print is spiralised (one continuous
  * outer wall, no infill, no top layers, no supports); `spiralOnly: true` one that only exists
  * then. Everything else is hidden while spiralizing.
+ *
+ * `when: { <id>: [values] }` hides a setting unless every listed controller setting currently has
+ * one of its values — Cura's own enable conditions, where they are a plain value match on another
+ * listed setting (skirt rows for `adhesion_type` skirt, tree rows for `support_structure` tree, the
+ * ironing rows for `ironing_enabled`, ...). A controller whose value is unknown hides nothing. No tag
+ * means always shown. Conditions on a number (`infill_sparse_density > 0`) or on a setting that is
+ * not listed here are left out.
  */
 
 /** @typedef {import('../bridge/bridge-contract.js').PrintSettingSpec} PrintSettingSpec */
@@ -28,8 +35,15 @@
  * @property {string} label — sentence case
  * @property {boolean} [spiral] — also shown while spiralizing
  * @property {boolean} [spiralOnly] — shown only while spiralizing
+ * @property {Object<string, *[]>} [when] — shown only while each controller setting (id) holds one of these values
  * @property {Object<string, string>} [optionLabels] — overrides for an enum choice's derived label
  */
+
+/** `retraction_combing` values other than `off`; Cura's travel-avoid rows are enabled by any of them. */
+const COMBING_ON = ['all', 'no_outer_surfaces', 'noskin', 'infill'];
+/** `infill_pattern` values `zig_zaggify_infill` applies to. */
+const ZIG_ZAG_PATTERNS = ['lines', 'grid', 'triangles', 'trihexagon', 'cubic', 'tetrahedral', 'quarter_cubic', 'cross', 'cross_3d', 'gyroid'];
+const SUPPORT_ON = { support_enable: [true] };
 
 /** @type {{id: string, label: string, settings: SettingEntry[]}[]} */
 export const CATEGORIES = [
@@ -43,7 +57,7 @@ export const CATEGORIES = [
       { id: 'wall_line_width', label: 'Wall line width', spiral: true },
       { id: 'skin_line_width', label: 'Top/bottom line width' },
       { id: 'infill_line_width', label: 'Infill line width' },
-      { id: 'support_line_width', label: 'Support line width' },
+      { id: 'support_line_width', label: 'Support line width', when: SUPPORT_ON },
     ],
   },
   {
@@ -55,7 +69,7 @@ export const CATEGORIES = [
       { id: 'optimize_wall_printing_order', label: 'Optimise wall print order' },
       { id: 'fill_outline_gaps', label: 'Print thin walls' },
       { id: 'z_seam_type', label: 'Z seam alignment', optionLabels: { back: 'User specified', shortest: 'Shortest', random: 'Random', sharpest_corner: 'Sharpest corner' } },
-      { id: 'z_seam_corner', label: 'Seam corner preference', optionLabels: { z_seam_corner_inner: 'Hide seam', z_seam_corner_outer: 'Expose seam', z_seam_corner_any: 'Hide or expose seam', z_seam_corner_weighted: 'Smart hiding' } },
+      { id: 'z_seam_corner', label: 'Seam corner preference', when: { z_seam_type: ['back', 'shortest', 'sharpest_corner'] }, optionLabels: { z_seam_corner_inner: 'Hide seam', z_seam_corner_outer: 'Expose seam', z_seam_corner_any: 'Hide or expose seam', z_seam_corner_weighted: 'Smart hiding' } },
       { id: 'wall_0_wipe_dist', label: 'Outer wall wipe distance' },
     ],
   },
@@ -72,10 +86,10 @@ export const CATEGORIES = [
       { id: 'roofing_monotonic', label: 'Monotonic top surface order' },
       { id: 'skin_monotonic', label: 'Monotonic top/bottom order' },
       { id: 'ironing_enabled', label: 'Enable ironing' },
-      { id: 'ironing_only_highest_layer', label: 'Iron top layer only' },
-      { id: 'ironing_pattern', label: 'Ironing pattern' },
-      { id: 'ironing_flow', label: 'Ironing flow' },
-      { id: 'speed_ironing', label: 'Ironing speed' },
+      { id: 'ironing_only_highest_layer', label: 'Iron top layer only', when: { ironing_enabled: [true] } },
+      { id: 'ironing_pattern', label: 'Ironing pattern', when: { ironing_enabled: [true] } },
+      { id: 'ironing_flow', label: 'Ironing flow', when: { ironing_enabled: [true] } },
+      { id: 'speed_ironing', label: 'Ironing speed', when: { ironing_enabled: [true] } },
     ],
   },
   {
@@ -87,7 +101,7 @@ export const CATEGORIES = [
       { id: 'gradual_infill_steps', label: 'Gradual infill steps' },
       { id: 'gradual_infill_step_height', label: 'Gradual infill step height' },
       { id: 'infill_before_walls', label: 'Infill before walls' },
-      { id: 'zig_zaggify_infill', label: 'Connect infill lines' },
+      { id: 'zig_zaggify_infill', label: 'Connect infill lines', when: { infill_pattern: ZIG_ZAG_PATTERNS } },
     ],
   },
   {
@@ -101,9 +115,9 @@ export const CATEGORIES = [
       { id: 'speed_topbottom', label: 'Top/bottom speed', spiral: true },
       { id: 'speed_roofing', label: 'Top surface skin speed' },
       { id: 'speed_infill', label: 'Infill speed' },
-      { id: 'speed_support_infill', label: 'Support infill speed' },
+      { id: 'speed_support_infill', label: 'Support infill speed', when: SUPPORT_ON },
       { id: 'speed_travel', label: 'Travel speed', spiral: true },
-      { id: 'skirt_brim_speed', label: 'Skirt/brim speed', spiral: true },
+      { id: 'skirt_brim_speed', label: 'Skirt/brim speed', spiral: true, when: { adhesion_type: ['skirt', 'brim'] } },
     ],
   },
   {
@@ -111,8 +125,8 @@ export const CATEGORIES = [
     label: 'Travel',
     settings: [
       { id: 'retraction_combing', label: 'Combing mode', spiral: true, optionLabels: { off: 'Off', all: 'All', no_outer_surfaces: 'Not on outer surface', noskin: 'Not in skin', infill: 'Within infill' } },
-      { id: 'travel_avoid_other_parts', label: 'Avoid printed parts when travelling', spiral: true },
-      { id: 'travel_avoid_distance', label: 'Travel avoid distance', spiral: true },
+      { id: 'travel_avoid_other_parts', label: 'Avoid printed parts when travelling', spiral: true, when: { retraction_combing: COMBING_ON } },
+      { id: 'travel_avoid_distance', label: 'Travel avoid distance', spiral: true, when: { retraction_combing: COMBING_ON, travel_avoid_other_parts: [true] } },
     ],
   },
   {
@@ -120,20 +134,20 @@ export const CATEGORIES = [
     label: 'Support',
     settings: [
       { id: 'support_enable', label: 'Generate support' },
-      { id: 'support_structure', label: 'Support structure' },
-      { id: 'support_type', label: 'Support placement', optionLabels: { buildplate: 'Touching build plate', everywhere: 'Everywhere' } },
-      { id: 'support_angle', label: 'Support overhang angle' },
-      { id: 'support_pattern', label: 'Support pattern' },
-      { id: 'support_line_distance', label: 'Support line distance' },
-      { id: 'support_xy_distance', label: 'Support X/Y distance' },
-      { id: 'support_wall_count', label: 'Support wall line count' },
-      { id: 'support_roof_enable', label: 'Enable support roof' },
-      { id: 'support_bottom_enable', label: 'Enable support floor' },
-      { id: 'support_brim_enable', label: 'Enable support brim' },
-      { id: 'support_brim_line_count', label: 'Support brim line count' },
-      { id: 'support_tree_angle', label: 'Tree support branch angle' },
-      { id: 'support_tree_branch_diameter', label: 'Tree support branch diameter' },
-      { id: 'support_use_towers', label: 'Use towers' },
+      { id: 'support_structure', label: 'Support structure', when: SUPPORT_ON },
+      { id: 'support_tree_angle', label: 'Tree support branch angle', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_tree_branch_diameter', label: 'Tree support branch diameter', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_use_towers', label: 'Use towers', when: { ...SUPPORT_ON, support_structure: ['normal'] } },
+      { id: 'support_type', label: 'Support placement', when: SUPPORT_ON, optionLabels: { buildplate: 'Touching build plate', everywhere: 'Everywhere' } },
+      { id: 'support_angle', label: 'Support overhang angle', when: SUPPORT_ON },
+      { id: 'support_pattern', label: 'Support pattern', when: SUPPORT_ON },
+      { id: 'support_line_distance', label: 'Support line distance', when: SUPPORT_ON },
+      { id: 'support_xy_distance', label: 'Support X/Y distance', when: SUPPORT_ON },
+      { id: 'support_wall_count', label: 'Support wall line count', when: SUPPORT_ON },
+      { id: 'support_roof_enable', label: 'Enable support roof', when: SUPPORT_ON },
+      { id: 'support_bottom_enable', label: 'Enable support floor', when: SUPPORT_ON },
+      { id: 'support_brim_enable', label: 'Enable support brim', when: SUPPORT_ON },
+      { id: 'support_brim_line_count', label: 'Support brim line count', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
     ],
   },
   {
@@ -141,14 +155,14 @@ export const CATEGORIES = [
     label: 'Build plate adhesion',
     settings: [
       { id: 'adhesion_type', label: 'Adhesion type', spiral: true },
-      { id: 'skirt_line_count', label: 'Skirt line count', spiral: true },
-      { id: 'skirt_gap', label: 'Skirt distance', spiral: true },
-      { id: 'skirt_brim_minimal_length', label: 'Skirt/brim minimum length', spiral: true },
-      { id: 'brim_line_count', label: 'Brim line count', spiral: true },
-      { id: 'brim_gap', label: 'Brim distance', spiral: true },
-      { id: 'raft_airgap', label: 'Raft air gap', spiral: true },
-      { id: 'raft_surface_layers', label: 'Raft top layers', spiral: true },
-      { id: 'raft_base_thickness', label: 'Raft base thickness', spiral: true },
+      { id: 'skirt_line_count', label: 'Skirt line count', spiral: true, when: { adhesion_type: ['skirt'] } },
+      { id: 'skirt_gap', label: 'Skirt distance', spiral: true, when: { adhesion_type: ['skirt'] } },
+      { id: 'brim_line_count', label: 'Brim line count', spiral: true, when: { adhesion_type: ['brim'] } },
+      { id: 'brim_gap', label: 'Brim distance', spiral: true, when: { adhesion_type: ['brim'] } },
+      { id: 'skirt_brim_minimal_length', label: 'Skirt/brim minimum length', spiral: true, when: { adhesion_type: ['skirt', 'brim'] } },
+      { id: 'raft_airgap', label: 'Raft air gap', spiral: true, when: { adhesion_type: ['raft'] } },
+      { id: 'raft_surface_layers', label: 'Raft top layers', spiral: true, when: { adhesion_type: ['raft'] } },
+      { id: 'raft_base_thickness', label: 'Raft base thickness', spiral: true, when: { adhesion_type: ['raft'] } },
     ],
   },
   {
@@ -163,8 +177,8 @@ export const CATEGORIES = [
     label: 'Experimental',
     settings: [
       { id: 'bridge_settings_enabled', label: 'Enable bridge settings' },
-      { id: 'bridge_wall_speed', label: 'Bridge wall speed' },
-      { id: 'bridge_skin_speed', label: 'Bridge skin speed' },
+      { id: 'bridge_wall_speed', label: 'Bridge wall speed', when: { bridge_settings_enabled: [true] } },
+      { id: 'bridge_skin_speed', label: 'Bridge skin speed', when: { bridge_settings_enabled: [true] } },
     ],
   },
 ];
@@ -181,24 +195,36 @@ export const sameValue = (a, b) => (typeof a === 'number' && typeof b === 'numbe
  */
 export const isOverridden = (setting) => Boolean(setting && (setting.overridden ?? !sameValue(setting.value, setting.profileValue)));
 
-const shownIn = (entry, spiral) => (spiral ? Boolean(entry.spiral || entry.spiralOnly) : !entry.spiralOnly);
+/** Whether every `when` controller holds an allowed value; one whose value is unknown (`undefined`) hides nothing. */
+const enabledBy = (entry, valueOf) => Object.entries(entry.when ?? {}).every(([id, allowed]) => {
+  const value = valueOf?.(id);
+  return value === undefined || allowed.some((a) => sameValue(a, value));
+});
+
+const shownIn = (entry, spiral, valueOf) => {
+  if (!enabledBy(entry, valueOf)) return false;
+  return spiral ? Boolean(entry.spiral || entry.spiralOnly) : !entry.spiralOnly;
+};
 
 /**
  * The categories to show, each with only the settings that apply to the print mode (all of them,
- * or the spiralised subset); a category left with nothing is dropped.
+ * or the spiralised subset) and whose `when` controllers allow them; a category left with nothing
+ * is dropped.
  *
  * @param {boolean} spiral
+ * @param {(id: string) => *} [valueOf] — a setting's value in effect; omitted, or `undefined` for an
+ *   id, nothing is hidden for it
  * @returns {{id: string, label: string, settings: SettingEntry[]}[]}
  */
-export function visibleCategories(spiral) {
+export function visibleCategories(spiral, valueOf) {
   return CATEGORIES
-    .map((category) => ({ ...category, settings: category.settings.filter((s) => shownIn(s, spiral)) }))
+    .map((category) => ({ ...category, settings: category.settings.filter((s) => shownIn(s, spiral, valueOf)) }))
     .filter((category) => category.settings.length > 0);
 }
 
-/** Every setting id visible in the print mode — what "settings changed" and Reset all must cover. */
-export function modeKeys(spiral) {
-  return visibleCategories(spiral).flatMap((category) => category.settings.map((s) => s.id));
+/** Every setting id visible in the print mode given the values in effect — what "settings changed" and Reset all must cover. */
+export function modeKeys(spiral, valueOf) {
+  return visibleCategories(spiral, valueOf).flatMap((category) => category.settings.map((s) => s.id));
 }
 
 /**

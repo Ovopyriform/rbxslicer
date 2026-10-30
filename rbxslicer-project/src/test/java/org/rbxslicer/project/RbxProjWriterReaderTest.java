@@ -40,6 +40,7 @@ import org.rbxslicer.project.data.EngineInfo;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.ModelFileEntry;
 import org.rbxslicer.project.data.ModelPlacementNode;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ModelsManifest;
 import org.rbxslicer.project.data.PlacementsData;
@@ -850,11 +851,11 @@ class RbxProjWriterReaderTest {
 		IProjectModel childB = mock(IProjectModel.class);
 		when(projectFactory.createModel(isNull(), anyString())).thenReturn(childA, childB);
 		IProjectModel rebuiltGroup = mock(IProjectModel.class);
-		when(projectFactory.createGroup(anyList(), any())).thenReturn(rebuiltGroup);
+		when(projectFactory.createGroup(anyList(), any(), any())).thenReturn(rebuiltGroup);
 
 		reader.read(archive);
 
-		verify(projectFactory).createGroup(eq(List.of(childA, childB)), any(ModelTransformData.class));
+		verify(projectFactory).createGroup(eq(List.of(childA, childB)), any(ModelTransformData.class), eq(GroupOrigin.SPLIT));
 		verify(loadedProject).addModel(rebuiltGroup);
 	}
 

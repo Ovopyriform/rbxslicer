@@ -660,6 +660,29 @@ describe('print-settings-section', () => {
       expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
     });
 
+    it('does not count a setting that the current adhesion type hides', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ brim_gap: { value: 2, profileValue: 0, overridden: true } }) })} .specs=${SPECS}></print-settings-section>`);
+
+      // the profile's adhesion is skirt: a brim distance means nothing to it
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('does not count a setting whose on/off switch is off', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ bridge_wall_speed: { value: 30, profileValue: 15, overridden: true } }) })} .specs=${SPECS}></print-settings-section>`);
+
+      // bridge settings are off, so a bridge speed means nothing to the print
+      expect(el.shadowRoot.querySelector('.changed').classList.contains('visible')).to.equal(false);
+    });
+
+    it('counts a dependent setting once its switch is on', async () => {
+      const el = await fixture(html`<print-settings-section
+        .state=${STATE({ settings: ADV({ bridge_settings_enabled: S(true), bridge_wall_speed: { value: 30, profileValue: 15, overridden: true } }) })} .specs=${SPECS}></print-settings-section>`);
+
+      expect(el.shadowRoot.querySelector('.changed .text').textContent).to.equal('1 setting changed from profile');
+    });
+
     it('counts choosing brim once, although the host also overrides brim_line_count', async () => {
       const el = await fixture(html`<print-settings-section
         .state=${STATE({ settings: ADV({ adhesion_type: S('brim', 'skirt'), brim_line_count: S(5, 0) }) })} .specs=${SPECS}></print-settings-section>`);

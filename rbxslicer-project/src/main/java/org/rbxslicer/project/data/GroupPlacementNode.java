@@ -15,20 +15,35 @@ public final class GroupPlacementNode implements PlacementNode {
 	public final String name;
 	public final ModelTransformData transform;
 	public final List<PlacementNode> children;
+	/** Only ever {@link GroupOrigin#USER} or {@code null}: a {@code null} reads as {@link GroupOrigin#SPLIT}, so files written before the field existed are unchanged. */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public final GroupOrigin origin;
 
 	@JsonCreator
 	public GroupPlacementNode(
 			@JsonProperty("name") String name,
 			@JsonProperty("transform") ModelTransformData transform,
-			@JsonProperty("children") List<PlacementNode> children) {
+			@JsonProperty("children") List<PlacementNode> children,
+			@JsonProperty("origin") GroupOrigin origin) {
 		this.name = name;
 		this.transform = transform;
 		this.children = children != null ? children : new ArrayList<>();
+		this.origin = origin == GroupOrigin.SPLIT ? null : origin;
 	}
 
-	/** An unnamed group. */
+	/** A named {@link GroupOrigin#SPLIT} group. */
+	public GroupPlacementNode(String name, ModelTransformData transform, List<PlacementNode> children) {
+		this(name, transform, children, null);
+	}
+
+	/** An unnamed {@link GroupOrigin#SPLIT} group. */
 	public GroupPlacementNode(ModelTransformData transform, List<PlacementNode> children) {
-		this(null, transform, children);
+		this(null, transform, children, null);
+	}
+
+	/** How this group came to be; {@link GroupOrigin#SPLIT} unless stored as user-made. */
+	public GroupOrigin origin() {
+		return origin != null ? origin : GroupOrigin.SPLIT;
 	}
 
 	@Override

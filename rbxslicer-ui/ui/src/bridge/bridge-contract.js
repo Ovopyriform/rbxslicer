@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 46;
+export const BRIDGE_VERSION = 47;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -886,12 +886,62 @@ export const CMD_GET_PRINTING_PREFERENCES = 'getPrintingPreferences';
 export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
 
 /**
+ * Packs the *active* project's models onto the printer's build volume without overlap, per the
+ * arrange preferences ({@link CMD_GET_ARRANGE_PREFERENCES}), and saves the `.rbxproj`. Payload
+ * `{}`. Each top-level model or group moves as a block (a group split from one imported model
+ * never comes apart); only X, Y and the turn about the vertical change. Responds
+ * `{ placed, unplaced }` — `unplaced` the names of anything too big to fit, which is left where it
+ * was while the rest are still arranged. Fails with 404 if no printer or project is active, 409 if
+ * the printer's build volume isn't known or the project is being sliced, 400 for a model with no
+ * stored mesh. The new placements arrive via `PUSH_STATE_UPDATE`'s `projectModels`; indices don't
+ * change.
+ *
+ * @type {string}
+ */
+export const CMD_ARRANGE_PROJECT = 'arrangeProject';
+
+/**
+ * Reads the Settings > Printing page's arrange preferences. Payload `{}`. Responds with
+ * {@link ArrangePreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_GET_ARRANGE_PREFERENCES = 'getArrangePreferences';
+
+/**
+ * Sets arrange preferences. Payload: any of `{ spacingMm?, rotation?, anchor?, regroupUserGroups? }`,
+ * at least one present; every value is checked before any is written and a bad one fails with 400.
+ * Responds with the refreshed {@link ArrangePreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_ARRANGE_PREFERENCE = 'setArrangePreference';
+
+/**
  * @typedef {Object} PrintingPreferences
  * @property {boolean} enforceHardenedHeadForFilled — whether a filled (abrasive) material may
  *   only be chosen for a hardened print head (default true)
  * @property {boolean} safetyFeaturesEnabled — whether safety features are enabled when macros are
  *   resolved: maintenance commands such as Remove head use the safe variant. A slice's gcode is the
  *   same either way (default true)
+ */
+
+/**
+ * @typedef {Object} ArrangePreferences
+ * @property {number} spacingMm — the minimum gap between arranged models, 0–20 (default 2.5)
+ * @property {'none'|'quarter'|'fine'} rotation — which flat turns Arrange may try: none, the
+ *   model's own turn and a further 90° (default), or every 15°
+ * @property {'centre'|'frontLeft'|'frontRight'|'backLeft'|'backRight'} anchor — where the packed
+ *   cluster ends up on the bed (default centre)
+ * @property {boolean} regroupUserGroups — whether the members of a group made from several models
+ *   are packed separately and stay in their group, instead of the group moving as one block
+ *   (default false). A group split from one imported model always moves as one block
+ */
+
+/**
+ * @typedef {Object} ArrangeResult
+ * @property {number} placed — how many top-level things were placed
+ * @property {string[]} unplaced — names of those that fit nowhere and were left where they were
  */
 
 // ── Payload typedefs (JSDoc only — no runtime values) ────────────────────

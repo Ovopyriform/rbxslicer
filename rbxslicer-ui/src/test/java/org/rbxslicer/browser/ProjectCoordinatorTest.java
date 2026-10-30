@@ -56,6 +56,7 @@ import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSession;
 import org.rbxslicer.project.manager.ProjectSummary;
+import org.rbxslicer.settings.ArrangePreferences;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -93,6 +94,7 @@ class ProjectCoordinatorTest
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
 	@Mock private PrintingPreferences printingPreferences;
+	@Mock private ArrangePreferences arrangePreferences;
 	@Mock private IProjectReader projectReader;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
@@ -123,7 +125,7 @@ class ProjectCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
-				sliceWorkflow, materialLibrary, printingPreferences, projectReader, 4);
+				sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader, 4);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}

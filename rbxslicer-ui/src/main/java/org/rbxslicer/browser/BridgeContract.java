@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 46;
+	public static final int VERSION = 47;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -784,6 +784,37 @@ public final class BridgeContract
 	 * — each a boolean, at least one present; fails with 400 otherwise. Responds with the refreshed {@link #CMD_GET_PRINTING_PREFERENCES} shape.
 	 */
 	public static final String CMD_SET_PRINTING_PREFERENCE = "setPrintingPreference";
+
+	/**
+	 * Packs the *active* project's models onto the printer's build volume without overlap, per the
+	 * arrange preferences ({@link #CMD_GET_ARRANGE_PREFERENCES}), and saves the {@code .rbxproj}.
+	 * Payload {@code {}}. Each top-level model or group moves as a block (a group split from one
+	 * imported model never comes apart); only X, Y and the turn about the vertical change. Responds
+	 * {@code { placed, unplaced }} — {@code unplaced} the names of anything too big to fit, which is
+	 * left where it was while the rest are still arranged. Fails with 404 if no printer or project
+	 * is active, 409 if the printer's build volume isn't known or the project is being sliced, 400
+	 * for a model with no stored mesh. The new placements reach the UI via {@code PUSH_STATE_UPDATE}'s
+	 * {@code projectModels}; indices don't change.
+	 */
+	public static final String CMD_ARRANGE_PROJECT = "arrangeProject";
+
+	/**
+	 * Reads the Settings > Printing page's arrange preferences. Payload {@code {}}. Responds
+	 * {@code { spacingMm, rotation, anchor, regroupUserGroups }}: {@code spacingMm} 0–20 (default
+	 * 2.5), {@code rotation} {@code none|quarter|fine} (default {@code quarter}: the model's own
+	 * turn and a further 90 degrees; {@code fine} tries every 15), {@code anchor}
+	 * {@code centre|frontLeft|frontRight|backLeft|backRight} (default {@code centre}),
+	 * {@code regroupUserGroups} (default false: whether the members of a group made from several
+	 * models are packed separately and stay in the group).
+	 */
+	public static final String CMD_GET_ARRANGE_PREFERENCES = "getArrangePreferences";
+
+	/**
+	 * Sets arrange preferences. Payload: any of {@code { spacingMm?, rotation?, anchor?, regroupUserGroups? }},
+	 * at least one present; every value is checked before any is written, and a bad one fails with 400.
+	 * Responds with the refreshed {@link #CMD_GET_ARRANGE_PREFERENCES} shape.
+	 */
+	public static final String CMD_SET_ARRANGE_PREFERENCE = "setArrangePreference";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

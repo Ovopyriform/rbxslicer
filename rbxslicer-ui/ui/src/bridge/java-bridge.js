@@ -84,6 +84,9 @@ import {
   CMD_SET_VIRTUAL_REEL,
   CMD_GET_PRINTING_PREFERENCES,
   CMD_SET_PRINTING_PREFERENCE,
+  CMD_ARRANGE_PROJECT,
+  CMD_GET_ARRANGE_PREFERENCES,
+  CMD_SET_ARRANGE_PREFERENCE,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -688,4 +691,20 @@ export const bridge = {
    */
   setSafetyFeaturesEnabled: (safetyFeaturesEnabled) =>
     call(CMD_SET_PRINTING_PREFERENCE, { safetyFeaturesEnabled }),
+
+  /**
+   * Packs the active project's models onto the build volume; the new placements arrive by push.
+   * @returns {Promise<import('./bridge-contract.js').ArrangeResult>}
+   */
+  arrangeProject: () => call(CMD_ARRANGE_PROJECT, {}),
+
+  /** @returns {Promise<import('./bridge-contract.js').ArrangePreferences>} */
+  getArrangePreferences: () => call(CMD_GET_ARRANGE_PREFERENCES, {}),
+
+  /**
+   * Sets one or more arrange preferences, all or nothing.
+   * @param {Partial<import('./bridge-contract.js').ArrangePreferences>} changes
+   * @returns {Promise<import('./bridge-contract.js').ArrangePreferences>}
+   */
+  setArrangePreference: (changes) => call(CMD_SET_ARRANGE_PREFERENCE, changes),
 };

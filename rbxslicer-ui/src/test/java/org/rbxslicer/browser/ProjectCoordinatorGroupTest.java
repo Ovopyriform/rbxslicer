@@ -51,6 +51,7 @@ import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSession;
 import org.rbxslicer.project.manager.ProjectSummary;
 import org.rbxslicer.workflow.SliceWorkflow;
+import org.rbxslicer.settings.ArrangePreferences;
 
 /**
  * {@link ProjectCoordinator}'s handling of a multi-part import — a group of rigid parts — against a
@@ -70,6 +71,7 @@ class ProjectCoordinatorGroupTest
 	@Mock private SliceWorkflow sliceWorkflow;
 	@Mock private MaterialLibraryManager materialLibrary;
 	@Mock private PrintingPreferences printingPreferences;
+	@Mock private ArrangePreferences arrangePreferences;
 	@Mock private IProjectReader projectReader;
 
 	private final RbxProjectFactory factory = new RbxProjectFactory();
@@ -120,7 +122,7 @@ class ProjectCoordinatorGroupTest
 		}).when(projectManager).saveProject(any());
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
-				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences, projectReader);
+				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader);
 		coordinator.setStateSink(json -> {});
 	}
 

@@ -49,9 +49,9 @@ const PANEL_KEYS = {
   regular: ['layer_height', 'infill_sparse_density', 'wall_line_count', 'support', 'adhesion_type', 'ironing_enabled'],
   spiral: ['layer_height', 'bottom_layers', 'smooth_spiralized_contours', 'adhesion_type', 'wall_line_width', 'wall_extruder_nr'],
 };
-const keysFor = (spiral) => [...new Set([
+const keysFor = (spiral, valueOf) => [...new Set([
   ...PANEL_KEYS[spiral ? 'spiral' : 'regular'],
-  ...modeKeys(spiral).filter((k) => !SUPPORT_KEYS.includes(k)),
+  ...modeKeys(spiral, valueOf).filter((k) => !SUPPORT_KEYS.includes(k)),
 ])];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
@@ -558,7 +558,7 @@ class PrintSettingsSection extends LitElement {
     const options = state?.options ?? [];
     const usable = !reason && Boolean(state.settings);
     const spiral = usable && this.#spiral;
-    const keys = keysFor(spiral);
+    const keys = keysFor(spiral, usable ? (id) => this.#value(id) : undefined);
     // brim_line_count follows the adhesion pick (PrintSettings.syncBrimLines), so choosing brim counts once
     const changed = usable ? keys.filter((k) => this.#modified(k) && !(k === 'brim_line_count' && this.#modified('adhesion_type'))) : [];
     return html`

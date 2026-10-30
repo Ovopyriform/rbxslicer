@@ -23,6 +23,7 @@ beforeEach(() => {
       Object.assign(prefs, changes);
     }
     if (msg.command === 'getLibraryPreferences') onSuccess('[]');
+    else if (msg.command === 'getArrangePreferences') onSuccess(JSON.stringify({ spacingMm: 2.5, rotation: 'quarter', anchor: 'centre', regroupUserGroups: false }));
     else onSuccess(JSON.stringify(prefs));
   };
 });

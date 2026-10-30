@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 
 /**
@@ -41,6 +42,11 @@ public interface IProjectModel {
 	 * group) otherwise. A group's children may themselves be groups.
 	 */
 	List<IProjectModel> getChildren();
+
+	/**
+	 * How this group came to be (see {@link GroupOrigin}); {@code null} for a leaf model.
+	 */
+	GroupOrigin getGroupOrigin();
 
 	/**
 	 * Returns all leaf models that actually hold mesh data.

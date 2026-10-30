@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.PlacementNode;
@@ -120,6 +121,59 @@ class RbxProjectRoundTripTest {
 		assertThat(node.name).isNull();
 		assertThat(node.transform.x).isEqualTo(1.0);
 		assertThat(mapper.writeValueAsString(node)).doesNotContain("\"name\"");
+	}
+
+	@Test
+	void aUserGroupKeepsItsOriginThroughTheRoundTrip(@TempDir Path tempDir) throws Exception {
+		Path source = tempDir.resolve("part.stl");
+		Files.write(source, CONTENT_A);
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("User group");
+		project.setPrinterModelId("RBX01");
+		project.addModel(factory.createGroup(List.of(factory.createModel(source, "part 1"), factory.createModel(source, "part 2")),
+				null, GroupOrigin.USER));
+
+		Path rbxprojPath = tempDir.resolve("user.rbxproj");
+		new RbxprojWriter().write(project, rbxprojPath);
+		IProject loaded = new RbxprojReader(factory, tempDir).read(rbxprojPath);
+
+		assertThat(loaded.getTopLevelModels().get(0).getGroupOrigin()).isEqualTo(GroupOrigin.USER);
+		assertThat(loaded.getTopLevelModels().get(0).getChildren()).allSatisfy(
+				leaf -> assertThat(leaf.getGroupOrigin()).as("a leaf has no origin").isNull());
+	}
+
+	@Test
+	void aSplitGroupIsWrittenWithoutAnOrigin_soEveryExistingFileAndItsGeometryHashAreUnchanged(@TempDir Path tempDir) throws Exception {
+		Path source = tempDir.resolve("part.stl");
+		Files.write(source, CONTENT_A);
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Split group");
+		project.setPrinterModelId("RBX01");
+		project.addModel(factory.createGroup(List.of(factory.createModel(source, "part 1")), null));
+
+		Path rbxprojPath = tempDir.resolve("split.rbxproj");
+		new RbxprojWriter().write(project, rbxprojPath);
+
+		try (FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
+			assertThat(Files.readString(zip.getPath("placements.json"))).doesNotContain("origin");
+		}
+		assertThat(new RbxprojReader(factory, tempDir).read(rbxprojPath).getTopLevelModels().get(0).getGroupOrigin())
+				.isEqualTo(GroupOrigin.SPLIT);
+	}
+
+	@Test
+	void aGroupStoredWithoutAnOriginReadsAsSplit() throws Exception {
+		ObjectMapper mapper = new ObjectMapper();
+		String legacy = "{\"type\":\"group\",\"transform\":{\"x\":1.0,\"y\":0.0,\"z\":0.0,\"xScale\":1.0,\"yScale\":1.0,"
+				+ "\"zScale\":1.0,\"rotationTurn\":0.0,\"rotationLean\":0.0,\"rotationTwist\":0.0},\"children\":[]}";
+		String user = legacy.replace("\"children\":[]", "\"children\":[],\"origin\":\"user\"");
+
+		assertThat(((GroupPlacementNode) mapper.readValue(legacy, PlacementNode.class)).origin()).isEqualTo(GroupOrigin.SPLIT);
+		GroupPlacementNode userNode = (GroupPlacementNode) mapper.readValue(user, PlacementNode.class);
+		assertThat(userNode.origin()).isEqualTo(GroupOrigin.USER);
+		assertThat(mapper.writeValueAsString(userNode)).contains("\"origin\":\"user\"");
 	}
 
 	private static int storedModelFileCount(Path rbxprojPath) throws Exception {

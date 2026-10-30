@@ -46,6 +46,10 @@ import org.rbxslicer.mesh.ObjMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
+import org.rbxslicer.mesh.arrange.ArrangeItem;
+import org.rbxslicer.mesh.arrange.ArrangeOptions;
+import org.rbxslicer.mesh.arrange.ArrangeResult;
+import org.rbxslicer.mesh.arrange.BedArranger;
 import org.rbxslicer.postprocessor.stats.PrintJobStatistics;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
@@ -69,6 +73,7 @@ import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.data.ProfileRef;
 import org.rbxslicer.project.manager.ProjectManager;
@@ -80,6 +85,7 @@ import org.rbxslicer.workflow.SliceJob;
 import org.rbxslicer.workflow.SliceOutcome;
 import org.rbxslicer.workflow.SlicePhase;
 import org.rbxslicer.workflow.SliceWorkflow;
+import org.rbxslicer.settings.ArrangePreferences;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -192,6 +198,7 @@ public class ProjectCoordinator extends APushCoordinator
 	private final SliceWorkflow sliceWorkflow;
 	private final MaterialLibraryManager materialLibrary;
 	private final PrintingPreferences printingPreferences;
+	private final ArrangePreferences arrangePreferences;
 	private final IProjectReader projectReader;
 
 	/** The parsed gcode of one project's cached slice, keyed by where and when it was sliced. */
@@ -221,17 +228,18 @@ public class ProjectCoordinator extends APushCoordinator
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
-			PrintingPreferences printingPreferences, IProjectReader projectReader)
+			PrintingPreferences printingPreferences, ArrangePreferences arrangePreferences, IProjectReader projectReader)
 	{
 		this(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory, sliceWorkflow,
-				materialLibrary, printingPreferences, projectReader, SLICE_PARALLELISM);
+				materialLibrary, printingPreferences, arrangePreferences, projectReader, SLICE_PARALLELISM);
 	}
 
 	/** As the injected constructor, with an explicit number of slices that may run at once (tests pin it). */
 	ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
-			PrintingPreferences printingPreferences, IProjectReader projectReader, int sliceParallelism)
+			PrintingPreferences printingPreferences, ArrangePreferences arrangePreferences, IProjectReader projectReader,
+			int sliceParallelism)
 	{
 		this.slicePool = Executors.newFixedThreadPool(sliceParallelism, new ThreadFactory()
 		{
@@ -253,6 +261,7 @@ public class ProjectCoordinator extends APushCoordinator
 		this.sliceWorkflow = sliceWorkflow;
 		this.materialLibrary = materialLibrary;
 		this.printingPreferences = printingPreferences;
+		this.arrangePreferences = arrangePreferences;
 		this.projectReader = projectReader;
 	}
 
@@ -580,6 +589,218 @@ public class ProjectCoordinator extends APushCoordinator
 			saveQuietly(session, project);
 		});
 		pushProjects();
+	}
+
+	/** What {@link #arrange()} did: how many top-level things it placed, and the names of those that fit nowhere and were left where they were. */
+	public record ArrangeOutcome(int placed, List<String> unplaced)
+	{
+	}
+
+	/**
+	 * Packs the active project's models onto the build volume without overlap, as the arrange
+	 * preferences ({@link ArrangePreferences}) say, and saves. See {@link BridgeContract#CMD_ARRANGE_PROJECT}.
+	 *
+	 * <p>Each top-level model or group is one element and moves as a block — a group split from one
+	 * imported model must never come apart. The one exception is a group made from several models
+	 * ({@link GroupOrigin#USER}) while "regroup" is on: its members are packed one by one and stay
+	 * in their group. Only X, Y and the turn about the vertical change; height, lean, twist and
+	 * scale are untouched, so a model keeps resting where it rested. An element that fits nowhere
+	 * (too big for the volume in any allowed turn) is left as it was and reported; the rest are
+	 * still arranged.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active
+	 * @throws IllegalStateException    if the printer's build volume isn't known, or the project is being sliced
+	 * @throws IllegalArgumentException if a model has no stored mesh to pack
+	 */
+	public ArrangeOutcome arrange()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		ProjectSession session = requireActiveSession(active);
+		double[] volume = buildVolume(active.get());
+		if (volume == null)
+			throw new IllegalStateException("No build volume is known for this printer");
+		ArrangeOptions options = arrangePreferences.options();
+		boolean regroup = arrangePreferences.isRegroupUserGroups();
+		ArrangeOutcome outcome = session.callEdit(project -> arrangeProject(session, project, volume, options, regroup));
+		pushProjects();
+		return outcome;
+	}
+
+	/** One thing {@link #arrangeProject} moves: a top-level node (leaf or group) as a block, or a member of a {@code group}. */
+	private record Slot(String name, IProjectModel node, IProjectModel group)
+	{
+	}
+
+	private ArrangeOutcome arrangeProject(ProjectSession session, IProject project, double[] volume,
+			ArrangeOptions options, boolean regroup)
+	{
+		List<IProjectModel> top = project.getTopLevelModels();
+		List<ArrangeItem> items = new ArrayList<>();
+		Map<String, Slot> slots = new LinkedHashMap<>();
+		for (int i = 0; i < top.size(); i++)
+		{
+			IProjectModel node = top.get(i);
+			requireStored(node, "arranged");
+			if (regroup && node.getGroupOrigin() == GroupOrigin.USER)
+			{
+				ModelTransformData g = node.getTransform();
+				// A flat spin of a member is just a bigger turn of its own only if the group's own
+				// rotation about Z commutes with it: no lean or twist, and a uniform XY scale.
+				boolean turnable = g.rotationLean == 0 && g.rotationTwist == 0 && g.xScale == g.yScale;
+				List<IProjectModel> members = node.getChildren();
+				for (int c = 0; c < members.size(); c++)
+				{
+					IProjectModel member = members.get(c);
+					String id = i + "." + c;
+					items.add(ArrangeItem.of(id, turnable,
+							List.of(MeshTransform.apply(MeshTransform.apply(readLeafMesh(member), member.getTransform()), g))));
+					slots.put(id, new Slot(member.getModelName(), member, node));
+				}
+				continue;
+			}
+			String id = String.valueOf(i);
+			items.add(ArrangeItem.of(id, true, placedMeshes(node, node.getTransform())));
+			slots.put(id, new Slot(node.getModelName(), node, null));
+		}
+		if (items.isEmpty())
+			return new ArrangeOutcome(0, List.of());
+
+		ArrangeResult result = BedArranger.arrange(items, volume[0], volume[1], options);
+		List<String> unplaced = new ArrayList<>();
+		int placed = 0;
+		for (ArrangeResult.Placement p : result.placements())
+		{
+			Slot slot = slots.get(p.id());
+			if (!p.placed())
+			{
+				unplaced.add(slot.name());
+				continue;
+			}
+			if (slot.group() == null)
+				turnAndCentre(slot.node(), p.rotationDeltaDeg(), p.centreX(), p.centreY());
+			else
+				turnAndCentreMember(slot.node(), slot.group().getTransform(), p.rotationDeltaDeg(), p.centreX(), p.centreY());
+			placed++;
+		}
+		if (placed > 0)
+			saveQuietly(session, project);
+		return new ArrangeOutcome(placed, List.copyOf(unplaced));
+	}
+
+	/**
+	 * Every mesh {@code node} is made of, already carrying its full world placement when {@code node}
+	 * sits at {@code nodeTransform} — a leaf's own, or each of a group's parts under its own transform and
+	 * then the group's (the composition order {@link #placedBounds} and slicing use).
+	 */
+	private static List<TriangleMesh> placedMeshes(IProjectModel node, ModelTransformData nodeTransform)
+	{
+		if (node.getChildren().isEmpty())
+			return List.of(MeshTransform.apply(readLeafMesh(node), nodeTransform));
+		List<TriangleMesh> meshes = new ArrayList<>();
+		for (IProjectModel part : node.getChildren())
+			meshes.add(MeshTransform.apply(MeshTransform.apply(readLeafMesh(part), part.getTransform()), nodeTransform));
+		return meshes;
+	}
+
+	/**
+	 * Turns a top-level node {@code turnDelta} degrees about the vertical (counter-clockwise from
+	 * above) and moves the centre of its world bounding box to {@code (centreX, centreY)}. Height and
+	 * everything else about its transform are kept — a flat spin leaves the lowest point where it was.
+	 */
+	private static void turnAndCentre(IProjectModel node, double turnDelta, double centreX, double centreY)
+	{
+		ModelTransformData old = node.getTransform();
+		double turn = turnedBy(old.rotationTurn, turnDelta);
+		ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
+				turn, old.rotationLean, old.rotationTwist);
+		MeshBounds b = placedBounds(node, turned);
+		node.applyTransform(new ModelTransformData(
+				old.x + centreX - bottomCentreX(b),
+				old.y + centreY - bottomCentreY(b),
+				old.z,
+				old.xScale, old.yScale, old.zScale, turn, old.rotationLean, old.rotationTwist));
+	}
+
+	/**
+	 * As {@link #turnAndCentre}, for a {@code member} leaf of a group placed at {@code groupTransform}:
+	 * the world move is carried back into the group's own space (undoing the group's rotation and
+	 * scale), so the group itself is never touched and the member stays in it.
+	 */
+	private static void turnAndCentreMember(IProjectModel member, ModelTransformData groupTransform, double turnDelta,
+			double centreX, double centreY)
+	{
+		ModelTransformData old = member.getTransform();
+		double turn = turnedBy(old.rotationTurn, turnDelta);
+		ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
+				turn, old.rotationLean, old.rotationTwist);
+		MeshBounds b = MeshBounds.of(MeshTransform.apply(
+				MeshTransform.apply(readLeafMesh(member), turned), groupTransform).vertices());
+		double[] local = undoLinear(groupTransform, centreX - bottomCentreX(b), centreY - bottomCentreY(b), 0);
+		member.applyTransform(new ModelTransformData(old.x + local[0], old.y + local[1], old.z + local[2],
+				old.xScale, old.yScale, old.zScale, turn, old.rotationLean, old.rotationTwist));
+	}
+
+	/** {@code turn + delta} wrapped into -180…180; {@code turn} itself when {@code delta} is 0, so an untouched angle keeps its stored value. */
+	private static double turnedBy(double turn, double delta)
+	{
+		if (delta == 0)
+			return turn;
+		double wrapped = ((turn + delta + 180) % 360 + 360) % 360 - 180;
+		return wrapped;
+	}
+
+	/**
+	 * The vector that {@code transform}'s rotation and scale (not its translation) would carry to
+	 * {@code (x, y, z)}: {@code L⁻¹·v} for {@code L = turn·twist·lean·scale} — each rotation undone in
+	 * the reverse of {@code rbxslicer-parent/COORDINATES.md}'s composition order, then the scale.
+	 */
+	private static double[] undoLinear(ModelTransformData t, double x, double y, double z)
+	{
+		double c = Math.cos(Math.toRadians(-t.rotationTurn)), s = Math.sin(Math.toRadians(-t.rotationTurn));
+		double x1 = x * c - y * s, y1 = x * s + y * c, z1 = z;
+		c = Math.cos(Math.toRadians(-t.rotationTwist));
+		s = Math.sin(Math.toRadians(-t.rotationTwist));
+		double x2 = z1 * s + x1 * c, z2 = z1 * c - x1 * s;
+		c = Math.cos(Math.toRadians(-t.rotationLean));
+		s = Math.sin(Math.toRadians(-t.rotationLean));
+		double y3 = y1 * c - z2 * s, z3 = y1 * s + z2 * c;
+		return new double[] { x2 / t.xScale, y3 / t.yScale, z3 / t.zScale };
+	}
+
+	/** The arrange preferences as the wire carries them. See {@link BridgeContract#CMD_GET_ARRANGE_PREFERENCES}. */
+	public ObjectNode arrangePreferencesJson()
+	{
+		ObjectNode node = MAPPER.createObjectNode();
+		node.put("spacingMm", arrangePreferences.getSpacingMm());
+		node.put("rotation", ArrangePreferences.rotationToken(arrangePreferences.getRotation()));
+		node.put("anchor", ArrangePreferences.anchorToken(arrangePreferences.getAnchor()));
+		node.put("regroupUserGroups", arrangePreferences.isRegroupUserGroups());
+		return node;
+	}
+
+	/**
+	 * Changes arrange preferences; a {@code null} argument leaves that one alone. Every value is
+	 * checked before any is written. See {@link BridgeContract#CMD_SET_ARRANGE_PREFERENCE}.
+	 *
+	 * @throws IllegalArgumentException if a value is out of range or not a known token
+	 */
+	public ObjectNode setArrangePreferences(Double spacingMm, String rotation, String anchor, Boolean regroupUserGroups)
+	{
+		if (spacingMm != null)
+			ArrangePreferences.requireSpacing(spacingMm);
+		if (rotation != null)
+			ArrangePreferences.rotationFromToken(rotation);
+		if (anchor != null)
+			ArrangePreferences.anchorFromToken(anchor);
+		if (spacingMm != null)
+			arrangePreferences.setSpacingMm(spacingMm);
+		if (rotation != null)
+			arrangePreferences.setRotation(ArrangePreferences.rotationFromToken(rotation));
+		if (anchor != null)
+			arrangePreferences.setAnchor(ArrangePreferences.anchorFromToken(anchor));
+		if (regroupUserGroups != null)
+			arrangePreferences.setRegroupUserGroups(regroupUserGroups);
+		return arrangePreferencesJson();
 	}
 
 	/**
@@ -1376,7 +1597,7 @@ public class ProjectCoordinator extends APushCoordinator
 			part.setExtruder(extruder);
 			parts.add(part);
 		}
-		IProjectModel group = projectFactory.createGroup(parts, placement);
+		IProjectModel group = projectFactory.createGroup(parts, placement, GroupOrigin.SPLIT);
 		group.setModelName(displayName);
 		return group;
 	}

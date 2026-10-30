@@ -3,6 +3,7 @@ package org.rbxslicer.project.api;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 
 /**
@@ -28,7 +29,12 @@ public interface IProjectFactory {
 	/**
 	 * Create a group node wrapping {@code children}, with {@code transform} as the group
 	 * container's own placement. Used by {@code RbxprojReader} to rebuild the nested placement
-	 * tree bottom-up as it descends {@code placements.json}.
+	 * tree bottom-up as it descends {@code placements.json}. The group is a {@link GroupOrigin#SPLIT} one.
 	 */
-	IProjectModel createGroup(List<IProjectModel> children, ModelTransformData transform);
+	default IProjectModel createGroup(List<IProjectModel> children, ModelTransformData transform) {
+		return createGroup(children, transform, GroupOrigin.SPLIT);
+	}
+
+	/** As {@link #createGroup(List, ModelTransformData)}, recording how the group came to be. */
+	IProjectModel createGroup(List<IProjectModel> children, ModelTransformData transform, GroupOrigin origin);
 }
