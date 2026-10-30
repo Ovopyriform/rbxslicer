@@ -1,16 +1,16 @@
-# Graph Report - openautomaker  (2026-10-24)
+# Graph Report - openautomaker  (2026-10-30)
 
 ## Corpus Check
-- 2268 files · ~2,245,511 words
+- 2296 files · ~2,296,061 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 26589 nodes · 68652 edges · 893 communities (613 shown, 280 thin omitted)
-- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 10516 edges (avg confidence: 0.79)
+- 27127 nodes · 70688 edges · 909 communities (628 shown, 281 thin omitted)
+- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 10826 edges (avg confidence: 0.79)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fa5490a9`
+- Built from commit: `7dbf3331`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -844,57 +844,70 @@
 - ThreeDUtils.java
 - transform-panel.test.js
 - ToolReselectNode
-- InterAppRequestCommand
+- SlicePreviewJson
 - BuildInfoTest
-- MaterialDigest.java
+- InterAppStartupStatus
 - TestProperties
-- FormatReel1EEPROM
-- InitiatePrint
-- ReadReel0EEPROM
-- SendResetErrors
-- StatusRequest
+- NozzleChangeEvent
+- UnretractEvent
+- RoboxTxPacketTest.java
+- Updater
+- PrintProfileInjectFactory
 - SetEFeedRateMultiplier
-- e
+- live-gcode-stage.test.js
 - .entryPath
 - Test
 - SendPrintFileStart
 - .bufferName
-- toolpath-colours.test.js
+- transform-panel.test.js
 - WriteHoursCounter
 - MCodeEvent
-- ReadHoursCounter
-- ReadPrinterID
-- ReadSendFileReport
-- settings-printing.test.js
-- ChoiceLinkDialogBoxTest.java
-- e
-- FloatArrayList.java
-- .toString
-- ThreeDUtils.java
+- ListFiles
+- FormatHeadEEPROM
+- ReportErrors
 - SendDataFileChunk
+- SendDataFileStart
+- ReadDebugData
+- FloatArrayList.java
+- SendResetErrors
+- ThreeDUtils.java
+- StatusRequest
 - SendDataFileEnd
 - SendDataFileStart
 - SendGCodeRequest
-- WriteHoursCounter
+- ReadPrinterID
 - new-material-modal.test.js
 - menu-horz.js
 - OpenAutoMaker README.md (project overvie
 - StylusQuadraticBezierTest.java
-- SegmentedControl
+- PrintProfileSetting.java
 - render-bundled-thumbnails.mjs
-- PrintProfileInjectFactory
+- SetEFeedRateMultiplier
+- SetEFilamentInfo
+- WriteHoursCounter
+- add-printer-modal.test.js
+- InterAppRequestCommand
+- SendGCodeRequest
+- SendPrintFileStart
+- SetTemperatures
+- PrinterLights
+- RbxToggle
+- settings-printing.test.js
 - MeshError
+- Event
+- FormatHeadEEPROM
+- model-detail-dialog.test.js
 
 ## God Nodes (most connected - your core abstractions)
 1. `Printer` - 612 edges
 2. `Project` - 286 edges
 3. `HardwarePrinter` - 263 edges
 4. `ModelContainer` - 259 edges
-5. `RegisteredPrinter` - 234 edges
+5. `RegisteredPrinter` - 241 edges
 6. `I18N` - 230 edges
-7. `Preferences` - 207 edges
+7. `Preferences` - 212 edges
 8. `Filament` - 198 edges
-9. `TriangleMesh` - 171 edges
+9. `TriangleMesh` - 187 edges
 10. `RenderParameters` - 170 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -906,8 +919,8 @@
   rbxslicer-model/CLAUDE.md → rbxslicer-project/CLAUDE.md
 - `N-10: Feedrate inheritance bug found via golden pipeline` --semantically_similar_to--> `W-09: Mesh bed-coordinate axis swap bug`  [INFERRED] [semantically similar]
   rbxslicer-postprocessor/PORTING_LEDGER.md → rbxslicer-workflow/PORTING_LEDGER.md
-- `drawMachineScene()` --indirect_call--> `a()`  [INFERRED]
-  rbxslicer-ui/ui/src/components/machine-scene.js → openautomaker-root/src/main/resources/assets/assets/js/i18next.min.js
+- `enabledBy()` --indirect_call--> `a()`  [INFERRED]
+  rbxslicer-ui/ui/src/components/advanced-print-settings.js → openautomaker-root/src/main/resources/assets/assets/js/i18next.min.js
 
 ## Import Cycles
 - None detected.
@@ -925,215 +938,207 @@
 - **OpenAutoMaker application module dependency chain** — openautomaker_readme, openautomaker_core_readme, openautomaker_environment_readme, openautomaker_javafx_readme, openautomaker_i18n_readme [EXTRACTED 0.95]
 - **Root install package build & dependency chain (legacy Raspberry Pi server)** — openautomaker_root_readme, legacy_repo_roboxbase, groot_module, legacy_repo_installer [EXTRACTED 0.90]
 
-## Communities (893 total, 280 thin omitted)
+## Communities (909 total, 281 thin omitted)
 
 ### Community 0 - "Core AppManager (Project)"
-Cohesion: 0.10
-Nodes (11): MeshBounds, StlMeshWriter, Test, MeshBoundsTest, Test, StlMeshWriterTest, BeforeEach, ExtendWith (+3 more)
+Cohesion: 0.03
+Nodes (24): Buffer, IntBuffer, MemoryStack, NkBuffer, NkDrawNullTexture, NkInput, NkPluginFilter, NkRect (+16 more)
 
 ### Community 1 - "Core Modelcontrol (Collisionmanager)"
 Cohesion: 0.02
-Nodes (24): AckResponse, JsonIgnore, Override, HardwarePrinter, Color, ObservableList, ObservableMap, Override (+16 more)
+Nodes (46): Logger, Semver, AckResponse, JsonIgnore, Override, JsonCreator, Override, PrinterDefinitionFile (+38 more)
 
 ### Community 2 - "RBX Printer Rx (Setnozzle)"
-Cohesion: 0.04
-Nodes (49): PurgeState, CANCELLED, CANCELLING, CONFIRM_TEMPERATURE, DONE, FAILED, FINISHED, HEATING (+41 more)
+Cohesion: 0.06
+Nodes (30): PurgeState, CANCELLED, CANCELLING, CONFIRM_TEMPERATURE, DONE, FAILED, FINISHED, HEATING (+22 more)
 
 ### Community 3 - "Base PrinterControl (Whenextruderadded)"
 Cohesion: 0.03
-Nodes (20): CloseLogic, CloseResult, InScopeEvents, CloseResult, NodeAddStore, InScopeEvents, IntersectionResult, Vector2D (+12 more)
+Nodes (26): CannotCloseFromPerimeterException, NoPerimeterToCloseOverException, Logger, LayerPostProcessResult, Logger, NodeManagementUtilities, LayerNode, SectionNode (+18 more)
 
 ### Community 4 - "Base PrinterControl (Setprinterconnection)"
-Cohesion: 0.11
-Nodes (16): JsonProperty, Override, ListPrintersResponse, DiscoveryAPI, Consumes, GET, HttpServletRequest, Inject (+8 more)
+Cohesion: 0.08
+Nodes (14): JsonProperty, Override, ListCamerasResponse, CameraInfo, JsonIgnore, JsonProperty, Override, CameraInfoStringConverter (+6 more)
 
 ### Community 5 - "Core Library (Inject)"
-Cohesion: 0.03
-Nodes (35): ConnectivityPreferences, Logger, Singleton, DataFileStreamer, BooleanSupplier, DoubleConsumer, FilamentScalarNeutraliser, IRootPrintJobHost (+27 more)
+Cohesion: 0.04
+Nodes (17): NodeAddStore, IntersectionResult, Vector2D, GCodeEventNode, IslandNode, Override, IteratorWithOrigin, IteratorWithStartPoint (+9 more)
 
 ### Community 6 - "Core Visualisation (Translate)"
-Cohesion: 0.03
-Nodes (26): CollisionManager, Logger, Override, Timer, TimerTask, CollisionShapeListener, ApplyTwist, AssistedInject (+18 more)
+Cohesion: 0.02
+Nodes (39): Override, RectangularBounds, CutCommand, GroupingOperation, Inject, Logger, Override, CollisionShapeListener (+31 more)
 
 ### Community 7 - "Core CoreUI"
 Cohesion: 0.02
-Nodes (45): Color, ObservableList, ObservableMap, ReadOnlyBooleanProperty, ReadOnlyObjectProperty, Printer, Override, PrinterListChangesAdapter (+37 more)
+Nodes (58): Color, ObservableList, ObservableMap, Point3D, ReadOnlyBooleanProperty, ReadOnlyIntegerProperty, ReadOnlyObjectProperty, NozzleHeaters (+50 more)
 
 ### Community 8 - "Base Nodes (Getfeedrate)"
-Cohesion: 0.05
-Nodes (18): Matrix4f, LineRenderer, Matrix4f, MoveRenderer, Camera, Vector3f, Matrix4f, Override (+10 more)
+Cohesion: 0.04
+Nodes (21): FloorRenderer, Matrix4f, Matrix4f, LineRenderer, Matrix4f, Vector4f, MasterRenderer, Camera (+13 more)
 
 ### Community 9 - "Core Guice"
-Cohesion: 0.07
-Nodes (11): JsonCreator, SlicerMappingData, Logger, Override, RoboxProfile, AbstractSlicerConfigWriter, Logger, NumberFormat (+3 more)
+Cohesion: 0.61
+Nodes (3): DataFileStreamer, BooleanSupplier, DoubleConsumer
 
 ### Community 10 - "Core Model Edit Inset Panel"
-Cohesion: 0.04
-Nodes (33): PostProcessorFactory, DoubleProperty, PostProcessorTaskFactory, Cura4PlusConfigConvertorFactory, SlicerTaskFactory, Vector3D, PrintableMeshesFactory, RoboxiserResult (+25 more)
+Cohesion: 0.05
+Nodes (30): APairedPathPreference, APathPreference, Override, HomePathPreference, Inject, Override, PreferenceChangeListener, Singleton (+22 more)
 
 ### Community 11 - "GCodeViewer Renderers"
-Cohesion: 0.04
-Nodes (21): DurationCalculationException, ISupportsPrintTimeCalculation, Extrusion, Override, Feedrate, Override, IExtrusionProvider, IFeedrateProvider (+13 more)
+Cohesion: 0.14
+Nodes (15): HomeController, ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, Label (+7 more)
 
 ### Community 12 - "Core Calibration Panel"
-Cohesion: 0.03
-Nodes (36): AsyncWriteThread, Logger, CommandInterface, Logger, Override, Semver, CommandInterfaceDeps, Singleton (+28 more)
+Cohesion: 0.08
+Nodes (7): GCodeDataResponse, Override, Override, Override, ListFilesResponseImpl, Override, PrinterNotFound
 
 ### Community 13 - "Base TimeCalc"
-Cohesion: 0.03
-Nodes (24): HeadAndReel0, Logger, PrinterStatePoll, HeadState, HeaterState, JsonCreator, Override, HeaterState (+16 more)
+Cohesion: 0.06
+Nodes (20): EntryTableModel, JFrame, JLabel, JTable, Override, PrintProfileLibraryTestApp, JsonCreator, JsonIgnore (+12 more)
 
 ### Community 14 - "Misc Printer Status Page"
-Cohesion: 0.07
-Nodes (26): Test, ProjectMeshLoaderTest, EngineInfo, JsonCreator, Override, Singleton, RbxProjectFactory, FileSystem (+18 more)
+Cohesion: 0.06
+Nodes (32): Lock, ArchiveLocks, Hold, Override, JsonCreator, ModelFileEntry, FileSystem, Logger (+24 more)
 
 ### Community 15 - "Base Nodes (Intersectionresult)"
 Cohesion: 0.04
-Nodes (21): IntBuffer, FloatBuffer, ModelLoader, RawModel, FloorRenderer, Matrix4f, Matrix4f, Vector4f (+13 more)
-
-### Community 16 - "Core Modelcontrol (Projectifiablething)"
-Cohesion: 0.04
-Nodes (38): HBox, DiagramHandler, Bounds, Logger, Pane, VBox, InsetPanelMenu, Text (+30 more)
+Nodes (21): RawModel, Matrix4f, LineModelRenderer, Matrix4f, StaticRenderer, CenterPoint, Vector3f, Vector3f (+13 more)
 
 ### Community 17 - "GCodeViewer Engine (Renderparameters)"
-Cohesion: 0.03
-Nodes (36): Inject, Logger, MeshView, UndoableProject, DoubleProperty, PrimarySelectedModelDetails, ContainerOperation, ResizeableThreeD (+28 more)
+Cohesion: 0.07
+Nodes (20): DefaultListModel, GridBagConstraints, Component, DefaultListCellRenderer, JFrame, JLabel, JList, JPanel (+12 more)
 
 ### Community 18 - "Base PrinterControl (Head)"
 Cohesion: 0.03
-Nodes (56): CalibrationXAndYActionsFactory, NozzleHeightStateTransitionManagerFactory, NozzleOpeningStateTransitionManagerFactory, PrintEngineFactory, PurgeActionsFactory, SingleNozzleHeightStateTransitionManagerFactory, XAndYStateTransitionManagerFactory, CalibrationNozzleHeightActionsFactory (+48 more)
+Nodes (62): Inject, Logger, ObservableList, Singleton, PrinterManager, CalibrationPrinterErrorHandlerFactory, NozzleHeightStateTransitionManagerFactory, NozzleOpeningStateTransitionManagerFactory (+54 more)
 
 ### Community 19 - "Core Settingsgeneration"
 Cohesion: 0.03
-Nodes (27): CommandHandler, Logger, CommandQueue, Logger, Override, AnimationMode, BACKWARD_FAST, BACKWARD_PLAY (+19 more)
+Nodes (19): NkColor, NkStyleButton, AnimationMode, BACKWARD_FAST, BACKWARD_PLAY, FORWARD_FAST, FORWARD_PLAY, PAUSE (+11 more)
 
 ### Community 20 - "Base Rx (Setnozzle)"
-Cohesion: 0.02
-Nodes (96): ExtrasMenuPanelController, Inject, Override, CustomPrinterTypePreferenceController, ComboBox, Control, Inject, ObservableValue (+88 more)
+Cohesion: 0.06
+Nodes (30): Inject, Logger, Singleton, PrintProfileSettingsContainer, Inject, ListChangeListener, Logger, ObservableList (+22 more)
 
 ### Community 21 - "Base Dragknife"
 Cohesion: 0.01
-Nodes (36): BusyStatus, BUSY, LOADING_FILAMENT_D, LOADING_FILAMENT_E, NOT_BUSY, UNLOADING_FILAMENT_D, UNLOADING_FILAMENT_E, modeFromValue() (+28 more)
+Nodes (53): HeadAndReel0, Logger, LongSupplier, PrinterStatePoll, BusyStatus, BUSY, LOADING_FILAMENT_D, LOADING_FILAMENT_E (+45 more)
 
 ### Community 22 - "Base Comms (Detecteddevice)"
-Cohesion: 0.29
-Nodes (4): BeforeEach, RbxprojWriter, Test, RbxprojWriterValidationTest
+Cohesion: 0.05
+Nodes (20): ProfileResolver, JsonCreator, JsonIgnore, Override, RbxPrintProfile, Test, LegacyProfileMigratorTest, Test (+12 more)
 
 ### Community 23 - "RBX Printer State"
-Cohesion: 0.05
-Nodes (24): Logger, Singleton, PrintingPreferences, JsonIgnore, APushCoordinator, CachedPreview, ExportedSource, ArrayNode (+16 more)
+Cohesion: 0.21
+Nodes (5): SuppressWarnings, PrintContext, CuraSettingsAssembler, CuraSettingsAssemblerTest, Test
 
 ### Community 24 - "Base PrinterControl (Inject)"
-Cohesion: 0.11
-Nodes (14): BedHeaterStatusBar, ChangeListener, ReadOnlyIntegerProperty, ReadOnlyObjectProperty, ChangeListener, MaterialHeatingStatusBar, ChangeListener, Inject (+6 more)
+Cohesion: 0.04
+Nodes (17): IProjectModel, GroupOrigin, SPLIT, USER, GroupPlacementNode, JsonCreator, Override, JsonCreator (+9 more)
 
 ### Community 25 - "Base Nouveau (Layer)"
-Cohesion: 0.07
-Nodes (25): Inject, Logger, Singleton, PrintProfileSettingsContainer, Inject, ListChangeListener, Logger, ObservableList (+17 more)
+Cohesion: 0.03
+Nodes (31): ObjectMapper, LegacyPrinterMigrator, Override, RbxPrinter, ObjectMapper, RbxPrinterCodec, JsonIgnore, Override (+23 more)
 
 ### Community 26 - "Core FileRepresentation"
-Cohesion: 0.08
-Nodes (23): DoubleProperty, Inject, Logger, MeshView, ModelLoaderTask, Inject, MeshView, Override (+15 more)
+Cohesion: 0.05
+Nodes (37): DoubleProperty, Inject, Logger, MeshView, Override, ModelLoaderTask, Inject, Override (+29 more)
 
 ### Community 28 - "Base Nouveau (Closeresult)"
 Cohesion: 0.06
 Nodes (12): FilamentSaver, FoundHeatUpNode, HeaterState, OFF, ON, ON_FIRST_LAYER, Logger, MCodeNode (+4 more)
 
-### Community 29 - "Base Utils"
-Cohesion: 0.02
-Nodes (9): EEPROMState, NOT_PRESENT, NOT_PROGRAMMED, PROGRAMMED, modeFromValue(), Override, StatusResponse, Override (+1 more)
-
 ### Community 30 - "Base Statetransitions"
-Cohesion: 0.05
-Nodes (40): Clipboard, ClipboardContent, getInsetPanelFXMLURL(), URL, ApplicationStatus, DoubleProperty, Inject, ObjectProperty (+32 more)
+Cohesion: 0.06
+Nodes (20): ProjectCallback, ModelLoadResult, ModelLoadResultType, Mesh, Inject, Logger, ReadOnlyBooleanProperty, Singleton (+12 more)
 
 ### Community 31 - "Core Undo (Redo)"
-Cohesion: 0.03
-Nodes (49): AbstractTableModel, MeshTransform, CuraConfig, CuraConfigEmitter, EntryTableModel, JFrame, JLabel, JTable (+41 more)
+Cohesion: 0.06
+Nodes (22): DoubleProperty, PrimarySelectedModelDetails, ApplicableDimension, DEPTH, HEIGHT, WIDTH, ActionEvent, ChangeListener (+14 more)
 
 ### Community 32 - "Root Root"
-Cohesion: 0.07
-Nodes (13): Geometry2D, Segment2, Override, Vec2, CloseUtilities, IntersectionResult, IntersectionResult, ExtruderTimeAndVolumeCalcComponent (+5 more)
+Cohesion: 0.08
+Nodes (14): Geometry2D, Segment2, Override, Vec2, CloseLogic, CloseResult, InScopeEvents, CloseUtilities (+6 more)
 
 ### Community 33 - "Root UI Remote (Erroralertcontroller)"
-Cohesion: 0.06
-Nodes (21): GCodeGeneratorManagerFactory, BooleanBinding, Inject, IntegerProperty, ObservableSet, Override, ReadOnlyIntegerProperty, ProjectSelection (+13 more)
+Cohesion: 0.03
+Nodes (30): CommentNode, Override, Override, GCodeDirectiveNode, Override, Override, Override, NodeProcessingException (+22 more)
 
 ### Community 34 - "RBX Printer Tx (Populatepacket)"
-Cohesion: 0.07
-Nodes (13): BaseParser, GCodeConsumer, GCodeLineProcessor, Override, GCodeLine, GCodeLineParser, Logger, Rule (+5 more)
+Cohesion: 0.03
+Nodes (20): AsyncWriteThread, Logger, Override, CommandHolder, CommandPacket, Override, CommandInterface, Logger (+12 more)
 
 ### Community 35 - "Base Calibration (Dofinishedaction)"
-Cohesion: 0.05
-Nodes (20): BooleanProperty, Inject, Logger, ObjectProperty, ReadOnlyBooleanProperty, StringProperty, PrinterSettingsOverrides, SupportType (+12 more)
+Cohesion: 0.04
+Nodes (27): BooleanProperty, Inject, Logger, ObjectProperty, ReadOnlyBooleanProperty, StringProperty, PrinterSettingsOverrides, ActionEvent (+19 more)
 
 ### Community 36 - "Base AppManager"
-Cohesion: 0.09
-Nodes (5): BeforeEach, GcodeSettingsData, RbxprojWriter, Test, RbxProjWriterReaderTest
+Cohesion: 0.08
+Nodes (7): BeforeEach, ExtendWith, GcodeSettingsData, MockitoSettings, RbxprojWriter, Test, RbxProjWriterReaderTest
 
 ### Community 37 - "GCodeViewer Engine (Setlayermap)"
 Cohesion: 0.03
-Nodes (19): Override, RectangularBounds, ProjectChangesListener, ShapeChangeListener, ShapeProvider, ShapeProviderTwoD, BooleanProperty, DoubleProperty (+11 more)
+Nodes (42): GCodeGeneratorManagerFactory, ProjectChangesListener, LayoutSubmode, SELECT, SNAP_TO_GROUND, Z_CUT, BooleanBinding, Inject (+34 more)
 
 ### Community 38 - "GCodeViewer Entities (Vector)"
-Cohesion: 0.17
+Cohesion: 0.15
 Nodes (15): ActiveErrorStatusData, Consumes, FormDataContentDisposition, GET, HeadEEPROMData, Logger, MaterialStatusData, Path (+7 more)
 
 ### Community 39 - "Base Nouveau (Filamentsaverresult)"
-Cohesion: 0.07
-Nodes (30): ColorAdjust, PrinterStatus, CALIBRATING_NOZZLE_ALIGNMENT, CALIBRATING_NOZZLE_HEIGHT, CALIBRATING_NOZZLE_OPENING, IDLE, OPENING_DOOR, PRINTING_PROJECT (+22 more)
+Cohesion: 0.08
+Nodes (23): ColorAdjust, Color, Inject, Singleton, PrinterColourMap, AnchorPane, BooleanProperty, ChangeListener (+15 more)
 
 ### Community 40 - "GCodeViewer Engine (Gcodeviewerconfiguration)"
 Cohesion: 0.03
-Nodes (21): Alert, AlertData, ErrorAlertController, ChangeListener, ActiveErrorStatusData, JsonProperty, ErrorDetails, JsonProperty (+13 more)
+Nodes (25): Alert, AlertData, ErrorAlertController, ChangeListener, ActiveErrorStatusData, JsonProperty, ErrorDetails, JsonProperty (+17 more)
 
 ### Community 41 - "GCodeViewer GUI"
-Cohesion: 0.27
-Nodes (3): JobIdGenerator, Test, JobIdGeneratorTest
+Cohesion: 0.05
+Nodes (30): Deprecated, Inject, Logger, ObjectMapper, Singleton, SlicerMappingsContainer, JsonCreator, SlicerMappings (+22 more)
 
 ### Community 42 - "Base PrinterControl (Whenreelchanged)"
-Cohesion: 0.04
-Nodes (18): LayerPostProcessResult, LayerNode, SectionNode, CloseLogic, CloseResult, InScopeEvents, Logger, InScopeEvents (+10 more)
+Cohesion: 0.03
+Nodes (36): Test, MacroSourceAdapterTest, IGCodeSink, IMacroSource, LayerPostProcessResult, LayerNode, FooterWriter, HeaderWriter (+28 more)
 
 ### Community 43 - "Environment Virtual Printer"
 Cohesion: 0.03
-Nodes (44): BaseConfiguration, Inject, Logger, Singleton, Inject, Logger, PrintJobCleaner, APairedPathPreference (+36 more)
+Nodes (44): DoubleProperty, PostProcessorFactory, DoubleProperty, PostProcessorTaskFactory, GCodeGeneratorTaskFactory, Cura4PlusConfigConvertorFactory, SlicerTaskFactory, RoboxiserResult (+36 more)
 
 ### Community 44 - "Root UI Remote (Updateprinterstatus)"
-Cohesion: 0.04
-Nodes (36): fromCode(), getDefaultCooling(), Override, MaterialType, ABS, ASA, BVA, CPE (+28 more)
+Cohesion: 0.06
+Nodes (22): ObservableBooleanValue, ButtonBox, ReadOnlyObjectProperty, MenuInnerPanel, OperationButton, ActionEvent, FXML, FXMLLoader (+14 more)
 
 ### Community 45 - "Core Application"
-Cohesion: 0.05
-Nodes (20): Kind, CREATED, OVERRIDDEN, ReelMaterialEvent, ArrayNode, Inject, Logger, ObjectMapper (+12 more)
-
-### Community 46 - "Base Interapp"
-Cohesion: 0.07
-Nodes (3): HeadEEPROMDataResponse, JsonIgnore, Override
+Cohesion: 0.03
+Nodes (38): BeanScope, JWindow, Kind, CREATED, OVERRIDDEN, ReelMaterialEvent, App, CefApp (+30 more)
 
 ### Community 47 - "GCodeViewer Entities (Linerenderer)"
-Cohesion: 0.10
-Nodes (16): BedToLocalConverter, Point3D, Logger, Polygon, Vertex, OpenFaceCloser, PolygonPointWithVertexId, Edge (+8 more)
+Cohesion: 0.09
+Nodes (18): BedToLocalConverter, Point3D, Override, MeshSeparatorRunner, Logger, MeshUtils, Logger, Polygon (+10 more)
+
+### Community 48 - "Environment Preference"
+Cohesion: 0.05
+Nodes (39): Clipboard, ClipboardContent, getInsetPanelFXMLURL(), URL, ApplicationStatus, DoubleProperty, Inject, ObjectProperty (+31 more)
 
 ### Community 49 - "Base Nodes (Testsaveheaters)"
-Cohesion: 0.08
-Nodes (6): MaterialFavouritesStore, MaterialLibraryManager, FakeMaterialFavouritesStore, Override, Test, MaterialLibraryManagerTest
+Cohesion: 0.20
+Nodes (5): Logger, ReelMaterialSync, BeforeEach, Test, ReelMaterialSyncTest
 
 ### Community 50 - "Base PrinterControl (Updatefromprinterdata)"
-Cohesion: 0.11
-Nodes (10): IStatePushSource, PrinterStateSnapshot, HeadPosition, JsonCreator, FirmwareResponse, Override, PrinterIDResponse, VirtualPrinterConnection (+2 more)
+Cohesion: 0.14
+Nodes (8): IStatePushSource, PrinterStateSnapshot, FirmwareResponse, Override, PrinterIDResponse, VirtualPrinterConnection, Test, VirtualPrinterConnectionTest
 
 ### Community 51 - "Environment Product"
-Cohesion: 0.05
-Nodes (12): MeshSeparator, VertexKey, ObjMeshReader, StlMeshReader, ObjFixtures, SuppressWarnings, Test, ObjMeshReaderTest (+4 more)
+Cohesion: 0.08
+Nodes (7): MeshSeparator, VertexKey, ObjMeshReader, ObjFixtures, SuppressWarnings, Test, ObjMeshReaderTest
 
 ### Community 52 - "Root UI Controllers (Displaypage)"
-Cohesion: 0.05
-Nodes (22): bridge, MODES, EmptyMode, LiveGcodeStage, DETAIL_LABEL, PILL_TONE, PrinterCard, STATUS_LABEL (+14 more)
+Cohesion: 0.03
+Nodes (43): bridge, MODES, BLANK_DRAFT, SORTS, PrintJobCard, clamp01(), formatEta(), formatSpan() (+35 more)
 
 ### Community 53 - "RBX Printer Tx (Populatepacket)"
-Cohesion: 0.08
-Nodes (17): modeFromValue(), WhyAreWeWaitingState, BED_HEATING, COOLING, NOT_WAITING, NOZZLE_HEATING, BooleanProperty, Data (+9 more)
+Cohesion: 0.10
+Nodes (11): BooleanProperty, Data, FloatProperty, IntegerProperty, ObjectProperty, ReadOnlyBooleanProperty, ReadOnlyFloatProperty, ReadOnlyIntegerProperty (+3 more)
 
 ### Community 54 - "Base Datafileaccessors"
 Cohesion: 0.05
@@ -1144,72 +1149,76 @@ Cohesion: 0.12
 Nodes (6): GCodeParser, LayerNode, Logger, Rule, SuppressSubnodes, Var
 
 ### Community 56 - "Core AppManager (Futuretask)"
-Cohesion: 0.04
-Nodes (19): Buffer, NkBuffer, NkColor, NkDrawNullTexture, NkStyleButton, NkUserFont, GUIRenderer, NkAllocator (+11 more)
+Cohesion: 0.06
+Nodes (10): GCodeLineProcessor, Logger, Override, GCodeLoader, Logger, GCodeProcessor, Logger, GCodeLine (+2 more)
 
 ### Community 57 - "Core Notification"
-Cohesion: 0.05
-Nodes (19): JsonDeserialize, MemoryStack, GCodeViewer, ByteBuffer, Logger, GCodeViewerCommandLineArgs, GCodeViewerConfiguration, DeserializationContext (+11 more)
+Cohesion: 0.06
+Nodes (14): JsonDeserialize, GCodeViewerConfiguration, DeserializationContext, JsonIgnore, JsonParser, JsonProperty, Logger, Override (+6 more)
 
 ### Community 58 - "Root UI Remote (Integerspinnercontroller)"
 Cohesion: 0.02
-Nodes (61): getMacroForPrintJobID(), Macro, BEFORE_NOZZLE_CALIBRATION, CANCEL_PRINT, CLEAN_NOZZLE, COMMISSIONING_ARTICULATE, COMMISSIONING_EJECT, COMMISSIONING_EJECT_STUCK_MATERIAL (+53 more)
+Nodes (58): getMacroForPrintJobID(), Macro, BEFORE_NOZZLE_CALIBRATION, CANCEL_PRINT, CLEAN_NOZZLE, COMMISSIONING_ARTICULATE, COMMISSIONING_EJECT, COMMISSIONING_EJECT_STUCK_MATERIAL (+50 more)
 
 ### Community 59 - "Base Rx (Error)"
-Cohesion: 0.06
-Nodes (12): DevNullNotificationManager, Override, NotificationType, CAUTION, NOTE, WARNING, PurgeResponse, DONT_PRINT (+4 more)
+Cohesion: 0.04
+Nodes (45): Inject, Logger, SerialDeviceDetector, Inject, Override, PreferenceChangeListener, Semver, Singleton (+37 more)
 
 ### Community 60 - "Base Notification Manager"
 Cohesion: 0.15
-Nodes (7): DeviceConnectionType, DUMMY, ROBOX_REMOTE, SERIAL, USB, DeviceDetector, DetectedCamera
+Nodes (6): Logger, ModelLibraryManager, Test, ModelMeshResourceHandlerTest, Test, ModelThumbnailResourceHandlerTest
 
 ### Community 61 - "RBX Printer Printer"
-Cohesion: 0.06
-Nodes (18): IMergeableWithToolchange, Override, LayerChangeDirectiveNode, Override, ToolSelectNode, Logger, LayerPostProcessResultView, ToolchangeManager (+10 more)
+Cohesion: 0.05
+Nodes (14): CommandHandler, Logger, CommandQueue, Logger, Override, Logger, RenderingEngine, WindowAction (+6 more)
 
 ### Community 63 - "Root UI Remote (Printjoblistdata)"
 Cohesion: 0.06
-Nodes (24): GCodePreviewExecutorService, GCodePreviewTask, Color, IntegerProperty, Logger, Override, Rectangle2D, ActionEvent (+16 more)
+Nodes (20): GCodePreviewExecutorService, GCodePreviewTask, Color, IntegerProperty, Logger, Override, Rectangle2D, ActionEvent (+12 more)
 
 ### Community 64 - "Base Commands"
 Cohesion: 0.07
-Nodes (20): formatDuration(), formatFilament(), formatGrams(), formatLength(), COLOUR_MODES, PreviewView, SPEED_TOKENS, TYPE_LABELS (+12 more)
+Nodes (19): formatDuration(), formatFilament(), formatGrams(), formatLength(), COLOUR_MODES, PreviewView, advance(), firstEndingAfter() (+11 more)
 
 ### Community 65 - "Core Visualisation (Inject)"
-Cohesion: 0.04
-Nodes (4): IRemotePrinterControl, JsonIgnore, Logger, PrintJobStatistics
+Cohesion: 0.02
+Nodes (54): IRemotePrinterControl, CameraSettings, JsonCreator, JsonIgnore, JsonIgnoreProperties, Inject, Logger, StylusMetaToGCodeEngine (+46 more)
 
 ### Community 66 - "Base Tx (Populatepacket)"
 Cohesion: 0.04
 Nodes (47): FirmwareError, ALL_ERRORS, B_POSITION_LOST, B_POSITION_WARNING, B_STUCK, BAD_COMMAND, BAD_FIRMWARE_FILE, BED_THERMISTOR (+39 more)
 
+### Community 67 - "Core Project Tab"
+Cohesion: 0.04
+Nodes (38): BorderPane, CalibrationInsetPanelController, ActionEvent, Bounds, Button, ChangeListener, FXML, HBox (+30 more)
+
 ### Community 68 - "Core Undo (Cutcommand)"
-Cohesion: 0.12
-Nodes (12): TaskWithProgessCallback, ActionEvent, BooleanProperty, Button, ChangeListener, FXML, HBox, KeyEvent (+4 more)
+Cohesion: 0.05
+Nodes (39): ServerStatus, CONNECTED, NOT_CONNECTED, UPGRADING, WRONG_PIN, WRONG_VERSION, Image, Inject (+31 more)
 
 ### Community 69 - "RBX Printer Network"
-Cohesion: 0.03
-Nodes (38): ChoiceBox, RoboxResetIDResult, RESET_CANCELLED, RESET_FAILED, RESET_NOT_DONE, RESET_SUCCESSFUL, RESET_TEMPORARY, Color (+30 more)
+Cohesion: 0.06
+Nodes (8): DevNullNotificationManager, Override, PurgeResponse, DONT_PRINT, NOT_NECESSARY, PRINT_WITH_PURGE, PRINT_WITHOUT_PURGE, ObservableList
 
 ### Community 70 - "Base Tx (Populatepacket)"
-Cohesion: 0.07
-Nodes (18): BeforeEach, SerialPort, SerialPortManager, Test, SerialPortManagerTest, Inject, Logger, ObjectMapper (+10 more)
+Cohesion: 0.08
+Nodes (13): APushCoordinator, Logger, ObjectMapper, ObjectNode, Singleton, MonitorCoordinator, ArgumentCaptor, BeforeEach (+5 more)
 
 ### Community 71 - "Core Gcodepreview"
-Cohesion: 0.09
-Nodes (11): IPrinterConnection, MaterialTemperatureLoader, Targets, FilamentFit, MaterialTemperatures, Test, MaterialTemperatureLoaderTest, AckResponse (+3 more)
+Cohesion: 0.04
+Nodes (27): ConnectionType, NETWORK, USB, VIRTUAL, fromString(), IPrinterConnection, IRootPrintJobHost, BooleanSupplier (+19 more)
 
 ### Community 72 - "Base Task Executor"
-Cohesion: 0.02
-Nodes (68): ErrorConsumer, SerializableErrorList, FirmwareError, ALL_ERRORS, B_POSITION_LOST, B_POSITION_WARNING, B_STUCK, BAD_COMMAND (+60 more)
+Cohesion: 0.03
+Nodes (57): ErrorConsumer, SerializableErrorList, FirmwareError, ALL_ERRORS, B_POSITION_LOST, B_POSITION_WARNING, B_STUCK, BAD_COMMAND (+49 more)
 
 ### Community 73 - "Core Metaparts"
-Cohesion: 0.06
-Nodes (15): DevNullTaskExecutor, Override, Task, HeadlessTaskExecutor, Logger, Override, Task, Logger (+7 more)
+Cohesion: 0.07
+Nodes (14): DevNullTaskExecutor, Override, HeadlessTaskExecutor, Logger, Override, Task, Logger, Override (+6 more)
 
 ### Community 74 - "RBX Printer Discovery (Registeredserver)"
 Cohesion: 0.07
-Nodes (11): AnchorPane, ChangeListener, Inject, Node, Override, ResourceBundle, URL, RootStackController (+3 more)
+Nodes (21): ActionEvent, Button, FXML, GridPane, HBox, Override, ResourceBundle, StackPane (+13 more)
 
 ### Community 75 - "Core Visualisation (Dimensionline)"
 Cohesion: 0.07
@@ -1220,304 +1229,300 @@ Cohesion: 0.06
 Nodes (29): InvocationHandler, ObservableFaceArray, AMFOutputConverterFactory, STLOutputConverterFactory, AMFOutputConverter, Inject, Logger, MeshView (+21 more)
 
 ### Community 77 - "Base Remote"
-Cohesion: 0.16
-Nodes (3): Test, SlicedCube, SliceWorkflowIT
+Cohesion: 0.04
+Nodes (39): CommandInterfaceDeps, Singleton, DetectedDevice, Override, DeviceConnectionType, DUMMY, ROBOX_REMOTE, SERIAL (+31 more)
 
 ### Community 78 - "Core Data"
 Cohesion: 0.28
 Nodes (8): Animation, Box, EventHandler, Group, MouseEvent, Node, PhongMaterial, ScaleControls
 
 ### Community 79 - "Base Configuration (Deletefilament)"
-Cohesion: 0.06
+Cohesion: 0.05
 Nodes (20): IntegerSpinnerController, ActionEvent, Button, Change, TextField, ActionEvent, Button, ChangeListener (+12 more)
 
 ### Community 80 - "Core Library (Printprofilesettings)"
-Cohesion: 0.06
-Nodes (13): ExtrusionNode, Override, CloseResult, OpenResult, ExtrusionNodeTest, Test, Test, NodeCopyCommentQuirkTest (+5 more)
+Cohesion: 0.13
+Nodes (7): MeshBounds, Test, MeshBoundsTest, ExtendWith, MockitoSettings, Test, ProjectCoordinatorGroupTest
 
 ### Community 81 - "Base Postprocessor"
 Cohesion: 0.06
 Nodes (28): ListStatus, ActionEvent, Button, FXML, GridPane, HBox, Label, MouseEvent (+20 more)
 
 ### Community 82 - "Base Nouveau (Testmcode)"
-Cohesion: 0.05
-Nodes (38): FutureTask, Inject, ListChangeListener, Logger, Override, Singleton, Stage, SystemNotificationManagerJavaFX (+30 more)
+Cohesion: 0.07
+Nodes (16): FutureTask, ListChangeListener, Logger, Override, Singleton, Stage, SystemNotificationManagerJavaFX, ChoiceLinkButton (+8 more)
 
 ### Community 83 - "GCodeViewer Shaders"
-Cohesion: 0.03
-Nodes (24): Override, PausePrint, Override, SendDataFileChunk, Override, SendDataFileEnd, Override, SendDataFileStart (+16 more)
+Cohesion: 0.01
+Nodes (110): AbortPrint, Override, FormatHeadEEPROM, Override, FormatReel0EEPROM, Override, FormatReel1EEPROM, Override (+102 more)
 
 ### Community 84 - "RBX Printer Definition"
-Cohesion: 0.08
-Nodes (8): Filament, BooleanProperty, Color, FloatProperty, IntegerProperty, Logger, ObjectProperty, StringProperty
+Cohesion: 0.06
+Nodes (11): Filament, BooleanProperty, Color, FloatProperty, IntegerProperty, Logger, ObjectProperty, StringProperty (+3 more)
 
 ### Community 85 - "RBX Printer Manager"
-Cohesion: 0.21
-Nodes (5): ClassLoader, CuraEngineDistribution, Logger, CuraEngineSmokeIT, Test
+Cohesion: 0.11
+Nodes (13): ClassLoader, CuraEngineDistribution, Logger, CuraEngineDistributionTest, AfterEach, Test, CuraEngineSmokeIT, Test (+5 more)
 
 ### Community 86 - "Base PrinterControl (Calibrationprintererrorhandler)"
-Cohesion: 0.05
-Nodes (36): BiMap, Managed, BooleanProperty, Inject, Logger, ObservableList, ObservableMap, Override (+28 more)
+Cohesion: 0.04
+Nodes (22): DurationCalculationException, ISupportsPrintTimeCalculation, Extrusion, Override, Feedrate, Override, IExtrusionProvider, IFeedrateProvider (+14 more)
 
 ### Community 87 - "Root RootDataStructures (Statusdata)"
 Cohesion: 0.19
 Nodes (5): Logger, Rule, SuppressSubnodes, Var, RoboxGCodeParser
 
 ### Community 88 - "Base Math"
-Cohesion: 0.06
-Nodes (36): FlowPane, Override, MaterialType, ABS, ASA, BVA, CPE, HIP (+28 more)
+Cohesion: 0.03
+Nodes (42): FlowPane, Logger, Override, WriteReel0EEPROM, Logger, Override, WriteReel1EEPROM, Override (+34 more)
 
 ### Community 89 - "Core Postprocessor"
 Cohesion: 0.07
 Nodes (30): EventIndex, EventType, NOZZLE_CLOSE_MIDPOINT, NOZZLE_CLOSE_START, NOZZLE_OPEN_END, PRE_CLOSE_STARVATION_START, WIPE_START, ControllableService (+22 more)
 
 ### Community 90 - "Base SVG"
-Cohesion: 0.39
-Nodes (4): Bean, Factory, ObjectMapper, ModelInjectFactory
+Cohesion: 0.05
+Nodes (23): AddModelCommand, Logger, Override, AssignModelToExtruderCommand, Override, Command, CommandStack, BooleanProperty (+15 more)
 
 ### Community 91 - "Core Loader"
-Cohesion: 0.04
-Nodes (18): CommandPacket, Override, FormatHeadEEPROM, Override, InitiatePrint, Override, Override, ReadDebugData (+10 more)
+Cohesion: 0.08
+Nodes (26): ObjectDelineationNode, FillSectionNode, InnerPerimeterSectionNode, Override, ObjectDelineationNode, OuterPerimeterSectionNode, PostProcessorFeature, FIRST_LAYER_OVERTRAVEL_CLOSE (+18 more)
 
 ### Community 92 - "GCodeViewer Engine (Window)"
-Cohesion: 0.12
-Nodes (8): ByteConsumer, Logger, Override, Logger, ScriptUtils, Logger, Override, StringConsumer
+Cohesion: 0.33
+Nodes (3): Logger, Override, StringConsumer
 
 ### Community 93 - "Base Slicer"
-Cohesion: 0.07
-Nodes (24): NozzleTaskAssignment, ExtrusionAssignmentResult, Logger, ToolAssignment, PostProcessingMode, FORCED_USE_OF_D_EXTRUDER, FORCED_USE_OF_E_EXTRUDER, LEAVE_TOOL_CHANGES_ALONE_DUAL (+16 more)
+Cohesion: 0.06
+Nodes (26): NozzleProxy, NozzleTaskAssignment, ExtrusionAssignmentResult, Logger, ToolAssignment, PostProcessingMode, FORCED_USE_OF_D_EXTRUDER, FORCED_USE_OF_E_EXTRUDER (+18 more)
 
 ### Community 94 - "Root UI Remote (Headeepromdata)"
 Cohesion: 0.10
-Nodes (14): JsonFactory, Cura4PlusConfigConvertor, Inject, Logger, CuraDefaultSettingsEditorFactory, CuraDefaultSettingsEditor, Entry, Inject (+6 more)
+Nodes (3): IntegerArrayList, ObjectInputStream, ObjectOutputStream
 
 ### Community 95 - "Project Rbxproj"
-Cohesion: 0.09
-Nodes (17): FilamentContainer, FilamentDatabaseChangesListener, Inject, Logger, ObservableList, ObservableMap, Singleton, FilamentContainerTest (+9 more)
+Cohesion: 0.07
+Nodes (20): FilamentContainer, FilamentDatabaseChangesListener, Inject, Logger, ObservableList, ObservableMap, Singleton, FilamentContainerTest (+12 more)
 
 ### Community 96 - "Base Calibration (Calibrationnozzleopeningactions)"
-Cohesion: 0.09
-Nodes (13): Override, JavaDoesUsbEventSource, UsbDeviceEventSource, PrinterPollPolicy, FakeUsbDeviceEventSource, Override, ExtendWith, ObjectMapper (+5 more)
+Cohesion: 0.11
+Nodes (12): Override, JavaDoesUsbEventSource, UsbDeviceEventSource, FakeUsbDeviceEventSource, Override, ExtendWith, ObjectMapper, Test (+4 more)
 
 ### Community 97 - "Base Configuration (Slicermappingdata)"
-Cohesion: 0.05
-Nodes (27): ConnectionStateCallbacks, Semver, ConnectionStateMachine, Logger, Semver, RoboxCommsState, CHECKING_FIRMWARE, CHECKING_ID (+19 more)
+Cohesion: 0.08
+Nodes (12): ConnectionStateCallbacks, Semver, ConnectionStateMachine, RoboxCommsState, CHECKING_FIRMWARE, CHECKING_ID, CONNECTED, DETERMINING_PRINTER_STATUS (+4 more)
 
 ### Community 98 - "Root RootDataStructures (Headeepromdata)"
-Cohesion: 0.07
-Nodes (19): GCodeGeneratorTaskFactory, GCodeGeneratorManager, BooleanProperty, ChangeListener, DoubleProperty, Inject, ListChangeListener, Logger (+11 more)
+Cohesion: 0.05
+Nodes (19): ContextMenuEvent, AmbientLEDState, COLOUR, OFF, WHITE, getNextState(), ActionEvent, BooleanProperty (+11 more)
 
 ### Community 99 - "Core Modal Dialog"
 Cohesion: 0.07
 Nodes (14): AngleRenderer, Matrix4f, Matrix4f, SegmentRenderer, Vector3f, Light, AngleShader, Matrix4f (+6 more)
 
 ### Community 101 - "Base Rx (Getnozzle)"
-Cohesion: 0.12
-Nodes (6): Logger, ObjectMapper, PrintHeadLibraryManager, Snapshot, Test, PrintHeadLibraryManagerTest
+Cohesion: 0.06
+Nodes (13): JsonCreator, SlicerMappingData, Logger, Override, RoboxProfile, AbstractSlicerConfigWriter, Logger, NumberFormat (+5 more)
 
 ### Community 102 - "Root UI Controllers (Serverstatusresponse)"
 Cohesion: 0.08
 Nodes (7): BundledLibraryInfo, BundledSpec, Logger, Override, ModelLibrary, Test, ModelLibraryTest
 
 ### Community 103 - "Base PrinterControl (Getnozzle)"
-Cohesion: 0.09
-Nodes (16): ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, Label, Override (+8 more)
+Cohesion: 0.08
+Nodes (4): Override, Vec3, Override, Movement
 
 ### Community 104 - "Base FileRepresentation"
-Cohesion: 0.08
-Nodes (8): GCodeDataResponse, Override, HoursCounterResponse, Override, Override, ListFilesResponseImpl, Override, PrinterNotFound
+Cohesion: 0.06
+Nodes (13): CloseLogic, CloseResult, CloseUtilities, InScopeEvents, CloseResult, InScopeEvents, ExtrusionNode, Override (+5 more)
 
 ### Community 105 - "RBX Printer Rx (Response)"
-Cohesion: 0.05
-Nodes (37): RoboxTxPacketFactory, TxPacketTypeEnum, ABORT_PRINT, DATA_FILE_CHUNK, END_OF_DATA_FILE, EXECUTE_GCODE, FORMAT_HEAD_EEPROM, FORMAT_REEL_0_EEPROM (+29 more)
+Cohesion: 0.09
+Nodes (16): ActionEvent, BooleanProperty, Button, FileChooser, FXML, Inject, Label, Logger (+8 more)
 
 ### Community 106 - "RBX Printer Domain"
 Cohesion: 0.07
-Nodes (21): Phase, STARTING, TRANSFERRING, PrintJobProgress, GcodeMaterialRecord, JsonCreator, Following, Inject (+13 more)
+Nodes (22): Phase, STARTING, TRANSFERRING, PrintJobProgress, GcodeMaterialRecord, JsonCreator, Following, Inject (+14 more)
 
 ### Community 107 - "Base Printing"
 Cohesion: 0.06
 Nodes (3): HeadEEPROMData, JsonIgnore, JsonProperty
 
 ### Community 108 - "App Misc"
-Cohesion: 0.07
-Nodes (5): Logger, PrintJobStatistics, ObjectMapper, ObjectNode, SlicePreviewJson
+Cohesion: 0.08
+Nodes (3): RoboxiserResult, Logger, PrintJobStatistics
 
-### Community 110 - "Base Rx (Reset)"
+### Community 109 - "Core Purge Panel"
 Cohesion: 0.06
-Nodes (3): HeadEEPROMDataResponse, JsonIgnore, Override
+Nodes (5): HeadEEPROMData, JsonProperty, Inject, Singleton, RootServices
 
 ### Community 111 - "Base Calibration (Inject)"
-Cohesion: 0.13
-Nodes (12): CommandStack, BooleanProperty, IntegerProperty, Logger, ObservableList, ReadOnlyBooleanProperty, UndoException, CommandStackTest (+4 more)
+Cohesion: 0.08
+Nodes (23): CATEGORIES, COMBING_ON, AdvancedPrintSettingsDialog, draftChanges(), enabledBy(), isOverridden(), modeKeys(), optionLabel() (+15 more)
 
 ### Community 112 - "Base Nouveau (Logger)"
-Cohesion: 0.10
-Nodes (9): ExtruderTimeAndVolumeCalcComponent, HeadType, Logger, TimeAndVolumeCalcResult, TimeAndVolumeCalc, TMove, TMoveResult, TimeAndVolumeCalcResult (+1 more)
+Cohesion: 0.08
+Nodes (15): ExtruderTimeAndVolumeCalcComponent, HeadType, Logger, TimeAndVolumeCalcResult, TimeAllocation, DEPENDS_ON_D, DEPENDS_ON_E, DEPENDS_ON_SELECTED_TOOL (+7 more)
 
 ### Community 113 - "Core Arrow Tag"
-Cohesion: 0.05
-Nodes (17): AddModelCommand, Logger, Override, AssignModelToExtruderCommand, Override, Command, CopyModelsCommand, Logger (+9 more)
+Cohesion: 0.08
+Nodes (12): IProjectWriter, JsonCreator, PersistedProjectRef, ProjectRegistryStore, FakeStore, BeforeEach, ExtendWith, MockitoSettings (+4 more)
 
 ### Community 114 - "RBX Printer Discovery (Heartbeat)"
-Cohesion: 0.12
-Nodes (17): ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, ImageView, Label (+9 more)
+Cohesion: 0.08
+Nodes (20): ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, ImageView, Label (+12 more)
 
 ### Community 115 - "Misc Controllers"
-Cohesion: 0.07
-Nodes (19): IGCodeSink, IMacroSource, FooterWriter, HeaderWriter, DecimalFormat, LayerWriter, GCodeParseException, LayerParseResult (+11 more)
+Cohesion: 0.09
+Nodes (19): Anchor, BACK_LEFT, BACK_RIGHT, CENTRE, FRONT_LEFT, FRONT_RIGHT, RotationMode, FINE_15 (+11 more)
 
 ### Community 116 - "Core Threed (Manifoldedge)"
-Cohesion: 0.11
-Nodes (14): EntryTableModel, JFrame, JLabel, JTable, Override, PrintHeadLibraryTestApp, JsonCreator, JsonIgnore (+6 more)
+Cohesion: 0.05
+Nodes (17): Override, StylusCubicBezier, NumberFormat, Vector2D, StylusMetaPart, Override, StylusQuadraticBezier, RenderSVGToStylusMetaResult (+9 more)
 
 ### Community 117 - "Core Threed (Vertex)"
-Cohesion: 0.05
-Nodes (27): IdentityHashMap, Lock, ArcusMesh, Logger, ObjectMapper, ArchiveLocks, Hold, Override (+19 more)
+Cohesion: 0.11
+Nodes (14): IMergeableWithToolchange, Override, LayerChangeDirectiveNode, Logger, LayerPostProcessResultView, ToolchangeManager, CameraTriggerInserter, CameraTriggerInfo (+6 more)
 
 ### Community 118 - "Base Print Server"
 Cohesion: 0.03
-Nodes (34): CommentNode, Override, Override, GCodeDirectiveNode, Override, InnerPerimeterSectionNode, Override, Override (+26 more)
+Nodes (34): Override, Override, GCodeDirectiveNode, Override, InnerPerimeterSectionNode, Override, Override, NodeProcessingException (+26 more)
 
 ### Community 120 - "Project Adapter"
-Cohesion: 0.15
-Nodes (30): a(), b(), c(), d(), e(), f(), g(), h() (+22 more)
+Cohesion: 0.05
+Nodes (9): DragKnifeMetaCut, Override, DragKnifeMetaLift, Override, DragKnifeMetaPlunge, Override, DragKnifeMetaTravel, Override (+1 more)
+
+### Community 121 - "Environment Environment"
+Cohesion: 0.10
+Nodes (18): AnchorPane, Color, FXMLLoader, Group, Override, SVGPath, Text, TextFlow (+10 more)
 
 ### Community 122 - "RBX Printer Tx"
-Cohesion: 0.09
-Nodes (17): HeadType, DUAL_MATERIAL_HEAD, SINGLE_MATERIAL_HEAD, STYLUS_HEAD, JsonCreator, ObjectMapper, LegacyHeadJson, LegacyNozzleHeaterJson (+9 more)
+Cohesion: 0.07
+Nodes (13): Logger, Override, TransformCommand, NoArgsVoidFunc, Logger, Override, UngroupCommand, ItemState (+5 more)
 
 ### Community 123 - "RBX UI Browser"
-Cohesion: 0.05
-Nodes (21): Group, AutoScalingGroup, Override, Scale, SimpleBooleanProperty, Translate, DoubleProperty, Logger (+13 more)
+Cohesion: 0.03
+Nodes (47): AssistedInject, Logger, Override, Provider, VirtualPrinterCommandInterface, JsonCreator, NozzleHeaterData, ReelFactory (+39 more)
 
 ### Community 124 - "Core Library"
-Cohesion: 0.16
-Nodes (8): Disabled, GoldenCaptureTest, Injector, Pattern, PostProcessorFeatureSet, Test, Override, toString()
+Cohesion: 0.07
+Nodes (22): GCodeOutputWriterFactory, UtilityMethodsFactory, GCodeOutputWriter, DecimalFormat, Inject, OutputUtilities, CloseLogic, DoubleProperty (+14 more)
 
 ### Community 126 - "Base Rx"
-Cohesion: 0.12
-Nodes (15): SFTPUtilsFactory, ChannelSftp, Inject, Logger, SftpProgressMonitor, SFTPUtils, Inject, IntegerProperty (+7 more)
+Cohesion: 0.07
+Nodes (24): ByteString, PrintTimeMaterialEstimates, ArcusClient, DoubleConsumer, Logger, ServerSocket, SliceResult, ArcusExtruderSettings (+16 more)
 
 ### Community 127 - "Base Comms"
-Cohesion: 0.07
-Nodes (18): HomeController, ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, Label (+10 more)
-
-### Community 128 - "Base PrinterControl"
-Cohesion: 0.11
-Nodes (11): ActionEvent, BooleanProperty, Button, FileChooser, FXML, Inject, Label, Logger (+3 more)
+Cohesion: 0.05
+Nodes (14): SVGClosePath, SVGEndPath, Override, SVGMetaLineHorizontal, Override, SVGMetaLineVertical, SVGMetaPart, Override (+6 more)
 
 ### Community 129 - "GCodeViewer Engine"
-Cohesion: 0.04
-Nodes (32): Logger, ObjectMapper, UsbPrinterMonitor, BooleanSupplier, Logger, SerialPort, UsbPrinterScanTask, DiscoveredPrinter (+24 more)
+Cohesion: 0.05
+Nodes (11): ConnectionStatus, CONNECTED, CONNECTING, DISCONNECTED, ERROR, PrinterManager, Logger, Override (+3 more)
 
 ### Community 130 - "Base Types"
-Cohesion: 0.06
-Nodes (10): Override, CommandHolder, RoboxResponseConsumer, LowLevelInterface, JsonTypeInfo, Logger, Override, RoboxRxPacket (+2 more)
-
-### Community 131 - "RBX Printer Rx"
-Cohesion: 0.12
-Nodes (4): HeartbeatResult, ExtendWith, Test, ServerManagerTest
+Cohesion: 0.05
+Nodes (32): Insets, JsonIgnore, JsonIgnoreProperties, PrintProfileSetting, JsonIgnoreProperties, PrintProfileSettingsTab, BooleanProperty, CheckBox (+24 more)
 
 ### Community 132 - "Root UI Controllers"
-Cohesion: 0.08
-Nodes (7): NkInput, NkPluginFilter, NkRect, LayerDetails, GCVGCodePanel, NkContext, Override
+Cohesion: 0.21
+Nodes (4): Button, GuicedButton, GraphicButton, StringProperty
 
 ### Community 133 - "RBX Material Material"
-Cohesion: 0.11
-Nodes (3): ConsoleSystemNotificationManager, Logger, Override
+Cohesion: 0.06
+Nodes (18): RoboxResetIDResult, RESET_CANCELLED, RESET_FAILED, RESET_NOT_DONE, RESET_SUCCESSFUL, RESET_TEMPORARY, BaseModule, Override (+10 more)
 
 ### Community 134 - "Base Rx"
-Cohesion: 0.03
-Nodes (48): PrinterChangesListener, ChangeListener, PrinterChangesNotifier, BooleanProperty, ChangeListener, Color, FloatProperty, Inject (+40 more)
+Cohesion: 0.05
+Nodes (30): PrinterChangesListener, ChangeListener, PrinterChangesNotifier, BooleanProperty, ChangeListener, Color, FloatProperty, Inject (+22 more)
 
 ### Community 135 - "Base Notification Manager"
-Cohesion: 0.07
-Nodes (20): ColorPicker, FilamentLibraryPanelController, BooleanProperty, ChangeListener, ComboBox, GridPane, Inject, ListChangeListener (+12 more)
+Cohesion: 0.06
+Nodes (25): ColorPicker, MenuButton, Override, FilamentMenuButton, Override, SpecialItemSelectionListener, FilamentLibraryPanelController, BooleanProperty (+17 more)
 
 ### Community 136 - "Base Camera"
 Cohesion: 0.09
 Nodes (17): FloatSpinnerController, ActionEvent, Button, Change, TextField, HeadParametersController, ActionEvent, Button (+9 more)
 
 ### Community 137 - "Core Representation"
-Cohesion: 0.07
-Nodes (7): GCodeLoader, Logger, Override, GCodeProcessor, Logger, Logger, RenderingEngine
+Cohesion: 0.08
+Nodes (16): Override, Override, JsonIgnore, JsonProperty, Override, RbxPrintHead, Test, LegacyRoboxHeadReaderTest (+8 more)
 
 ### Community 138 - "Core Graphic Toggle Button"
-Cohesion: 0.06
-Nodes (24): AbstractAppender, DefaultListModel, GridBagConstraints, Insets, LogEvent, PatternLayout, Component, DefaultListCellRenderer (+16 more)
+Cohesion: 0.10
+Nodes (22): CurrencySymbolListCell, CurrencySymbolPreferenceController, ComboBox, Control, Inject, ObservableValue, Override, CurrencySymbol (+14 more)
 
 ### Community 139 - "Root UI Remote"
 Cohesion: 0.10
-Nodes (8): Color, Dimension, Graphics, Node, Override, Polygon, MeshDebug, MyPanel
+Nodes (9): Graphics2D, Color, Dimension, Graphics, Node, Override, Polygon, MeshDebug (+1 more)
 
 ### Community 140 - "Base Base"
-Cohesion: 0.08
-Nodes (7): DoubleProperty, CameraTriggerData, CameraTriggerManager, ChangeListener, Inject, Logger, PrintableProject
+Cohesion: 0.07
+Nodes (20): Override, BooleanProperty, Inject, Preference, Singleton, AdvancedModePreferenceControllerFactory, CurrencySymbolPreferenceControllerFactory, CustomPrinterHeadPreferenceControllerFactory (+12 more)
 
 ### Community 141 - "Core Time Cost Inset Panel"
-Cohesion: 0.10
-Nodes (12): Override, Point2D, Point3D, ManifoldEdge, Direction, BACKWARDS, FORWARDS, Logger (+4 more)
+Cohesion: 0.08
+Nodes (15): Override, Point2D, Point3D, ManifoldEdge, Logger, Pair, MeshCutter2, Direction (+7 more)
 
 ### Community 142 - "Base Purge"
-Cohesion: 0.22
+Cohesion: 0.24
 Nodes (5): Matcher, Pattern, VirtualMotion, Test, VirtualMotionTest
 
 ### Community 143 - "Core Undo"
-Cohesion: 0.06
-Nodes (13): CameraTriggerManagerFactory, CannotCloseFromPerimeterException, NoPerimeterToCloseOverException, Logger, Override, RetractNode, SectionNode, RetractHolder (+5 more)
+Cohesion: 0.18
+Nodes (9): Override, BooleanProperty, ChangeListener, Color, ObjectProperty, Override, StringProperty, PrinterIdentity (+1 more)
 
 ### Community 144 - "Environment Preference"
 Cohesion: 0.09
-Nodes (7): Override, NozzleValvePositionNode, Override, NozzlePosition, NozzlePositionProvider, Test, OutputVerifierTest
+Nodes (12): BaseTransform, Path2D, Point2D, PathHelper, Inject, Logger, TravelNode, PrintableShapesToGCode (+4 more)
 
 ### Community 145 - "Root UI Controllers"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (4): GCodeViewerGUIConfiguration, JsonIgnore, JsonProperty, Logger
 
 ### Community 146 - "Base Notification Manager"
-Cohesion: 0.05
-Nodes (27): AbstractInterAppRequest, JsonTypeInfo, InterAppClient, Logger, ObjectMapper, InterAppParameter, JsonIgnore, Logger (+19 more)
+Cohesion: 0.06
+Nodes (22): InterAppParameter, JsonIgnore, Logger, Override, fromTextValue(), InterAppParameterType, DONT_GROUP_MODELS, MODEL_NAME (+14 more)
 
 ### Community 147 - "Core Notification"
 Cohesion: 0.19
 Nodes (6): BuildParseTree, Logger, Rule, SuppressSubnodes, Var, Slic3rGCodeParser
 
 ### Community 148 - "Root Root"
-Cohesion: 0.14
-Nodes (20): bedVariant(), CLASSIC, groupSelection(), modelPlacement(), partSelectables(), printVolumeBox(), PRO, selectables() (+12 more)
+Cohesion: 0.10
+Nodes (31): bedVariant(), childSelectables(), CLASSIC, drillPath(), groupSelection(), isMacPlatform(), leafExtruders(), leafUrls() (+23 more)
 
 ### Community 149 - "Root Js"
 Cohesion: 0.07
-Nodes (12): BlankLineEvent, Override, CommentEvent, Override, EndOfFileEvent, Override, RetractDuringExtrusionEvent, TravelEvent (+4 more)
+Nodes (13): BlankLineEvent, Override, CommentEvent, EndOfFileEvent, Override, GCodeParseEvent, LayerChangeWithoutTravelEvent, NozzleChangeEvent (+5 more)
 
 ### Community 150 - "Root UI Controllers"
-Cohesion: 0.05
-Nodes (34): ApplicationMode, ABOUT, ADD_MODEL, CALIBRATION_CHOICE, EXTRAS_MENU, LAYOUT, LIBRARY, PURGE (+26 more)
+Cohesion: 0.09
+Nodes (13): BooleanProperty, ReadOnlyBooleanProperty, TimelapseSettingsData, ActionEvent, Button, ChangeListener, CheckBox, FXML (+5 more)
 
 ### Community 151 - "Core Printer Side Panel"
-Cohesion: 0.14
-Nodes (10): Inject, Logger, Shape, TravelNode, PrintableShapesToGCode, PrintableShapes, Shape, ShapeForProcessing (+2 more)
+Cohesion: 0.10
+Nodes (11): JsonIgnore, Override, WifiStatusResponse, ObjectMapper, Test, WifiStatusResponse, WifiStatusResponseTest, ObjectMapper (+3 more)
 
 ### Community 152 - "Core Extras"
-Cohesion: 0.53
-Nodes (3): ObjectMapper, Test, RoboxTxPacketTest
+Cohesion: 0.10
+Nodes (15): AbstractTableModel, EntryTableModel, JFrame, JLabel, JTable, Override, PrintHeadLibraryTestApp, JsonCreator (+7 more)
 
 ### Community 153 - "Base Configuration"
-Cohesion: 0.09
-Nodes (21): PrintProfileSettingsFactory, Override, toString(), BooleanProperty, ChangeListener, ComboBox, Inject, IntegerProperty (+13 more)
+Cohesion: 0.05
+Nodes (36): JsonFactory, HeadContainer, HeadType, Inject, Logger, ObjectMapper, ObservableList, ObservableMap (+28 more)
 
 ### Community 154 - "Base Tx"
 Cohesion: 0.08
-Nodes (10): CloseUtilities, IntersectionResult, Node, Point2D, Point3D, Vector2D, MathUtils, PolarCoordinate (+2 more)
+Nodes (11): Segment, CloseUtilities, IntersectionResult, Node, Point2D, Point3D, Vector2D, MathUtils (+3 more)
 
 ### Community 155 - "Environment Environment"
-Cohesion: 0.02
-Nodes (134): BorderPane, CalibrationNozzleHeightTransitions, CalibrationXAndYState, CANCELLED, CANCELLING, DONE, FAILED, FINISHED (+126 more)
+Cohesion: 0.07
+Nodes (19): ConfiguredBundle, Configuration, AuthenticatedAssetsBundle, Authenticator, BasicCredentials, Bootstrap, Environment, Logger (+11 more)
 
 ### Community 156 - "RBX Printer Docs"
-Cohesion: 0.10
-Nodes (11): PrinterConnectionException, BooleanSupplier, Logger, LongConsumer, ObjectMapper, Override, NetworkPrinterConnection, CommandCodec (+3 more)
+Cohesion: 0.07
+Nodes (19): RootProbe, RootBasicAuth, Logger, ObjectMapper, RootHttpClient, BooleanSupplier, Logger, LongConsumer (+11 more)
 
 ### Community 157 - "Base Cura"
 Cohesion: 0.12
@@ -1525,175 +1530,163 @@ Nodes (13): InvalidationListener, BugType, ALL, LOWER, UPPER, ChartManager, Chan
 
 ### Community 158 - "Base Threed"
 Cohesion: 0.18
-Nodes (13): CefResourceHandlerAdapter, ClasspathResourceHandler, BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse (+5 more)
+Nodes (12): ClasspathResourceHandler, BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef (+4 more)
 
 ### Community 159 - "Root RootDataStructures"
-Cohesion: 0.15
-Nodes (9): ArrayChangeListener, BoundaryMode, CREASE_ALL, CREASE_EDGES, MapBorderMode, NOT_SMOOTH, SMOOTH_ALL, SMOOTH_INTERNAL (+1 more)
+Cohesion: 0.13
+Nodes (6): ObservableIntegerArray, Override, OriginalPointArray, ObservableFloatArray, PolygonMesh, SymbolicPointArray
 
 ### Community 160 - "Core AppManager"
-Cohesion: 0.11
-Nodes (19): ByteRange, CharMatcher, HttpServlet, HttpServletResponse, ImmutableList, MediaType, AuthenticatedAssetServlet, CachedAsset (+11 more)
+Cohesion: 0.06
+Nodes (32): ByteRange, CharMatcher, HttpServlet, HttpServletResponse, ImmutableList, MediaType, AuthenticatedAssetServlet, CachedAsset (+24 more)
 
 ### Community 162 - "RBX Printer Rx"
-Cohesion: 0.06
-Nodes (21): Override, ModelEntry, ModelOrigin, BUNDLED, USER, JsonCreator, Override, RbxModel (+13 more)
+Cohesion: 0.04
+Nodes (27): Override, ModelTableModel, Override, ModelEntry, ModelOrigin, BUNDLED, USER, JsonCreator (+19 more)
 
 ### Community 163 - "Core Shapes"
-Cohesion: 0.07
-Nodes (19): ConfiguredBundle, Configuration, AuthenticatedAssetsBundle, Authenticator, BasicCredentials, Bootstrap, Environment, Logger (+11 more)
+Cohesion: 0.06
+Nodes (57): a(), b(), c(), d(), e(), f(), g(), h() (+49 more)
+
+### Community 164 - "Base Datafileaccessors"
+Cohesion: 0.06
+Nodes (12): formatFileSize(), ModelLibraryMode, categories(), category(), categoryNames(), open(), row(), rows() (+4 more)
 
 ### Community 165 - "Core Printer"
 Cohesion: 0.14
 Nodes (3): GcodeSettingsData, Test, RbxProjWriterReaderTest
 
 ### Community 166 - "Base PrinterControl"
-Cohesion: 0.14
-Nodes (14): Status, NO_INDICATOR, NOTIFICATION, PAUSED, PRINTING, READY, Pane, PrinterSVG (+6 more)
+Cohesion: 0.05
+Nodes (9): ColourHex, ReelEEPROM0DataResponse, ReelEEPROM1DataResponse, SetAmbientLEDColour, SetReelLEDColour, Override, WritePrinterID, ColourHexTest (+1 more)
 
 ### Community 167 - "Core Amf"
-Cohesion: 0.08
-Nodes (12): Logger, Override, TransformCommand, NoArgsVoidFunc, Logger, Override, UngroupCommand, ItemState (+4 more)
+Cohesion: 0.05
+Nodes (29): Managed, JsonProperty, Override, ListPrintersResponse, JsonIgnoreProperties, JsonProperty, WhoAreYouResponse, CameraCommsManager (+21 more)
 
 ### Community 168 - "Core Metaparts"
-Cohesion: 0.07
-Nodes (19): AbstractModule, BaseModule, Override, BaseTestModule, Override, Override, UIModule, BaseTestModule (+11 more)
+Cohesion: 0.09
+Nodes (14): ReadOnlyBooleanProperty, ReadOnlyDoubleProperty, ChangeListener, MaterialHeatingStatusBar, ChangeListener, PrintPreparationStatusBar, ChangeListener, Inject (+6 more)
 
 ### Community 169 - "Core Shapes"
 Cohesion: 0.09
 Nodes (17): Action, Cura4PlusGCodeParser, Override, Rule, CuraGCodeParser, Override, Rule, Override (+9 more)
 
 ### Community 170 - "Core Amf"
-Cohesion: 0.03
-Nodes (31): JsonSubTypes, Logger, ProjectMeshLoader, IProjectFactory, IProjectModel, GroupPlacementNode, JsonCreator, Override (+23 more)
+Cohesion: 0.06
+Nodes (28): JsonSubTypes, ObjectMapper, RbxPrintProfileCodec, JsonCreator, Override, ModelPlacementNode, JsonCreator, ModelsManifest (+20 more)
 
 ### Community 171 - "Core Material"
 Cohesion: 0.12
 Nodes (5): Itr, Override, SuppressWarnings, ListItr, SubList
 
 ### Community 172 - "Root RootDataStructures"
-Cohesion: 0.12
-Nodes (6): materialTypes(), nozzleHeaterCount(), nozzleMaxTemperature(), PrinterMaterialsSection, PrinterTemperaturesSection, SidePanelSection
+Cohesion: 0.06
+Nodes (6): AMFObject, JacksonXmlRootElement, Constellation, ConstellationObjectInstance, AMFRepresentation, JacksonXmlRootElement
 
 ### Community 173 - "Base Rx"
 Cohesion: 0.02
-Nodes (31): BooleanBinding, BooleanProperty, ChangeListener, Inject, JsonIgnore, Logger, MeshView, ObjectProperty (+23 more)
+Nodes (44): PrinterSettingsOverridesFactory, BooleanBinding, BooleanProperty, ChangeListener, Inject, JsonIgnore, Logger, MeshView (+36 more)
 
 ### Community 174 - "Core SVG"
-Cohesion: 0.07
-Nodes (9): FirmwareResponse, Override, Override, PrinterNotFound, JsonIgnoreProperties, Logger, Override, RoboxRxPacket (+1 more)
-
-### Community 175 - "GCodeViewer Gcode"
-Cohesion: 0.21
-Nodes (11): DataInputStream, DataOutputStream, ArcusConnection, Logger, Message, Override, Socket, ArcusConnectionTest (+3 more)
+Cohesion: 0.14
+Nodes (9): BaseParser, GCodeConsumer, Override, GCodeLineParser, Logger, Rule, SuppressSubnodes, GCodeLineParserTest (+1 more)
 
 ### Community 176 - "RBX Printer Debug"
-Cohesion: 0.48
-Nodes (3): Bean, Factory, MaterialInjectFactory
+Cohesion: 0.09
+Nodes (4): FakeMaterialFavouritesStore, Override, Test, MaterialLibraryManagerTest
 
 ### Community 177 - "Core Printer Side Panel"
-Cohesion: 0.07
+Cohesion: 0.08
 Nodes (6): ApplicationMaterials, Color, PhongMaterial, Material, MaterialColour, MaterialMetadata
 
 ### Community 178 - "Core Notification"
-Cohesion: 0.15
-Nodes (10): Override, SubdividedPointArray, SymbolicPolygonMesh, Edge, EdgeInfo, FaceInfo, Override, Point2D (+2 more)
+Cohesion: 0.17
+Nodes (9): Override, SubdividedPointArray, Edge, EdgeInfo, FaceInfo, Override, Point2D, PointInfo (+1 more)
 
 ### Community 179 - "Project API"
 Cohesion: 0.07
-Nodes (22): GCodeOutputWriterFactory, GCodeOutputWriter, DecimalFormat, Inject, OutputUtilities, CloseLogic, DoubleProperty, Inject (+14 more)
+Nodes (5): Color, JsonIgnore, Override, PrinterIDResponse, InvalidChecksumException
 
 ### Community 180 - "Root UI Controllers"
-Cohesion: 0.11
-Nodes (22): AssistedInject, Logger, Inject, Override, PreferenceChangeListener, Singleton, PrintJobsPathPreference, Consumes (+14 more)
+Cohesion: 0.12
+Nodes (21): AssistedInject, Inject, Override, PreferenceChangeListener, Singleton, PrintJobsPathPreference, Consumes, GET (+13 more)
 
 ### Community 181 - "RBX Printer Rx"
-Cohesion: 0.08
-Nodes (25): B(), E(), Ea(), fb(), g(), ha(), hb(), ia() (+17 more)
+Cohesion: 0.03
+Nodes (34): HealthCheck, AppSetupHealthCheck, Override, CuraConfig, CuraSettingDefinition, CuraSettingSchema, Logger, CuraSchemaDistiller (+26 more)
 
 ### Community 182 - "Root Custom Dropwizard"
 Cohesion: 0.10
 Nodes (3): JsonIgnore, JsonProperty, PrintJobStatusData
 
 ### Community 183 - "Base Events"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (14): GraphicButtonWithLabel, ActionEvent, EventHandler, GraphicButton, Label, ObjectProperty, StringProperty, VBox (+6 more)
 
-### Community 184 - "Base Calibration"
-Cohesion: 0.08
-Nodes (6): JsonCreator, Override, Nozzle, Nozzle, Test, PrintHeadJsonTest
-
 ### Community 185 - "Core Threed"
-Cohesion: 0.07
-Nodes (21): BufferedGCodeWriter, Override, HeadType, DUAL_MATERIAL_HEAD, SINGLE_MATERIAL_HEAD, STYLUS_HEAD, TimeAllocation, DEPENDS_ON_D (+13 more)
+Cohesion: 0.11
+Nodes (10): BufferedGCodeWriter, Override, GoldenPipelineTest, DynamicTest, JsonNode, Pattern, PostProcessorFeatureSet, TestFactory (+2 more)
 
 ### Community 186 - "RBX Printer Tx"
-Cohesion: 0.09
-Nodes (16): GraphicToggleButton, StringProperty, GraphicToggleButtonWithLabel, ActionEvent, BooleanProperty, EventHandler, Label, ObjectProperty (+8 more)
+Cohesion: 0.11
+Nodes (14): GraphicToggleButtonWithLabel, ActionEvent, BooleanProperty, EventHandler, Label, ObjectProperty, StringProperty, VBox (+6 more)
 
 ### Community 187 - "Base Printing"
-Cohesion: 0.06
-Nodes (5): DragKnifeMetaPlunge, Override, Override, SVGMetaMove, SVGConverterConfiguration
+Cohesion: 0.29
+Nodes (5): ReelEEPROM1DataResponse, ObjectMapper, Test, ReelEEPROM1DataResponseTest, ReelEEPROM1DataResponse
 
 ### Community 188 - "Core Extras"
-Cohesion: 0.17
-Nodes (6): Override, UsbPrinterConnection, BeforeEach, ExtendWith, Test, UsbPrinterConnectionTest
+Cohesion: 0.16
+Nodes (7): Logger, Override, UsbPrinterConnection, BeforeEach, ExtendWith, Test, UsbPrinterConnectionTest
 
 ### Community 189 - "Environment Slicer"
-Cohesion: 0.09
-Nodes (12): HideableTooltip, ComponentIsolationInterface, ChangeListener, Color, HBox, ImageView, Override, Pane (+4 more)
-
-### Community 190 - "RBX Material Material"
-Cohesion: 0.08
-Nodes (17): JsonCreator, Override, ThreeDItemState, Provides, Singleton, Inject, Override, Singleton (+9 more)
+Cohesion: 0.03
+Nodes (63): PrinterStatus, CALIBRATING_NOZZLE_ALIGNMENT, CALIBRATING_NOZZLE_HEIGHT, CALIBRATING_NOZZLE_OPENING, IDLE, OPENING_DOOR, PRINTING_PROJECT, PURGING_HEAD (+55 more)
 
 ### Community 191 - "RBX Printer Manager"
-Cohesion: 0.16
-Nodes (13): DiagramController, ActionEvent, Button, ChangeListener, ComboBox, FXML, HBox, Inject (+5 more)
+Cohesion: 0.10
+Nodes (14): CameraManager, Inject, ObservableList, Singleton, ChangeListener, Inject, Override, SnapshotPanelController (+6 more)
 
 ### Community 192 - "RBX Printer Rx"
-Cohesion: 0.05
-Nodes (17): BadCommandException, CommsSuppressedException, ConnectionLostException, GCodeLineTooLongException, InvalidResponseFromPrinterException, RoboxCommsException, SDCardErrorException, SequenceNumberErrorException (+9 more)
+Cohesion: 0.06
+Nodes (15): BadCommandException, CommsSuppressedException, ConnectionLostException, GCodeLineTooLongException, InvalidResponseFromPrinterException, RoboxCommsException, SDCardErrorException, SequenceNumberErrorException (+7 more)
 
 ### Community 193 - "Core Menu Panel"
-Cohesion: 0.06
-Nodes (19): BaseTransform, DragKnifeMetaCut, Override, DragKnifeMetaLift, Override, DragKnifeMetaTravel, Override, Override (+11 more)
+Cohesion: 0.17
+Nodes (6): Override, CeltechCommandCodecTest, ObjectMapper, Test, Test, PrinterIDResponseTest
 
 ### Community 194 - "Project API"
-Cohesion: 0.06
-Nodes (26): ArrowTag, ChangeListener, Deprecated, Label, ObservableValue, StringProperty, SVGPath, VBox (+18 more)
+Cohesion: 0.05
+Nodes (30): ArrowTag, ChangeListener, Deprecated, Label, ObservableValue, StringProperty, SVGPath, VBox (+22 more)
 
 ### Community 195 - "Root UI Controllers"
-Cohesion: 0.03
-Nodes (50): HttpExchange, HttpHandler, Inject, Logger, ObservableList, Singleton, PrinterManager, PrinterException (+42 more)
+Cohesion: 0.06
+Nodes (3): JsonProperty, Override, ReelEEPROMDataResponse
 
 ### Community 196 - "RBX Printer Tx"
-Cohesion: 0.14
-Nodes (13): ByteString, PrintTimeMaterialEstimates, ArcusClient, DoubleConsumer, Logger, ServerSocket, SliceResult, SliceResult (+5 more)
+Cohesion: 0.15
+Nodes (11): CustomPrinterTypePreferenceController, ComboBox, Control, Inject, ObservableValue, Override, VirtualPrinterTypeListCell, Inject (+3 more)
 
 ### Community 197 - "Environment User Preference"
-Cohesion: 0.18
-Nodes (9): GraphicTab, ChangeListener, Logger, StringProperty, FXMLUtilities, Label, Node, Text (+1 more)
+Cohesion: 0.17
+Nodes (3): DerivedProfileSettings, DerivedProfileSettingsTest, Test
 
 ### Community 198 - "Root Root"
 Cohesion: 0.07
-Nodes (26): FilenameEncoder, GCodeMacros, getEnumForFilenameCode(), getFilenameCode(), Inject, Logger, Override, Singleton (+18 more)
+Nodes (21): FilenameFilter, FilenameStartsWithFilter, Override, FilenameEncoder, getEnumForFilenameCode(), NozzleUseIndicator, BOTH, DONT_CARE (+13 more)
 
 ### Community 199 - "Base PrinterControl"
-Cohesion: 0.15
-Nodes (3): LayerNode, Test, Slic3rGCodeParserTest
+Cohesion: 0.10
+Nodes (11): Override, RootSshCredentials, AfterEach, BeforeEach, Override, ServerSocket, Socket, Test (+3 more)
 
 ### Community 200 - "Core ModelDisplay"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (5): Itr, Override, SuppressWarnings, ListItr, SubList
 
-### Community 201 - "Root Custom Dropwizard"
-Cohesion: 0.16
-Nodes (11): ADHESION, mm1(), mm2(), PrintSettingsSection, REGULAR_KEYS, round2(), same(), SPIRAL_KEYS (+3 more)
-
 ### Community 202 - "Core Threed"
-Cohesion: 0.18
-Nodes (8): Logger, ObjectMapper, Override, PreferencesModelFavouritesStore, AfterEach, BeforeEach, Test, PreferencesModelFavouritesStoreTest
+Cohesion: 0.03
+Nodes (61): ExtrasMenuPanelController, Inject, Preferences, Inject, Override, Singleton, Inject, Override (+53 more)
 
 ### Community 203 - "Base PrinterControl"
 Cohesion: 0.09
@@ -1704,80 +1697,84 @@ Cohesion: 0.16
 Nodes (12): ActionEvent, Button, Change, FXML, Label, Override, ResourceBundle, Robot (+4 more)
 
 ### Community 205 - "Base Configuration"
-Cohesion: 0.06
-Nodes (23): AppearingNotificationBar, Animation, Button, FXMLLoader, Group, Label, Rectangle, StackPane (+15 more)
+Cohesion: 0.05
+Nodes (31): NotificationType, CAUTION, NOTE, WARNING, Inject, AppearingNotificationBar, Animation, Button (+23 more)
 
 ### Community 206 - "Core Graphic Button"
-Cohesion: 0.04
-Nodes (36): Control, GridPane, Label, ObservableValue, Override, ResourceBundle, URL, Preference (+28 more)
+Cohesion: 0.10
+Nodes (6): BooleanProperty, IntegerProperty, Override, StringProperty, RestrictedTextField, TextField
 
 ### Community 207 - "Project Importer"
 Cohesion: 0.11
 Nodes (15): ControlController, ActionEvent, Button, ChangeListener, FXML, GridPane, HBox, ImageView (+7 more)
 
 ### Community 208 - "Root UI Controllers"
-Cohesion: 0.11
-Nodes (16): MacroResolver, MacroVariant, forToken(), NozzleUse, BOTH, NOZZLE_0, NOZZLE_1, QualifierTokens (+8 more)
+Cohesion: 0.10
+Nodes (13): ObjectMapper, Singleton, MacroLibrary, MacroResolver, QualifierTokens, forToken(), SafetyMode, SAFETIES_OFF (+5 more)
 
 ### Community 209 - "RBX Printer Direct"
-Cohesion: 0.11
-Nodes (15): CameraSettings, JsonCreator, JsonIgnore, JsonIgnoreProperties, Logger, PrintJobUtils, CameraAPI, Inject (+7 more)
+Cohesion: 0.10
+Nodes (14): Button, ChangeListener, GridPane, HBox, Label, Override, RadioButton, ResourceBundle (+6 more)
 
 ### Community 210 - "Core SVG"
-Cohesion: 0.07
-Nodes (30): ServerStatus, CONNECTED, NOT_CONNECTED, UPGRADING, WRONG_PIN, WRONG_VERSION, Image, AMURLStreamHandlerFactory (+22 more)
+Cohesion: 0.08
+Nodes (10): Logger, ProjectMeshLoader, StlMeshReader, StlMeshWriter, StlFixtures, SuppressWarnings, Test, StlMeshReaderTest (+2 more)
 
 ### Community 211 - "Base Print Server"
 Cohesion: 0.11
 Nodes (7): JsonIgnore, JsonProperty, MachineDetails, OPACITY, PC100, PC20, PC50
 
 ### Community 212 - "GCodeViewer Engine"
-Cohesion: 0.11
-Nodes (11): IntegerProperty, TransferGCodeToPrinterTaskFactory, GCodePrintResult, Inject, IntegerProperty, Logger, Override, Singleton (+3 more)
+Cohesion: 0.07
+Nodes (5): WritePrinterID, ObjectMapper, Test, WritePrinterIDTest, WritePrinterID
 
 ### Community 213 - "Core Threed"
 Cohesion: 0.09
 Nodes (18): Color, FXMLLoader, Logger, Stage, PrinterIDDialog, Button, Color, EventHandler (+10 more)
+
+### Community 214 - "Root UI Remote"
+Cohesion: 0.16
+Nodes (7): ArrayNode, Logger, ObjectMapper, ObjectNode, ProjectJson, Test, ProjectJsonTest
 
 ### Community 215 - "Misc Application"
 Cohesion: 0.14
 Nodes (13): ConsoleController, ActionEvent, Button, ChangeListener, FXML, ListView, MouseEvent, Override (+5 more)
 
 ### Community 216 - "Misc Discovery"
-Cohesion: 0.04
-Nodes (25): IProject, IProjectReader, IProjectWriter, JsonCreator, PersistedProjectRef, FunctionalInterface, Logger, Singleton (+17 more)
+Cohesion: 0.07
+Nodes (11): FunctionalInterface, Logger, Singleton, ProjectManager, ProjectWrite, Logger, ProjectSession, ProjectSummary (+3 more)
 
 ### Community 217 - "Core Shapes"
-Cohesion: 0.14
-Nodes (7): NozzleOpenFullyEvent, Logger, Override, PostProcessingBuffer, ExtendWith, Test, PostProcessingBufferTest
+Cohesion: 0.21
+Nodes (6): Logger, ObjectMapper, ServerConnection, Test, ServerHeartbeatTaskTest, TestableRootServerManager
 
 ### Community 218 - "Base Data"
-Cohesion: 0.06
-Nodes (23): NumberAxis, Extruder, BooleanProperty, FloatProperty, Logger, ReadOnlyBooleanProperty, ReadOnlyFloatProperty, Data (+15 more)
+Cohesion: 0.24
+Nodes (6): PersistedServer, FakeStore, BeforeEach, ExtendWith, Test, ServerManagerPersistenceTest
 
 ### Community 219 - "Core Controls"
-Cohesion: 0.19
-Nodes (8): Logger, ObjectMapper, Override, PreferencesProjectRegistryStore, AfterEach, BeforeEach, Test, PreferencesProjectRegistryStoreTest
+Cohesion: 0.21
+Nodes (4): CuraGCodeParserFailureModeTest, Test, CuraGCodeParserSmokeTest, Test
 
 ### Community 220 - "Core Metaparts"
-Cohesion: 0.11
-Nodes (10): JsonCreator, AfterEach, BeforeEach, Override, ServerSocket, Socket, Test, Request (+2 more)
+Cohesion: 0.02
+Nodes (110): ArrivalAction, NoArgsVoidFunc, CalibrationNozzleHeightTransitions, CalibrationNozzleOpeningTransitions, CalibrationSingleNozzleHeightTransitions, CalibrationXAndYState, CANCELLED, CANCELLING (+102 more)
 
 ### Community 221 - "Root RootDataStructures"
-Cohesion: 0.03
-Nodes (54): Inject, Logger, Override, SerialDeviceDetector, Inject, Override, PreferenceChangeListener, Semver (+46 more)
+Cohesion: 0.24
+Nodes (7): FileSystem, Inject, Logger, ObjectMapper, Override, Singleton, RbxprojReader
 
 ### Community 222 - "Root Js"
 Cohesion: 0.04
-Nodes (27): IndexRange, BooleanProperty, DoubleProperty, IntegerProperty, NumberFormat, Override, Pattern, ReadOnlyBooleanProperty (+19 more)
+Nodes (26): IndexRange, BooleanProperty, DoubleProperty, IntegerProperty, NumberFormat, Override, Pattern, ReadOnlyBooleanProperty (+18 more)
 
 ### Community 223 - "RBX Printer Discovery"
-Cohesion: 0.05
-Nodes (35): UtilityMethodsFactory, ObjectDelineationNode, ExtrusionNode, FillSectionNode, InnerPerimeterSectionNode, Override, ObjectDelineationNode, OuterPerimeterSectionNode (+27 more)
+Cohesion: 0.07
+Nodes (18): getEnumForCommand(), RxPacketTypeEnum, ACK_WITH_ERRORS, DEBUG_DATA, FIRMWARE_RESPONSE, GCODE_RESPONSE, HEAD_EEPROM_DATA, HOURS_COUNTER (+10 more)
 
 ### Community 224 - "RBX Printer Discovery"
 Cohesion: 0.04
-Nodes (30): Override, NozzleValvePositionNode, Override, OrphanObjectDelineationNode, INozzlePositionProvider, Override, NozzlePosition, Logger (+22 more)
+Nodes (29): Override, NozzleValvePositionNode, Override, OrphanObjectDelineationNode, INozzlePositionProvider, Override, NozzlePosition, Override (+21 more)
 
 ### Community 225 - "RBX PrintHead Printhead"
 Cohesion: 0.14
@@ -1788,104 +1785,96 @@ Cohesion: 0.13
 Nodes (3): HeadStatusData, JsonIgnore, JsonProperty
 
 ### Community 227 - "Base Clear"
-Cohesion: 0.18
+Cohesion: 0.14
 Nodes (9): CullFace, DrawMode, MeshView, ObjectProperty, ObservableFloatArray, SimpleObjectProperty, PolygonMeshView, Parent (+1 more)
 
 ### Community 228 - "Base Rx"
 Cohesion: 0.30
 Nodes (11): AdminAPI, Consumes, FormDataContentDisposition, Inject, Logger, Path, POST, Produces (+3 more)
 
-### Community 229 - "Misc Services"
-Cohesion: 0.39
-Nodes (5): ArrowTagTest, ExtendWith, Stage, Start, Test
-
 ### Community 230 - "Root UI Controllers"
-Cohesion: 0.19
-Nodes (8): FillSectionNode, CloseLogicTest, ExtrusionNode, NozzleProxy, Test, OverwriteCall, Test, NozzleTreeSearchTest
+Cohesion: 0.07
+Nodes (7): JsonCreator, Override, Nozzle, Nozzle, Test, PrintHeadJsonTest, MachineSettings
 
 ### Community 231 - "RBX Printer Manager"
-Cohesion: 0.06
-Nodes (9): DecimalFormat, Override, Vec3, Override, Movement, FixedDecimalFloatFormat, FieldPosition, Logger (+1 more)
+Cohesion: 0.13
+Nodes (6): DecimalFormat, NozzlePositionChangeEvent, FixedDecimalFloatFormat, FieldPosition, Logger, Override
 
 ### Community 232 - "Misc Guice"
-Cohesion: 0.18
-Nodes (11): ActionEvent, Button, FXML, GridPane, HBox, Override, ResourceBundle, StackPane (+3 more)
+Cohesion: 0.06
+Nodes (21): getEnumForCommand(), RxPacketTypeEnum, ACK_WITH_ERRORS, BENS_INFO, DEBUG_DATA, FIRMWARE_RESPONSE, GCODE_RESPONSE, HEAD_EEPROM_DATA (+13 more)
 
 ### Community 233 - "Base Print Server"
-Cohesion: 0.06
-Nodes (21): DimensionLine, ChangeListener, Inject, Logger, Override, Polygon, Rotate, Translate (+13 more)
+Cohesion: 0.04
+Nodes (33): DimensionLine, ChangeListener, Inject, Logger, Override, Polygon, Rotate, Translate (+25 more)
 
 ### Community 234 - "Core User Preference"
-Cohesion: 0.11
-Nodes (5): calls, DISCOVERY_STATE, installMock(), modelLibraries, sliceResult
+Cohesion: 0.04
+Nodes (21): EDIT_OPS, AppRoot, TODO: load into active project, MenuBar, WindowChrome, AppStateController, deepActiveElement(), EDIT_ONLY_IDS (+13 more)
 
 ### Community 235 - "Core User Preference"
-Cohesion: 0.11
-Nodes (14): ComboBox, Control, Inject, ObservableValue, Override, LanguagePreferenceController, LocaleListCell, Inject (+6 more)
+Cohesion: 0.07
+Nodes (10): AvailableExtrusion, Override, NozzleValvePositionDuringTravelNode, Override, NozzleValvePositionNode, Override, NozzlePosition, NozzlePositionProvider (+2 more)
 
 ### Community 236 - "Core Printer Id Dialog"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (3): FloatArrayList, ObjectInputStream, ObjectOutputStream
 
 ### Community 237 - "Core Printer Status Page"
-Cohesion: 0.12
-Nodes (13): JsonTypeIdResolver, RootProbe, CeltechCommandCodec, CeltechRxMixin, CeltechTxMixin, JsonTypeInfo, ObjectMapper, Override (+5 more)
+Cohesion: 0.16
+Nodes (10): ArrayChangeListener, BoundaryMode, CREASE_ALL, CREASE_EDGES, MapBorderMode, NOT_SMOOTH, SMOOTH_ALL, SMOOTH_INTERNAL (+2 more)
 
 ### Community 238 - "Environment Preference"
-Cohesion: 0.05
-Nodes (13): CloseUtilities, LayerPostProcessResult, Logger, NodeManagementUtilities, LayerNode, LayerPostProcessResult, OpenResult, UtilityMethods (+5 more)
+Cohesion: 0.16
+Nodes (13): ChoiceBox, BooleanProperty, Button, FXML, Inject, Label, Logger, RadioButton (+5 more)
 
 ### Community 239 - "Root RootDataStructures"
-Cohesion: 0.17
-Nodes (5): Builder, Layer, RawWait, Timeline, Wait
+Cohesion: 0.15
+Nodes (6): Builder, Layer, LineState, RawWait, Timeline, Wait
 
 ### Community 240 - "Root UI Controllers"
 Cohesion: 0.25
 Nodes (3): GCodeEventNodeTest, GCodeEventNode, Test
 
 ### Community 241 - "RBX PrintHead Printhead"
-Cohesion: 0.11
-Nodes (14): AppearingProgressBar, Animation, FXMLLoader, Label, Rectangle, StackPane, VBox, Override (+6 more)
+Cohesion: 0.08
+Nodes (16): GraphicButton, StringProperty, AppearingProgressBar, Animation, FXMLLoader, Label, Rectangle, StackPane (+8 more)
 
 ### Community 242 - "Base Exporters"
 Cohesion: 0.10
 Nodes (13): AxisSpecifier, D, E, X, Y, Z, BooleanProperty, FloatProperty (+5 more)
-
-### Community 243 - "Base Firmware"
-Cohesion: 0.07
-Nodes (18): getEnumForCommand(), RxPacketTypeEnum, ACK_WITH_ERRORS, DEBUG_DATA, FIRMWARE_RESPONSE, GCODE_RESPONSE, HEAD_EEPROM_DATA, HOURS_COUNTER (+10 more)
 
 ### Community 245 - "Base PrinterControl"
 Cohesion: 0.11
 Nodes (21): cancelAction(), getMachineDetails(), getPrinterStatus(), getStatusData(), goToHomeOrPrinterSelectPage(), goToHomePage(), goToMainMenu(), goToPage() (+13 more)
 
 ### Community 246 - "Base PrinterControl"
-Cohesion: 0.13
-Nodes (5): BooleanProperty, IntegerProperty, Override, StringProperty, RestrictedTextField
+Cohesion: 0.03
+Nodes (74): Glow, ApplicationMode, ABOUT, ADD_MODEL, CALIBRATION_CHOICE, EXTRAS_MENU, LAYOUT, LIBRARY (+66 more)
 
 ### Community 247 - "Base PrinterControl"
-Cohesion: 0.13
-Nodes (12): HttpURLConnection, MultipartUtility, AMURLHandler, Logger, Override, URL, Inject, Override (+4 more)
+Cohesion: 0.10
+Nodes (7): Override, ToolSelectNode, OpenResult, Test, OpenLogicTest, Test, TimeAndVolumeCalcTest
 
 ### Community 249 - "RBX Material Material"
 Cohesion: 0.09
 Nodes (20): JPanel, ColourSwatchRenderer, EntryTableModel, Color, Component, JCheckBox, JFrame, JLabel (+12 more)
 
 ### Community 250 - "RBX Printer Rx"
-Cohesion: 0.15
-Nodes (5): parseCssColour(), boundsOf(), extrusionMaterial(), fetchFloats(), ToolpathViewport
+Cohesion: 0.10
+Nodes (13): createStage(), disposeObject(), colourExtrusions(), parseCssColour(), SPEED_TOKENS, speedColour(), TYPE_LABELS, TYPE_TOKENS (+5 more)
 
 ### Community 251 - "Core Units"
-Cohesion: 0.14
-Nodes (7): FilenameFilter, FilenameStartsWithFilter, Override, Override, MacroFilenameFilter, Test, MacroFilenameFilterTest
+Cohesion: 0.09
+Nodes (5): FilamentSaverResult, Override, ToolSelectNode, Test, TimeAndVolumeCalcTest
 
 ### Community 252 - "Root Root"
-Cohesion: 0.14
-Nodes (7): JsonIgnore, Override, WifiStatusResponse, ObjectMapper, Test, WifiStatusResponse, WifiStatusResponseTest
+Cohesion: 0.04
+Nodes (38): Vector3D, PrintableMeshesFactory, Override, PrintQualityEnumeration, CUSTOM, DRAFT, FINE, NORMAL (+30 more)
 
 ### Community 253 - "Base Configuration"
-Cohesion: 0.13
-Nodes (10): Override, Override, Override, Override, Override, Override, Override, Override (+2 more)
+Cohesion: 0.11
+Nodes (12): Override, Override, Override, Override, Override, Override, Override, Override (+4 more)
 
 ### Community 254 - "Core Calibration Panel"
 Cohesion: 0.12
@@ -1896,68 +1885,68 @@ Cohesion: 0.19
 Nodes (6): computeBounds(), computeVolume(), meshUrl(), thumbnailUrl(), ModelPreview, UNIT_CUBE
 
 ### Community 256 - "Root RootDataStructures"
-Cohesion: 0.08
-Nodes (20): AboutController, ActionEvent, Button, FXML, Label, Override, Pane, ResourceBundle (+12 more)
+Cohesion: 0.06
+Nodes (21): AboutController, ActionEvent, Button, FXML, Label, Override, Pane, ResourceBundle (+13 more)
 
 ### Community 257 - "Root RootDataStructures"
 Cohesion: 0.17
 Nodes (10): ActionEvent, Button, FXML, Label, Override, PseudoClass, ResourceBundle, StackPane (+2 more)
 
 ### Community 258 - "Root UI Controllers"
-Cohesion: 0.09
-Nodes (12): FileSystem, Logger, ObjectMapper, RbxmlibArchive, JsonCreator, RbxmlibManifest, BundledThumbnailWriter, Test (+4 more)
+Cohesion: 0.10
+Nodes (9): FileSystem, Logger, ObjectMapper, RbxmlibArchive, JsonCreator, RbxmlibManifest, SeedArchiveBuilder, Test (+1 more)
 
 ### Community 259 - "RBX Printer Direct"
 Cohesion: 0.16
 Nodes (9): Area, ByArea, ByBoundingBoxArea, Dimension, Graphics, Override, Path2D, Rectangle (+1 more)
 
 ### Community 260 - "RBX Printer Tx"
-Cohesion: 0.09
-Nodes (3): IntegerArrayList, ObjectInputStream, ObjectOutputStream
+Cohesion: 0.03
+Nodes (41): fromCode(), getDefaultCooling(), Override, MaterialType, ABS, ASA, BVA, CPE (+33 more)
 
 ### Community 261 - "RBX UI UI"
-Cohesion: 0.20
+Cohesion: 0.21
 Nodes (8): CameraProfilesControlSettingsManager, FieldHandler, ActionEvent, BooleanProperty, GridPane, Logger, ObservableValue, TextField
 
 ### Community 262 - "Base Tx"
-Cohesion: 0.15
+Cohesion: 0.13
 Nodes (24): applyFittedPlacement(), applyPlacement(), AXES, clampZ(), createHandles(), fitAxis(), fitToVolume(), groundPoint() (+16 more)
 
 ### Community 263 - "Base Events"
-Cohesion: 0.21
-Nodes (3): PrinterManager, Test, PrinterManagerVirtualTest
+Cohesion: 0.03
+Nodes (54): JProgressBar, JsonValue, CuraEngineManifest, Logger, Singleton, MacroExpander, MacroSourceAdapter, Logger (+46 more)
 
 ### Community 264 - "Core Visualisation"
 Cohesion: 0.28
 Nodes (4): IProjectSettings, GcodeStaleChecker, GcodeSettingsData, ProjectMetadata
 
-### Community 265 - "Core Choice Link Button"
-Cohesion: 0.09
-Nodes (3): ModelDetailDialog, BUNDLED_MODEL, USER_MODEL
-
 ### Community 266 - "Core Nudge Control Vertical"
-Cohesion: 0.18
-Nodes (5): Override, VirtualPrinterConfig, HeadEEPROMDataResponse, StatusResponse, VirtualPrinterState
+Cohesion: 0.16
+Nodes (9): Control, GridPane, Label, ObservableValue, Override, ResourceBundle, URL, Preference (+1 more)
 
 ### Community 267 - "Core Vertical Menu"
-Cohesion: 0.09
-Nodes (18): Logger, Node, ReadOnlyBooleanProperty, Scene, Stage, ModalDialog, ExtendWith, FxRobot (+10 more)
+Cohesion: 0.15
+Nodes (14): HeadType, DUAL_MATERIAL_HEAD, SINGLE_MATERIAL_HEAD, STYLUS_HEAD, JsonCreator, ObjectMapper, LegacyHeadJson, LegacyNozzleHeaterJson (+6 more)
 
 ### Community 268 - "Root UI Controllers"
-Cohesion: 0.14
-Nodes (8): Logger, RoboxSerialExchange, Logger, SerialPort, SerialPortManager, ExtendWith, Test, RoboxSerialExchangeTest
+Cohesion: 0.12
+Nodes (6): Matrix4f, MoveRenderer, Matrix4f, Override, Vector3f, MoveShader
 
 ### Community 269 - "Root UI Controllers"
-Cohesion: 0.15
-Nodes (12): CutResult, Logger, Override, LoopSet, Point, PolygonIndices, Logger, Pair (+4 more)
+Cohesion: 0.21
+Nodes (4): ProjectProfileCatalog, BeforeEach, Test, ProjectProfileCatalogTest
 
 ### Community 270 - "Root UI Controllers"
 Cohesion: 0.05
-Nodes (10): GCodeEventNode, IIteratorWithOrigin, IIteratorWithStartPoint, Comment, AvailableExtrusion, VerifierResult, ResultType, EXTRUDE_NO_HEAT (+2 more)
+Nodes (11): CommentNode, GCodeEventNode, IIteratorWithOrigin, IIteratorWithStartPoint, Comment, AvailableExtrusion, VerifierResult, ResultType (+3 more)
+
+### Community 271 - "RBX PrintHead Printhead"
+Cohesion: 0.10
+Nodes (4): Override, MemoryRWResponse, Test, RoboxRxPacketFactoryTest
 
 ### Community 272 - "Base Tx"
-Cohesion: 0.11
-Nodes (14): FixedDecimalFloatFormat, FieldPosition, Logger, Override, FixedDecimalFloatFormatLocaleFromStringTest, AfterAll, Arguments, MethodSource (+6 more)
+Cohesion: 0.17
+Nodes (9): FixedDecimalFloatFormat, FieldPosition, Logger, Override, FixedDecimalFloatFormatLocaleFromStringTest, AfterAll, Arguments, MethodSource (+1 more)
 
 ### Community 273 - "Core Print Server"
 Cohesion: 0.11
@@ -1977,195 +1966,199 @@ Nodes (29): forPrintJobId(), MacroId, BEFORE_NOZZLE_CALIBRATION, CANCEL_PRINT, C
 
 ### Community 277 - "RBX Material Material"
 Cohesion: 0.11
-Nodes (12): HeaterMode, FILAMENT_EJECT, FIRST_LAYER, NORMAL, OFF, modeFromValue(), ChangeListener, Data (+4 more)
+Nodes (10): HeaterMode, FILAMENT_EJECT, FIRST_LAYER, NORMAL, OFF, modeFromValue(), BedHeaterStatusBar, ChangeListener (+2 more)
 
 ### Community 278 - "Misc Crypto"
 Cohesion: 0.11
 Nodes (12): Label, CelsiusToFahrenheitConverter, MMToInchesConverter, UnitConverter, getUnitConverter(), UnitType, DISTANCE, NONE (+4 more)
 
 ### Community 279 - "Root Mockup"
-Cohesion: 0.02
-Nodes (55): Override, Override, Override, Override, Override, LayerChangeDirectiveNode, Override, MergeableWithToolchange (+47 more)
+Cohesion: 0.03
+Nodes (25): Override, LayerChangeDirectiveNode, MergeableWithToolchange, SupportsPrintTimeCalculation, Extrusion, Override, ExtrusionProvider, Feedrate (+17 more)
 
 ### Community 280 - "Base Clear"
-Cohesion: 0.10
-Nodes (3): JsonProperty, Override, PrinterIDResponse
+Cohesion: 0.20
+Nodes (6): FilamentOnReelDisplay, Text, FilamentSelectionListener, FilamentSwatch, Rectangle, Tooltip
 
 ### Community 281 - "Base Tx"
 Cohesion: 0.07
 Nodes (28): `7_point_bed_probing-set_washout`, `after_print` and `finish-abort_print`, `before_nozzle_cal`, `before_print` (6 base + 6 RBX10 files), Bundled Macros, Catalogue (logical macros → base name, job number), Commissioning (factory/diagnostics), Conventions (+20 more)
 
 ### Community 282 - "Base Print Server"
-Cohesion: 0.12
-Nodes (13): JDialog, BuildInfo, Logger, AboutDialog, CefApp, CefBrowser, CefClient, JFrame (+5 more)
+Cohesion: 0.22
+Nodes (4): ExtendWith, MockitoSettings, Test, ProjectCoordinatorUndoTest
 
 ### Community 283 - "Base SVG"
-Cohesion: 0.17
-Nodes (8): ArrayNode, Logger, ObjectMapper, ObjectNode, ProjectJson, IProjectModel, Test, ProjectJsonTest
+Cohesion: 0.13
+Nodes (13): Deprecated, BedAxes, Logger, Override, Point2D, Polygon, Rotate, Text (+5 more)
 
 ### Community 286 - "Core Metaparts"
 Cohesion: 0.17
 Nodes (10): ActionEvent, Button, FXML, Label, Override, Pane, ResourceBundle, StackPane (+2 more)
 
 ### Community 287 - "Core Threed"
-Cohesion: 0.06
-Nodes (23): ArcusExtruderSettings, ObjectMapper, LegacyPrinterMigrator, Logger, ObjectMapper, Singleton, PrinterDefinitionLibrary, Override (+15 more)
+Cohesion: 0.14
+Nodes (7): NozzleOpenFullyEvent, Logger, Override, PostProcessingBuffer, ExtendWith, Test, PostProcessingBufferTest
 
 ### Community 288 - "Misc WebEngineFix"
-Cohesion: 0.14
-Nodes (9): Parser, ArcusMessageTypeRegistry, Message, ArcusWireProtocol, Message, ArcusMessageTypeRegistryTest, Test, ArcusWireProtocolTest (+1 more)
+Cohesion: 0.09
+Nodes (20): DataInputStream, DataOutputStream, Parser, ArcusConnection, Logger, Message, Override, Socket (+12 more)
 
 ### Community 289 - "Core CoreUI"
-Cohesion: 0.03
-Nodes (11): ColourHex, ReelEEPROM1DataResponse, JsonProperty, Override, ReelEEPROMDataResponse, SetAmbientLEDColour, SetReelLEDColour, Override (+3 more)
+Cohesion: 0.15
+Nodes (11): ComboBox, Control, Inject, ObservableValue, Override, LanguagePreferenceController, LocaleListCell, Inject (+3 more)
 
 ### Community 290 - "Core Controls"
-Cohesion: 0.03
-Nodes (44): AbstractAction, BeanScope, CefFrame, Graphics2D, JMenu, JMenuBar, JRootPane, JWindow (+36 more)
+Cohesion: 0.07
+Nodes (26): AbstractAction, JDialog, JMenu, JMenuBar, JRootPane, KeyStroke, BuildInfo, Logger (+18 more)
 
 ### Community 291 - "Core Library"
 Cohesion: 0.15
 Nodes (8): AbstractPreferences, FilePreferences, Logger, Override, FilePreferencesFactory, Logger, Override, PreferencesFactory
 
 ### Community 292 - "Root Root"
-Cohesion: 0.03
-Nodes (48): ConnectionStatus, CONNECTED, CONNECTING, DISCONNECTED, ERROR, Bean, Factory, ObjectMapper (+40 more)
+Cohesion: 0.04
+Nodes (29): Bean, Factory, ObjectMapper, PrinterInjectFactory, Inject, Logger, Singleton, RegisteredPrinterStore (+21 more)
 
 ### Community 294 - "RBX Printer Manager"
 Cohesion: 0.27
 Nodes (5): GCodeValidator, Logger, Pattern, GCodeValidatorTest, Test
 
 ### Community 295 - "RBX Printer Tx"
-Cohesion: 0.11
-Nodes (13): AccessPINController, ActionEvent, Button, Change, FXML, Label, Override, PasswordField (+5 more)
+Cohesion: 0.16
+Nodes (12): AccessPINController, ActionEvent, Button, Change, FXML, Label, Override, PasswordField (+4 more)
 
 ### Community 296 - "RBX Printer Tx"
 Cohesion: 0.16
 Nodes (12): ActionEvent, Button, Change, FXML, Label, Override, PasswordField, ResourceBundle (+4 more)
 
 ### Community 298 - "Root Comms"
-Cohesion: 0.10
-Nodes (15): Override, JsonIgnore, JsonProperty, Override, RbxPrintHead, Test, LegacyRoboxHeadReaderTest, Test (+7 more)
+Cohesion: 0.16
+Nodes (12): ComboBox, Control, Inject, Level, ObservableValue, Override, LogLevelPreferenceController, Inject (+4 more)
 
 ### Community 299 - "Base PrinterControl"
 Cohesion: 0.17
 Nodes (5): LegacyRoboxFilamentReader, ObjectMapper, LegacyFilamentMigrator, Test, LegacyRoboxFilamentReaderTest
 
 ### Community 300 - "Core Keycommands"
-Cohesion: 0.05
-Nodes (17): ListProperty, CameraTag, JsonCreator, JsonCreator, PrintServerConnectionData, COMMAND, AssistedInject, BooleanProperty (+9 more)
+Cohesion: 0.03
+Nodes (50): ListProperty, Inject, RemoteCameraDetector, ConnectedServersPreference, InetAddress, Inject, Logger, ObjectMapper (+42 more)
 
 ### Community 301 - "Core Visualisation"
-Cohesion: 0.15
-Nodes (10): JCheckBox, JComboBox, JFrame, JLabel, JTable, JTextArea, Override, MacroLibraryTestApp (+2 more)
+Cohesion: 0.14
+Nodes (11): JCheckBox, JComboBox, JFrame, JLabel, JTable, JTextArea, Override, MacroLibraryTestApp (+3 more)
 
 ### Community 302 - "Core Representation"
-Cohesion: 0.15
-Nodes (10): Inject, RemoteCameraDetector, ConnectedServersPreference, InetAddress, Inject, Logger, ObjectMapper, Override (+2 more)
+Cohesion: 0.13
+Nodes (9): Frame, BufferedImage, Dimension, Logger, TrayManager, Logger, Singleton, WindowStateStore (+1 more)
 
 ### Community 304 - "Root UI Controllers"
-Cohesion: 0.04
-Nodes (23): HealthCheck, AppSetupHealthCheck, Override, CuraSettingDefinition, CuraSettingSchema, Logger, CuraSchemaDistiller, JsonNode (+15 more)
+Cohesion: 0.19
+Nodes (9): BooleanSupplier, ChannelSftp, Logger, LongConsumer, Override, ProgressMonitor, RootSftpUploader, Session (+1 more)
 
 ### Community 305 - "RBX PrintHead Printhead"
-Cohesion: 0.10
-Nodes (11): ExtrusionEvent, Override, NozzlePositionChangeEvent, ExtrusionTask, ExternalPerimeter, Fill, Perimeter, Skin (+3 more)
+Cohesion: 0.09
+Nodes (11): ExtrusionEvent, Override, ExtrusionTask, ExternalPerimeter, Fill, Perimeter, Skin, Skirt (+3 more)
 
 ### Community 306 - "Misc UI"
 Cohesion: 0.17
 Nodes (12): BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef, Logger (+4 more)
 
 ### Community 307 - "Misc Browser"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (17): ArrowHeadDirection, BACK, DOWN, FORWARD, LEFT, RIGHT, UP, DimensionLines (+9 more)
 
 ### Community 308 - "Base Rx"
-Cohesion: 0.14
-Nodes (11): BooleanSupplier, ChannelSftp, Logger, LongConsumer, Override, ProgressMonitor, RootSftpUploader, Override (+3 more)
+Cohesion: 0.15
+Nodes (8): Override, MPointDouble, BufferedImage, Dimension, Path2D, Rectangle, Rectangle2D, Utils
 
 ### Community 309 - "Base Postprocessor"
-Cohesion: 0.16
-Nodes (12): ComboBox, Control, Inject, Level, ObservableValue, Override, LogLevelPreferenceController, Inject (+4 more)
+Cohesion: 0.18
+Nodes (8): Logger, ObjectMapper, Override, PreferencesModelFavouritesStore, AfterEach, BeforeEach, Test, PreferencesModelFavouritesStoreTest
 
 ### Community 310 - "Base Providers"
-Cohesion: 0.22
-Nodes (5): Logger, ReelMaterialSync, BeforeEach, Test, ReelMaterialSyncTest
+Cohesion: 0.08
+Nodes (26): StringProperty, HyperlinkedLabel, HostServices, Logger, Pattern, StringProperty, URI, HyperlinkedLabelTest (+18 more)
 
 ### Community 311 - "Core Threed"
-Cohesion: 0.13
-Nodes (8): Logger, ObjectMapper, ServerConnection, InlineExecutor, Override, TestableRootServerManager, BeforeEach, TestableRootServerManager
+Cohesion: 0.12
+Nodes (11): nozzleHeaterCount(), nozzleMaxTemperature(), PrinterTemperaturesSection, dialogOf(), dialogText(), DM_HEAD, GONE(), NO_HEAD (+3 more)
 
 ### Community 312 - "Root Root"
-Cohesion: 0.09
-Nodes (3): modelKey(), sameSelection(), BedViewport
+Cohesion: 0.08
+Nodes (3): isMultiSelectKey(), loadBedAssets(), BedViewport
 
 ### Community 313 - "Root Assets"
-Cohesion: 0.18
-Nodes (8): Logger, ObjectMapper, Override, PreferencesRegisteredPrinterStore, AfterEach, BeforeEach, Test, PreferencesRegisteredPrinterStoreTest
+Cohesion: 0.10
+Nodes (3): JsonProperty, Override, PrinterIDResponse
 
 ### Community 314 - "Root UI Controllers"
-Cohesion: 0.10
-Nodes (10): ExtrusionMode, ABSOLUTE, RELATIVE, GCodeFile, Override, Override, Layer, MovementMode (+2 more)
+Cohesion: 0.14
+Nodes (4): headStateIcon(), isVirtual(), PrinterHeadSection, PrinterMaterialsSection
 
 ### Community 315 - "RBX Printer Rx"
 Cohesion: 0.16
 Nodes (15): GCodeViewer - standalone G-Code previewer for Robox printers, GRoot - touchscreen GUI client for Root server, Configuration (legacy celsworthy GitHub repo), Installer (legacy celsworthy GitHub repo, packaging), Language (legacy celsworthy GitHub repo), Licence (legacy celsworthy GitHub repo), RoboxBase (legacy celsworthy GitHub repo), RoboxRoot (legacy celsworthy GitHub repo) (+7 more)
 
 ### Community 316 - "Misc Security"
-Cohesion: 0.08
-Nodes (18): BusyStatus, BUSY, LOADING_FILAMENT_D, LOADING_FILAMENT_E, NOT_BUSY, UNLOADING_FILAMENT_D, UNLOADING_FILAMENT_E, modeFromValue() (+10 more)
+Cohesion: 0.15
+Nodes (10): getI18nString(), Override, modeFromValue(), PauseStatus, NOT_PAUSED, PAUSE_PENDING, PAUSED, RESUME_PENDING (+2 more)
 
 ### Community 317 - "Misc Reset Printer Id Dialog"
-Cohesion: 0.15
-Nodes (12): DefaultListCellRenderer, Component, JCheckBox, JComboBox, JFrame, JLabel, JList, JTable (+4 more)
+Cohesion: 0.21
+Nodes (10): DefaultListCellRenderer, Component, JCheckBox, JComboBox, JFrame, JLabel, JList, JTable (+2 more)
 
 ### Community 318 - "RBX UI UI"
-Cohesion: 0.14
-Nodes (12): ExtensionContext, FXModule, GuiceContext, GuiceContextModule, HostServices, Injector, Module, Override (+4 more)
+Cohesion: 0.21
+Nodes (3): PrinterManager, Test, PrinterManagerVirtualTest
 
 ### Community 319 - "Base Comms"
 Cohesion: 0.11
-Nodes (11): CustomMenuItem, MenuButton, FilamentCategoryMenuItem, Node, FilamentMenuButton, Override, FilamentOnReelMenuItem, Label (+3 more)
+Nodes (8): BaseConfiguration, Inject, Logger, Singleton, JsonCreator, JsonIgnoreProperties, CameraProfileStringConverterTest, Test
 
 ### Community 321 - "Core ModelLoader"
-Cohesion: 0.07
-Nodes (18): DragKnifeCompensator, Logger, Vector2D, StylusPosition, CUT, SWIVEL, TRAVEL, UNKNOWN (+10 more)
+Cohesion: 0.06
+Nodes (20): DragKnifeCompensator, Logger, Vector2D, StylusPosition, CUT, SWIVEL, TRAVEL, UNKNOWN (+12 more)
 
 ### Community 322 - "Base Nouveau"
-Cohesion: 0.14
-Nodes (6): ObservableIntegerArray, Override, OriginalPointArray, ObservableFloatArray, PolygonMesh, SymbolicPointArray
+Cohesion: 0.15
+Nodes (3): Spot, FootprintMask, OccupancyGrid
 
 ### Community 323 - "Base PrinterControl"
 Cohesion: 0.16
 Nodes (5): Edge, Override, SmoothingGroups, ReplacementConstants, Vec3f
 
-### Community 324 - "Core Extras"
-Cohesion: 0.04
-Nodes (41): JsonIgnore, JsonIgnoreProperties, PrintProfileSetting, AssistedInject, JsonIgnore, JsonIgnoreProperties, Pair, PrintProfileSettings (+33 more)
-
 ### Community 325 - "Core White Progress Bar"
-Cohesion: 0.25
-Nodes (3): GCodeEventNodeTest, GCodeEventNode, Test
+Cohesion: 0.19
+Nodes (8): Logger, ObjectMapper, Override, PreferencesProjectRegistryStore, AfterEach, BeforeEach, Test, PreferencesProjectRegistryStoreTest
 
 ### Community 326 - "I18n Environment"
 Cohesion: 0.14
 Nodes (5): ActiveErrorStatusData, JsonProperty, Logger, ErrorDetails, JsonProperty
 
 ### Community 327 - "Project Rbxproj"
-Cohesion: 0.15
-Nodes (7): MeshSeparator, Override, MeshSeparatorRunner, TriangleMesh, ModelTransformData, Test, MeshTransformTest
+Cohesion: 0.11
+Nodes (19): GCodePanelController, ActionEvent, Button, FXML, HBox, Inject, ListChangeListener, ListView (+11 more)
 
 ### Community 328 - "Root UI Controllers"
-Cohesion: 0.13
-Nodes (3): Logger, Override, WriteReel0EEPROM
+Cohesion: 0.36
+Nodes (7): ExtendWith, FxRobot, StackPane, Stage, Start, Test, LayoutStatusMenuStripTest
+
+### Community 329 - "RBX Printer Json"
+Cohesion: 0.07
+Nodes (8): Override, MemoryReadWrite, Override, SetHeadPower, Override, WriteHoursCounter, Test, RoboxTxPacketFactoryTest
 
 ### Community 330 - "Core CoreUI"
-Cohesion: 0.27
-Nodes (4): CuraEngineDistributionTest, AfterEach, Test, URLClassLoader
+Cohesion: 0.19
+Nodes (4): SuppressWarnings, PostProcessorSettingsAdapter, Test, PostProcessorSettingsAdapterTest
+
+### Community 331 - "Test Lib Test Library"
+Cohesion: 0.11
+Nodes (13): Test, ProjectMeshLoaderTest, Override, Singleton, RbxProjectFactory, ArchiveLocksTest, Test, Test (+5 more)
 
 ### Community 332 - "Core Time Cost Inset Panel"
-Cohesion: 0.07
-Nodes (13): Logger, Matrix4f, LineModelRenderer, Vector3f, LineEntity, Matrix4f, Override, Vector3f (+5 more)
+Cohesion: 0.11
+Nodes (6): arrangeResult, calls, DISCOVERY_STATE, installMock(), modelLibraries, sliceResult
 
 ### Community 333 - "Base Utils"
 Cohesion: 0.16
@@ -2176,36 +2169,40 @@ Cohesion: 0.13
 Nodes (5): FloatBuffer, Matrix4f, Vector3f, Vector4f, ShaderProgram
 
 ### Community 335 - "Root Js"
-Cohesion: 0.26
+Cohesion: 0.22
 Nodes (8): Kind, DWELL, HEAT, MOVE, NONE, TOOL_CHANGE, LineTime, OutputTimeReplay
 
 ### Community 336 - "Base Remote"
-Cohesion: 0.06
-Nodes (29): CurrencySymbolListCell, CurrencySymbolPreferenceController, ComboBox, Control, Inject, ObservableValue, Override, GetTimeWeightCost (+21 more)
+Cohesion: 0.15
+Nodes (7): ArrangeItem, ArrangeOptions, ArrangeResult, Placement, BedArranger, BedArrangerTest, Test
 
 ### Community 337 - "Base Base"
 Cohesion: 0.24
 Nodes (4): ProfileValidator, ValidationResult, Test, ProfileValidatorTest
 
 ### Community 338 - "Base Metadata"
-Cohesion: 0.13
-Nodes (3): Logger, Override, WriteReel1EEPROM
+Cohesion: 0.05
+Nodes (28): NumberAxis, Extruder, BooleanProperty, FloatProperty, Logger, ReadOnlyBooleanProperty, ReadOnlyFloatProperty, PrinterConnection (+20 more)
 
 ### Community 340 - "Base PrinterControl"
 Cohesion: 0.18
 Nodes (12): BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef, Logger (+4 more)
 
+### Community 341 - "Core Amf"
+Cohesion: 0.08
+Nodes (14): CefFrame, Bean, Factory, ObjectMapper, ModelInjectFactory, ModelLibraryRegistryStore, BrowserPanel, Action (+6 more)
+
 ### Community 342 - "Guice Guice"
-Cohesion: 0.18
-Nodes (5): TransformPanel, BASE, OVERRIDDEN, row(), USER
+Cohesion: 0.17
+Nodes (7): TransformPanel, group(), GROUP2, IDENTITY, LEAF0, LEAF1, PRINTER
 
 ### Community 343 - "Root Js"
-Cohesion: 0.13
-Nodes (3): Logger, Override, WriteReel1EEPROM
+Cohesion: 0.27
+Nodes (3): CuraConfigEmitter, CuraConfigEmitterTest, Test
 
 ### Community 344 - "RBX Printer Docs"
-Cohesion: 0.14
-Nodes (9): ObjectMapper, ObjectNode, Kind, BOOL, ENUM, FLOAT, INT, PrintSettings (+1 more)
+Cohesion: 0.16
+Nodes (8): Logger, ObjectMapper, Override, PreferencesRegisteredServerStore, AfterEach, BeforeEach, Test, PreferencesRegisteredServerStoreTest
 
 ### Community 345 - "Misc Browser"
 Cohesion: 0.11
@@ -2220,16 +2217,12 @@ Cohesion: 0.18
 Nodes (21): About Page, Access PIN Page, GCode Console Page, Printer Control Page, Head Parameters (EEPROM) Page, Home / Dashboard Page, Job In Progress Page, Login Page (+13 more)
 
 ### Community 348 - "App Misc"
-Cohesion: 0.05
-Nodes (16): FavouriteRef, JsonCreator, Override, ModelFavouritesStore, ModelLibraryManager, JsonCreator, PersistedLibraryRef, FakeFavouritesStore (+8 more)
-
-### Community 349 - "Base Clear"
-Cohesion: 0.09
-Nodes (9): AddPrinterModal, dialogOf(), dialogText(), DM_HEAD, GONE(), NO_HEAD, printer(), REEL() (+1 more)
+Cohesion: 0.06
+Nodes (11): FavouriteRef, JsonCreator, Override, ModelFavouritesStore, JsonCreator, PersistedLibraryRef, FakeFavouritesStore, FakeStore (+3 more)
 
 ### Community 350 - "Base Inject"
-Cohesion: 0.36
-Nodes (10): abortActiveError(), checkForActiveErrors(), clearActiveError(), continueActiveError(), ejectFilament0(), ejectFilament1(), ejectFilamentX(), errorAlreadySeen() (+2 more)
+Cohesion: 0.20
+Nodes (7): Logger, Override, PreferencesMaterialFavouritesStore, AfterEach, BeforeEach, Test, PreferencesMaterialFavouritesStoreTest
 
 ### Community 351 - "Core User Preference"
 Cohesion: 0.08
@@ -2240,32 +2233,36 @@ Cohesion: 0.15
 Nodes (9): InterAppResponse, JsonTypeInfo, Override, InterAppResponseStatus, ACCEPTED, REJECTED_PRINTER_NOT_READY, InterAppResponseTest, ObjectMapper (+1 more)
 
 ### Community 353 - "Root UI Environment"
-Cohesion: 0.43
-Nodes (4): AckResponseTest, AckResponse, ObjectMapper, Test
+Cohesion: 0.14
+Nodes (9): GetTimeWeightCost, Label, Logger, UpdateResult, FAILED, NOT_DONE, SUCCESS, GetTimeWeightCostFactory (+1 more)
 
 ### Community 354 - "Environment Preference Factory"
-Cohesion: 0.25
-Nodes (5): Logger, ObjectMapper, LegacyHeadMigrator, ObjectMapper, RbxPrintHeadCodec
+Cohesion: 0.08
+Nodes (18): APreference, Override, PreferenceChangeListener, ASimpleFloatPreference, Override, ASimpleIntegerPreference, Override, Inject (+10 more)
 
 ### Community 355 - "Base Utils"
 Cohesion: 0.20
 Nodes (9): ActionEvent, Button, FXML, Label, Override, ResourceBundle, StackPane, URL (+1 more)
 
 ### Community 356 - "Base Metadata"
-Cohesion: 0.16
-Nodes (13): AnchorPane, GRootPreloader, Override, Scene, Stage, StateChangeNotification, Logger, Override (+5 more)
+Cohesion: 0.08
+Nodes (26): AnchorPane, Inject, Override, Semver, Singleton, LastRunVersionPreference, Inject, Override (+18 more)
 
 ### Community 357 - "Base Remote"
 Cohesion: 0.19
 Nodes (3): MaterialSettingsOverlay, Test, MaterialSettingsOverlayTest
 
 ### Community 358 - "Core Metaparts"
-Cohesion: 0.08
-Nodes (14): CefMessageRouterHandlerAdapter, AppBridge, Action, ArrayNode, CefBrowser, CefQueryCallback, FunctionalInterface, JsonNode (+6 more)
+Cohesion: 0.07
+Nodes (14): CefMessageRouterHandlerAdapter, AppBridge, Action, ArrayNode, CefBrowser, CefQueryCallback, CustomTitleBar, FunctionalInterface (+6 more)
 
 ### Community 359 - "Core Controls"
-Cohesion: 0.18
-Nodes (7): DatabindContext, Id, JavaType, CeltechPacketRegistry, CeltechPacketTypeIdResolver, Override, TypeIdResolverBase
+Cohesion: 0.14
+Nodes (11): DatabindContext, Id, JavaType, JsonTypeIdResolver, CeltechRxMixin, CeltechTxMixin, JsonTypeInfo, CeltechPacketRegistry (+3 more)
+
+### Community 360 - "Root Js"
+Cohesion: 0.13
+Nodes (9): IProjectReader, GcodeSettingsData, JsonCreator, JsonCreator, PrintSettingsData, JsonCreator, ProjectMetadata, ExtendWith (+1 more)
 
 ### Community 361 - "Root UI UI"
 Cohesion: 0.17
@@ -2279,25 +2276,25 @@ Nodes (5): clamp(), ColourField, hexToHsb(), hsbToHex(), normHex()
 Cohesion: 0.26
 Nodes (18): cancelPrint(), clearHomeServerStatus(), eject(), getHomeData(), homeInit(), pauseResumePrint(), prepareHomeLeftButton(), startHomeLeftButtonUpdates() (+10 more)
 
-### Community 365 - "GCodeViewer Engine"
-Cohesion: 0.18
-Nodes (11): Size, SIZE_LARGE, SIZE_MEDIUM, SIZE_SMALL, ExtendWith, FxRobot, SimpleObjectProperty, Stage (+3 more)
-
-### Community 366 - "Base Remote"
-Cohesion: 0.05
-Nodes (19): PrintJobCard, clamp01(), formatEta(), formatSpan(), formatStarted(), isLivePrint(), jobProgress(), jobTimes() (+11 more)
+### Community 364 - "Project Importer"
+Cohesion: 0.14
+Nodes (3): Coordinate, Mesh, Vertex
 
 ### Community 367 - "Base FileRepresentation"
-Cohesion: 0.05
-Nodes (16): Inject, Logger, Singleton, PrinterManager, Logger, LongSupplier, PrinterStatePollService, FunctionalInterface (+8 more)
+Cohesion: 0.16
+Nodes (3): LayerNode, Test, Slic3rGCodeParserTest
 
 ### Community 368 - "Base Remote"
 Cohesion: 0.16
 Nodes (6): addedToProject, LIBRARIES, MODELS, openCableClip(), settle(), switchToList()
 
 ### Community 369 - "Core User Preference"
-Cohesion: 0.20
-Nodes (8): DropShadow, Effect, FillTransition, Color, Node, Shape, StandardEffects, StrokeTransition
+Cohesion: 0.09
+Nodes (17): DropShadow, Effect, FillTransition, Color, Node, StandardEffects, GCodeElement, GCodeMeshData (+9 more)
+
+### Community 370 - "Project Rbxproj"
+Cohesion: 0.29
+Nodes (3): Edge, Test, TriangleCutterTest
 
 ### Community 371 - "Root Js"
 Cohesion: 0.16
@@ -2305,23 +2302,27 @@ Nodes (18): Comms Package Refactor Notes (openautomaker-base/COMMS_REFACTOR.md),
 
 ### Community 372 - "RBX UI Rbxslicer"
 Cohesion: 0.10
-Nodes (14): InetAddress, Inject, Logger, ObservableList, ObservableMap, Override, Singleton, Task (+6 more)
+Nodes (17): HttpURLConnection, MultipartUtility, AMURLHandler, Logger, Override, URL, AMURLStreamHandlerFactory, Inject (+9 more)
 
 ### Community 373 - "Base Comms"
 Cohesion: 0.24
 Nodes (3): MaterialNoticeDialog, CREATED, OVERRIDDEN
 
+### Community 374 - "Base Remote"
+Cohesion: 0.23
+Nodes (9): CutResult, Logger, Override, LoopSet, Point, PolygonIndices, TopBottom, BOTTOM (+1 more)
+
 ### Community 375 - "Base Types"
-Cohesion: 0.10
-Nodes (13): JsonCreator, JsonCreator, Override, RbxPrinterEdition, LongSupplier, ReelEEPROM0DataResponse, StatusResponse, Test (+5 more)
+Cohesion: 0.13
+Nodes (5): ExtruderTimeAndVolumeCalcComponent, TimeAndVolumeCalcResult, TimeCalcComponent, FooterWriterGoldenTest, Test
 
 ### Community 376 - "Base Printing"
 Cohesion: 0.14
 Nodes (16): JsonGenerator, DeserializationContext, JsonParser, ObjectMapper, Override, ProjectFileDeserialiser, DeserializationContext, JsonParser (+8 more)
 
 ### Community 377 - "Base Comms"
-Cohesion: 0.02
-Nodes (75): JsonProperty, Override, ListCamerasResponse, CameraInfo, JsonIgnore, JsonProperty, Override, CameraProfileContainer (+67 more)
+Cohesion: 0.09
+Nodes (17): CameraProfile, CameraProfileStringConverter, Override, CameraProfilesPanelController, BooleanProperty, ChangeListener, CheckBox, GridPane (+9 more)
 
 ### Community 378 - "Base Tx"
 Cohesion: 0.18
@@ -2340,56 +2341,56 @@ Cohesion: 0.20
 Nodes (12): Logger, Method, Override, PostConstructModule, PostConstructProcessor, PostConstructProvisionListener, PostConstructTypeListener, ProvisionInvocation (+4 more)
 
 ### Community 382 - "Core Material"
-Cohesion: 0.21
-Nodes (3): LayerNode, Test, RoboxGCodeParserTest
+Cohesion: 0.16
+Nodes (13): DiagramController, ActionEvent, Button, ChangeListener, ComboBox, FXML, HBox, Inject (+5 more)
 
 ### Community 383 - "Root Root"
 Cohesion: 0.06
 Nodes (4): v(), EDITABLE_KEYS, MaterialDetailDialog, TempCard
 
-### Community 384 - "Root Js"
-Cohesion: 0.22
-Nodes (8): Polygon, WhiteProgressBar, ExtendWith, FxRobot, Stage, Start, Test, WhiteProgressBarTest
-
 ### Community 385 - "Root UI Controllers"
 Cohesion: 0.06
 Nodes (38): Initializable, Node, Override, ResourceBundle, URL, SpinnerController, ActionEvent, Button (+30 more)
 
-### Community 387 - "RBX Printer Debug"
-Cohesion: 0.09
-Nodes (11): CompoundMovement, Override, Override, Point3D, Movement, MovementType, EXTRUDE, EXTRUDE_SUPPORT (+3 more)
+### Community 386 - "RBX Printer Docs"
+Cohesion: 0.06
+Nodes (15): CompoundMovement, Override, ExtrusionMode, ABSOLUTE, RELATIVE, GCodeFile, Override, Override (+7 more)
 
-### Community 388 - "Base SVG"
-Cohesion: 0.04
-Nodes (20): EDIT_OPS, AppRoot, TODO: load into active project, WindowChrome, AppStateController, defaultState, hosts, sharedState (+12 more)
+### Community 387 - "RBX Printer Debug"
+Cohesion: 0.14
+Nodes (8): Logger, RoboxSerialExchange, Logger, SerialPort, SerialPortManager, ExtendWith, Test, RoboxSerialExchangeTest
 
 ### Community 389 - "Base Postprocessor"
 Cohesion: 0.14
 Nodes (17): G-Code staleness detection via settings.json snapshot, Model file dedup via SHA-256 content hash (avoids archive bloat), openautomaker-project module (project file format + 3D model import library), RBXPROJ Format Specification, ProjectPersistance (openautomaker-core, handles legacy .robox files), RbxProjFile (format constants/helpers, per RBXPROJ_FORMAT.md), RbxProjReader (per RBXPROJ_FORMAT.md), RbxProjWriter (per RBXPROJ_FORMAT.md) (+9 more)
 
 ### Community 390 - "Base Postprocessor"
-Cohesion: 0.07
-Nodes (4): Constellation, ConstellationObjectInstance, AMFRepresentation, JacksonXmlRootElement
+Cohesion: 0.19
+Nodes (9): CameraProfileContainer, Inject, Logger, Singleton, CameraProfilesPathPreference, Inject, Override, PreferenceChangeListener (+1 more)
 
 ### Community 391 - "Base PrinterControl"
 Cohesion: 0.13
 Nodes (14): Consumers, Cura settings, Editions are descriptive-only, Field reference, Known limits, Legacy `.roboxprinter` mapping, Model resolution, and two different casing rules, No user-override layer (+6 more)
 
 ### Community 392 - "Base Core"
-Cohesion: 0.12
-Nodes (10): ListCell, Override, FilamentCell, HBox, Label, Override, Rectangle, FilamentCellLong (+2 more)
+Cohesion: 0.13
+Nodes (12): ExtrusionAssignmentResult, Logger, NozzleAssignmentUtilities, PostProcessingMode, FORCED_USE_OF_D_EXTRUDER, FORCED_USE_OF_E_EXTRUDER, LEAVE_TOOL_CHANGES_ALONE_DUAL, LEAVE_TOOL_CHANGES_ALONE_SINGLE (+4 more)
 
 ### Community 393 - "Misc Collision"
 Cohesion: 0.10
 Nodes (13): Font, FontRenderContext, GraphicsEnvironment, DraggableCircle, Override, DraggableRectangle, Override, PrintableShape (+5 more)
 
+### Community 395 - "Core User Preference"
+Cohesion: 0.29
+Nodes (3): PrinterPollPolicy, Test, PrinterPollPolicyTest
+
 ### Community 396 - "Core User Preference"
 Cohesion: 0.04
-Nodes (12): ServerTarget, Logger, ObjectMapper, NetworkPrinterDiscoveryService, LightState, BeforeEach, HeaterState, SuppressWarnings (+4 more)
+Nodes (18): ServerTarget, Logger, ObjectMapper, NetworkPrinterDiscoveryService, Heater, AMBIENT, BED, NOZZLE_0 (+10 more)
 
 ### Community 399 - "Environment Slicer"
-Cohesion: 0.20
-Nodes (3): LayerChangeEvent, LayerChangeWithoutTravelEvent, LayerChangeWithTravelEvent
+Cohesion: 0.16
+Nodes (4): LayerChangeWithTravelEvent, RetractDuringExtrusionEvent, TravelEvent, GCodeRoboxiserTest
 
 ### Community 400 - "Misc Graphic Button"
 Cohesion: 0.26
@@ -2400,52 +2401,52 @@ Cohesion: 0.13
 Nodes (14): Consumers, Cooling, Favourites are not file content, Field reference, Identity, filenames, and the override model, Known limits, Legacy `.roboxfilament` mapping, `MaterialType` — the ordinal wire contract (+6 more)
 
 ### Community 403 - "RBX Printer Rx"
-Cohesion: 0.12
-Nodes (9): fromBytePosition(), getOptions(), SystemErrorHandlerOptions, ABORT, CLEAR_CONTINUE, OK, OK_ABORT, OK_CONTINUE (+1 more)
+Cohesion: 0.17
+Nodes (8): BusyStatus, BUSY, LOADING_FILAMENT_D, LOADING_FILAMENT_E, NOT_BUSY, UNLOADING_FILAMENT_D, UNLOADING_FILAMENT_E, modeFromValue()
 
 ### Community 404 - "RBX Printer Rx"
 Cohesion: 0.20
 Nodes (8): Build Commands, Bumping the JBR version, Merge rules (`BuildJvm.merge`), Signing, The universal macOS layout (opt-in: `-Djvm.universal=true`), Verify, What This Is, Why two java.home views (the non-obvious part)
 
 ### Community 405 - "RBX UI UI"
-Cohesion: 0.02
-Nodes (123): EventHandler, Glow, Event, PRINT_JOB_COMPLETE, PRINT_JOB_STARTED, PRINTER_CONNECTED, PRINTER_DISCONNECTED, ProjectCallback (+115 more)
+Cohesion: 0.06
+Nodes (29): HBox, DiagramHandler, Bounds, Logger, Pane, VBox, InsetPanelMenu, Text (+21 more)
 
 ### Community 406 - "Base Events"
-Cohesion: 0.20
-Nodes (6): MaterialCooling, JsonIgnore, ObjectMapper, RbxMaterialCodec, Test, RbxMaterialJsonTest
+Cohesion: 0.25
+Nodes (3): GCodeEventNodeTest, GCodeEventNode, Test
 
 ### Community 407 - "Base Primitives"
-Cohesion: 0.17
-Nodes (12): BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef, Logger (+4 more)
+Cohesion: 0.18
+Nodes (13): CefResourceHandlerAdapter, BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef (+5 more)
 
 ### Community 409 - "Misc Guice"
-Cohesion: 0.18
-Nodes (4): Override, ListFilesResponse, Override, TestListFilesResponse
+Cohesion: 0.20
+Nodes (4): Override, StylusMetaUnhandled, Override, SVGMetaUnhandled
 
 ### Community 410 - "RBX Printer Direct"
 Cohesion: 0.29
 Nodes (14): completePanelUpdate(), completePurgeUpdate(), initiatePurge(), purgeInit(), setPanelState(), setPurgeButtonState(), sToN(), switchPanelState() (+6 more)
 
 ### Community 411 - "Root RootDataStructures"
-Cohesion: 0.13
-Nodes (5): GCodeParseEvent, Override, NozzleCloseFullyEvent, GCodeFileParser, GCodeTranslationEventHandler
+Cohesion: 0.21
+Nodes (3): LayerNode, Test, RoboxGCodeParserTest
 
 ### Community 412 - "Root Js"
-Cohesion: 0.19
-Nodes (3): ModelTransformData, Override, ModelContainerAdapter
+Cohesion: 0.12
+Nodes (7): EEPROMState, NOT_PRESENT, NOT_PROGRAMMED, PROGRAMMED, modeFromValue(), Override, TestStatusResponse
 
 ### Community 413 - "Root UI Controllers"
-Cohesion: 0.12
-Nodes (10): FileFilter, FilamentFileFilter, Override, HeadFileFilter, Override, Override, PrintProfileFileFilter, Override (+2 more)
+Cohesion: 0.15
+Nodes (9): FileFilter, FilamentFileFilter, Override, HeadFileFilter, Override, Override, PrintProfileFileFilter, Override (+1 more)
 
 ### Community 414 - "Root UI Controllers"
-Cohesion: 0.21
-Nodes (6): Override, SetReelLEDColour, ObjectMapper, Test, SetReelLEDColourTest, SetReelLEDColour
+Cohesion: 0.33
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, MaintenanceMenuController
 
 ### Community 415 - "Root UI Controllers"
-Cohesion: 0.04
-Nodes (26): HeadFile, HeadType, JsonCreator, JsonIgnore, Override, ValveType, NozzleParameters, ExtrusionAssignmentResult (+18 more)
+Cohesion: 0.12
+Nodes (9): fromBytePosition(), getOptions(), SystemErrorHandlerOptions, ABORT, CLEAR_CONTINUE, OK, OK_ABORT, OK_CONTINUE (+1 more)
 
 ### Community 416 - "Root UI Remote"
 Cohesion: 0.20
@@ -2456,7 +2457,7 @@ Cohesion: 0.18
 Nodes (5): ObjectMapper, RootProbe, JsonIgnoreProperties, JsonProperty, WhoAreYouResponse
 
 ### Community 420 - "Base Postprocessor"
-Cohesion: 0.24
+Cohesion: 0.27
 Nodes (5): CanonicalMacroNamesTest, Pattern, Test, Test, MacroLibraryTest
 
 ### Community 422 - "Core Visualisation"
@@ -2464,160 +2465,152 @@ Cohesion: 0.15
 Nodes (14): ACK_WITH_ERRORS (0xE3), CommandInterface.run() (legacy state machine driver), Connection State Machine (FOUND → ... → DISCONNECTED), Error Handling (transport/frame/application levels), FirmwareError (error bitmap enum, 0-41), PRINTER_ID_RESPONSE (0xE5), PrinterIDDataStructure, READ_PRINTER_ID (0xB2) (+6 more)
 
 ### Community 423 - "Core Graphic Tab"
-Cohesion: 0.18
-Nodes (6): Logger, Singleton, MacroExpander, MacroRequest, MacroSourceAdapter, Inject
+Cohesion: 0.17
+Nodes (6): MacroRequest, forToken(), NozzleUse, BOTH, NOZZLE_0, NOZZLE_1
 
 ### Community 424 - "Misc Graphic Toggle Button"
-Cohesion: 0.09
-Nodes (11): JsonInclude, JsonProperty, JsonNode, ObjectMapper, ObjectNode, Pattern, MaterialJson, JsonNode (+3 more)
+Cohesion: 0.14
+Nodes (7): JsonInclude, JsonProperty, RbxMaterial, JsonNode, ObjectMapper, Test, MaterialJsonTest
 
 ### Community 425 - "Environment Root"
-Cohesion: 0.38
-Nodes (4): GcodeSettingsDataTest, GcodeSettingsData, ObjectMapper, Test
+Cohesion: 0.21
+Nodes (10): Inject, Logger, ObjectMapper, ObservableList, ObservableMap, Singleton, PrinterContainer, Inject (+2 more)
 
 ### Community 426 - "Root Js"
 Cohesion: 0.18
 Nodes (13): openautomaker - application entry point module, openautomaker-environment module (preferences, runtime properties, OS config), openautomaker-environment README, openautomaker-i18n module (internationalization framework), openautomaker-i18n README, openautomaker-javafx module (preference-to-JavaFX-property binding), openautomaker-javafx README, openautomaker/pwd.txt (stray unlabeled artifact) (+5 more)
 
+### Community 427 - "Root Js"
+Cohesion: 0.21
+Nodes (4): GCodeViewer, ByteBuffer, Logger, GCodeViewerCommandLineArgs
+
 ### Community 428 - "Root UI UI"
-Cohesion: 0.17
-Nodes (10): I18NTest, I18NTestModule, Arguments, BeforeAll, Injector, MethodSource, Override, ParameterizedTest (+2 more)
+Cohesion: 0.07
+Nodes (27): FXMLLoader, Inject, Override, LibraryMenuPanelController, Inject, FXMLLoaderProvider, FXMLLoader, Inject (+19 more)
 
 ### Community 429 - "Root UI Controllers"
-Cohesion: 0.22
-Nodes (6): FilamentOnReelDisplay, Text, FilamentSelectionListener, FilamentSwatch, Rectangle, Tooltip
+Cohesion: 0.33
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, TestAxisSpeedMenuController
 
 ### Community 430 - "Root UI Controllers"
-Cohesion: 0.15
-Nodes (8): Override, MPointDouble, BufferedImage, Dimension, Path2D, Rectangle, Rectangle2D, Utils
+Cohesion: 0.19
+Nodes (10): HttpExchange, HttpHandler, AutoMakerController, Inject, Logger, Override, Inject, Override (+2 more)
 
 ### Community 431 - "Root UI Controllers"
-Cohesion: 0.43
-Nodes (4): ObjectMapper, PrinterIDResponse, Test, PrinterIDResponseTest
+Cohesion: 0.32
+Nodes (4): AfterEach, BeforeEach, Test, PrintingPreferencesTest
 
 ### Community 432 - "Root UI UI"
 Cohesion: 0.09
 Nodes (6): BezierTools, Vector2D, Override, SVGMetaArc, Override, SVGMetaCubicBezier
 
 ### Community 433 - "RBX Printer Discovery"
-Cohesion: 0.11
-Nodes (5): AMFObject, JacksonXmlRootElement, Coordinate, Mesh, Vertex
+Cohesion: 0.21
+Nodes (6): Override, Vector2D, SVGMetaPolygon, Override, PointParserThing, PointsHandler
 
 ### Community 434 - "RBX Printer Rx"
 Cohesion: 0.33
 Nodes (12): addPrinter(), deletePrinter(), getPrinterList(), getServerStatus(), getStatus(), printerSelectInit(), processAddedAndRemovedPrinters(), promisePrinterStatus() (+4 more)
 
 ### Community 435 - "RBX Printer Manager"
-Cohesion: 0.33
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, MaintenanceMenuController
+Cohesion: 0.05
+Nodes (37): AssistedInject, JsonIgnore, JsonIgnoreProperties, Pair, PrintProfileSettings, PrintProfileSettingsFactory, ProfileDetailsGenerationException, BooleanProperty (+29 more)
 
 ### Community 436 - "RBX Printer Manager"
-Cohesion: 0.35
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, SettingsMenuController
+Cohesion: 0.13
+Nodes (6): Inject, Override, Singleton, ProjectBridgeFactory, IProject, IProjectFactory
 
 ### Community 437 - "RBX Printer Manager"
-Cohesion: 0.33
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, TestAxisSpeedMenuController
+Cohesion: 0.17
+Nodes (5): JsonNode, ObjectMapper, ObjectNode, Pattern, MaterialJson
 
 ### Community 438 - "RBX Printer Discovery"
-Cohesion: 0.21
-Nodes (3): JsonIgnoreProperties, JsonProperty, WhoAreYouResponse
+Cohesion: 0.19
+Nodes (6): MaterialCooling, JsonIgnore, ObjectMapper, RbxMaterialCodec, Test, RbxMaterialJsonTest
 
 ### Community 439 - "RBX PrintHead Migrate"
 Cohesion: 0.18
 Nodes (9): Build Commands, Component map, Layout, Lookup ladder, Non-negotiables from `readme.md`, Re-syncing tokens, React → Lit translation rules, The prototype: `rbxslicer Design system` (+1 more)
 
-### Community 440 - "RBX UI Misc"
-Cohesion: 0.10
-Nodes (7): clampPercent(), ModelToolbar, reelSlotCount(), DUAL, input(), SINGLE, typeScale()
-
 ### Community 441 - "Base Remote"
 Cohesion: 0.05
-Nodes (6): ProfileRef, ModelTransformData, GcodeSettingsData, ModelTransformData, Test, ProjectCoordinatorTest
+Nodes (10): JsonCreator, ProfileRef, Test, ExtendWith, GcodeSettingsData, JsonNode, MockitoSettings, ModelTransformData (+2 more)
 
 ### Community 442 - "Base Metadata"
-Cohesion: 0.27
-Nodes (4): Path2D, Point2D, PathHelper, Segment
+Cohesion: 0.33
+Nodes (4): ConnectivityPreferencesTest, AfterEach, BeforeEach, Test
 
 ### Community 445 - "Base PrinterControl"
-Cohesion: 0.21
-Nodes (5): ObjectMapper, Singleton, MacroLibrary, Test, MacroSourceAdapterTest
+Cohesion: 0.25
+Nodes (6): Disabled, GoldenCaptureTest, Injector, Pattern, PostProcessorFeatureSet, Test
 
 ### Community 446 - "Base Commands"
 Cohesion: 0.33
 Nodes (9): FXMLLoaderFactoryImpl, FXMLLoader, Inject, Injector, Override, Provider, ResourceBundle, Singleton (+1 more)
 
 ### Community 447 - "Core CoreUI"
-Cohesion: 0.11
-Nodes (15): Deprecated, BedAxes, Logger, Override, Point2D, Polygon, Rotate, Text (+7 more)
+Cohesion: 0.19
+Nodes (7): Inject, Override, PreferenceChangeListener, Singleton, TempPathPreference, BeforeEach, RbxprojWriter
 
 ### Community 448 - "Core Web"
-Cohesion: 0.02
-Nodes (48): BaseLookup, Deprecated, Inject, Logger, Singleton, JsonCreator, NozzleData, CalibrationPrinterErrorHandlerFactory (+40 more)
+Cohesion: 0.03
+Nodes (20): Deprecated, CalibrationSingleNozzleHeightActionsFactory, PurgePrinterErrorHandlerFactory, CalibrationNozzleHeightActions, Override, CalibrationNozzleOpeningActions, Override, CalibrationSingleNozzleHeightActions (+12 more)
 
 ### Community 450 - "Core Printer Status Page"
 Cohesion: 0.35
 Nodes (11): onSpinnerClick(), checkForHeadChange(), disableSpinnerValue(), getHeadSerialString(), getHeadText(), headEEPromInit(), removeHead(), reportHEError() (+3 more)
 
-### Community 451 - "Misc Layout Status Menu Strip"
-Cohesion: 0.36
-Nodes (5): EjectStuckMenuController, ActionEvent, Override, ResourceBundle, URL
-
-### Community 452 - "Root Security"
-Cohesion: 0.35
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, ServerSettingsMenuController
-
 ### Community 453 - "Root Js"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (14): ActionEvent, Button, ChangeListener, CheckBox, FXML, GridPane, Label, Node (+6 more)
 
 ### Community 454 - "Root UI Controllers"
-Cohesion: 0.08
-Nodes (22): Authenticator, JwtContext, Override, URL, RootWebAuthenticator, ExternalAuthenticatedAssetsBundle, Authenticator, BasicCredentials (+14 more)
+Cohesion: 0.32
+Nodes (5): EjectStuckMenuController, ActionEvent, Override, ResourceBundle, URL
 
 ### Community 455 - "RBX Material Material"
-Cohesion: 0.07
-Nodes (22): Override, Inject, Override, PreferenceChangeListener, Singleton, TempPathPreference, IModelLoader, IProjectFactory (+14 more)
+Cohesion: 0.36
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, ServerSettingsMenuController
 
 ### Community 456 - "RBX PrintHead Printhead"
 Cohesion: 0.33
 Nodes (3): BundledMacroMigrator, Charset, ObjectMapper
 
+### Community 457 - "RBX PrintHead Printhead"
+Cohesion: 0.35
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, SettingsMenuController
+
+### Community 458 - "RBX UI UI"
+Cohesion: 0.24
+Nodes (4): Logger, ServerHeartbeatService, Test, ServerHeartbeatServiceRestartTest
+
+### Community 459 - "RBX UI Settings"
+Cohesion: 0.36
+Nodes (10): abortActiveError(), checkForActiveErrors(), clearActiveError(), continueActiveError(), ejectFilament0(), ejectFilament1(), ejectFilamentX(), errorAlreadySeen() (+2 more)
+
 ### Community 460 - "Misc Misc"
 Cohesion: 0.35
 Nodes (10): bedTempChanged(), flowRateChanged(), nozzleTempChanged(), printAdjustInit(), printSpeedChanged(), reportPAError(), setPrintAdjust(), setPrintAdjustData() (+2 more)
 
-### Community 461 - "Misc Root"
-Cohesion: 0.32
-Nodes (5): CleanNozzlesMenuController, ActionEvent, Override, ResourceBundle, URL
-
 ### Community 462 - "Base Metadata"
-Cohesion: 0.36
-Nodes (5): IdentityMenuController, ActionEvent, Override, ResourceBundle, URL
-
-### Community 463 - "Base Postprocessor"
-Cohesion: 0.36
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, PrintMenuController
+Cohesion: 0.07
+Nodes (26): Application, AbstractInterAppRequest, JsonTypeInfo, InterAppCommsConsumer, InterAppCommsThread, Inject, Logger, ObjectMapper (+18 more)
 
 ### Community 464 - "Core Metaparts"
-Cohesion: 0.16
-Nodes (5): Bin, Dimension, Override, Rectangle2D, RectangleAreaComparator
-
-### Community 465 - "Core Settingsgeneration"
-Cohesion: 0.25
-Nodes (3): DerivedProfileSettings, DerivedProfileSettingsTest, Test
+Cohesion: 0.24
+Nodes (3): AckResponse, JsonIgnore, Override
 
 ### Community 466 - "Misc Info Screen Indicator"
 Cohesion: 0.17
 Nodes (12): BoolRef, CefCallback, CefRequest, CefResourceReadCallback, CefResourceSkipCallback, CefResponse, IntRef, Logger (+4 more)
 
 ### Community 467 - "Misc Layout Side Panel"
-Cohesion: 0.19
-Nodes (4): ObjectMapper, Override, Singleton, OpenProjectsPreference
+Cohesion: 0.23
+Nodes (8): BiMap, CustomerPrinterHeadListCell, CustomPrinterHeadPreferenceController, ComboBox, Control, Inject, ObservableValue, Override
 
 ### Community 468 - "Core Material"
-Cohesion: 0.26
-Nodes (3): Logger, SerialPort, SerialPortManager
+Cohesion: 0.16
+Nodes (5): HardwareCommandInterface, Override, Logger, SerialPort, SerialPortManager
 
 ### Community 469 - "GCodeViewer Misc"
 Cohesion: 0.33
@@ -2628,20 +2621,24 @@ Cohesion: 0.20
 Nodes (10): rbxslicer-printer, rbxslicer-ui, IPrinterConnection, USB vs Network Lifecycle Asymmetry, PrinterConnectionFactory, PrinterDefinitionLibrary, PrinterManager, ProjectManager (+2 more)
 
 ### Community 471 - "Root Js"
-Cohesion: 0.26
-Nodes (8): GCodePanelControllerTest, Arguments, ExtendWith, FXMLLoader, MethodSource, ParameterizedTest, Stage, Start
+Cohesion: 0.12
+Nodes (12): Logger, Node, ReadOnlyBooleanProperty, Scene, Stage, ModalDialog, ExtendWith, FxRobot (+4 more)
 
 ### Community 472 - "RBX Printer Rx"
-Cohesion: 0.09
-Nodes (10): SuitablePrintJob, JsonProperty, ListStatus, ERROR, NO_JOBS, NO_MEDIA, NO_PRINTER, NO_SUITABLE_JOBS (+2 more)
+Cohesion: 0.07
+Nodes (14): MasterDetailPane, SuitablePrintJob, ApplicationConfiguration, Color, Deprecated, Logger, StringMetrics, Button (+6 more)
 
 ### Community 473 - "RBX Printer Util"
 Cohesion: 0.11
 Nodes (9): fromBytePosition(), getOptions(), SystemErrorHandlerOptions, ABORT, CLEAR_CONTINUE, OK, OK_ABORT, OK_CONTINUE (+1 more)
 
 ### Community 474 - "RBX PrintHead Printhead"
-Cohesion: 0.24
-Nodes (11): ActionEvent, Button, EventHandler, HBox, Label, Logger, Node, ReadOnlyBooleanProperty (+3 more)
+Cohesion: 0.30
+Nodes (6): ChangeListener, Data, ReadOnlyIntegerProperty, ReadOnlyObjectProperty, Series, NozzleChartData
+
+### Community 479 - "Base Notification Manager"
+Cohesion: 0.36
+Nodes (5): CleanNozzlesMenuController, ActionEvent, Override, ResourceBundle, URL
 
 ### Community 480 - "Base Events"
 Cohesion: 0.31
@@ -2652,8 +2649,8 @@ Cohesion: 0.12
 Nodes (15): Companion files, Consumers, Creating and mutating an archive, Field reference, Identity is per-library, not global, Known limits, Library-level vs. per-model metadata, Mesh bytes are stored opaquely (+7 more)
 
 ### Community 483 - "Base Rx"
-Cohesion: 0.05
-Nodes (29): Application, HttpServer, InterAppCommsConsumer, InterAppCommsThread, Inject, Logger, ObjectMapper, Override (+21 more)
+Cohesion: 0.08
+Nodes (21): AbstractModule, ExtensionContext, EnvironmentModule, Override, GCodeViewerModule, Override, FXModule, GuiceContext (+13 more)
 
 ### Community 484 - "Base Rx"
 Cohesion: 0.40
@@ -2664,8 +2661,8 @@ Cohesion: 0.40
 Nodes (9): consoleBackspace(), consoleClear(), consoleInit(), consoleKey(), consoleSpace(), gCodeFilter(), processGCodeResponse(), sendGCode() (+1 more)
 
 ### Community 486 - "Core Utils"
-Cohesion: 0.38
-Nodes (5): ActionEvent, Override, ResourceBundle, URL, SecurityMenuController
+Cohesion: 0.27
+Nodes (3): HeadEEPROMDataResponse, StatusResponse, VirtualPrinterState
 
 ### Community 487 - "Core Threed"
 Cohesion: 0.20
@@ -2687,6 +2684,14 @@ Nodes (7): ContainerResponseContext, ContainerResponseFilter, CORSFilter, Contai
 Cohesion: 0.23
 Nodes (11): choose(), dragTo(), profileSelect(), S(), section(), sections(), sectionTitles(), SETTINGS() (+3 more)
 
+### Community 495 - "Root UI Remote"
+Cohesion: 0.14
+Nodes (16): AuthFilter, AuthFilterBuilder, BooleanProperty, Label, Node, Pane, VBox, OuterPanelController (+8 more)
+
+### Community 496 - "RBX Material Misc"
+Cohesion: 0.36
+Nodes (5): IdentityMenuController, ActionEvent, Override, ResourceBundle, URL
+
 ### Community 497 - "RBX Printer Rx"
 Cohesion: 0.22
 Nodes (9): angleFragmentShader (GLSL fragment shader - tool angle indicator), angleGeometryShader (GLSL geometry shader - emits A/B tool angle line segments), floorFragmentShader (GLSL fragment shader - flat-shaded floor grid), floorVertexShader (GLSL vertex shader - floor grid transform + lighting vectors), segmentFragmentShader (GLSL fragment shader - lit extrusion segment), segmentGeometryShader (GLSL geometry shader - expands point to 3D extrusion block, 48 verts), segmentVertexShader (GLSL vertex shader - per-segment type/tool/selection colouring), staticFragmentShader (GLSL fragment shader - lit static model, Lambertian diffuse) (+1 more)
@@ -2704,60 +2709,48 @@ Cohesion: 0.22
 Nodes (9): IProject ownership moved to rbxslicer-project, requires jdk.zipfs, RbxmlibArchive, IModelLoader seam removed, RbxProject/RbxProjectModel/RbxProjectFactory, RbxprojReader, RbxprojWriter, Nested Placement Tree (v2) (+1 more)
 
 ### Community 502 - "Misc Web"
-Cohesion: 0.21
-Nodes (9): DimensionLineManager, ChangeListener, Inject, Pane, ReadOnlyBooleanProperty, DimensionLineFactory, DimensionLineManagerFactory, Pane (+1 more)
-
-### Community 503 - "Root Root"
-Cohesion: 0.26
-Nodes (3): Region, CutResultTest, Test
+Cohesion: 0.29
+Nodes (3): Inject, Override, LiveGCodeOutputWriter
 
 ### Community 504 - "Base Comms"
 Cohesion: 0.25
 Nodes (8): rbxslicer-curaengine, CuraEngine CI Workflow, BuildCuraEngine.java, Binary Relocation (rpath rewriting), TriangleMesh, N-10: Feedrate inheritance bug found via golden pipeline, W-09: Mesh bed-coordinate axis swap bug, Mesh Coordinate Convention (toEngineFrame)
 
-### Community 505 - "Base Metadata"
-Cohesion: 0.07
-Nodes (11): Logger, ConnectionType, NETWORK, USB, VIRTUAL, fromString(), PersistedPrinter, RegisteredPrinterStore (+3 more)
-
-### Community 506 - "Base Metadata"
-Cohesion: 0.27
-Nodes (4): GCodeElement, Shape, GCodeMeshData, Group
-
 ### Community 507 - "Base Metadata"
-Cohesion: 0.26
-Nodes (10): AuthFilter, AuthFilterBuilder, Builder, BasicCredentials, ContainerRequestContext, Nullable, Override, UnauthorizedHandler (+2 more)
+Cohesion: 0.06
+Nodes (18): FirmwareResponse, Override, Semver, FirmwareLoadTaskFactory, FirmwareLoadResult, FirmwareLoadService, Inject, Override (+10 more)
 
 ### Community 508 - "Base Events"
-Cohesion: 0.33
-Nodes (5): ArcusSliceEngine, Bean, Factory, Nullable, WorkflowInjectFactory
+Cohesion: 0.36
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, PrintMenuController
 
 ### Community 509 - "Base Slicer"
 Cohesion: 0.43
 Nodes (4): ObjectMapper, StatusResponse, Test, StatusResponseTest
 
 ### Community 510 - "Base Utils"
-Cohesion: 0.22
-Nodes (4): ModelLoadResult, ModelLoadResultType, Mesh, ModelLoadResults
+Cohesion: 0.18
+Nodes (4): Override, ListFilesResponse, Override, TestListFilesResponse
 
 ### Community 511 - "Core Choice Link Dialog Box"
 Cohesion: 0.25
 Nodes (8): openautomaker-core module (JavaFX UI, 3D visualisation, project lifecycle), openautomaker-core README, ProjectManager (central project state, load/save/undo/redo), StageManager (JavaFX window/scene lifecycle), openautomaker-guice module (Guice/JavaFX FXML DI bridge), openautomaker-guice README, openautomaker-test-library module (shared JUnit5 Guice injection utilities), openautomaker-test-library README
 
 ### Community 512 - "Core Controls"
-Cohesion: 0.16
-Nodes (4): Override, MemoryRWResponse, Override, SDCardStateResponse
-
-### Community 513 - "Root Js"
-Cohesion: 0.19
-Nodes (4): Override, ListFilesResponse, Override, ListFilesResponseImpl
+Cohesion: 0.04
+Nodes (24): ObservableList, Inject, Logger, Singleton, ProjectManager, RoboxFile, Inject, Logger (+16 more)
 
 ### Community 514 - "Root Js"
-Cohesion: 0.20
-Nodes (4): Override, StylusMetaUnhandled, Override, SVGMetaUnhandled
+Cohesion: 0.33
+Nodes (5): placement(), regroup(), rotation(), section(), slider()
 
 ### Community 516 - "RBX Printer Rx"
 Cohesion: 0.53
 Nodes (3): Bean, Factory, PrintHeadInjectFactory
+
+### Community 517 - "RBX Printer Util"
+Cohesion: 0.24
+Nodes (11): ActionEvent, Button, EventHandler, HBox, Label, Logger, Node, ReadOnlyBooleanProperty (+3 more)
 
 ### Community 518 - "RBX UI Shell"
 Cohesion: 0.46
@@ -2780,28 +2773,16 @@ Cohesion: 0.48
 Nodes (3): BridgeContractTest, Pattern, Test
 
 ### Community 523 - "Base Events"
-Cohesion: 0.12
-Nodes (19): DatagramChannel, InetSocketAddress, Inject, Logger, NetworkInterface, ObjectMapper, Singleton, RemoteServerDetector (+11 more)
+Cohesion: 0.17
+Nodes (14): DatagramChannel, InetSocketAddress, Inject, Logger, NetworkInterface, ObjectMapper, Singleton, RemoteServerDetector (+6 more)
 
 ### Community 524 - "IProject"
-Cohesion: 0.20
-Nodes (5): Inject, Logger, Singleton, MountableMediaRegistry, Inject
+Cohesion: 0.19
+Nodes (8): Logger, ObjectMapper, Override, PreferencesRegisteredPrinterStore, AfterEach, BeforeEach, Test, PreferencesRegisteredPrinterStoreTest
 
 ### Community 525 - "Base TimeCalc"
 Cohesion: 0.22
 Nodes (7): Build Commands, Bundled Default Print Profiles, Package Structure, Style, Testing, The `.rbxprintprofile` Format, What This Is
-
-### Community 526 - "SVGMetaMove"
-Cohesion: 0.29
-Nodes (5): ReelEEPROM0DataResponse, ObjectMapper, Test, ReelEEPROM0DataResponseTest, ReelEEPROM0DataResponse
-
-### Community 527 - "Base Printing"
-Cohesion: 0.26
-Nodes (4): FloatProperty, Override, ReadOnlyFloatProperty, Nozzle
-
-### Community 529 - "Base Utils"
-Cohesion: 0.06
-Nodes (3): Logger, Override, ReelEEPROMDataResponse
 
 ### Community 530 - "Core Configuration"
 Cohesion: 0.43
@@ -2812,8 +2793,8 @@ Cohesion: 0.43
 Nodes (5): CookiePolicy, AllCookiePolicy, HttpCookie, Override, URI
 
 ### Community 532 - "InfoScreenIndicatorController"
-Cohesion: 0.24
-Nodes (3): AckResponse, JsonIgnore, Override
+Cohesion: 0.26
+Nodes (7): BooleanProperty, CheckBox, Control, Inject, ObservableValue, Override, TickBoxPreference
 
 ### Community 533 - "Environment Preference"
 Cohesion: 0.33
@@ -2822,6 +2803,18 @@ Nodes (3): DiscoveryAgentRemoteEnd, Logger, Override
 ### Community 534 - "Environment Environment"
 Cohesion: 0.33
 Nodes (6): getUnitType(), Units, IN, MM, PX, UNKNOWN
+
+### Community 535 - "InlineExecutor"
+Cohesion: 0.27
+Nodes (3): CuraValueFormatter, CuraValueFormatterTest, Test
+
+### Community 537 - "SystemNotificationManager.java"
+Cohesion: 0.25
+Nodes (5): Logger, ObjectMapper, LegacyHeadMigrator, ObjectMapper, RbxPrintHeadCodec
+
+### Community 538 - "WhyAreWeWaitingState"
+Cohesion: 0.38
+Nodes (4): GcodeSettingsDataTest, GcodeSettingsData, ObjectMapper, Test
 
 ### Community 540 - "RBX Printer Util"
 Cohesion: 0.48
@@ -2836,56 +2829,48 @@ Cohesion: 0.57
 Nodes (6): onColourClicked(), printerColourInit(), restorePrinterColour(), savePrinterColour(), selectButton(), updatePrinterColours()
 
 ### Community 543 - "Base Remote"
-Cohesion: 0.35
-Nodes (7): GraphicToggleButtonTest, ExtendWith, FxRobot, Stage, Start, Test, VBox
+Cohesion: 0.03
+Nodes (35): Logger, ObjectMapper, UsbPrinterMonitor, BooleanSupplier, Logger, SerialPort, UsbPrinterScanTask, DiscoveredPrinter (+27 more)
 
 ### Community 544 - "Base Comms"
-Cohesion: 0.05
-Nodes (33): Deprecated, Inject, Logger, ObjectMapper, Singleton, SlicerMappingsContainer, JsonCreator, SlicerMappings (+25 more)
+Cohesion: 0.31
+Nodes (5): AbstractAppender, LogEvent, PatternLayout, Override, UiLogAppender
 
 ### Community 545 - "FirmwareResponseTest"
-Cohesion: 0.29
-Nodes (3): Inject, Override, LiveGCodeOutputWriter
+Cohesion: 0.10
+Nodes (14): Inject, Logger, Singleton, MountableMediaRegistry, Inject, JsonProperty, ListStatus, ERROR (+6 more)
 
 ### Community 547 - "Base Tx"
 Cohesion: 0.29
 Nodes (7): ProfileResolver, RbxPrintProfile, filter_out_tiny_gaps nonexistent Cura key dropped, ~15 orphaned legacy keys re-expressed under real Cura names, Two live typos fixed (spped_print, innerPerimeterSpeed), Cura-native keys decision, Two-part (headType, id) key rationale
 
-### Community 549 - "InlineExecutor"
-Cohesion: 0.08
-Nodes (20): Inject, Logger, Singleton, WebUtil, MachineType, LINUX, MAC, WINDOWS (+12 more)
+### Community 550 - "GcodeSettingsDataTest"
+Cohesion: 0.21
+Nodes (3): GroupToolbar, input(), type()
 
 ### Community 551 - "SendFile"
-Cohesion: 0.06
-Nodes (26): ObservableBooleanValue, ButtonBox, ReadOnlyObjectProperty, FXMLLoader, Inject, Override, LibraryMenuPanelController, MenuInnerPanel (+18 more)
-
-### Community 552 - "Base Tx"
-Cohesion: 0.29
-Nodes (5): ReelEEPROM1DataResponse, ObjectMapper, Test, ReelEEPROM1DataResponseTest, ReelEEPROM1DataResponse
+Cohesion: 0.22
+Nodes (5): Logger, RootUUID, AfterEach, Test, RootUUIDTest
 
 ### Community 553 - "FilamentMenuButtonTest.java"
-Cohesion: 0.04
-Nodes (39): JProgressBar, SliceRequest, CuraEngineManifest, ArcusClientTest, Test, RoboxiserResult, GcodeSettingsData, JsonCreator (+31 more)
+Cohesion: 0.09
+Nodes (9): ArrangeOutcome, ExportedSource, Logger, ModelTransformData, ObjectMapper, Singleton, ProjectCoordinator, Slot (+1 more)
 
 ### Community 554 - "SVGMetaQuadraticBezier"
-Cohesion: 0.06
-Nodes (11): Inject, Logger, Singleton, IProject, IProjectModel, JsonCreator, ModelPlacement, JsonCreator (+3 more)
+Cohesion: 0.05
+Nodes (11): JsonCreator, ThreeDItemState, ModelTransformData, Override, ModelContainerAdapter, ModelTransformData, Override, ProjectBridge (+3 more)
 
 ### Community 555 - "SVGMetaLineVertical"
 Cohesion: 0.33
 Nodes (5): PrintState, IDLE, PRINTING, SENDING_TO_PRINTER, SLICING
 
 ### Community 556 - "Base SVG"
-Cohesion: 0.03
-Nodes (60): AssistedInject, Logger, Override, Provider, VirtualPrinterCommandInterface, HeadContainer, HeadType, Inject (+52 more)
+Cohesion: 0.31
+Nodes (4): MeshTransform, ModelTransformData, Test, MeshTransformTest
 
 ### Community 558 - "Base Tx"
 Cohesion: 0.33
 Nodes (5): DirectoryMemoryProperty, LAST_FIRMWARE_DIRECTORY, LAST_GCODE_DIRECTORY, LAST_MACRO_DIRECTORY, LAST_MODEL_DIRECTORY
-
-### Community 559 - "Core Notifications"
-Cohesion: 0.33
-Nodes (3): RootBasicAuth, Test, RootBasicAuthTest
 
 ### Community 560 - "Core Controls"
 Cohesion: 0.33
@@ -2904,12 +2889,12 @@ Cohesion: 0.18
 Nodes (6): clamp(), drawMachineScene(), IDLE_POS, MACHINES, MachineScene, sceneDrop()
 
 ### Community 564 - "SetDFilamentInfo"
-Cohesion: 0.21
-Nodes (4): Button, GuicedButton, GraphicButton, StringProperty
+Cohesion: 0.29
+Nodes (5): ReelEEPROM0DataResponse, ObjectMapper, Test, ReelEEPROM0DataResponseTest, ReelEEPROM0DataResponse
 
 ### Community 565 - "Root UI Remote"
-Cohesion: 0.16
-Nodes (12): AffineTransform, GraphicsNode, Inject, Override, Singleton, SvgExtrusionDepthPreference, Inject, Logger (+4 more)
+Cohesion: 0.26
+Nodes (7): AffineTransform, GraphicsNode, Inject, Logger, Override, Singleton, SvgImporter
 
 ### Community 566 - "SVGMetaLine"
 Cohesion: 0.40
@@ -2920,12 +2905,12 @@ Cohesion: 0.40
 Nodes (6): CloseLogic, Close Decision Tree, copyClose strategy, overwriteClose strategy, Replenish Mechanism, B-05 reverted: sectionNodes accumulation restored
 
 ### Community 569 - "InfoScreenIndicatorController"
-Cohesion: 0.31
-Nodes (5): FilamentMenuButtonTest, ExtendWith, Stage, Start, Test
+Cohesion: 0.22
+Nodes (6): modeFromValue(), WhyAreWeWaitingState, BED_HEATING, COOLING, NOT_WAITING, NOZZLE_HEATING
 
 ### Community 570 - "Layer"
-Cohesion: 0.33
-Nodes (3): ExtendWith, Test, PrinterUtilsTest
+Cohesion: 0.18
+Nodes (12): y(), cubeBytes(), at(), B, cubeBytes(), findSpots(), IDENTITY, leaf() (+4 more)
 
 ### Community 572 - "Edge"
 Cohesion: 0.50
@@ -2940,8 +2925,8 @@ Cohesion: 0.50
 Nodes (3): MotionPlanner, TMove, TMoveResult
 
 ### Community 578 - "ListFiles"
-Cohesion: 0.11
-Nodes (8): Override, TransferProgressMonitor, Override, TransferProgressMonitor, PercentProgressReceiver, Logger, URL, SystemUtils
+Cohesion: 0.17
+Nodes (10): ChannelSftp, Inject, Logger, SftpProgressMonitor, SFTPUtils, Inject, Override, PreferenceChangeListener (+2 more)
 
 ### Community 579 - "RoboxSerialExchangeTest"
 Cohesion: 0.29
@@ -2955,29 +2940,45 @@ Nodes (3): AppBridgeReplyTest, CefQueryCallback, Test
 Cohesion: 0.43
 Nodes (4): DynamicTest, Pattern, TestFactory, OutputTimeReplayGoldenTest
 
+### Community 582 - "VirtualPrinterEnabledPreference"
+Cohesion: 0.31
+Nodes (5): FilamentMenuButtonTest, ExtendWith, Stage, Start, Test
+
 ### Community 584 - "HullComputer"
+Cohesion: 0.05
+Nodes (33): ByteConsumer, Logger, Override, MachineType, LINUX, MAC, WINDOWS, Inject (+25 more)
+
+### Community 585 - "MaterialInjectFactory"
+Cohesion: 0.27
+Nodes (3): JobIdGenerator, Test, JobIdGeneratorTest
+
+### Community 586 - "Test"
+Cohesion: 0.23
+Nodes (5): IdentityHashMap, ArcusMesh, SliceValidator, Test, SliceValidatorTest
+
+### Community 588 - "SetDFilamentInfo"
 Cohesion: 0.20
 Nodes (5): RepairableComponent, RepairResult, NO_REPAIR_NECESSARY, REPAIRED_WRITE_AND_RECALIBRATE, REPAIRED_WRITE_ONLY
 
-### Community 586 - "Test"
-Cohesion: 0.31
-Nodes (6): ObjectInputStream, ObjectOutputStream, ObjectProperty, SimpleDateFormat, StringProperty, ProjectHeader
-
-### Community 588 - "SetDFilamentInfo"
-Cohesion: 0.43
-Nodes (4): HeadEEPROMDataResponseTest, HeadEEPROMDataResponse, ObjectMapper, Test
-
 ### Community 590 - "SetEFeedRateMultiplier"
-Cohesion: 0.33
-Nodes (6): BooleanProperty, Label, Node, Pane, VBox, OuterPanelController
+Cohesion: 0.38
+Nodes (5): ActionEvent, Override, ResourceBundle, URL, SecurityMenuController
+
+### Community 592 - "SendFile"
+Cohesion: 0.06
+Nodes (3): Logger, Override, ReelEEPROMDataResponse
+
+### Community 594 - "InterAppStartupStatus"
+Cohesion: 0.12
+Nodes (13): AdvancedModePreferenceController, CheckBox, Control, Inject, ObservableValue, Override, Control, ObservableValue (+5 more)
 
 ### Community 596 - "MovementEvent"
-Cohesion: 0.17
-Nodes (5): JsonCreator, ProjectProfileCatalog, BeforeEach, Test, ProjectProfileCatalogTest
+Cohesion: 0.29
+Nodes (6): Control, ObservableValue, Override, StringProperty, TextField, StringPreference
 
 ### Community 597 - "NullPacket"
 Cohesion: 0.36
-Nodes (7): ExtendWith, FxRobot, StackPane, Stage, Start, Test, LayoutStatusMenuStripTest
+Nodes (6): ExtendWith, FxRobot, Stage, Start, Test, ModalDialogBlankTitleTest
 
 ### Community 598 - "ReadSendFileReport"
 Cohesion: 0.60
@@ -2987,17 +2988,17 @@ Nodes (3): JsonCreator, JsonIgnoreProperties, TimelapseSettings
 Cohesion: 0.40
 Nodes (4): Tool, Extruder_D, Extruder_E, Unknown
 
-### Community 601 - "Test"
-Cohesion: 0.46
-Nodes (3): ObjectMapper, Test, NetworkDiscoveryJsonTest
+### Community 602 - ".enforceRestriction"
+Cohesion: 0.31
+Nodes (6): ObjectInputStream, ObjectOutputStream, ObjectProperty, SimpleDateFormat, StringProperty, ProjectHeader
 
 ### Community 604 - "Base Print Server"
 Cohesion: 0.40
 Nodes (4): ShrinkResponse, DONT_LOAD, DONT_SHRINK, SHRINK_TO_FIT
 
 ### Community 605 - "NullPacket"
-Cohesion: 0.04
-Nodes (38): CameraViewChangeListener, DragMode, IDLE, ROTATE, SCALING, TRANSLATING, X_CONSTRAINED_TRANSLATE, Z_CONSTRAINED_TRANSLATE (+30 more)
+Cohesion: 0.02
+Nodes (59): Group, CameraViewChangeListener, CollisionManager, Logger, Override, Timer, TimerTask, DragMode (+51 more)
 
 ### Community 606 - "SendGCodeRequest"
 Cohesion: 0.60
@@ -3031,29 +3032,33 @@ Nodes (3): MacroExpander, Golden Reference Corpus (rungs A/B/C), before_print_ma
 Cohesion: 0.40
 Nodes (5): FixedDecimalFloatFormat, TX Frame Structure (host to printer), WRITE_HEAD_EEPROM (0xA0), WRITE_REEL_0_EEPROM (0xA2), WRITE_REEL_1_EEPROM (0xA4)
 
-### Community 618 - "UpdateFirmware"
-Cohesion: 0.33
-Nodes (6): InfoScreenIndicatorController, Color, Group, Override, ResourceBundle, URL
+### Community 617 - ".enforceRestriction"
+Cohesion: 0.18
+Nodes (9): GraphicTab, ChangeListener, Logger, StringProperty, FXMLUtilities, Label, Node, Text (+1 more)
 
-### Community 619 - "AbortPrint"
-Cohesion: 0.43
-Nodes (3): ObjectMapper, Test, NetworkResponsePojoTest
+### Community 618 - "UpdateFirmware"
+Cohesion: 0.25
+Nodes (5): AutoScalingGroup, Override, Scale, SimpleBooleanProperty, Translate
 
 ### Community 620 - "FormatHeadEEPROM"
-Cohesion: 0.06
-Nodes (12): Override, MemoryReadWrite, Override, PausePrint, Override, SendPrintFileStart, Override, Override (+4 more)
+Cohesion: 0.03
+Nodes (24): Override, PausePrint, Override, SendDataFileChunk, Override, SendDataFileEnd, Override, SendDataFileStart (+16 more)
 
 ### Community 623 - "RBX Printer Exceptions"
 Cohesion: 0.40
 Nodes (5): <app-root> top-level component, app-theme.css (design tokens, loaded before component render), ui/index.html (Lit.js web UI entry point), main.js (module entry script), document.dir set from Java-supplied ?locale= query param
 
 ### Community 624 - "RBX UI Misc"
-Cohesion: 0.31
-Nodes (3): MeshBuffer, Test, MeshBufferTest
+Cohesion: 0.32
+Nodes (3): StatusResponse, Test, StatusResponseTest
 
 ### Community 626 - "Base Comms"
 Cohesion: 0.50
 Nodes (3): FindEventDirection, BACKWARDS_FROM_END, FORWARDS_FROM_START
+
+### Community 629 - "HoursCounterResponse"
+Cohesion: 0.29
+Nodes (4): BeforeEach, RbxprojWriter, Test, RbxprojWriterValidationTest
 
 ### Community 630 - ".resetLayer"
 Cohesion: 0.50
@@ -3068,8 +3073,8 @@ Cohesion: 0.36
 Nodes (5): clean(), inSection(), loaded(), mounted(), text()
 
 ### Community 636 - "Override"
-Cohesion: 0.05
-Nodes (20): FittedOn, PrintHeadDetailDialog, headIcon(), heaterLabel(), nozzleLabel(), printersFittedWith(), TYPE_LABEL, typeLabel() (+12 more)
+Cohesion: 0.06
+Nodes (18): FittedOn, PrintHeadDetailDialog, headIcon(), heaterLabel(), nozzleLabel(), printersFittedWith(), TYPE_LABEL, typeLabel() (+10 more)
 
 ### Community 641 - "App Script"
 Cohesion: 0.83
@@ -3086,6 +3091,10 @@ Nodes (3): saveServerName(), serverNameInit(), updateServerName()
 ### Community 644 - "App Native"
 Cohesion: 0.50
 Nodes (4): DATA_FILE_CHUNK (0x91), END_OF_DATA_FILE (0x92), Firmware Update Flow, UPDATE_FIRMWARE (0x8F)
+
+### Community 660 - "PreambleNode.java"
+Cohesion: 0.36
+Nodes (3): ConnectivityPreferences, Logger, Singleton
 
 ### Community 664 - "Root Assets"
 Cohesion: 0.67
@@ -3112,160 +3121,204 @@ Cohesion: 0.17
 Nodes (6): ARMS, AxisGizmo, DIAL, dialStep(), point(), wedge()
 
 ### Community 729 - "ReadPrinterID"
-Cohesion: 0.27
-Nodes (6): ColourChooserButton, Color, ObjectProperty, Rectangle, GuicedToggleButton, ToggleButton
+Cohesion: 0.18
+Nodes (5): InlineExecutor, BeforeEach, ExtendWith, Override, TestableRootServerManager
 
-### Community 737 - "RootAPIUnauthorisedHandler.java"
+### Community 734 - "Edge"
+Cohesion: 0.25
+Nodes (3): JsonCreator, Override, NozzleHeater
+
+### Community 735 - "SelectedFilamentDisplayNode"
+Cohesion: 0.47
+Nodes (3): InterAppClient, Logger, ObjectMapper
+
+### Community 738 - "QueryFirmwareVersion"
 Cohesion: 0.36
-Nodes (7): Label, ListChangeListener, ListView, Override, ResourceBundle, URL, LayoutSlideOutPanelController
+Nodes (4): CustomMenuItem, FilamentCategoryMenuItem, Node, FilamentOnReelMenuItem
 
 ### Community 776 - "menu-horz.js"
 Cohesion: 0.20
 Nodes (5): JsonCreator, ObjectMapper, MaterialDigest, Test, MaterialDigestTest
 
-### Community 781 - "InitiatePrint"
-Cohesion: 0.14
-Nodes (3): Override, MCodeEvent, MovementEvent
-
 ### Community 782 - "FileGCodeSink"
 Cohesion: 0.36
 Nodes (4): GCodePreviewConsumer, IntegerProperty, Logger, Override
 
-### Community 788 - "ResetPrinter"
-Cohesion: 0.29
-Nodes (4): ConditionalText, BooleanBinding, Deprecated, ObservableValue
-
 ### Community 789 - "ReadDebugData"
-Cohesion: 0.31
-Nodes (5): ExtendWith, Stage, Start, Test, OpenAutomakerEnvTest
+Cohesion: 0.44
+Nodes (4): AppBridgeNodePathTest, JsonNode, ObjectMapper, Test
+
+### Community 790 - "GetTimeWeightCostFactory.java"
+Cohesion: 0.43
+Nodes (4): ObjectMapper, PrinterIDResponse, Test, PrinterIDResponseTest
 
 ### Community 792 - "WifiStatusResponseTest"
 Cohesion: 0.43
-Nodes (4): ObjectMapper, Test, WifiStatusResponse, WifiStatusResponseTest
+Nodes (4): Bean, Factory, ObjectMapper, ProjectInjectFactory
 
 ### Community 793 - "PrintSettingsData"
-Cohesion: 0.36
-Nodes (4): JsonCreator, PrintSettingsData, JsonCreator, ProjectMetadata
+Cohesion: 0.25
+Nodes (3): BASE, OVERRIDDEN, USER
+
+### Community 795 - "ReadHoursCounter"
+Cohesion: 0.43
+Nodes (4): HttpServer, Inject, Logger, LocalWebInterface
 
 ### Community 796 - "RbxToggle"
 Cohesion: 0.71
 Nodes (7): e(), i(), l(), n(), r(), s(), u()
 
-### Community 798 - "RegistrationInsetPanelController.java"
+### Community 797 - "ReadReel0EEPROM"
 Cohesion: 0.06
-Nodes (21): getEnumForCommand(), RxPacketTypeEnum, ACK_WITH_ERRORS, BENS_INFO, DEBUG_DATA, FIRMWARE_RESPONSE, GCODE_RESPONSE, HEAD_EEPROM_DATA (+13 more)
+Nodes (24): JsonCreator, JsonCreator, Override, RbxPrinterEdition, FilamentScalarNeutraliser, Logger, LongSupplier, PrinterStatePollService (+16 more)
+
+### Community 798 - "RegistrationInsetPanelController.java"
+Cohesion: 0.22
+Nodes (4): DUAL, input(), SINGLE, typeScale()
 
 ### Community 800 - ".toBinary"
-Cohesion: 0.09
-Nodes (5): FilamentSaverResult, Override, ToolSelectNode, Test, TimeAndVolumeCalcTest
+Cohesion: 0.46
+Nodes (3): ObjectMapper, Test, NetworkDiscoveryJsonTest
 
 ### Community 801 - "SlotEmptyCard"
 Cohesion: 0.05
-Nodes (3): JsonIgnore, Override, SerializableFilament
-
-### Community 802 - "ReadSendFileReport"
-Cohesion: 0.05
-Nodes (24): RenderSVGToStylusMetaResult, Override, SVGClosePath, Override, SVGEndPath, Override, SVGMetaLine, Override (+16 more)
+Nodes (6): JsonIgnore, Override, SerializableFilament, ObjectMapper, Test, SerializableFilamentTest
 
 ### Community 803 - "FXMLLoaderProvider"
-Cohesion: 0.16
-Nodes (6): JsonIgnoreProperties, JsonProperty, ListPrintersResponse, Logger, ObjectMapper, RootHttpClient
+Cohesion: 0.47
+Nodes (3): JsonIgnoreProperties, JsonProperty, ListPrintersResponse
+
+### Community 804 - "DebugDataResponse"
+Cohesion: 0.43
+Nodes (4): AckResponseTest, AckResponse, ObjectMapper, Test
 
 ### Community 806 - "GCodeEventNode"
-Cohesion: 0.10
-Nodes (14): GCodeParseException, CuraGCodeParser, Cursor, GLine, Matcher, MCodeNode, Pattern, PrinterInfo (+6 more)
+Cohesion: 0.13
+Nodes (12): GCodeParseException, CuraGCodeParser, Cursor, GLine, Matcher, MCodeNode, Pattern, LayerParseResult (+4 more)
+
+### Community 808 - "UnrecognisedLineNode"
+Cohesion: 0.21
+Nodes (9): Authenticator, JwtContext, Override, URL, RootWebAuthenticator, Override, JWTAuthenticator, PasswordAuthentication (+1 more)
+
+### Community 809 - "PrintJobStatisticsTest"
+Cohesion: 0.43
+Nodes (4): BinPacking, Dimension, Inject, Singleton
 
 ### Community 810 - "ProjectInjectFactory.java"
-Cohesion: 0.43
-Nodes (4): Bean, Factory, ObjectMapper, ProjectInjectFactory
+Cohesion: 0.27
+Nodes (7): GraphicToggleButtonTest, ExtendWith, FxRobot, Stage, Start, Test, VBox
 
 ### Community 811 - "HeadCard"
 Cohesion: 0.29
 Nodes (6): After debugging, Prerequisites, Reading the output, Robox printer probe, Running it, When to use this
 
 ### Community 812 - "SendGCodeRequest"
-Cohesion: 0.32
-Nodes (3): StatusResponse, Test, StatusResponseTest
-
-### Community 813 - "SerializableFilamentTest"
-Cohesion: 0.52
-Nodes (3): ObjectMapper, Test, SerializableFilamentTest
+Cohesion: 0.16
+Nodes (8): ColourChooserButton, Color, ObjectProperty, Rectangle, GraphicToggleButton, StringProperty, GuicedToggleButton, ToggleButton
 
 ### Community 814 - "PrintJobStatisticsTest"
-Cohesion: 0.48
-Nodes (3): PrintJobStatistics, Test, PrintJobStatisticsTest
-
-### Community 815 - "FormatReel1EEPROM"
-Cohesion: 0.04
-Nodes (35): ContextMenuEvent, MasterDetailPane, ProjectMode, MESH, NONE, ApplicationConfiguration, Color, Deprecated (+27 more)
-
-### Community 826 - "RetractEvent"
-Cohesion: 0.28
-Nodes (7): mounted(), pixels(), playing(), PREVIEW, PRINTER, redPixels(), TIMELINE
-
-### Community 827 - "HullComputer"
-Cohesion: 0.48
-Nodes (4): HullComputer, Logger, MeshView, Override
-
-### Community 828 - "Bin.java"
-Cohesion: 0.24
-Nodes (5): JsonNode, Logger, ObjectMapper, RoboxProfileUtils, FileUtilities
-
-### Community 829 - "ReadDebugData"
-Cohesion: 0.01
-Nodes (94): AbortPrint, Override, FormatHeadEEPROM, Override, FormatReel0EEPROM, Override, FormatReel1EEPROM, Override (+86 more)
-
-### Community 833 - "ProjectBridgeFactory.java"
-Cohesion: 0.38
-Nodes (4): Inject, Override, Singleton, ProjectBridgeFactory
-
-### Community 834 - "NativeCommandCodec"
 Cohesion: 0.43
 Nodes (3): ObjectMapper, Override, NativeCommandCodec
 
-### Community 835 - "ReadReel0EEPROM"
-Cohesion: 0.02
-Nodes (35): DiscoveryRow, BOUNDS, COERCE, CONFIRMS, TABS, DEFINITION_LABEL, DEFINITION_TONE, BLANK_DRAFT (+27 more)
+### Community 826 - "RetractEvent"
+Cohesion: 0.06
+Nodes (19): ExtrusionNode, Override, FillSectionNode, CloseResult, OpenResult, ExtrusionNodeTest, Test, Test (+11 more)
 
-### Community 837 - "UpdateFirmware"
-Cohesion: 0.36
-Nodes (5): JsonCreator, ObjectMapper, LegacyEditionJson, LegacyPrinterJson, LegacyRoboxPrinterReader
+### Community 828 - "Bin.java"
+Cohesion: 0.27
+Nodes (5): JsonNode, Logger, ObjectMapper, RoboxProfileUtils, FileUtilities
+
+### Community 829 - "ReadDebugData"
+Cohesion: 0.02
+Nodes (63): FormatReel1EEPROM, Override, FormatSDCard, Override, InitiatePrint, Override, Override, ListFiles (+55 more)
+
+### Community 830 - "QueryFirmwareVersion"
+Cohesion: 0.29
+Nodes (5): BeforeEach, SerialPort, SerialPortManager, Test, SerialPortManagerTest
+
+### Community 833 - "ProjectBridgeFactory.java"
+Cohesion: 0.38
+Nodes (3): ObjectMapper, ObjectNode, SlicePreviewJson
+
+### Community 834 - "NativeCommandCodec"
+Cohesion: 0.23
+Nodes (8): ListCell, FilamentCell, HBox, Label, Override, Rectangle, FilamentCellLong, GuicedListCell
+
+### Community 835 - "ReadReel0EEPROM"
+Cohesion: 0.03
+Nodes (34): DiscoveryRow, EmptyMode, BOUNDS, COERCE, CONFIRMS, TABS, DEFINITION_LABEL, DEFINITION_TONE (+26 more)
+
+### Community 838 - "TextInput"
+Cohesion: 0.03
+Nodes (23): DebugDataResponse, Override, FirmwareResponse, Override, GCodeDataResponse, Override, HoursCounterResponse, Override (+15 more)
+
+### Community 840 - "NozzleChangeEvent"
+Cohesion: 0.27
+Nodes (3): MeshBuffer, Test, MeshBufferTest
 
 ### Community 841 - "ThreeDUtils.java"
 Cohesion: 0.05
-Nodes (5): ProjectFile, ProjectFileTypeEnum, MODEL, Test, ProjectFileTest
+Nodes (9): SupportType, AS_PROFILE, MATERIAL_1, MATERIAL_2, ProjectFile, ProjectFileTypeEnum, MODEL, Test (+1 more)
 
 ### Community 842 - "transform-panel.test.js"
-Cohesion: 0.47
-Nodes (4): input(), PLACEMENT, press(), type()
+Cohesion: 0.33
+Nodes (5): FixedDecimalFloatFormatLocaleToStringTest, AfterAll, Arguments, MethodSource, ParameterizedTest
 
-### Community 844 - "InterAppRequestCommand"
-Cohesion: 0.24
-Nodes (7): BinPacking, Dimension, Inject, Singleton, Inject, Singleton, ProjectLayoutService
+### Community 845 - "BuildInfoTest"
+Cohesion: 0.53
+Nodes (3): Bean, Factory, PrintProfileInjectFactory
 
-### Community 847 - "TestProperties"
+### Community 846 - "InterAppStartupStatus"
 Cohesion: 0.47
 Nodes (3): Logger, Module, TestProperties
 
-### Community 856 - "Test"
+### Community 847 - "TestProperties"
+Cohesion: 0.28
+Nodes (7): mounted(), pixels(), playing(), PREVIEW, PRINTER, redPixels(), TIMELINE
+
+### Community 849 - "UnretractEvent"
+Cohesion: 0.36
+Nodes (7): Label, ListChangeListener, ListView, Override, ResourceBundle, URL, LayoutSlideOutPanelController
+
+### Community 852 - "PrintProfileInjectFactory"
 Cohesion: 0.14
-Nodes (5): DOT_STATUS, ProjectList, StatusBar, COLORS, StatusDot
+Nodes (4): Override, PairedPreference, PreferenceChangeListener, Preference
 
-### Community 859 - "toolpath-colours.test.js"
-Cohesion: 0.40
-Nodes (3): colourExtrusions(), speedColour(), PALETTE
+### Community 854 - "live-gcode-stage.test.js"
+Cohesion: 0.33
+Nodes (3): calls, PREVIEW, PRINTER
 
-### Community 867 - "ChoiceLinkDialogBoxTest.java"
+### Community 856 - "Test"
+Cohesion: 0.60
+Nodes (3): Override, Rectangle2D, RectangleAreaComparator
+
+### Community 857 - "SendPrintFileStart"
+Cohesion: 0.36
+Nodes (5): JsonCreator, ObjectMapper, LegacyEditionJson, LegacyPrinterJson, LegacyRoboxPrinterReader
+
+### Community 859 - "transform-panel.test.js"
+Cohesion: 0.47
+Nodes (4): input(), PLACEMENT, press(), type()
+
+### Community 861 - "MCodeEvent"
+Cohesion: 0.33
+Nodes (3): FAR_CORNER, NEAR_CORNER, PRINTER
+
+### Community 862 - "ListFiles"
 Cohesion: 0.60
 Nodes (3): ChoiceLinkDialogBoxTest, ExtendWith, Test
 
-### Community 870 - "e"
-Cohesion: 0.60
-Nodes (3): e(), n(), o()
+### Community 865 - "ReportErrors"
+Cohesion: 0.43
+Nodes (4): HeadEEPROMDataResponseTest, HeadEEPROMDataResponse, ObjectMapper, Test
 
-### Community 873 - "ThreeDUtils.java"
-Cohesion: 0.05
-Nodes (27): CutCommand, GroupingOperation, Inject, Logger, Override, Groupable, AssistedInject, Group (+19 more)
+### Community 867 - "SendDataFileStart"
+Cohesion: 0.36
+Nodes (4): JsonCreator, ModelPlacement, JsonCreator, PlacementsData
+
+### Community 878 - "ReadPrinterID"
+Cohesion: 0.21
+Nodes (4): MaterialFavouritesStore, Bean, Factory, MaterialInjectFactory
 
 ### Community 882 - "menu-horz.js"
 Cohesion: 0.83
@@ -3275,13 +3328,21 @@ Nodes (3): menuHorzInit(), setActionButton(), setMenuText()
 Cohesion: 0.40
 Nodes (3): entries, uiRoot, { values }
 
-### Community 906 - "PrintProfileInjectFactory"
-Cohesion: 0.53
-Nodes (3): Bean, Factory, PrintProfileInjectFactory
+### Community 898 - "SendGCodeRequest"
+Cohesion: 0.50
+Nodes (4): MeshError, INVALID_VERTEX_ID, MESH_NOT_ORIENTABLE, OPEN_MESH
+
+### Community 904 - "settings-printing.test.js"
+Cohesion: 0.60
+Nodes (3): safetyToggle(), toggle(), toggles()
 
 ### Community 920 - "MeshError"
-Cohesion: 0.09
-Nodes (14): Edge, Override, Edge, Logger, MeshError, INVALID_VERTEX_ID, MESH_NOT_ORIENTABLE, OPEN_MESH (+6 more)
+Cohesion: 0.13
+Nodes (8): Edge, Override, Edge, Orientation, BACKWARDS, FORWARDS, Test, MeshUtilsTest
+
+### Community 922 - "Event"
+Cohesion: 0.07
+Nodes (26): EventHandler, Event, PRINT_JOB_COMPLETE, PRINT_JOB_STARTED, PRINTER_CONNECTED, PRINTER_DISCONNECTED, DimensionLineManager, AnchorPane (+18 more)
 
 ## Ambiguous Edges - Review These
 - `openautomaker/pwd.txt (stray unlabeled artifact)` → `openautomaker - application entry point module`  [AMBIGUOUS]
@@ -3294,9 +3355,9 @@ Nodes (14): Edge, Override, Edge, Logger, MeshError, INVALID_VERTEX_ID, MESH_NOT
   openautomaker-project/README.md · relation: semantically_similar_to
 
 ## Knowledge Gaps
-- **1326 isolated node(s):** `openautomaker-base`, `SERIAL`, `ROBOX_REMOTE`, `DUMMY`, `USB` (+1321 more)
+- **1355 isolated node(s):** `openautomaker-base`, `SERIAL`, `ROBOX_REMOTE`, `DUMMY`, `USB` (+1350 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **280 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **281 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -3309,9 +3370,9 @@ _Questions this graph is uniquely positioned to answer:_
   _Edge tagged AMBIGUOUS (relation: semantically_similar_to) - confidence is low._
 - **What is the exact relationship between `RbxProjReader (per RBXPROJ_FORMAT.md)` and `RbxprojReader (per openautomaker-project README naming)`?**
   _Edge tagged AMBIGUOUS (relation: semantically_similar_to) - confidence is low._
-- **Why does `TriangleMesh` connect `Project Rbxproj` to `Core AppManager (Project)`, `Core Visualisation (Translate)`, `Root UI Remote`, `Root UI Controllers`, `Core Time Cost Inset Panel`, `RBX UI UI`, `RBX Printer State`, `MeshError`, `Core FileRepresentation`, `Core Threed`, `Core Undo (Redo)`, `RBX Printer Rx`, `FilamentMenuButtonTest.java`, `Core Amf`, `GCodeViewer Entities (Linerenderer)`, `Core Printer Side Panel`, `Misc Browser`, `Environment Product`, `Base Nouveau`, `Base Nouveau (Slic)`, `Misc Info Screen Indicator`, `Base Metadata`, `App Misc`, `Base Clear`, `ThreeDUtils.java`, `Project Rbxproj`, `Core Threed (Vertex)`, `Root Root`?**
-  _High betweenness centrality (0.127) - this node is a cross-community bridge._
-- **Why does `Printer` connect `Core CoreUI` to `Core Modelcontrol (Collisionmanager)`, `RBX Printer Rx (Setnozzle)`, `Base PrinterControl (Setprinterconnection)`, `Core Model Edit Inset Panel`, `Core Calibration Panel`, `Base Utils`, `Base PrinterControl (Head)`, `InlineExecutor`, `Base PrinterControl (Inject)`, `WhyAreWeWaitingState`, `Base Utils`, `Base Statetransitions`, `Base Calibration (Dofinishedaction)`, `GCodeViewer Engine (Setlayermap)`, `GCodeViewer Entities (Vector)`, `Base Nouveau (Filamentsaverresult)`, `Base SVG`, `RBX Printer Tx (Populatepacket)`, `Root UI Remote (Integerspinnercontroller)`, `Base Rx (Error)`, `Layer`, `Root UI Remote (Printjoblistdata)`, `Core Visualisation (Inject)`, `RBX Printer Network`, `Base Task Executor`, `Core Metaparts`, `Base Nouveau (Testmcode)`, `InterAppStartupStatus`, `Base PrinterControl (Calibrationprintererrorhandler)`, `NullPacket`, `Root UI Remote (Headeepromdata)`, `Base Configuration (Slicermappingdata)`, `Root RootDataStructures (Headeepromdata)`, `Core Purge Panel`, `Core Library`, `Base Rx`, `Base PrinterControl`, `Base Types`, `RBX Material Material`, `Base Rx`, `Base Notification Manager`, `Base Base`, `Core Undo`, `Root UI Controllers`, `Base Configuration`, `Environment Environment`, `Base Cura`, `Base Rx`, `Project API`, `Root Custom Dropwizard`, `Environment Slicer`, `RBX Printer Rx`, `Root UI Controllers`, `Root Root`, `GCodeViewer Engine`, `Core Threed`, `Base Data`, `Base Primitives`, `Base Rx`, `Base Exporters`, `Base Remote`, `Core Print Server`, `Base Events`, `FormatReel1EEPROM`, `I18n Environment`, `InterAppRequestCommand`, `Base Remote`, `GCodeViewer Engine`, `Base Remote`, `Base Comms`, `Base Core`, `RBX UI UI`, `Misc Guice`, `Core Web`, `RBX PrintHead Printhead`, `Root Js`, `RBX Printer Rx`, `Base Rx`?**
-  _High betweenness centrality (0.114) - this node is a cross-community bridge._
-- **Why does `I18N` connect `RBX UI UI` to `Base PrinterControl`, `Core Modelcontrol (Collisionmanager)`, `RBX Printer Rx (Setnozzle)`, `Root RootDataStructures`, `Base Rx`, `Core CoreUI`, `Base Core`, `Core Model Edit Inset Panel`, `Core Calibration Panel`, `GCodeViewer Engine (Renderparameters)`, `Base PrinterControl (Head)`, `Base Rx (Setnozzle)`, `RBX Material Material`, `Root UI Controllers`, `Base PrinterControl (Inject)`, `Base Nouveau (Layer)`, `Core FileRepresentation`, `Environment Environment`, `Base Configuration`, `Base Cura`, `SendFile`, `Base Nouveau (Filamentsaverresult)`, `Base SVG`, `Base Rx`, `Root UI UI`, `FormatReel1EEPROM`, `Project API`, `Base Postprocessor`, `Core Notification`, `Environment Slicer`, `Base Comms`, `Core Web`, `Project API`, `Root UI Controllers`, `Core Extras`, `RBX Printer Network`, `Core Undo (Cutcommand)`, `Base Task Executor`, `Test`, `Base Nouveau (Slic)`, `InterAppRequestCommand`, `Core Graphic Button`, `Base Configuration`, `Base Remote`, `Base Nouveau (Testmcode)`, `Core SVG`, `Core Threed`, `Base PrinterControl (Calibrationprintererrorhandler)`, `Base Data`, `Root Js`, `Root RootDataStructures (Headeepromdata)`, `Base Rx`, `ThreeDUtils.java`, `Core User Preference`, `RBX PrintHead Printhead`, `Base Comms`?**
-  _High betweenness centrality (0.066) - this node is a cross-community bridge._
+- **Why does `TriangleMesh` connect `GCodeViewer Entities (Linerenderer)` to `Core Controls`, `Core Visualisation (Translate)`, `Base Events`, `Root UI Remote`, `Core Time Cost Inset Panel`, `RBX Printer State`, `MeshError`, `Base Nouveau (Layer)`, `Core FileRepresentation`, `Base Print Server`, `Base Statetransitions`, `Root RootDataStructures`, `RBX Printer Rx`, `FilamentMenuButtonTest.java`, `Base SVG`, `Core Printer Side Panel`, `Misc Browser`, `Environment Product`, `RBX Printer Rx`, `Base Notification Manager`, `Test`, `Base Nouveau (Slic)`, `Misc Root`, `Base Remote`, `Core Library (Printprofilesettings)`, `Core SVG`, `Base Metadata`, `Misc Info Screen Indicator`, `Base Clear`, `FloatArrayList.java`, `Project Rbxproj`, `Misc Controllers`, `Base Remote`, `Root Root`?**
+  _High betweenness centrality (0.151) - this node is a cross-community bridge._
+- **Why does `Printer` connect `Core CoreUI` to `Core Modelcontrol (Collisionmanager)`, `RBX Printer Rx (Setnozzle)`, `Core Visualisation (Translate)`, `Base PrinterControl (Head)`, `Base Utils`, `Base Statetransitions`, `FirmwareResponseTest`, `RBX Printer Tx (Populatepacket)`, `Base Calibration (Dofinishedaction)`, `GCodeViewer Engine (Setlayermap)`, `GCodeViewer Entities (Vector)`, `Base Nouveau (Filamentsaverresult)`, `Environment Virtual Printer`, `Environment Preference`, `RBX Printer Tx (Populatepacket)`, `Root UI Remote (Integerspinnercontroller)`, `Root UI Remote (Printjoblistdata)`, `Core Visualisation (Inject)`, `Core Project Tab`, `RBX Printer Network`, `InterAppRequestTest`, `Base Task Executor`, `Base Remote`, `SendFile`, `Base Nouveau (Testmcode)`, `RBX Printer Definition`, `SetDFilamentInfo`, `NullPacket`, `Project Rbxproj`, `Base Configuration (Slicermappingdata)`, `Root RootDataStructures (Headeepromdata)`, `RBX Printer Rx (Response)`, `Core Purge Panel`, `Environment Environment`, `RBX UI Browser`, `Core Library`, `RBX Material Material`, `Base Rx`, `Base Notification Manager`, `Core Undo`, `Root UI Controllers`, `Base Configuration`, `Base Cura`, `Core Amf`, `Core Metaparts`, `Base Rx`, `Root Custom Dropwizard`, `Environment Slicer`, `RBX Printer Manager`, `RBX Printer Rx`, `Core Threed`, `Base Primitives`, `Base Rx`, `Base Print Server`, `Environment Preference`, `Base Exporters`, `Base Remote`, `Base PrinterControl`, `Root Root`, `Core Print Server`, `ReportErrors`, `Base Events`, `UpdateFirmware`, `I18n Environment`, `Project Rbxproj`, `Base Metadata`, `Root UI Environment`, `Environment Root`, `Root UI Controllers`, `RBX Printer Manager`, `Base PrinterControl`, `Core Web`, `Base Metadata`, `Core Material`, `RBX Printer Rx`, `Base Metadata`, `Base Utils`?**
+  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+- **Why does `I18N` connect `Root UI UI` to `Root RootDataStructures`, `Core Modelcontrol (Collisionmanager)`, `Base Types`, `RBX Printer Rx (Setnozzle)`, `Base Rx`, `Core Visualisation (Translate)`, `Core CoreUI`, `Core Graphic Toggle Button`, `Base PrinterControl (Head)`, `Base Rx (Setnozzle)`, `InfoScreenIndicatorController`, `RBX Material Material`, `Base Configuration`, `Core FileRepresentation`, `Event`, `Base Cura`, `Base Statetransitions`, `Core Undo (Redo)`, `Core CoreUI`, `Base Nouveau (Filamentsaverresult)`, `Core Metaparts`, `PrintJobStatisticsTest`, `Root Comms`, `Environment Virtual Printer`, `Root UI Remote (Updateprinterstatus)`, `Base Rx`, `Root Js`, `Environment Preference`, `RBX Printer Manager`, `Environment Slicer`, `Project API`, `Core Project Tab`, `NativeCommandCodec`, `Core Undo (Cutcommand)`, `RBX Printer Tx`, `Base Task Executor`, `Core Threed`, `Base Nouveau (Slic)`, `Base Remote`, `Base Configuration`, `Base Metadata`, `Base Nouveau (Testmcode)`, `InterAppStartupStatus`, `RBX Printer Definition`, `Misc Layout Side Panel`, `MovementEvent`, `Core Threed`, `RBX Printer Rx`, `Base Metadata`, `.enforceRestriction`, `RBX PrintHead Printhead`, `Core Metaparts`, `Root Js`, `Root UI Environment`, `Root RootDataStructures (Headeepromdata)`, `RBX Printer Rx (Response)`, `Base Comms`, `RBX UI Browser`, `Base Print Server`, `Core Purge Panel`, `Environment Preference`, `RBX PrintHead Printhead`, `Root Root`, `Base PrinterControl`, `Environment Environment`, `Base Metadata`, `Core Library`?**
+  _High betweenness centrality (0.069) - this node is a cross-community bridge._
