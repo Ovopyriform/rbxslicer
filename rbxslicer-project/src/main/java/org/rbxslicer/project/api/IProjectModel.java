@@ -49,6 +49,16 @@ public interface IProjectModel {
 	GroupOrigin getGroupOrigin();
 
 	/**
+	 * Whether the user locked this group. A locked {@link GroupOrigin#USER} group is packed as one
+	 * block by Arrange even when "pack grouped models separately" is on. Always {@code false} for a
+	 * leaf model and for a {@link GroupOrigin#SPLIT} group (already rigid).
+	 */
+	boolean isLocked();
+
+	/** @throws IllegalStateException if this is not a {@link GroupOrigin#USER} group */
+	void setLocked(boolean locked);
+
+	/**
 	 * Returns all leaf models that actually hold mesh data.
 	 * For a plain model this is a singleton set containing {@code this}.
 	 * For a group this recurses through children.

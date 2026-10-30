@@ -526,7 +526,8 @@ public class RbxprojWriter implements IProjectWriter {
 				childNodes.add(childNode);
 		}
 		return new GroupPlacementNode(node.getModelName(), node.getTransform(), childNodes,
-				node.getGroupOrigin() == GroupOrigin.USER ? GroupOrigin.USER : null);
+				node.getGroupOrigin() == GroupOrigin.USER ? GroupOrigin.USER : null,
+				node.isLocked() ? Boolean.TRUE : null);
 	}
 
 	private static String sha256(Path file) throws IOException {

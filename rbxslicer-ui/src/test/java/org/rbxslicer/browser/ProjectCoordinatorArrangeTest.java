@@ -426,6 +426,38 @@ class ProjectCoordinatorArrangeTest
 	}
 
 	@Test
+	void aLockedUserGroup_withRegroupOn_movesAsOneBlockLikeASplitGroup(@TempDir Path dir) throws IOException
+	{
+		arrangePreferences.setRegroupUserGroups(true);
+		ModelTransformData frame = new ModelTransformData(100, 75, 0, 1, 1, 1, 0, 0, 0);
+		IProjectModel group = addUserGroup(dir, frame, 0, 4);
+		group.setLocked(true);
+		List<ModelTransformData> members = group.getChildren().stream().map(IProjectModel::getTransform).toList();
+		add(stl(dir, "cube", 25, 25), "cube");
+
+		ProjectCoordinator.ArrangeOutcome outcome = coordinator.arrange();
+
+		assertThat(outcome.placed()).as("the group and the cube: two blocks").isEqualTo(2);
+		assertThat(group.getChildren()).as("members stay put inside the group").extracting(IProjectModel::getTransform)
+				.containsExactlyElementsOf(members);
+		assertThat(group.getTransform()).as("the group itself moved").isNotEqualTo(frame);
+	}
+
+	@Test
+	void anUnlockedUserGroup_withRegroupOn_stillHasItsMembersPackedSeparately_afterUnlocking(@TempDir Path dir) throws IOException
+	{
+		arrangePreferences.setRegroupUserGroups(true);
+		ModelTransformData frame = new ModelTransformData(100, 75, 0, 1, 1, 1, 0, 0, 0);
+		IProjectModel group = addUserGroup(dir, frame, 0, 4);
+		group.setLocked(true);
+		group.setLocked(false);
+
+		coordinator.arrange();
+
+		assertThat(group.getTransform()).as("the group is never moved when its members are packed on their own").isEqualTo(frame);
+	}
+
+	@Test
 	void aUserGroupHoldingAGroup_withRegroupOn_packsTheInnerGroupAsOneBlock(@TempDir Path dir) throws IOException
 	{
 		arrangePreferences.setRegroupUserGroups(true);

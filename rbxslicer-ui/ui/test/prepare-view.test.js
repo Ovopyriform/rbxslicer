@@ -222,6 +222,15 @@ describe('prepare-view', () => {
       expect(calls[1]).to.deep.include({ command: 'ungroupProjectModel', index: 2, path: [1, 0] });
     });
 
+    it('turns the viewport\'s model-lock-change into a setProjectGroupLocked write', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-lock-change', { detail: { index: 2, path: [], locked: true }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(1);
+      expect(calls[0]).to.include({ command: 'setProjectGroupLocked', index: 2, locked: true });
+    });
+
     it('shows a refused group write on the viewport', async () => {
       window.javaCall = ({ onFailure }) => onFailure(409, 'Project is being sliced');
       const el = await fixture(html`<prepare-view></prepare-view>`);

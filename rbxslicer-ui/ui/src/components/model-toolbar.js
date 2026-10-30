@@ -26,7 +26,11 @@ const clampPercent = (value) => Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math
  *
  * `scalable` (default true) is false for one part of a group: scale belongs to the whole group, so
  * the bar is just name, material and delete. `ungroupable` (default false) is set for a group the
- * user made: the group glyph and an "Ungroup" button sit before delete and fire `ungroup` (no detail). A `model.extruder` of `null` means the model's parts
+ * user made: the group glyph and an "Ungroup" button sit before delete and fire `ungroup` (no detail).
+ * `lockable` (default false) is set for a top-level user group: a padlock toggle right of Ungroup shows
+ * `model.locked` (closed when locked) and fires `lock-change` `{locked}` — the value it would
+ * become; Arrange packs a locked group as one block even when grouped models are otherwise packed
+ * separately. A `model.extruder` of `null` means the model's parts
  * use different reels: the picker reads "Mixed", ticks nothing, and any pick is a change.
  *
  * Deltas from the design source: reel meta reads "PLA · Reel 1 · 62% remaining" rather than grams
@@ -44,6 +48,8 @@ class ModelToolbar extends LitElement {
     scalable: { type: Boolean },
     /** Whether the Ungroup button shows (a group the user made — never an imported multi-part model). */
     ungroupable: { type: Boolean },
+    /** Whether the lock toggle shows (a top-level group the user made). */
+    lockable: { type: Boolean },
     /** A write is in flight: every control is disabled. */
     busy: { type: Boolean },
     /** @type {string} message from the last failed write */
@@ -245,6 +251,10 @@ class ModelToolbar extends LitElement {
     .text-btn:hover:not(:disabled) {
       background: var(--surface-3);
     }
+    .icon-btn.lock[aria-pressed="true"] {
+      color: var(--text);
+      background: var(--surface-2);
+    }
     .icon-btn.delete:hover:not(:disabled) {
       background: var(--danger-bg);
       color: var(--danger);
@@ -301,6 +311,7 @@ class ModelToolbar extends LitElement {
     this.printer = null;
     this.scalable = true;
     this.ungroupable = false;
+    this.lockable = false;
     this.busy = false;
     this.error = '';
     this._menuOpen = false;
@@ -441,6 +452,7 @@ class ModelToolbar extends LitElement {
     if (!this.model) return nothing;
     const disabled = Boolean(this.busy);
     const percent = this.#percent;
+    const locked = Boolean(this.model.locked);
     return html`
       ${this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing}
       <div class="bar" role="toolbar" aria-label="Selected model">
@@ -477,6 +489,13 @@ class ModelToolbar extends LitElement {
           <span class="scale-glyph" title="Group"><rbx-icon name="grid" size="14"></rbx-icon></span>
           <button type="button" class="text-btn" aria-label="Ungroup" ?disabled=${disabled}
             @click=${() => this.#emit('ungroup', {})}>Ungroup</button>
+          ${this.lockable ? html`<button type="button" class="icon-btn lock" ?disabled=${disabled}
+            aria-pressed=${locked ? 'true' : 'false'}
+            aria-label=${locked ? 'Unlock group' : 'Lock group'}
+            title=${locked ? 'Locked — Arrange keeps this group together. Click to unlock.' : 'Lock group so Arrange keeps it together'}
+            @click=${() => this.#emit('lock-change', { locked: !locked })}>
+            <rbx-icon name=${locked ? 'padlock' : 'padlockOpen'} size="12"></rbx-icon>
+          </button>` : nothing}
         </div>` : nothing}
         <span class="sep"></span>
         <button type="button" class="icon-btn delete" aria-label="Delete model" title="Delete model (Del)"

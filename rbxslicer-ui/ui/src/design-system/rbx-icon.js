@@ -48,6 +48,10 @@ const PATHS = {
   printHead: '<path d="M4 2.5h8v4.8l-1.6 3.2H5.6L4 7.3V2.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.4 10.5v2.4M9.6 10.5v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
   printHeadSingle: '<path d="M4 2.5h8v4.8l-1.6 3.2H5.6L4 7.3V2.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 10.5v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
   lock: '<rect x="2" y="6" width="12" height="8" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M5 6V4a3 3 0 016 0v2" stroke="currentColor" stroke-width="1.3"/>',
+  // padlock / padlockOpen: design-sourced (assets/icons/padlock.svg, padlock-open.svg), the pair
+  // for a toggled lock; `lock` above is the older single glyph the Print heads screen uses.
+  padlock: '<rect x="3.5" y="7" width="9" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="10.2" r=".9" fill="currentColor"/><path d="M8 10.8v1.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  padlockOpen: '<rect x="3.5" y="7" width="9" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="10.2" r=".9" fill="currentColor"/><path d="M8 10.8v1.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 4.85-.85" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   move: '<path d="M8 2v12M2 8h12M5 5l-3 3 3 3M11 5l3 3-3 3M5 5l3-3 3 3M5 11l3 3 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
   arrange: '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>',
   fullscreen: '<path d="M2 5V2h3M14 5V2h-3M2 11v3h3M14 11v3h-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',

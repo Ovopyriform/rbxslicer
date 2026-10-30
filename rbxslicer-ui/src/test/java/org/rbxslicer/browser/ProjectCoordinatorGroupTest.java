@@ -729,6 +729,39 @@ class ProjectCoordinatorGroupTest
 	}
 
 	@Test
+	void lockingAUserGroupMovesNothing_survivesAReopen_andCanBeUndone(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 0);
+		coordinator.groupModels(List.of(0, 1), "Pair");
+		ModelTransformData placed = top(0).getTransform();
+
+		coordinator.setGroupLocked(0, true);
+
+		assertThat(top(0).isLocked()).isTrue();
+		assertThat(top(0).getTransform()).isEqualTo(placed);
+		IProject reopened = new RbxprojReader(factory, dir).read(projectPath);
+		assertThat(reopened.getTopLevelModels().get(0).isLocked()).as("saved with the project").isTrue();
+
+		coordinator.setGroupLocked(0, false);
+
+		assertThat(top(0).isLocked()).isFalse();
+		assertThat(new RbxprojReader(factory, dir).read(projectPath).getTopLevelModels().get(0).isLocked()).isFalse();
+	}
+
+	@Test
+	void onlyAUserGroupCanBeLocked(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+
+		assertThatThrownBy(() -> coordinator.setGroupLocked(0, true)).as("imported group").isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setGroupLocked(1, true)).as("leaf").isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.setGroupLocked(5, true)).isInstanceOf(NoSuchElementException.class);
+		assertThat(top(0).isLocked()).isFalse();
+	}
+
+	@Test
 	void anUngroupedProjectSavesAndReopensWithTheModelsLoose(@TempDir Path dir) throws IOException
 	{
 		addBox(dir, "A", 50, 40, 0);

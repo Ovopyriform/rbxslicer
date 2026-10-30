@@ -36,6 +36,7 @@ public final class RbxProjectModel implements IProjectModel
 	private String rbxprojContentHash;
 	private String modelName;
 	private int extruder;
+	private boolean locked;
 	private ModelTransformData transform = IDENTITY;
 
 	/**
@@ -130,6 +131,20 @@ public final class RbxProjectModel implements IProjectModel
 	public GroupOrigin getGroupOrigin()
 	{
 		return groupOrigin;
+	}
+
+	@Override
+	public boolean isLocked()
+	{
+		return locked;
+	}
+
+	@Override
+	public void setLocked(boolean locked)
+	{
+		if (groupOrigin != GroupOrigin.USER)
+			throw new IllegalStateException("only a group made by the user can be locked");
+		this.locked = locked;
 	}
 
 	@Override

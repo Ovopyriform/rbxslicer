@@ -105,6 +105,8 @@ export function markOutsideVolume(material, uniforms) {
  * is selected when it arrives in `.models`. A selected group with `origin: 'USER'` (not an imported
  * multi-part `SPLIT` one) gives its `<model-toolbar>` an Ungroup button, re-emitted as `model-ungroup`
  * `{index, path}`; the group's children take its place, and the now stale selection clears itself.
+ * A top-level one also gets a padlock toggle (`lockable`), re-emitted as `model-lock-change`
+ * `{index, path, locked}`; the lock shows from the group's `locked` flag.
  *
  * A `<model-toolbar>` floats above the selected model: after every render the top-centre of its
  * world bounding box is projected to the screen and the toolbar's wrapper moved there (an
@@ -594,6 +596,7 @@ class BedViewport extends LitElement {
     if (!view) {
       const extruders = new Set(leafExtruders(node)); // the leaves' common extruder, or `null` ("mixed") when they differ
       view = { index: model.index, name: node.name, extruder: extruders.size === 1 ? [...extruders][0] : null, transform: model.transform };
+      if (node.locked) view.locked = true;
       if (path.length) view.path = path;
       this.#partViews.set(cacheKey, view);
     }
@@ -624,6 +627,14 @@ class BedViewport extends LitElement {
   #isUserGroup(sel) {
     const model = (this.models ?? []).find((m) => m.index === sel?.index);
     return !!model && nodeAt(model, sel.path ?? [])?.origin === 'USER';
+  }
+
+  /**
+   * Whether the lock toggle shows: only a user group at the top level — Arrange only ever looks at
+   * the lock of a top-level group, so a nested one's would do nothing.
+   */
+  #isLockable(sel) {
+    return !sel?.path?.length && this.#isUserGroup(sel);
   }
 
   /** Whether a node inside a group (rather than a top-level leaf or a whole group) is selected. */
@@ -1218,11 +1229,12 @@ class BedViewport extends LitElement {
             @create-group=${(e) => this.#onCreateGroup(e)}></group-toolbar>`
           : this._selected && !this._modifier && this.#modelFor(this._selected) ? html`
           <model-toolbar .model=${this.#modelFor(this._selected)} .printer=${this.printer} .scalable=${!this.#isPart()}
-            .ungroupable=${this.#isUserGroup(this._selected)}
+            .ungroupable=${this.#isUserGroup(this._selected)} .lockable=${this.#isLockable(this._selected)}
             .busy=${this.busy} .error=${this.error}
             @extruder-change=${(e) => this.#forward(e, 'model-extruder-change')}
             @scale-change=${(e) => this.#forward(e, 'model-scale-change')}
             @ungroup=${(e) => this.#forward(e, 'model-ungroup')}
+            @lock-change=${(e) => this.#forward(e, 'model-lock-change')}
             @delete=${(e) => this.#forward(e, 'model-delete')}></model-toolbar>` : ''}
       </div>
       ${this._state === 'empty' ? html`<div class="note">No printer selected</div>` : ''}

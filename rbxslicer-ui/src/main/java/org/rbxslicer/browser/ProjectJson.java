@@ -68,7 +68,8 @@ final class ProjectJson
 	 *     {@code {part, name, transform, origin, parts}} for a group nested inside it, to any depth —
 	 *     {@code part} is the position within the parent, {@code transform} the node's own within it.
 	 *     The group's {@code transform} places every part together; {@code origin} is its
-	 *     {@code GroupOrigin} name ({@code USER} or {@code SPLIT}), omitted if unknown.</li>
+	 *     {@code GroupOrigin} name ({@code USER} or {@code SPLIT}), omitted if unknown;
+	 *     {@code locked: true} on a locked user group, omitted otherwise.</li>
 	 * <li>A leaf not yet stored in the archive (no entry path), or a group with such a leaf under it,
 	 *     is skipped.</li>
 	 * </ul>
@@ -138,6 +139,8 @@ final class ProjectJson
 		json.set("transform", transformJson(group.getTransform()));
 		if (group.getGroupOrigin() != null)
 			json.put("origin", group.getGroupOrigin().name());
+		if (group.isLocked())
+			json.put("locked", true);
 		json.set("parts", parts);
 		return json;
 	}

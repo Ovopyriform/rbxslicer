@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 49;
+export const BRIDGE_VERSION = 50;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -550,6 +550,15 @@ export const CMD_REMOVE_PROJECT_MODEL = 'removeProjectModel';
 export const CMD_UNGROUP_PROJECT_MODEL = 'ungroupProjectModel';
 
 /**
+ * Locks or unlocks a user group of the active project. Payload `{index, locked}` — a top-level
+ * `projectModels` index and a boolean. A locked group is packed as one block by Arrange even when
+ * "pack grouped models separately" is on. 400 for anything but a `USER` group.
+ *
+ * @type {string}
+ */
+export const CMD_SET_PROJECT_GROUP_LOCKED = 'setProjectGroupLocked';
+
+/**
  * Slices one project (project → CuraEngine → post processor → gcode written back into the
  * `.rbxproj`). Payload: `{ projectId? }` — a {@link ProjectSummary}'s `id`; absent selects the
  * *active* printer's active project. Any number of projects may slice at once; while one slices
@@ -679,6 +688,8 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * @property {ProjectModelPart[]} [parts] — present exactly when this is a group
  * @property {'USER'|'SPLIT'} [origin] — a group only: `USER` if the user made it (it can be
  *   ungrouped), `SPLIT` if it came from importing a multi-part model
+ * @property {boolean} [locked] — a `USER` group only, present (true) when locked: Arrange packs it
+ *   as one block even with "pack grouped models separately" on
  */
 
 /**

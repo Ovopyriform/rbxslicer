@@ -248,6 +248,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_ARRANGE_PREFERENCE -> handleSetArrangePreference(msg, callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_UNGROUP_PROJECT_MODEL -> handleUngroupProjectModel(msg, callback);
+				case BridgeContract.CMD_SET_PROJECT_GROUP_LOCKED -> handleSetProjectGroupLocked(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
@@ -1801,6 +1802,31 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		submitPrinterIo(callback, "ungroupProjectModel " + index.asInt(), () ->
 		{
 			projectCoordinator.ungroupModel(index.asInt(), path);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Locks or unlocks a user group. See {@link BridgeContract#CMD_SET_PROJECT_GROUP_LOCKED}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleSetProjectGroupLocked(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		if (!index.isInt())
+		{
+			callback.failure(400, "'index' must be an integer");
+			return;
+		}
+		JsonNode locked = msg.path("locked");
+		if (!locked.isBoolean())
+		{
+			callback.failure(400, "'locked' must be a boolean");
+			return;
+		}
+		submitPrinterIo(callback, "setProjectGroupLocked " + index.asInt(), () ->
+		{
+			projectCoordinator.setGroupLocked(index.asInt(), locked.asBoolean());
 			return "{}";
 		});
 	}

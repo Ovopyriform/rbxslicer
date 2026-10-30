@@ -60,6 +60,7 @@ import {
   CMD_SET_PROJECT_MODEL_SCALE,
   CMD_REMOVE_PROJECT_MODEL,
   CMD_UNGROUP_PROJECT_MODEL,
+  CMD_SET_PROJECT_GROUP_LOCKED,
   CMD_SET_PROJECT_MODEL_PLACEMENT,
   CMD_SLICE_PROJECT,
   CMD_CANCEL_SLICE,
@@ -525,6 +526,8 @@ export const bridge = {
   /** Dissolves the user group at the active project's top-level `index`, or at a `path` of part indices below it; its children take its place. */
   ungroupProjectModel: (index, path) =>
     call(CMD_UNGROUP_PROJECT_MODEL, path?.length ? { index, path } : { index }),
+  /** Locks or unlocks the user group at the active project's top-level `index`; Arrange packs a locked one as a block. */
+  setProjectGroupLocked: (index, locked) => call(CMD_SET_PROJECT_GROUP_LOCKED, { index, locked }),
   /**
    * Slices a project (default: the active one); resolves when the slice ends — see
    * {@link CMD_SLICE_PROJECT}.

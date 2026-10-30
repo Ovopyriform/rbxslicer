@@ -1,6 +1,7 @@
 package org.rbxslicer.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
@@ -30,6 +31,38 @@ class RbxProjectRoundTripTest {
 
 	private static final byte[] CONTENT_A = "solid A\nendsolid A".getBytes(StandardCharsets.UTF_8);
 	private static final byte[] CONTENT_B = "solid B\nendsolid B".getBytes(StandardCharsets.UTF_8);
+
+	@Test
+	void aLockedUserGroupStaysLockedAcrossARoundTrip_andAnUnlockedOneStaysUnlocked(@TempDir Path tempDir) throws Exception
+	{
+		Path source = tempDir.resolve("part.stl");
+		Files.writeString(source, "solid a\nendsolid a\n");
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		project.setProjectName("Locks");
+		project.setPrinterModelId("RBX01");
+		IProjectModel locked = factory.createGroup(List.of(factory.createModel(source, "p")), null, GroupOrigin.USER);
+		locked.setLocked(true);
+		IProjectModel open = factory.createGroup(List.of(factory.createModel(source, "q")), null, GroupOrigin.USER);
+		project.addModel(locked);
+		project.addModel(open);
+		Path path = tempDir.resolve("locks.rbxproj");
+		new RbxprojWriter().write(project, path);
+
+		IProject loaded = new RbxprojReader(factory, tempDir).read(path);
+
+		assertThat(loaded.getTopLevelModels()).extracting(IProjectModel::isLocked).containsExactly(true, false);
+	}
+
+	@Test
+	void aSplitGroupAndALeafCannotBeLocked()
+	{
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProjectModel split = factory.createGroup(List.of(factory.createModel(null, "p")), null);
+
+		assertThatThrownBy(() -> split.setLocked(true)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> factory.createModel(null, "leaf").setLocked(true)).isInstanceOf(IllegalStateException.class);
+	}
 
 	@Test
 	void writtenProjectReadsBackWithModelsGroupsAndDedup(@TempDir Path tempDir) throws Exception {

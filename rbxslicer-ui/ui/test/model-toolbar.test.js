@@ -212,6 +212,37 @@ describe('model-toolbar', () => {
     expect(events).to.deep.equal([{}]);
   });
 
+  it('offers a padlock only when lockable: open when unlocked, closed when locked, asking for the opposite', async () => {
+    const plain = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .ungroupable=${true}></model-toolbar>`);
+    expect(button(plain, 'Lock group')).to.equal(null);
+    expect(button(plain, 'Unlock group')).to.equal(null);
+
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .ungroupable=${true} .lockable=${true}></model-toolbar>`);
+    const events = listen(el, 'lock-change');
+    expect(button(el, 'Lock group').querySelector('rbx-icon').getAttribute('name')).to.equal('padlockOpen');
+    expect(button(el, 'Lock group').getAttribute('aria-pressed')).to.equal('false');
+    button(el, 'Lock group').click();
+    expect(events).to.deep.equal([{ locked: true }]);
+
+    const locked = await fixture(html`<model-toolbar .model=${MODEL({ locked: true })} .printer=${DUAL} .ungroupable=${true} .lockable=${true}></model-toolbar>`);
+    const asked = listen(locked, 'lock-change');
+    expect(button(locked, 'Unlock group').querySelector('rbx-icon').getAttribute('name')).to.equal('padlock');
+    expect(button(locked, 'Unlock group').getAttribute('aria-pressed')).to.equal('true');
+    button(locked, 'Unlock group').click();
+    expect(asked).to.deep.equal([{ locked: false }]);
+  });
+
+  it('keeps the padlock inert while a write is in flight and changes nothing itself', async () => {
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .ungroupable=${true} .lockable=${true} busy></model-toolbar>`);
+    const events = listen(el, 'lock-change');
+
+    expect(button(el, 'Lock group').disabled).to.equal(true);
+    button(el, 'Lock group').click();
+
+    expect(events).to.deep.equal([]);
+    expect(button(el, 'Lock group'), 'it still shows what it was given').to.not.equal(null);
+  });
+
   it('keeps Ungroup next to delete when the scale controls are dropped, and inert while a write is in flight', async () => {
     const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .scalable=${false} .ungroupable=${true} busy></model-toolbar>`);
     const events = listen(el, 'ungroup');

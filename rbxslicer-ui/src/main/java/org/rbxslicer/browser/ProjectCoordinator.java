@@ -588,6 +588,27 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
+	 * Locks or unlocks a top-level user group of the active project and saves. A locked group is
+	 * packed as one block by Arrange even when "pack grouped models separately" is on. Nothing
+	 * moves. See {@link BridgeContract#CMD_SET_PROJECT_GROUP_LOCKED}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active, or {@code index} is not a model
+	 * @throws IllegalArgumentException if the model is not a {@link GroupOrigin#USER} group
+	 */
+	public void setGroupLocked(int index, boolean locked)
+	{
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		session.runEdit(project -> {
+			IProjectModel group = topLevelModel(project, index);
+			if (group.getGroupOrigin() != GroupOrigin.USER)
+				throw new IllegalArgumentException("only a group made by the user can be locked");
+			group.setLocked(locked);
+			saveQuietly(session, project);
+		});
+		pushProjects();
+	}
+
+	/**
 	 * The single placement equal to placing something by {@code inner} and then that result by
 	 * {@code outer} (scale, then lean, twist, turn, then translate — {@code COORDINATES.md}). Needs
 	 * {@code outer}'s scale uniform: it then commutes with rotation, so the scales multiply, the
@@ -792,7 +813,7 @@ public class ProjectCoordinator extends APushCoordinator
 	 *
 	 * <p>Each top-level model or group is one element and moves as a block — a group split from one
 	 * imported model must never come apart. The one exception is a group made from several models
-	 * ({@link GroupOrigin#USER}) while "regroup" is on: its members are packed one by one and stay
+	 * ({@link GroupOrigin#USER}), unless locked, while "regroup" is on: its members are packed one by one and stay
 	 * in their group. Only X, Y and the turn about the vertical change; height, lean, twist and
 	 * scale are untouched, so a model keeps resting where it rested. An element that fits nowhere
 	 * (too big for the volume in any allowed turn) is left as it was and reported; the rest are
@@ -831,7 +852,7 @@ public class ProjectCoordinator extends APushCoordinator
 		{
 			IProjectModel node = top.get(i);
 			requireStored(node, "arranged");
-			if (regroup && node.getGroupOrigin() == GroupOrigin.USER)
+			if (regroup && node.getGroupOrigin() == GroupOrigin.USER && !node.isLocked())
 			{
 				ModelTransformData g = node.getTransform();
 				// A flat spin of a member is just a bigger turn of its own only if the group's own

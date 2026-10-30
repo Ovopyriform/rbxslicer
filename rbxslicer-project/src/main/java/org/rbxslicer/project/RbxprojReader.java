@@ -24,6 +24,7 @@ import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.GcodeSettingsData;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.GroupPlacementNode;
 import org.rbxslicer.project.data.ModelFileEntry;
 import org.rbxslicer.project.data.ModelPlacementNode;
@@ -321,6 +322,8 @@ public class RbxprojReader implements IProjectReader {
 			IProjectModel group = projectFactory.createGroup(children, groupNode.transform, groupNode.origin());
 			if (groupNode.name != null)
 				group.setModelName(groupNode.name);
+			if (groupNode.isLocked() && groupNode.origin() == GroupOrigin.USER)
+				group.setLocked(true);
 			return group;
 		}
 		throw new IllegalStateException("Unknown placement node type: " + node.getClass());

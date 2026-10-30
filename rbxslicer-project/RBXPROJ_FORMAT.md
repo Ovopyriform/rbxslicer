@@ -258,6 +258,7 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 | `transform` | object | The group container's own placement — applied to the group as a whole, not to individual children |
 | `children` | array | Nested placement nodes — models and/or further groups |
 | `origin` | string | Optional; only ever `"user"`. A group made by gathering several models, which Arrange may pack member by member (the "pack grouped models separately" preference). Omitted for a group split from one imported model, which must never come apart — and a reader treats an absent `origin` as exactly that, so every file written before the field existed is unchanged (and its geometry hash with it: `origin` is not part of the digest). Additive and optional, so the format stays at version 2 |
+| `locked` | boolean | Optional; only ever `true`, and only on a `"user"` group. The user locked the group, so Arrange packs it as one block even when "pack grouped models separately" is on. Omitted when unlocked, and a reader treats an absent `locked` as unlocked, so every file written before the field existed is unchanged (`locked` is not part of the geometry hash — it moves nothing). Additive and optional, so the format stays at version 2 |
 
 ### Transform fields
 

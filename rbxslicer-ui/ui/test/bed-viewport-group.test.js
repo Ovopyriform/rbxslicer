@@ -302,6 +302,32 @@ describe('bed-viewport groups', function () {
     expect(deletes).to.deep.equal([{ index: 0, path: [] }, { index: 0, path: [1] }]);
   });
 
+  it('offers a padlock on a top-level user group, asking for the lock with the group\'s index', async () => {
+    const { el, click, b } = await mounted([{ ...GROUP, origin: 'USER' }]);
+    const asked = [];
+    el.addEventListener('model-lock-change', (e) => asked.push(e.detail));
+
+    click(b);
+    const toolbar = await toolbarOf(el);
+    expect(toolbar.lockable).to.equal(true);
+    expect(toolbar.model.locked, 'unlocked by default').to.not.equal(true);
+    toolbar.dispatchEvent(new CustomEvent('lock-change', { detail: { locked: true }, bubbles: true, composed: true }));
+
+    expect(asked).to.deep.equal([{ index: 0, path: [], locked: true }]);
+  });
+
+  it('shows a locked user group as locked', async () => {
+    const { el, click, b } = await mounted([{ ...GROUP, origin: 'USER', locked: true }]);
+    click(b);
+    expect((await toolbarOf(el)).model.locked).to.equal(true);
+  });
+
+  it('offers no padlock on an imported multi-part model', async () => {
+    const { el, click, b } = await mounted([{ ...GROUP, origin: 'SPLIT' }]);
+    click(b);
+    expect((await toolbarOf(el)).lockable).to.equal(false);
+  });
+
   it('offers Ungroup for a group the user made, never for an imported one, and asks for it with the group\'s index and path', async () => {
     const user = { ...GROUP, origin: 'USER' };
     {

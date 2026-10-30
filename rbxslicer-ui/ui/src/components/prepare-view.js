@@ -34,7 +34,8 @@ import { bridge } from '../bridge/java-bridge.js';
  * `{index, x, y, z, turn, lean, twist}` (from its grab handles / details panel) and
  * `model-delete` `{index, path}` (toolbar trash button, or Delete/Backspace on the canvas — no confirm,
  * not undoable; `path` names a node inside a group, `[]` the whole model — `model-extruder-change`
- * carries one too), `model-ungroup` `{index, path}` (the toolbar's Ungroup on a group the user made)
+ * carries one too), `model-ungroup` `{index, path}` (the toolbar's Ungroup on a group the user made),
+ * `model-lock-change` `{index, path, locked}` (its padlock on a top-level user group)
  * and `model-group` `{indices, name}` (the group toolbar over two or more models picked
  * together); this view makes the bridge round trip under one
  * in-flight lock (passed back down as `busy`, with a failure as `error`). Nothing changes locally —
@@ -320,6 +321,11 @@ class PrepareView extends LitElement {
     return this.#editModel('ungroupProjectModel', () => bridge.ungroupProjectModel(index, path));
   }
 
+  #onLockChange(e) {
+    const { index, locked } = e.detail;
+    return this.#editModel('setProjectGroupLocked', () => bridge.setProjectGroupLocked(index, locked));
+  }
+
   #onGroup(e) {
     const { indices, name } = e.detail;
     return this.#editModel('groupProjectModels', () => bridge.groupProjectModels(indices, name));
@@ -369,6 +375,7 @@ class PrepareView extends LitElement {
               @model-placement-change=${this.#onPlacementChange}
               @model-delete=${this.#onDelete}
               @model-ungroup=${this.#onUngroup}
+              @model-lock-change=${this.#onLockChange}
               @model-group=${this.#onGroup}></bed-viewport>
           </div>
           ${this.noProjects ? this.#renderNoProjects() : ''}

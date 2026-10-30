@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 49;
+	public static final int VERSION = 50;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -542,6 +542,18 @@ public final class BridgeContract
 	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
 	 */
 	public static final String CMD_UNGROUP_PROJECT_MODEL = "ungroupProjectModel";
+
+	/**
+	 * Locks or unlocks a user group of the *active* project and saves the {@code .rbxproj}. Payload
+	 * {@code { index, locked }} — a {@code projectModels} index (top-level groups only) and a boolean.
+	 * A locked group is packed as one block by Arrange even when "pack grouped models separately" is
+	 * on; nothing moves. Only a group the user made ({@code origin} {@code "USER"}) can be locked —
+	 * fails with 400 for a leaf, an imported multi-part ({@code "SPLIT"}) group or a non-boolean
+	 * {@code locked}, 404 if no printer, project or model, 409 while the project is slicing.
+	 * Responds {@code {}}; the change reaches the UI via {@code PUSH_STATE_UPDATE}'s
+	 * {@code projectModels}, where a locked group carries {@code locked: true}.
+	 */
+	public static final String CMD_SET_PROJECT_GROUP_LOCKED = "setProjectGroupLocked";
 
 	/**
 	 * Slices one project through {@code SliceWorkflow} (project → CuraEngine → post processor →

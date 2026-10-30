@@ -18,17 +18,27 @@ public final class GroupPlacementNode implements PlacementNode {
 	/** Only ever {@link GroupOrigin#USER} or {@code null}: a {@code null} reads as {@link GroupOrigin#SPLIT}, so files written before the field existed are unchanged. */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public final GroupOrigin origin;
+	/** Only ever {@code true} or {@code null}: a {@code null} reads as unlocked, so files written before the field existed are unchanged. */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public final Boolean locked;
 
 	@JsonCreator
 	public GroupPlacementNode(
 			@JsonProperty("name") String name,
 			@JsonProperty("transform") ModelTransformData transform,
 			@JsonProperty("children") List<PlacementNode> children,
-			@JsonProperty("origin") GroupOrigin origin) {
+			@JsonProperty("origin") GroupOrigin origin,
+			@JsonProperty("locked") Boolean locked) {
 		this.name = name;
 		this.transform = transform;
 		this.children = children != null ? children : new ArrayList<>();
 		this.origin = origin == GroupOrigin.SPLIT ? null : origin;
+		this.locked = Boolean.TRUE.equals(locked) ? Boolean.TRUE : null;
+	}
+
+	/** An unlocked group of the given origin. */
+	public GroupPlacementNode(String name, ModelTransformData transform, List<PlacementNode> children, GroupOrigin origin) {
+		this(name, transform, children, origin, null);
 	}
 
 	/** A named {@link GroupOrigin#SPLIT} group. */
@@ -44,6 +54,11 @@ public final class GroupPlacementNode implements PlacementNode {
 	/** How this group came to be; {@link GroupOrigin#SPLIT} unless stored as user-made. */
 	public GroupOrigin origin() {
 		return origin != null ? origin : GroupOrigin.SPLIT;
+	}
+
+	/** Whether the user locked this group; see {@link org.rbxslicer.project.api.IProjectModel#isLocked()}. */
+	public boolean isLocked() {
+		return Boolean.TRUE.equals(locked);
 	}
 
 	@Override
