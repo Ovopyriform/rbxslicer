@@ -170,6 +170,8 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	static final int MAX_GROUP_PARTS = 64;
 
+	private static final ModelTransformData IDENTITY_TRANSFORM = new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0);
+
 	/**
 	 * How many projects may slice at once. Each slice is a native CuraEngine process (itself
 	 * multi-threaded) plus the whole gcode in heap, so this is capped well below "one per open
@@ -417,28 +419,26 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * As {@link #setModelExtruder(int, int)}, but {@code part} (when not {@code null}) names one part
-	 * of the top-level group at {@code index}. With no {@code part}, a group has every one of its
-	 * parts assigned.
+	 * As {@link #setModelExtruder(int, int)}, but {@code path} (when not {@code null} or empty)
+	 * names a node below the top-level model at {@code index}: the child positions to follow, one
+	 * per level. With no path, or a path to a group, every leaf under the node is assigned.
 	 *
-	 * @throws NoSuchElementException   if no printer/project is active, or {@code index}/{@code part}
-	 *                                  is not a model/part
+	 * @throws NoSuchElementException   if no printer/project is active, or {@code index}/{@code path}
+	 *                                  is not a model/node
 	 * @throws IllegalArgumentException if {@code extruder} is not 0 or 1
 	 */
-	public void setModelExtruder(int index, Integer part, int extruder)
+	public void setModelExtruder(int index, List<Integer> path, int extruder)
 	{
 		if (extruder != 0 && extruder != 1)
 			throw new IllegalArgumentException("extruder must be 0 or 1");
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
 		session.runEdit(project -> {
-			IProjectModel model = topLevelModel(project, index);
-			if (part != null)
-				partOf(model, part).setExtruder(extruder);
-			else if (model.getChildren().isEmpty())
-				model.setExtruder(extruder);
+			IProjectModel node = nodeAt(topLevelModel(project, index), path);
+			if (node.getChildren().isEmpty())
+				node.setExtruder(extruder);
 			else
-				for (IProjectModel child : model.getChildren())
-					child.setExtruder(extruder);
+				for (IProjectModel leaf : node.getLeafModels())
+					leaf.setExtruder(extruder);
 			saveQuietly(session, project);
 		});
 		pushProjects();
@@ -457,59 +457,187 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * As {@link #removeModel(int)}, but {@code part} (when not {@code null}) names one part of the
-	 * top-level group at {@code index} to remove instead of the whole group. A group left with no
-	 * parts is removed; one left with a single untransformed part is replaced by that part, standing
-	 * where the group stood, so the project doesn't keep a group of one.
+	 * As {@link #removeModel(int)}, but {@code path} (when not {@code null} or empty) names a node
+	 * below the top-level model at {@code index} to remove instead of the whole model. A group left
+	 * with no children is removed in turn; one left with a single child is replaced by it where
+	 * that loses nothing (see {@link #collapse}), so the project doesn't keep a group of one.
 	 *
-	 * @throws NoSuchElementException if no printer/project is active, or {@code index}/{@code part}
-	 *                                is not a model/part
+	 * @throws NoSuchElementException if no printer/project is active, or {@code index}/{@code path}
+	 *                                is not a model/node
 	 */
-	public void removeModel(int index, Integer part)
+	public void removeModel(int index, List<Integer> path)
 	{
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
 		session.runEdit(project -> {
+			List<IProjectModel> topLevel = project.getTopLevelModels();
 			IProjectModel model = topLevelModel(project, index);
-			if (part == null)
-				project.getTopLevelModels().remove(model);
+			if (path == null || path.isEmpty())
+				topLevel.remove(model);
 			else
-				removePart(project.getTopLevelModels(), index, model, part);
+				removeNode(topLevel, index, model, path);
 			saveQuietly(session, project);
 		});
 		pushProjects();
 	}
 
-	private static IProjectModel partOf(IProjectModel group, int part)
+	/** The node {@code path} leads to below {@code top} — {@code top} itself for a {@code null} or empty path. */
+	private static IProjectModel nodeAt(IProjectModel top, List<Integer> path)
 	{
-		List<IProjectModel> parts = group.getChildren();
-		if (part < 0 || part >= parts.size())
-			throw new NoSuchElementException("Unknown part: " + part);
-		return parts.get(part);
+		IProjectModel node = top;
+		if (path == null)
+			return node;
+		for (int position : path)
+		{
+			List<IProjectModel> children = node.getChildren();
+			if (position < 0 || position >= children.size())
+				throw new NoSuchElementException("Unknown part: " + path);
+			node = children.get(position);
+		}
+		return node;
 	}
 
-	private static void removePart(List<IProjectModel> topLevel, int index, IProjectModel group, int part)
+	/** Removes the node at {@code path} (non-empty) below {@code top}, emptying and collapsing the groups above it. */
+	private static void removeNode(List<IProjectModel> topLevel, int index, IProjectModel top, List<Integer> path)
 	{
-		IProjectModel removed = partOf(group, part);
-		List<IProjectModel> parts = group.getChildren();
-		parts.remove(removed);
-		if (parts.isEmpty())
+		List<IProjectModel> chain = new ArrayList<>(); // top, then each group down to the removed node's parent
+		chain.add(top);
+		for (int depth = 0; depth < path.size() - 1; depth++)
+			chain.add(nodeAt(chain.get(depth), List.of(path.get(depth))));
+		IProjectModel parent = chain.get(chain.size() - 1);
+		IProjectModel removed = nodeAt(parent, List.of(path.get(path.size() - 1)));
+		parent.getChildren().remove(removed);
+
+		// Walk back up: drop a group that emptied, then collapse one left holding a single child.
+		for (int level = chain.size() - 1; level >= 0; level--)
 		{
-			topLevel.remove(group);
-			return;
+			IProjectModel group = chain.get(level);
+			List<IProjectModel> holder = level == 0 ? topLevel : chain.get(level - 1).getChildren();
+			int at = level == 0 ? index : path.get(level - 1);
+			if (group.getChildren().isEmpty())
+			{
+				holder.remove(at);
+				continue;
+			}
+			if (group.getChildren().size() == 1 && collapse(group, holder, at))
+				continue;
+			break;
 		}
-		if (parts.size() > 1)
-			return;
-		IProjectModel last = parts.get(0);
-		if (!last.getChildren().isEmpty() || !isIdentity(last.getTransform()))
-			return;
-		last.applyTransform(group.getTransform()); // the group's placement becomes the survivor's own
-		topLevel.set(index, last);
+	}
+
+	/**
+	 * Replaces a group of one at {@code holder[at]} by its only child, when the child can take the
+	 * group's place exactly: either it has no transform of its own (it takes the group's), or the
+	 * group has no rotation or scale (the group's translation is added to the child's).
+	 *
+	 * @return whether the group was replaced
+	 */
+	private static boolean collapse(IProjectModel group, List<IProjectModel> holder, int at)
+	{
+		IProjectModel last = group.getChildren().get(0);
+		ModelTransformData own = last.getTransform();
+		ModelTransformData g = group.getTransform();
+		if (isIdentity(own))
+			last.applyTransform(g); // the group's placement becomes the survivor's own
+		else if (g.xScale == 1 && g.yScale == 1 && g.zScale == 1 && g.rotationTurn == 0 && g.rotationLean == 0 && g.rotationTwist == 0)
+			last.applyTransform(new ModelTransformData(own.x + g.x, own.y + g.y, own.z + g.z, own.xScale, own.yScale, own.zScale,
+					own.rotationTurn, own.rotationLean, own.rotationTwist));
+		else
+			return false;
+		holder.set(at, last);
+		return true;
 	}
 
 	private static boolean isIdentity(ModelTransformData t)
 	{
 		return t.x == 0 && t.y == 0 && t.z == 0 && t.xScale == 1 && t.yScale == 1 && t.zScale == 1
 				&& t.rotationTurn == 0 && t.rotationLean == 0 && t.rotationTwist == 0;
+	}
+
+	/**
+	 * Dissolves a user group of the active project and saves: its children take its place in its
+	 * parent, in order, so later indices shift. Each child's transform absorbs the group's, so nothing
+	 * moves in the world. {@code path} (when not {@code null} or empty) names a group below the
+	 * top-level model at {@code index}. See {@link BridgeContract#CMD_UNGROUP_PROJECT_MODEL}.
+	 *
+	 * @throws NoSuchElementException   if no printer/project is active, or {@code index}/{@code path}
+	 *                                  is not a model/node
+	 * @throws IllegalArgumentException if the node is not a {@link GroupOrigin#USER} group, or the
+	 *                                  group is scaled unevenly (a shear no child could absorb)
+	 */
+	public void ungroupModel(int index, List<Integer> path)
+	{
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		session.runEdit(project -> {
+			List<IProjectModel> topLevel = project.getTopLevelModels();
+			IProjectModel top = topLevelModel(project, index);
+			IProjectModel group = nodeAt(top, path);
+			if (group.getGroupOrigin() != GroupOrigin.USER)
+				throw new IllegalArgumentException("only a group made by the user can be ungrouped");
+
+			List<IProjectModel> holder = path == null || path.isEmpty() ? topLevel : nodeAt(top, path.subList(0, path.size() - 1)).getChildren();
+			int at = path == null || path.isEmpty() ? index : path.get(path.size() - 1);
+			List<IProjectModel> children = new ArrayList<>(group.getChildren());
+			ModelTransformData outer = group.getTransform();
+			for (IProjectModel child : children)
+				child.applyTransform(composed(outer, child.getTransform()));
+			holder.remove(at);
+			holder.addAll(at, children);
+			saveQuietly(session, project);
+		});
+		pushProjects();
+	}
+
+	/**
+	 * The single placement equal to placing something by {@code inner} and then that result by
+	 * {@code outer} (scale, then lean, twist, turn, then translate — {@code COORDINATES.md}). Needs
+	 * {@code outer}'s scale uniform: it then commutes with rotation, so the scales multiply, the
+	 * rotations multiply and {@code inner}'s translation is carried through {@code outer}.
+	 *
+	 * @throws IllegalArgumentException if {@code outer} scales unevenly
+	 */
+	private static ModelTransformData composed(ModelTransformData outer, ModelTransformData inner)
+	{
+		double s = outer.xScale;
+		if (outer.yScale != s || outer.zScale != s)
+			throw new IllegalArgumentException("a group scaled unevenly can't be ungrouped");
+		double[][] rOuter = rotationMatrix(outer);
+		double[] t = {
+				outer.x + s * (rOuter[0][0] * inner.x + rOuter[0][1] * inner.y + rOuter[0][2] * inner.z),
+				outer.y + s * (rOuter[1][0] * inner.x + rOuter[1][1] * inner.y + rOuter[1][2] * inner.z),
+				outer.z + s * (rOuter[2][0] * inner.x + rOuter[2][1] * inner.y + rOuter[2][2] * inner.z) };
+		double xScale = s * inner.xScale, yScale = s * inner.yScale, zScale = s * inner.zScale;
+		if (outer.rotationTurn == 0 && outer.rotationLean == 0 && outer.rotationTwist == 0) // the usual case: keep the angles as they are
+			return new ModelTransformData(t[0], t[1], t[2], xScale, yScale, zScale, inner.rotationTurn, inner.rotationLean, inner.rotationTwist);
+
+		double[][] a = rOuter, b = rotationMatrix(inner), m = new double[3][3];
+		for (int row = 0; row < 3; row++)
+			for (int col = 0; col < 3; col++)
+				for (int k = 0; k < 3; k++)
+					m[row][col] += a[row][k] * b[k][col];
+		double twist = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, -m[2][0]))));
+		double turn, lean;
+		if (Math.abs(m[2][0]) > 1 - 1e-9) // twist at ±90°: turn and lean are one rotation, so put it all in turn
+		{
+			lean = 0;
+			turn = Math.toDegrees(Math.atan2(-m[0][1], m[1][1]));
+		}
+		else
+		{
+			turn = Math.toDegrees(Math.atan2(m[1][0], m[0][0]));
+			lean = Math.toDegrees(Math.atan2(m[2][1], m[2][2]));
+		}
+		return new ModelTransformData(t[0], t[1], t[2], xScale, yScale, zScale, turn, lean, twist);
+	}
+
+	/** The rotation of {@code t} as a matrix: {@code Rz(turn) · Ry(twist) · Rx(lean)}, which is the order {@code MeshTransform} applies them in. */
+	private static double[][] rotationMatrix(ModelTransformData t)
+	{
+		double turn = Math.toRadians(t.rotationTurn), twist = Math.toRadians(t.rotationTwist), lean = Math.toRadians(t.rotationLean);
+		double cz = Math.cos(turn), sz = Math.sin(turn), cy = Math.cos(twist), sy = Math.sin(twist), cx = Math.cos(lean), sx = Math.sin(lean);
+		return new double[][] {
+				{ cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx },
+				{ sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx },
+				{ -sy, cy * sx, cy * cx } };
 	}
 
 	/**
@@ -591,6 +719,68 @@ public class ProjectCoordinator extends APushCoordinator
 		pushProjects();
 	}
 
+	/**
+	 * Gathers top-level models of the active project into one new group and saves. The group
+	 * ({@link GroupOrigin#USER}) takes the lowest of the members' indices; the other members leave the
+	 * top level, so later indices shift. A member that is itself a group goes in whole. The group's
+	 * placement is a pure translation to the bottom-centre of the members' union box, with each
+	 * member's own transform reduced by it, so nothing moves in the world.
+	 * See {@link BridgeContract#CMD_GROUP_PROJECT_MODELS}.
+	 *
+	 * @return the new group's top-level index
+	 * @throws NoSuchElementException   if no printer/project is active, or an index is not a model
+	 * @throws IllegalArgumentException if fewer than two distinct indices are given, {@code name} is
+	 *                                  blank, or a member has no stored mesh
+	 */
+	public int groupModels(List<Integer> indices, String name)
+	{
+		if (indices == null || indices.size() < 2 || indices.stream().distinct().count() != indices.size())
+			throw new IllegalArgumentException("grouping needs at least two distinct models");
+		if (name == null || name.isBlank())
+			throw new IllegalArgumentException("a group needs a name");
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		int at = session.<Integer>callEdit(project -> {
+			List<IProjectModel> topLevel = project.getTopLevelModels();
+			List<Integer> sorted = indices.stream().sorted().toList();
+			List<IProjectModel> members = new ArrayList<>();
+			List<MeshBounds> boxes = new ArrayList<>();
+			for (int index : sorted)
+			{
+				IProjectModel member = topLevelModel(project, index);
+				requireStored(member, "grouped");
+				members.add(member);
+				boxes.add(placedBounds(member, member.getTransform()));
+			}
+			float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+			float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+			for (MeshBounds b : boxes)
+			{
+				minX = Math.min(minX, b.minX());
+				minY = Math.min(minY, b.minY());
+				minZ = Math.min(minZ, b.minZ());
+				maxX = Math.max(maxX, b.maxX());
+				maxY = Math.max(maxY, b.maxY());
+			}
+			double cx = (minX + maxX) / 2.0, cy = (minY + maxY) / 2.0;
+			for (IProjectModel member : members)
+			{
+				ModelTransformData t = member.getTransform();
+				member.applyTransform(new ModelTransformData(t.x - cx, t.y - cy, t.z - minZ, t.xScale, t.yScale, t.zScale,
+						t.rotationTurn, t.rotationLean, t.rotationTwist));
+			}
+			IProjectModel group = projectFactory.createGroup(members, new ModelTransformData(cx, cy, minZ, 1, 1, 1, 0, 0, 0), GroupOrigin.USER);
+			group.setModelName(name.trim());
+			int first = sorted.get(0);
+			for (int i = sorted.size() - 1; i >= 0; i--)
+				topLevel.remove((int) sorted.get(i));
+			topLevel.add(first, group);
+			saveQuietly(session, project);
+			return first;
+		});
+		pushProjects();
+		return at;
+	}
+
 	/** What {@link #arrange()} did: how many top-level things it placed, and the names of those that fit nowhere and were left where they were. */
 	public record ArrangeOutcome(int placed, List<String> unplaced)
 	{
@@ -652,8 +842,7 @@ public class ProjectCoordinator extends APushCoordinator
 				{
 					IProjectModel member = members.get(c);
 					String id = i + "." + c;
-					items.add(ArrangeItem.of(id, turnable,
-							List.of(MeshTransform.apply(MeshTransform.apply(readLeafMesh(member), member.getTransform()), g))));
+					items.add(ArrangeItem.of(id, turnable, inSpaceOf(g, placedMeshes(member, member.getTransform()))));
 					slots.put(id, new Slot(member.getModelName(), member, node));
 				}
 				continue;
@@ -688,18 +877,25 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * Every mesh {@code node} is made of, already carrying its full world placement when {@code node}
-	 * sits at {@code nodeTransform} — a leaf's own, or each of a group's parts under its own transform and
-	 * then the group's (the composition order {@link #placedBounds} and slicing use).
+	 * Every leaf mesh under {@code node}, already carrying its placement when {@code node} sits at
+	 * {@code nodeTransform} — a leaf's own, or each child's meshes under the child's own transform and
+	 * then {@code nodeTransform}, at any depth (the composition order {@link #placedBounds} and
+	 * slicing use).
 	 */
 	private static List<TriangleMesh> placedMeshes(IProjectModel node, ModelTransformData nodeTransform)
 	{
 		if (node.getChildren().isEmpty())
 			return List.of(MeshTransform.apply(readLeafMesh(node), nodeTransform));
 		List<TriangleMesh> meshes = new ArrayList<>();
-		for (IProjectModel part : node.getChildren())
-			meshes.add(MeshTransform.apply(MeshTransform.apply(readLeafMesh(part), part.getTransform()), nodeTransform));
+		for (IProjectModel child : node.getChildren())
+			meshes.addAll(inSpaceOf(nodeTransform, placedMeshes(child, child.getTransform())));
 		return meshes;
+	}
+
+	/** {@code meshes} carried through {@code transform} (the placement of the group they sit in). */
+	private static List<TriangleMesh> inSpaceOf(ModelTransformData transform, List<TriangleMesh> meshes)
+	{
+		return meshes.stream().map(m -> MeshTransform.apply(m, transform)).toList();
 	}
 
 	/**
@@ -733,8 +929,7 @@ public class ProjectCoordinator extends APushCoordinator
 		double turn = turnedBy(old.rotationTurn, turnDelta);
 		ModelTransformData turned = new ModelTransformData(old.x, old.y, old.z, old.xScale, old.yScale, old.zScale,
 				turn, old.rotationLean, old.rotationTwist);
-		MeshBounds b = MeshBounds.of(MeshTransform.apply(
-				MeshTransform.apply(readLeafMesh(member), turned), groupTransform).vertices());
+		MeshBounds b = boundsOf(inSpaceOf(groupTransform, placedMeshes(member, turned)));
 		double[] local = undoLinear(groupTransform, centreX - bottomCentreX(b), centreY - bottomCentreY(b), 0);
 		member.applyTransform(new ModelTransformData(old.x + local[0], old.y + local[1], old.z + local[2],
 				old.xScale, old.yScale, old.zScale, turn, old.rotationLean, old.rotationTwist));
@@ -804,34 +999,35 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/**
-	 * Throws unless {@code model} is something with a mesh to anchor on: a leaf stored in the archive,
-	 * or a group (one level — import never nests) whose parts all are.
+	 * Throws unless {@code model} is something with a mesh to anchor on: a leaf stored in the
+	 * archive, or a group (at any depth) whose leaves all are.
 	 */
 	private static void requireStored(IProjectModel model, String action)
 	{
-		List<IProjectModel> leaves = model.getChildren().isEmpty() ? List.of(model) : model.getChildren();
-		for (IProjectModel leaf : leaves)
-			if (leaf.getRbxprojEntryPath() == null || !leaf.getChildren().isEmpty())
+		for (IProjectModel leaf : model.getLeafModels())
+			if (leaf.getRbxprojEntryPath() == null)
 				throw new IllegalArgumentException("Model '" + model.getModelName() + "' cannot be " + action);
 	}
 
 	/**
-	 * The world bounds {@code node} would have if placed with {@code nodeTransform} — for a leaf,
-	 * its mesh under that transform; for a group, the union of every part's mesh under the part's
-	 * own transform and then the group's, the same composition order slicing uses
-	 * ({@code CuraSettingsAssembler#collectMeshes}). Callers pass {@link #requireStored}-checked nodes.
+	 * The world bounds {@code node} would have if placed with {@code nodeTransform} — the union of
+	 * every leaf's mesh under its own transform and then each group's up to {@code nodeTransform},
+	 * the same composition order slicing uses ({@code CuraSettingsAssembler#collectMeshes}). Callers
+	 * pass {@link #requireStored}-checked nodes.
 	 */
 	private static MeshBounds placedBounds(IProjectModel node, ModelTransformData nodeTransform)
 	{
-		if (node.getChildren().isEmpty())
-			return MeshBounds.of(MeshTransform.apply(readLeafMesh(node), nodeTransform).vertices());
+		return boundsOf(placedMeshes(node, nodeTransform));
+	}
 
+	/** The box around every vertex of {@code meshes}, which must not be empty. */
+	private static MeshBounds boundsOf(List<TriangleMesh> meshes)
+	{
 		float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
 		float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
-		for (IProjectModel part : node.getChildren())
+		for (TriangleMesh mesh : meshes)
 		{
-			TriangleMesh inGroup = MeshTransform.apply(readLeafMesh(part), part.getTransform());
-			MeshBounds b = MeshBounds.of(MeshTransform.apply(inGroup, nodeTransform).vertices());
+			MeshBounds b = MeshBounds.of(mesh.vertices());
 			minX = Math.min(minX, b.minX());
 			minY = Math.min(minY, b.minY());
 			minZ = Math.min(minZ, b.minZ());
@@ -1678,9 +1874,9 @@ public class ProjectCoordinator extends APushCoordinator
 		requireStored(group, "exported");
 		List<float[]> pieces = new ArrayList<>();
 		int total = 0;
-		for (IProjectModel part : group.getChildren())
+		for (TriangleMesh mesh : placedMeshes(group, IDENTITY_TRANSFORM))
 		{
-			float[] vertices = MeshTransform.apply(readLeafMesh(part), part.getTransform()).vertices();
+			float[] vertices = mesh.vertices();
 			pieces.add(vertices);
 			total += vertices.length;
 		}

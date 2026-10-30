@@ -56,8 +56,10 @@ import {
   CMD_SET_PRINT_SETTINGS,
   CMD_ADD_PROJECT_MODEL_FROM_FILE,
   CMD_SET_PROJECT_MODEL_EXTRUDER,
+  CMD_GROUP_PROJECT_MODELS,
   CMD_SET_PROJECT_MODEL_SCALE,
   CMD_REMOVE_PROJECT_MODEL,
+  CMD_UNGROUP_PROJECT_MODEL,
   CMD_SET_PROJECT_MODEL_PLACEMENT,
   CMD_SLICE_PROJECT,
   CMD_CANCEL_SLICE,
@@ -497,11 +499,18 @@ export const bridge = {
   setPrintSettings: (overrides) => call(CMD_SET_PRINT_SETTINGS, { overrides }),
   addProjectModelFromFile: () => call(CMD_ADD_PROJECT_MODEL_FROM_FILE),
   /**
-   * Assigns the active project's top-level model `index` to extruder 0/1 — or, with a `part`, one
-   * part of the group at `index`.
+   * Assigns the active project's top-level model `index` to extruder 0/1 — or, with a `path` (the
+   * part indices to follow below the group, one per level), one node of the group at `index`.
    */
-  setProjectModelExtruder: (index, extruder, part) =>
-    call(CMD_SET_PROJECT_MODEL_EXTRUDER, part == null ? { index, extruder } : { index, extruder, part }),
+  setProjectModelExtruder: (index, extruder, path) =>
+    call(CMD_SET_PROJECT_MODEL_EXTRUDER, path?.length ? { index, extruder, path } : { index, extruder }),
+  /**
+   * Gathers the active project's top-level models `indices` (two or more) into one new group
+   * called `name`. Resolves `{index}`, the group's.
+   *
+   * @returns {Promise<{index: number}>}
+   */
+  groupProjectModels: (indices, name) => call(CMD_GROUP_PROJECT_MODELS, { indices, name }),
   /** Uniformly rescales the active project's top-level model `index` by `scale` (1 = 100%). */
   setProjectModelScale: (index, scale) => call(CMD_SET_PROJECT_MODEL_SCALE, { index, scale }),
   /**
@@ -510,9 +519,12 @@ export const bridge = {
    */
   setProjectModelPlacement: (index, { x, y, z, turn, lean, twist }) =>
     call(CMD_SET_PROJECT_MODEL_PLACEMENT, { index, x, y, z, turn, lean, twist }),
-  /** Removes the active project's top-level model `index`, or one `part` of the group there (not undoable). */
-  removeProjectModel: (index, part) =>
-    call(CMD_REMOVE_PROJECT_MODEL, part == null ? { index } : { index, part }),
+  /** Removes the active project's top-level model `index`, or the node a `path` of part indices leads to in the group there (not undoable). */
+  removeProjectModel: (index, path) =>
+    call(CMD_REMOVE_PROJECT_MODEL, path?.length ? { index, path } : { index }),
+  /** Dissolves the user group at the active project's top-level `index`, or at a `path` of part indices below it; its children take its place. */
+  ungroupProjectModel: (index, path) =>
+    call(CMD_UNGROUP_PROJECT_MODEL, path?.length ? { index, path } : { index }),
   /**
    * Slices a project (default: the active one); resolves when the slice ends — see
    * {@link CMD_SLICE_PROJECT}.

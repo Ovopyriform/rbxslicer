@@ -1,8 +1,12 @@
 import { LitElement, html, css } from 'lit';
-import { bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, sameSelection, selectables } from './bed-scene.js';
+import {
+  bedVariant, childSelectables, drillPath, groupSelection, isMacPlatform, isMultiSelectKey, leafExtruders, leafUrls, modelKey,
+  modelPlacement, nextGroupName, nodeAt, nodeSelection, sameSelection, selectables,
+} from './bed-scene.js';
 import { bedFocus, bedKey, buildBed, createStage, disposeObject, focusCamera, frameBed, loadBedAssets, tintBed } from './bed-stage.js';
 import '../design-system/icon-button.js';
 import './model-toolbar.js';
+import './group-toolbar.js';
 import './transform-panel.js';
 import {
   RING_ANGLE, applyFittedPlacement, createHandles, groundPoint, placementOf, ringAxes, ringSweepDegrees, roundTenth,
@@ -68,27 +72,39 @@ export function markOutsideVolume(material, uniforms) {
  * reel is absent or has no colour) — the bed itself already uses the `--model-*` greys, and a grey
  * part would vanish into the sheet. A mesh that fails to load is logged and skipped.
  *
- * **Groups.** A `ProjectModel` with `parts` (an import of several separate pieces) is drawn as one
- * `THREE.Group` holding a mesh per part, and is selected group-first. A first click selects the
- * whole group (`_selected` is `{index, key}`): full toolbar, handles and panel. A click on a part
- * while its group or a sibling part is selected selects that part (`_selected` gains a `part`):
- * the toolbar is reduced to name, material and delete, and the handles and panel are hidden.
- * A click on the part that is already selected goes back up to its group. Parts never move relative
- * to one another: a press-and-drag on any part moves the whole group and leaves the group selected.
- * With the group or a part selected, the selection waits on the press: released within 4px it is the
- * click's (the part, or the group for the selected part), and only once the pointer moves is the
- * group selected and dragged. `model-placement-change` carries only the group's `index`. `model-extruder-change`/`model-delete`
- * carry the `part` (`null` for the group, which then applies to every part). Escape on a part goes
- * up to its group; the arrow keys step through top-level models, or through the parts of the group
- * when a part is selected.
+ * **Groups.** A `ProjectModel` with `parts` is drawn as one `THREE.Group` holding a node per part —
+ * a mesh for a leaf, a nested group for a group made from several models (`ProjectModelPart#parts`),
+ * to any depth — and is selected group-first. A first click selects the whole top-level model
+ * (`_selected` is `{index, key}` for a group): full toolbar, handles and panel. Each further click
+ * goes one level deeper towards the struck leaf, or across to a sibling of the selected node
+ * (`bed-scene.js#drillPath`); the selection then carries a `path` (the `parts` positions to follow),
+ * the toolbar is reduced to name, material and delete, and the handles and panel are hidden. A click
+ * on the selected leaf goes back up to its group. Nodes never move relative to one another: a
+ * press-and-drag on any of them moves the whole top-level model and leaves it selected. With a group
+ * or one of its nodes selected, the selection waits on the press: released within 4px it is the
+ * click's, and only once the pointer moves is the top-level model selected and dragged.
+ * `model-placement-change` carries only the model's `index`. `model-extruder-change`/`model-delete`
+ * carry `{index, path}` (`[]` for the whole top-level model, which then applies to every leaf).
+ * Escape on a nested node goes up one level; the arrow keys step through top-level models, or
+ * through the siblings of the selected node.
  *
  * **Selection.** A click (pointer down/up within 4px, so an orbit drag never counts) on a model
  * selects it (the others dim to `--text-3`, the outline is `--text`); a click on empty bed, or Escape, clears it; ArrowLeft/ArrowRight on the focused
  * canvas cycle through the models (Rule A-4). The selected model is drawn with three's
  * `OutlinePass`. The `EffectComposer` is only used while something is selected — with no
  * selection the scene renders straight to the transparent canvas exactly as before, so the stage
- * gradient behind it can't be affected. Selection is identified by `index` + `meshUrl` (a group: `index` + `key`, a part
- * of one: `index` + `part` + `meshUrl`) and clears itself when that leaves `.models`.
+ * gradient behind it can't be affected. Selection is identified by `index` + `meshUrl` (a group:
+ * `index` + `key`; a node inside one: also its `path`) and clears itself when that leaves `.models`.
+ *
+ * **Multi-select.** With Command (Mac) or Control (elsewhere) held, a click adds the top-level model
+ * or group under the pointer to the selection, or removes it again (`_picked`, two or more of them;
+ * one on its own is just `_selected`). While the key is held nothing is grabbed or dragged and the
+ * toolbar, handles and panel are hidden, though the selection stays drawn; releasing it brings them
+ * back for a single selection. Two or more picks show a `<group-toolbar>` over them instead, whose
+ * `create-group` becomes a bubbling, composed `model-group` `{indices, name}`; the group that results
+ * is selected when it arrives in `.models`. A selected group with `origin: 'USER'` (not an imported
+ * multi-part `SPLIT` one) gives its `<model-toolbar>` an Ungroup button, re-emitted as `model-ungroup`
+ * `{index, path}`; the group's children take its place, and the now stale selection clears itself.
  *
  * A `<model-toolbar>` floats above the selected model: after every render the top-centre of its
  * world bounding box is projected to the screen and the toolbar's wrapper moved there (an
@@ -118,8 +134,12 @@ class BedViewport extends LitElement {
     busy: { type: Boolean },
     /** @type {string} message from the last failed model write — passed to the toolbar */
     error: { type: String },
-    /** @type {?{index: number, part?: number, meshUrl: string}} the selected model — or, in a group, the selected part */
+    /** @type {?{index: number, path?: number[], meshUrl?: string, key?: string}} the selected model, group — or a node inside one */
     _selected: { state: true },
+    /** @type {{index: number, meshUrl?: string, key?: string}[]} two or more top-level models picked together (then `_selected` is null) */
+    _picked: { state: true },
+    /** The multi-select key (Command on a Mac, Control elsewhere) is down. */
+    _modifier: { state: true },
     /** @type {?object} the placement being dragged, shown live in the panel */
     _live: { state: true },
     /** @type {?{kind: string, axis: string}} the handle being dragged */
@@ -206,6 +226,11 @@ class BedViewport extends LitElement {
   #post = null; // { composer, outline, passes }
   #addons = null; // { EffectComposer, RenderPass, OutlinePass, OutputPass }
   #pointerDown = null;
+  #mac = isMacPlatform(globalThis.navigator?.platform);
+  /** The group `model-group` asked for, selected once it arrives in `.models`: `{index, name}`. */
+  #pendingGroup = null;
+  #onModifierKey = (e) => { this._modifier = isMultiSelectKey(e, this.#mac); };
+  #onWindowBlur = () => { this._modifier = false; };
   /** Transform handles (overlay scene), built with the stage; `#hover` is the handle id under the pointer. */
   #handles = null;
   #hover = null;
@@ -231,6 +256,8 @@ class BedViewport extends LitElement {
     this.busy = false;
     this.error = '';
     this._selected = null;
+    this._picked = [];
+    this._modifier = false;
     this._live = null;
     this._dragging = null;
     this._focus = 'bed';
@@ -242,6 +269,9 @@ class BedViewport extends LitElement {
     super.connectedCallback();
     this.#themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     this.#scheme.addEventListener('change', this.#onScheme);
+    window.addEventListener('keydown', this.#onModifierKey);
+    window.addEventListener('keyup', this.#onModifierKey);
+    window.addEventListener('blur', this.#onWindowBlur);
     // Re-attached after a teardown: `updated()` won't fire without a property change.
     if (this.hasUpdated && this.printer) {
       this.#builtKey = this.#keyFor(this.printer);
@@ -253,6 +283,10 @@ class BedViewport extends LitElement {
     super.disconnectedCallback();
     this.#themeObserver.disconnect();
     this.#scheme.removeEventListener('change', this.#onScheme);
+    window.removeEventListener('keydown', this.#onModifierKey);
+    window.removeEventListener('keyup', this.#onModifierKey);
+    window.removeEventListener('blur', this.#onWindowBlur);
+    this._modifier = false;
     this.#teardown();
   }
 
@@ -264,6 +298,7 @@ class BedViewport extends LitElement {
     // A drag started by pressing an unselected model selects that model in the same update — it keeps going.
     if (changed.has('models') || (changed.has('_selected') && !this.#dragsSelection())) this.#endHandleDrag(true);
     if (changed.has('models') && this._selected && !this.#modelFor(this._selected)) this._selected = null;
+    if (changed.has('models')) this.#reconcilePicks();
     if (!changed.has('printer')) return;
     const key = this.#keyFor(this.printer);
     this.#loadPending = key !== this.#builtKey;
@@ -279,9 +314,10 @@ class BedViewport extends LitElement {
     const signature = this.#reelSigFor(this.printer);
     const reelsChanged = signature !== this.#reelSignature;
     this.#reelSignature = signature;
-    if (changed.has('_selected') || (reelsChanged && changed.has('printer'))) this.#applySelection();
+    if (changed.has('_selected') || changed.has('_picked') || (reelsChanged && changed.has('printer'))) this.#applySelection();
+    else if (changed.has('_modifier')) this.#render(); // the handles and the toolbar come and go with the key
     // The toolbar sizes itself asynchronously; place it once it has (and after any content change).
-    this.renderRoot.querySelector('model-toolbar')?.updateComplete.then(() => this.#positionToolbar());
+    this.renderRoot.querySelector('model-toolbar, group-toolbar')?.updateComplete.then(() => this.#positionToolbar());
     if (!this.#loadPending) return;
     this.#loadPending = false;
     this.#load();
@@ -399,8 +435,8 @@ class BedViewport extends LitElement {
 
   /** World bounds of the selected model or group, else of every model; null with none on the bed. */
   #modelsBounds() {
-    const selected = this.#selectedObject();
-    const objects = selected ? [selected] : (this.#modelGroup?.children ?? []);
+    const selected = this.#selectionRoots();
+    const objects = selected.length ? selected : (this.#modelGroup?.children ?? []);
     if (!objects.length) return null;
     const box = new this.#THREE.Box3();
     for (const object of objects) box.union(worldBounds(this.#THREE, object).box);
@@ -463,8 +499,9 @@ class BedViewport extends LitElement {
 
   /**
    * Makes the model group match `.models`: a leaf is one mesh; a group is a `THREE.Group` posed by
-   * the group's transform holding one mesh per part, each posed by its own (identity, in practice —
-   * nothing moves a part within its group). Superseded syncs bail out after their fetches.
+   * the group's transform holding one node per part — a mesh, or a group of its own — each posed by
+   * its own (identity, in practice, for the parts of an imported model; a model gathered into a user
+   * group keeps the placement it had). Superseded syncs bail out after their fetches.
    */
   async #syncModels() {
     if (!this.#THREE || !this.#modelGroup) return; // the stage isn't up yet; #load syncs when it is
@@ -472,8 +509,7 @@ class BedViewport extends LitElement {
     const generation = ++this.#modelGeneration;
     const loaded = await Promise.all((this.models ?? []).map(async (model) => {
       try {
-        const urls = model.parts ? model.parts.map((p) => p.meshUrl) : [model.meshUrl];
-        return { model, geometries: await Promise.all(urls.map((url) => this.#geometryFor(url))) };
+        return { model, geometries: await Promise.all(leafUrls(model).map((url) => this.#geometryFor(url))) };
       } catch (e) {
         console.error('bed-viewport: failed to load model mesh', model.name, e);
         return null;
@@ -485,22 +521,22 @@ class BedViewport extends LitElement {
     for (const entry of loaded) {
       if (!entry) continue;
       const { model, geometries } = entry;
-      let root;
-      if (model.parts) {
-        root = new THREE.Group();
-        model.parts.forEach((part, i) => {
-          const mesh = new THREE.Mesh(geometries[i], this.#modelMaterial);
-          mesh.userData = { index: model.index, part: part.part, meshUrl: part.meshUrl, extruder: part.extruder ?? 0 };
-          this.#pose(mesh, part.transform);
-          root.add(mesh);
-        });
-      } else {
-        root = new THREE.Mesh(geometries[0], this.#modelMaterial);
-        root.userData = { index: model.index, meshUrl: model.meshUrl, extruder: model.extruder ?? 0 };
-      }
-      root.userData.index = model.index;
+      let next = 0; // the leaves come out in the order leafUrls listed them
+      const build = (node, path) => {
+        let object;
+        if (node.parts) {
+          object = new THREE.Group();
+          object.userData = { index: model.index, path, key: modelKey(node) };
+          node.parts.forEach((part, i) => object.add(build(part, [...path, i])));
+        } else {
+          object = new THREE.Mesh(geometries[next++], this.#modelMaterial);
+          object.userData = { index: model.index, path, meshUrl: node.meshUrl, extruder: node.extruder ?? 0 };
+        }
+        this.#pose(object, node.transform);
+        return object;
+      };
+      const root = build(model, []);
       root.userData.key = modelKey(model);
-      this.#pose(root, model.transform);
       this.#modelGroup.add(root);
     }
     this.#applySelection(); // the meshes were rebuilt — re-point the outline at the new one
@@ -540,78 +576,113 @@ class BedViewport extends LitElement {
 
   /**
    * What the toolbar shows for a selection, or `undefined` once it's gone from `.models`. A leaf is
-   * its own `.models` entry. A whole group is shown under its name with its parts' common extruder
-   * (`null` when they differ). A part of a group is shown under its own name and extruder but with
-   * the group's `index` and transform. Cached per `.models` so the toolbar isn't handed a fresh object on
-   * every render (a changed `.model` discards its half-typed draft).
+   * its own `.models` entry. A group, or a node inside one, is shown under its own name with its
+   * leaves' common extruder (a leaf's own; `null` when they differ), and the top-level model's `index`
+   * and transform — a node inside a group also carries its `path`. Cached per `.models` so the toolbar
+   * isn't handed a fresh object on every render (a changed `.model` discards its half-typed draft).
    */
   #modelFor(selected) {
     const model = (this.models ?? []).find((m) => m.index === selected.index);
     if (!model) return undefined;
-    if (!model.parts) return selected.part == null && model.meshUrl === selected.meshUrl ? model : undefined;
-    if (selected.part == null) {
-      if (selected.key !== modelKey(model)) return undefined;
-      let view = this.#partViews.get(`${model.index}:group`);
-      if (!view) {
-        // The parts' common extruder, or `null` ("mixed") when they differ.
-        const extruders = new Set(model.parts.map((p) => p.extruder ?? 0));
-        view = { index: model.index, name: model.name, extruder: extruders.size === 1 ? [...extruders][0] : null, transform: model.transform };
-        this.#partViews.set(`${model.index}:group`, view);
-      }
-      return view;
-    }
-    const part = model.parts.find((p) => p.part === selected.part && p.meshUrl === selected.meshUrl);
-    if (!part) return undefined;
-    const key = `${model.index}:${part.part}`;
-    let view = this.#partViews.get(key);
+    const path = selected.path ?? [];
+    const node = nodeAt(model, path);
+    if (!node) return undefined;
+    if (node.parts ? selected.key !== modelKey(node) : selected.key != null || selected.meshUrl !== node.meshUrl) return undefined;
+    if (!path.length && !node.parts) return model;
+    const cacheKey = `${model.index}:${path.join('.')}`;
+    let view = this.#partViews.get(cacheKey);
     if (!view) {
-      view = { index: model.index, part: part.part, name: part.name, extruder: part.extruder, transform: model.transform };
-      this.#partViews.set(key, view);
+      const extruders = new Set(leafExtruders(node)); // the leaves' common extruder, or `null` ("mixed") when they differ
+      view = { index: model.index, name: node.name, extruder: extruders.size === 1 ? [...extruders][0] : null, transform: model.transform };
+      if (path.length) view.path = path;
+      this.#partViews.set(cacheKey, view);
     }
     return view;
   }
 
-  /** Every drawn leaf/part mesh — the things a click can hit, and what is dimmed/outlined/tinted. */
+  /** Every drawn leaf mesh, at any depth — the things a click can hit, and what is dimmed/outlined/tinted. */
   #meshes() {
-    return (this.#modelGroup?.children ?? []).flatMap((root) => (root.isMesh ? [root] : root.children));
+    return (this.#modelGroup?.children ?? []).flatMap((root) => this.#meshesUnder(root));
   }
 
-  /** The scene mesh for a leaf or part selection, or `null` (also for a whole-group selection). */
-  #selectedMesh() {
-    const sel = this._selected;
-    if (!sel || sel.key != null || !this.#modelGroup) return null;
-    return this.#meshes().find((m) => sameSelection(sel, { index: m.userData.index, part: m.userData.part, meshUrl: m.userData.meshUrl })) ?? null;
+  #meshesUnder(object) {
+    const meshes = [];
+    object.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    return meshes;
   }
 
-  /** Whether a single part of a group (rather than a leaf or a whole group) is selected. */
+  /** The scene object a selection names — a leaf's mesh, or a group — or `null` once it isn't there. */
+  #nodeObject(sel) {
+    if (!sel || !this.#modelGroup) return null;
+    let node = this.#modelGroup.children.find((r) => r.userData.index === sel.index);
+    for (const position of sel.path ?? []) node = node?.children[position];
+    if (!node) return null;
+    return (sel.key != null ? node.userData.key === sel.key : node.userData.meshUrl === sel.meshUrl) ? node : null;
+  }
+
+  /** Whether `sel` is a group the user made (so it can be ungrouped) — not a leaf, and not an imported multi-part model. */
+  #isUserGroup(sel) {
+    const model = (this.models ?? []).find((m) => m.index === sel?.index);
+    return !!model && nodeAt(model, sel.path ?? [])?.origin === 'USER';
+  }
+
+  /** Whether a node inside a group (rather than a top-level leaf or a whole group) is selected. */
   #isPart() {
-    return this._selected?.part != null;
+    return !!this._selected?.path?.length;
   }
 
   /**
-   * What the selection moves as one: the leaf's mesh, the selected group, or the group a selected
-   * part belongs to. Every drag, handle and placement readout works on this, never on a part —
-   * parts never move relative to one another.
+   * What the selection moves as one: the selected leaf, or the top-level group a selected node
+   * belongs to. Every drag, handle and placement readout works on this, never on a nested node —
+   * nodes never move relative to one another.
    */
   #selectedObject() {
     const sel = this._selected;
-    if (!sel || !this.#modelGroup) return null;
-    if (sel.key != null) return this.#modelGroup.children.find((r) => r.userData.index === sel.index && r.userData.key === sel.key) ?? null;
-    const mesh = this.#selectedMesh();
-    if (!mesh) return null;
-    return mesh.parent === this.#modelGroup ? mesh : mesh.parent;
+    if (!sel || !this.#nodeObject(sel)) return null;
+    return this.#modelGroup.children.find((r) => r.userData.index === sel.index) ?? null;
   }
 
-  /** The meshes the selection highlights: a leaf's, one part's, or every part of a selected group. */
+  /** The top-level objects the whole selection covers: each pick, or the one selection's. */
+  #selectionRoots() {
+    if (this._picked.length) return this._picked.map((p) => this.#nodeObject(p)).filter(Boolean);
+    const root = this.#selectedObject();
+    return root ? [root] : [];
+  }
+
+  /** The meshes the selection highlights: those of every pick, or of the one selected node. */
   #selectedMeshes() {
-    if (this._selected?.key != null) return this.#selectedObject()?.children ?? [];
-    const mesh = this.#selectedMesh();
-    return mesh ? [mesh] : [];
+    const nodes = this._picked.length ? this._picked.map((p) => this.#nodeObject(p)) : [this.#nodeObject(this._selected)];
+    return nodes.flatMap((node) => (node ? this.#meshesUnder(node) : []));
   }
 
-  /** Whether the grab handles apply: a leaf or a whole group is selected (a part has none). */
+  /** Whether the grab handles apply: a leaf or a whole group is selected (a nested node has none), and the multi-select key is up. */
   #handlesShown() {
-    return !!this._selected && !this.#isPart() && !!this.#selectedObject();
+    return !!this._selected && !this.#isPart() && !this._modifier && !!this.#selectedObject();
+  }
+
+  /** Selects `next` — one thing on its own, two or more as picks (never both). */
+  #setPicks(next) {
+    if (next.length >= 2) {
+      this._picked = next;
+      this._selected = null;
+    } else {
+      this._picked = [];
+      this._selected = next[0] ?? null;
+    }
+  }
+
+  /** Drops picks that have left `.models`, and selects the group `model-group` asked for once it is there. */
+  #reconcilePicks() {
+    if (this._picked.length) {
+      const kept = this._picked.filter((p) => this.#modelFor(p));
+      if (kept.length !== this._picked.length) this.#setPicks(kept);
+    }
+    const pending = this.#pendingGroup;
+    const group = pending && (this.models ?? []).find((m) => m.index === pending.index && m.parts && m.name === pending.name);
+    if (!group) return;
+    this.#pendingGroup = null;
+    this._picked = [];
+    this._selected = groupSelection(group);
   }
 
   /** Builds the composer + outline pass on first use. */
@@ -657,6 +728,7 @@ class BedViewport extends LitElement {
   }
 
   #onPointerDown(e) {
+    this._modifier = isMultiSelectKey(e, this.#mac); // a press knows better than the last key event
     if (this.#handleDrag) return;
     this.#pointerDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   }
@@ -669,26 +741,49 @@ class BedViewport extends LitElement {
     this.#pick(e);
   }
 
-  /** Selects the model under the pointer, or clears the selection on a miss. */
+  /**
+   * Selects the model under the pointer, or clears the selection on a miss. With the multi-select
+   * key down it adds or removes that model's top-level model instead, and a miss changes nothing.
+   */
   #pick(e) {
     if (!this.#THREE || !this.#camera || !this.#modelGroup) return;
     const hit = this.#modelHit(this.#pointerRay(e).raycaster);
-    const selection = this.#selectionOf(hit);
-    // A part is selected only from within its group; the first click takes the whole group, and so
-    // does a click on the part that is already selected.
-    const toGroup = selection?.part != null && (!this.#inGroup(selection.index) || sameSelection(selection, this._selected));
-    this._selected = toGroup ? this.#groupSelectionOf(hit) : selection;
+    if (isMultiSelectKey(e, this.#mac)) {
+      this.#togglePick(hit);
+      return;
+    }
+    this.#pendingGroup = null;
+    this._picked = [];
+    this._selected = hit ? this.#clickTarget(hit) : null;
   }
 
-  /** Whether the current selection is the group at `index` or one of its parts. */
+  /** The selection a plain click on `hit` (a leaf's mesh) makes: the whole top-level model first, then one level deeper per click — see {@link drillPath}. */
+  #clickTarget(hit) {
+    const { index, path } = hit.object.userData;
+    const here = this._selected?.index === index ? (this._selected.path ?? []) : null;
+    return nodeSelection(this.models, index, drillPath(here, path));
+  }
+
+  /** Adds the top-level model `hit` struck to the picks, or takes it out if it is already there. */
+  #togglePick(hit) {
+    if (!hit) return;
+    const item = nodeSelection(this.models, hit.object.userData.index, []);
+    if (!item) return;
+    this.#pendingGroup = null;
+    const current = this._picked.length ? this._picked
+      : (this._selected ? [nodeSelection(this.models, this._selected.index, [])] : []);
+    this.#setPicks(current.some((c) => sameSelection(c, item)) ? current.filter((c) => !sameSelection(c, item)) : [...current, item]);
+  }
+
+  /** Whether the current selection is the group at `index` or a node inside it. */
   #inGroup(index) {
     const sel = this._selected;
-    return !!sel && sel.index === index && (sel.key != null || sel.part != null);
+    return !!sel && sel.index === index && (sel.key != null || !!sel.path?.length);
   }
 
-  /** The `_selected` value for the whole group that `hit` (a part's mesh) belongs to. */
-  #groupSelectionOf(hit) {
-    return { index: hit.object.userData.index, key: hit.object.parent.userData.key };
+  /** The `_selected` value for the whole top-level model that `hit` (a leaf's mesh) belongs to. */
+  #topSelectionOf(hit) {
+    return nodeSelection(this.models, hit.object.userData.index, []);
   }
 
   /** The nearest model-mesh intersection of `raycaster`, or `undefined`. */
@@ -696,11 +791,11 @@ class BedViewport extends LitElement {
     return raycaster.intersectObjects(this.#modelGroup.children, true)[0];
   }
 
-  /** The `_selected` value naming the mesh `hit` struck (`null` for a miss). */
+  /** The `_selected` value naming the leaf `hit` struck (`null` for a miss). */
   #selectionOf(hit) {
     if (!hit) return null;
-    const { index, part, meshUrl } = hit.object.userData;
-    return part == null ? { index, meshUrl } : { index, part, meshUrl };
+    const { index, path } = hit.object.userData;
+    return nodeSelection(this.models, index, path);
   }
 
   /** Whether the drag in progress is moving the model `_selected` names. */
@@ -715,32 +810,30 @@ class BedViewport extends LitElement {
       return;
     }
     if (e.key === 'Escape') {
-      if (this.#isPart()) this._selected = this.#groupOf(this._selected.index); // up one level
+      this.#pendingGroup = null;
+      if (this._picked.length) this.#setPicks([]);
+      else if (this.#isPart()) this._selected = nodeSelection(this.models, this._selected.index, this._selected.path.slice(0, -1)); // up one level
       else if (this._selected) this._selected = null;
       return;
     }
+    if (this._picked.length) return; // delete and the arrows are for one selection
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (!this._selected || this.busy) return;
       e.preventDefault();
       this.dispatchEvent(new CustomEvent('model-delete', {
-        detail: { index: this._selected.index, part: this._selected.part ?? null }, bubbles: true, composed: true,
+        detail: { index: this._selected.index, path: this._selected.path ?? [] }, bubbles: true, composed: true,
       }));
       return;
     }
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const group = this.#isPart() ? (this.models ?? []).find((m) => m.index === this._selected.index) : null;
-    const all = group ? partSelectables(group) : selectables(this.models);
+    const all = this.#isPart()
+      ? childSelectables(this.models, this._selected.index, this._selected.path.slice(0, -1))
+      : selectables(this.models);
     if (!all.length) return;
     e.preventDefault();
     const at = this._selected ? all.findIndex((s) => sameSelection(s, this._selected)) : -1;
     const step = e.key === 'ArrowRight' ? 1 : -1;
     this._selected = all[at === -1 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length];
-  }
-
-  /** The `_selected` value for the whole group at `index`, or `null` if there isn't one. */
-  #groupOf(index) {
-    const group = (this.models ?? []).find((m) => m.index === index && m.parts);
-    return group ? groupSelection(group) : null;
   }
 
   /** A raycaster through the pointer, plus the canvas rect and pointer position in px. */
@@ -776,7 +869,7 @@ class BedViewport extends LitElement {
     const { raycaster } = this.#pointerRay(e);
     const modelHit = this.#modelHit(raycaster);
     this.#setHover(this.#handlesShown() ? this.#handles.pick(raycaster, modelHit?.distance) : null);
-    this.#syncCursor(!!modelHit);
+    this.#syncCursor(!!modelHit && !this._modifier);
   }
 
   /**
@@ -785,23 +878,25 @@ class BedViewport extends LitElement {
    */
   #handleDown(e) {
     if (e.button !== 0 || this.busy || !this.#handles || this.#handleDrag || !this.#modelGroup) return;
+    if (isMultiSelectKey(e, this.#mac)) return; // Command/Control-click picks; it never grabs a handle or drags a model
     const { raycaster, rect, point } = this.#pointerRay(e);
     const modelHit = this.#modelHit(raycaster);
     const id = (this.#handlesShown() && this.#handles.pick(raycaster, modelHit?.distance)) || null;
     const bodyHit = id ? null : modelHit;
     if (!id && !bodyHit) return;
     const THREE = this.#THREE;
-    // Pressing a part of the selected group (or one of its parts) grabs the whole group, but the
-    // selection waits: a release without movement selects what a click would (the part, or the group
-    // when that part was already selected — see #endHandleDrag), and only a move takes the group
-    // (see #dragMove). A part of any other group takes the group at once.
+    // Pressing a node of the selected group (or the group itself) grabs the whole top-level model, but
+    // the selection waits: a release without movement selects what a click would (see #clickTarget and
+    // #endHandleDrag), and only a move takes the group (see #dragMove). A node of any other group
+    // takes the group at once.
     let clickSelect = null;
     let dragGroup = null;
     if (bodyHit) {
+      this._picked = [];
       const hitSelection = this.#selectionOf(bodyHit);
-      if (hitSelection.part != null) {
-        dragGroup = this.#groupSelectionOf(bodyHit);
-        if (this.#inGroup(hitSelection.index)) clickSelect = sameSelection(hitSelection, this._selected) ? dragGroup : hitSelection;
+      if (hitSelection.path?.length) {
+        dragGroup = this.#topSelectionOf(bodyHit);
+        if (this.#inGroup(hitSelection.index)) clickSelect = this.#clickTarget(bodyHit);
         else this._selected = dragGroup;
       } else {
         this._selected = hitSelection;
@@ -930,7 +1025,7 @@ class BedViewport extends LitElement {
     const mesh = this.#selectedObject();
     const width = this.clientWidth;
     const height = this.clientHeight;
-    if (!this.#handles || !mesh || this.#isPart() || !width || !height) {
+    if (!this.#handles || !mesh || this.#isPart() || this._modifier || !width || !height) {
       this.#handles?.hide();
       return;
     }
@@ -950,27 +1045,38 @@ class BedViewport extends LitElement {
     return mesh && this.#THREE ? placementOf(this.#THREE, mesh) : null;
   }
 
-  /** Moves the toolbar wrapper over the selected model's top-centre, clamped inside the host. */
+  /** What the toolbar floats over: every pick, or the one selected node — nothing while the multi-select key is down. */
+  #toolbarObjects() {
+    if (this._picked.length) return this.#selectionRoots();
+    if (!this._selected || this._modifier) return [];
+    const node = this.#nodeObject(this._selected);
+    return node ? [node] : [];
+  }
+
+  /** Moves the toolbar wrapper over the selection's top-centre, clamped inside the host. */
   #positionToolbar() {
     const anchor = this.renderRoot?.querySelector('.anchor');
     if (!anchor) return;
-    const mesh = this.#isPart() ? this.#selectedMesh() : this.#selectedObject();
+    const objects = this.#toolbarObjects();
     const width = this.clientWidth;
     const height = this.clientHeight;
-    if (!mesh || !this.#camera || !width || !height) {
+    if (!objects.length || !this.#camera || !width || !height) {
       anchor.style.visibility = 'hidden';
       return;
     }
     const THREE = this.#THREE;
-    mesh.updateWorldMatrix(true, false);
-    const box = new THREE.Box3().setFromObject(mesh);
+    const box = new THREE.Box3();
+    for (const object of objects) {
+      object.updateWorldMatrix(true, false);
+      box.union(new THREE.Box3().setFromObject(object));
+    }
     const top = new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z).project(this.#camera);
     if (top.z > 1) { // behind the camera
       anchor.style.visibility = 'hidden';
       return;
     }
     const margin = 8; // keep-clear distance from the host's edges
-    const gap = 20; // clearance between the toolbar's caret and the top of the model
+    const gap = 32; // clearance between the toolbar's caret and the top of the model
     const w = anchor.offsetWidth;
     const h = anchor.offsetHeight;
     const x = Math.min(Math.max(((top.x + 1) / 2) * width, w / 2 + margin), Math.max(width - w / 2 - margin, w / 2 + margin));
@@ -1053,8 +1159,17 @@ class BedViewport extends LitElement {
     e.stopPropagation();
     if (!this._selected) return;
     this.dispatchEvent(new CustomEvent(name, {
-      detail: { index: this._selected.index, part: this._selected.part ?? null, ...e.detail }, bubbles: true, composed: true,
+      detail: { index: this._selected.index, path: this._selected.path ?? [], ...e.detail }, bubbles: true, composed: true,
     }));
+  }
+
+  /** Re-emits the group toolbar's `create-group` as `model-group`, remembering to select the group that comes of it. */
+  #onCreateGroup(e) {
+    e.stopPropagation();
+    if (this._picked.length < 2 || this.busy) return;
+    const indices = this._picked.map((p) => p.index).sort((a, b) => a - b);
+    this.#pendingGroup = { index: indices[0], name: e.detail.name.trim() };
+    this.dispatchEvent(new CustomEvent('model-group', { detail: { indices, name: e.detail.name }, bubbles: true, composed: true }));
   }
 
   /** Forwards a typed/stepped placement, moved inside the print volume the way a gizmo drag is. */
@@ -1073,7 +1188,7 @@ class BedViewport extends LitElement {
   }
 
   #renderPanel() {
-    if (!this._selected || this.#isPart() || !this.#modelFor(this._selected)) return '';
+    if (!this._selected || this.#isPart() || this._modifier || !this.#modelFor(this._selected)) return '';
     const placement = this._live ?? this.#currentPlacement();
     if (!placement) return '';
     return html`<transform-panel class="details" .placement=${placement} .dragging=${this._dragging}
@@ -1092,16 +1207,22 @@ class BedViewport extends LitElement {
   render() {
     return html`
       <canvas ?hidden=${this._state !== 'ready'} role="img" tabindex="0"
-        aria-label="3D view of the print bed. Arrow keys switch the selected model; Delete removes it; Escape clears the selection."
+        aria-label="3D view of the print bed. Arrow keys switch the selected model; Delete removes it; Escape clears the selection. Hold Command or Control and click to select several models."
         @pointerdown=${this.#onPointerDown} @pointerup=${this.#onPointerUp} @keydown=${this.#onKeyDown}></canvas>
       ${this.#renderPanel()}
       ${this._state === 'ready' ? this.#renderCentre() : ''}
       <div class="anchor">
-        ${this._selected && this.#modelFor(this._selected) ? html`
+        ${this._picked.length >= 2 ? html`
+          <group-toolbar .defaultName=${nextGroupName(this.models)} .count=${this._picked.length}
+            .busy=${this.busy} .error=${this.error}
+            @create-group=${(e) => this.#onCreateGroup(e)}></group-toolbar>`
+          : this._selected && !this._modifier && this.#modelFor(this._selected) ? html`
           <model-toolbar .model=${this.#modelFor(this._selected)} .printer=${this.printer} .scalable=${!this.#isPart()}
+            .ungroupable=${this.#isUserGroup(this._selected)}
             .busy=${this.busy} .error=${this.error}
             @extruder-change=${(e) => this.#forward(e, 'model-extruder-change')}
             @scale-change=${(e) => this.#forward(e, 'model-scale-change')}
+            @ungroup=${(e) => this.#forward(e, 'model-ungroup')}
             @delete=${(e) => this.#forward(e, 'model-delete')}></model-toolbar>` : ''}
       </div>
       ${this._state === 'empty' ? html`<div class="note">No printer selected</div>` : ''}

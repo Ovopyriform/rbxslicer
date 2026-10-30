@@ -2,7 +2,8 @@ import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 
 /**
- * `<rbx-tabs .items=${[{id,label},...]} value="physical">` — a segmented tab trough.
+ * `<rbx-tabs .items=${[{id,label,disabled?},...]} value="physical">` — a segmented tab trough.
+ * An item with `disabled: true` is dimmed and ignores clicks (no `tab-change`).
  * Ported from `components/navigation/Tabs.jsx`. Seeded without the `count` chip (unused
  * so far — the material detail dialog's three tabs carry no counts); add it back as a
  * `count` property on each item + a `.count` badge if a later screen needs it.
@@ -37,6 +38,11 @@ class Tabs extends LitElement {
       color: var(--text-2);
     }
 
+    .tab.disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
     .tab.active {
       background: var(--surface);
       color: var(--text);
@@ -49,8 +55,9 @@ class Tabs extends LitElement {
     this.items = [];
   }
 
-  #select(id) {
-    if (id === this.value) return;
+  #select(item) {
+    const { id, disabled } = item;
+    if (disabled || id === this.value) return;
     this.dispatchEvent(new CustomEvent('tab-change', {
       detail: { id },
       bubbles: true,
@@ -62,10 +69,11 @@ class Tabs extends LitElement {
     return html`
       ${this.items.map((t) => html`
         <div
-          class=${classMap({ tab: true, active: t.id === this.value })}
+          class=${classMap({ tab: true, active: t.id === this.value, disabled: !!t.disabled })}
           role="tab"
           aria-selected=${t.id === this.value}
-          @click=${() => this.#select(t.id)}
+          aria-disabled=${t.disabled ? 'true' : 'false'}
+          @click=${() => this.#select(t)}
         >${t.label}</div>
       `)}
     `;

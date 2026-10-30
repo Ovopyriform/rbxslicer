@@ -138,17 +138,44 @@ class PrinterPanelCoordinatorTest
 	}
 
 	@Test
-	void ejectingTheActivePrinterLeavesNothingSelected()
+	void ejectingTheActivePrinterSelectsTheFirstRemainingPrinter()
 	{
 		RegisteredPrinter a = printer("0001");
 		RegisteredPrinter b = printer("0002");
-		trackedSetIs(a, b);
+		RegisteredPrinter c = printer("0003");
+		trackedSetIs(a, b, c);
 		coordinator.selectPrinter("0001");
 		assertThat(coordinator.activePrinterId()).isEqualTo("0001");
 
-		trackedSetIs(b);
+		trackedSetIs(b, c);
+
+		assertThat(coordinator.activePrinterId()).isEqualTo("0002");
+	}
+
+	@Test
+	void ejectingTheOnlyPrinterLeavesNothingSelected()
+	{
+		RegisteredPrinter a = printer("0001");
+		trackedSetIs(a);
+		assertThat(coordinator.activePrinterId()).isEqualTo("0001");
+
+		trackedSetIs();
 
 		assertThat(coordinator.activePrinterId()).isNull();
+	}
+
+	@Test
+	void ejectingAnInactivePrinterKeepsTheSelection()
+	{
+		RegisteredPrinter a = printer("0001");
+		RegisteredPrinter b = printer("0002");
+		RegisteredPrinter c = printer("0003");
+		trackedSetIs(a, b, c);
+		coordinator.selectPrinter("0003");
+
+		trackedSetIs(a, c);
+
+		assertThat(coordinator.activePrinterId()).isEqualTo("0003");
 	}
 
 	@Test

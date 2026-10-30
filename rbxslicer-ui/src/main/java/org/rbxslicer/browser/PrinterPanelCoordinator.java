@@ -62,9 +62,10 @@ import jakarta.inject.Singleton;
  * holds no field of its own, only the JS-facing selection semantics (push/persist) and the 404
  * validation {@code PrinterSubsystem#setActivePrinter} deliberately skips. Unlike the coordinator
  * this was split from, there is no implicit re-pointing to {@code printers.get(0)} on every read:
- * an ejected selection becomes {@code null} and stays {@code null} until something explicitly
- * selects a printer again — see {@link #onPrinterSetChanged()}'s own Javadoc for the one exception
- * (auto-selecting a sole remaining printer). {@code ProjectCoordinator} is the one real
+ * the selection only changes on an explicit select or when the selected printer is ejected, in
+ * which case the first remaining printer is selected (or {@code null} if none remain) — see
+ * {@link #onPrinterSetChanged()}'s own Javadoc, which also covers auto-selecting a sole printer
+ * when nothing is selected. {@code ProjectCoordinator} is the one real
  * {@link #addActivePrinterListener} subscriber, keeping the active printer's project list in sync
  * without this class knowing anything about projects.
  *
@@ -255,12 +256,11 @@ public class PrinterPanelCoordinator extends APushCoordinator
 
 	/**
 	 * Reconciles the selection against the current tracked set — called from {@link #pushPrinters}
-	 * on every printer-set change. Deliberately does <b>not</b> re-point to some other printer just
-	 * because the selection went stale: an ejected/never-set selection becomes {@code null} and
-	 * stays {@code null} until something explicitly selects a printer (S3 — "no printer selected"
-	 * is a real, persisted state). The one convenience exception: if nothing is selected and
-	 * exactly one printer is tracked, that printer is auto-selected — a first-run/first-printer
-	 * nicety, not a standing "always point at printers.get(0)" rule.
+	 * on every printer-set change. A selection that went stale (the selected printer was ejected)
+	 * falls back to the first remaining printer, or {@code null} if none remain. A never-set
+	 * selection stays {@code null} until something explicitly selects a printer (S3 — "no printer
+	 * selected" is a real, persisted state), with one convenience exception: if nothing is
+	 * selected and exactly one printer is tracked, that printer is auto-selected.
 	 */
 	private void onPrinterSetChanged()
 	{
@@ -273,7 +273,7 @@ public class PrinterPanelCoordinator extends APushCoordinator
 		if (activePrinterId == null && printers.size() == 1)
 			setActivePrinterIdInternal(printers.get(0).getIdentity(), false);
 		else if (activePrinterId != null)
-			setActivePrinterIdInternal(null, false);
+			setActivePrinterIdInternal(printers.isEmpty() ? null : printers.get(0).getIdentity(), false);
 	}
 
 	private void setActivePrinterIdInternal(String identity)

@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 47;
+export const BRIDGE_VERSION = 49;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -478,14 +478,29 @@ export const CMD_ADD_PROJECT_MODEL_FROM_FILE = 'addProjectModelFromFile';
 
 /**
  * Assigns a top-level model of the *active* project to an extruder and saves the `.rbxproj`.
- * Payload `{ index, extruder, part? }` — `index` a {@link ProjectModel#index}, `extruder` 0 or 1.
- * For a group, `part` names one of its {@link ProjectModelPart#part}s; omitted, every part of the
- * group is assigned. Fails with 404 if no printer/project/model/part, 400 for a bad extruder.
+ * Payload `{ index, extruder, path? }` — `index` a {@link ProjectModel#index}, `extruder` 0 or 1.
+ * For a group, `path` names a node below it: the {@link ProjectModelPart#part} indices to follow,
+ * one per level of nesting; omitted or empty, every leaf of the model is assigned (as for a path
+ * to a group). Fails with 404 if no printer/project/model/node, 400 for a bad extruder or path.
  * Responds `{}`; the change reaches the UI via the `projectModels` push.
  *
  * @type {string}
  */
 export const CMD_SET_PROJECT_MODEL_EXTRUDER = 'setProjectModelExtruder';
+
+/**
+ * Gathers top-level models of the *active* project into one new group and saves the `.rbxproj`.
+ * Payload `{ indices, name }` — at least two distinct {@link ProjectModel#index}es and a non-blank
+ * name. The group (a user group, whose members Arrange may pack separately) sits at the lowest
+ * index; the other members leave the top level, so later indices shift down. A member that is
+ * already a group goes in whole. Nothing moves on the bed. Fails with 400 for a bad payload or a
+ * model with no stored mesh, 404 if no printer/project/model, 409 while the project is slicing.
+ * Responds `{ index }` — the new group's; the group itself reaches the UI via the `projectModels`
+ * push.
+ *
+ * @type {string}
+ */
+export const CMD_GROUP_PROJECT_MODELS = 'groupProjectModels';
 
 /**
  * Uniformly rescales a top-level model of the *active* project and saves the `.rbxproj`. Payload
@@ -510,15 +525,29 @@ export const CMD_SET_PROJECT_MODEL_PLACEMENT = 'setProjectModelPlacement';
 
 /**
  * Removes a top-level model from the *active* project and saves the `.rbxproj`. Payload
- * `{ index, part? }` — a {@link ProjectModel#index}; later models' indices shift down by one. With
- * `part` (a group's {@link ProjectModelPart#part}) only that part is removed: a group left with one
- * untransformed part becomes that part, one left with none is removed. Not undoable. The removed
- * mesh stays in the archive (never pruned). Fails with 404 if no printer/project/model/part.
- * Responds `{}`; the change reaches the UI via the `projectModels` push.
+ * `{ index, path? }` — a {@link ProjectModel#index}; later models' indices shift down by one. With
+ * `path` (the {@link ProjectModelPart#part} indices to follow below the group, one per level) only
+ * that node is removed: a group left with one child becomes that child where that moves nothing,
+ * one left with none is removed. Not undoable. The removed mesh stays in the archive (never
+ * pruned). Fails with 404 if no printer/project/model/node. Responds `{}`; the change reaches the
+ * UI via the `projectModels` push.
  *
  * @type {string}
  */
 export const CMD_REMOVE_PROJECT_MODEL = 'removeProjectModel';
+
+/**
+ * Dissolves a user group of the *active* project and saves the `.rbxproj`. Payload
+ * `{ index, path? }` — as {@link CMD_REMOVE_PROJECT_MODEL}: a {@link ProjectModel#index}, and with
+ * `path` a group nested inside it. The group's children take its place in its parent, in order, so
+ * later indices shift up; each keeps its world placement. Only a group the user made (`origin`
+ * `"USER"`) can be dissolved — fails with 400 for a leaf or an imported multi-part (`"SPLIT"`)
+ * group, 404 if no printer/project/model/node, 409 while the project is slicing. Responds `{}`; the
+ * change reaches the UI via the `projectModels` push.
+ *
+ * @type {string}
+ */
+export const CMD_UNGROUP_PROJECT_MODEL = 'ungroupProjectModel';
 
 /**
  * Slices one project (project → CuraEngine → post processor → gcode written back into the
@@ -648,18 +677,24 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
  *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform
  * @property {ProjectModelPart[]} [parts] — present exactly when this is a group
+ * @property {'USER'|'SPLIT'} [origin] — a group only: `USER` if the user made it (it can be
+ *   ungrouped), `SPLIT` if it came from importing a multi-part model
  */
 
 /**
- * One part of a group {@link ProjectModel}.
+ * One child of a group {@link ProjectModel} (or of a nested group): a leaf — `extruder` and
+ * `meshUrl` — or, when the group was made from several models, a group of its own — `parts`, and
+ * neither of those.
  *
  * @typedef {Object} ProjectModelPart
- * @property {number} part — position within the group
+ * @property {number} part — position within the parent group
  * @property {string} name
- * @property {number} extruder — 0 or 1
- * @property {string} meshUrl
+ * @property {number} [extruder] — 0 or 1 (leaves only)
+ * @property {string} [meshUrl] — leaves only
  * @property {{x:number,y:number,z:number,xScale:number,yScale:number,zScale:number,
- *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform — within the group
+ *   rotationTurn:number,rotationLean:number,rotationTwist:number}} transform — within the parent
+ * @property {ProjectModelPart[]} [parts] — present exactly when this is a nested group
+ * @property {'USER'|'SPLIT'} [origin] — a nested group only; see {@link ProjectModel#origin}
  */
 
 /**

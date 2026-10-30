@@ -774,6 +774,26 @@ describe('workspace-mode', () => {
       expect(el.shadowRoot.querySelector('prepare-view').noProjects).to.equal(false);
     });
 
+    it('disables the Prepare and Preview tabs, and shows Prepare, while there is no project', async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [{ path: '/p/a.rbxproj', projectName: 'a', state: 'saved', active: true }] });
+      await el.updateComplete;
+      const tabs = () => el.shadowRoot.querySelector('.tabs-bar rbx-tabs');
+      expect(tabs().items.map((t) => !!t.disabled)).to.deep.equal([false, false]);
+
+      tabs().dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id: 'preview' }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('preview-view')).to.not.equal(null);
+
+      el.appState.update({ projects: [] }); // last project closed while on Preview
+      await el.updateComplete;
+      expect(tabs().items.map((t) => !!t.disabled)).to.deep.equal([true, true]);
+      expect(tabs().value).to.equal('prepare');
+      expect(el.shadowRoot.querySelector('preview-view')).to.equal(null);
+    });
+
     it('"Create new project" runs the same bridge call as the Add project chooser', async () => {
       const el = await fixture(html`<workspace-mode></workspace-mode>`);
       el.appState.update({ printers: [PRINTER], activePrinterId: '0002', projects: [] });

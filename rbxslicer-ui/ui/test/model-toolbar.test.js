@@ -196,6 +196,32 @@ describe('model-toolbar', () => {
     expect(events).to.have.length(1);
   });
 
+  it('offers Ungroup, with the group glyph, just before delete — only when ungroupable', async () => {
+    const plain = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL}></model-toolbar>`);
+    expect(button(plain, 'Ungroup')).to.equal(null);
+
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .ungroupable=${true}></model-toolbar>`);
+    const events = listen(el, 'ungroup');
+    const buttons = [...el.shadowRoot.querySelectorAll('.bar button')];
+    expect(buttons.at(-1).getAttribute('aria-label')).to.equal('Delete model');
+    expect(buttons.at(-2).getAttribute('aria-label')).to.equal('Ungroup');
+    expect(button(el, 'Ungroup').previousElementSibling.querySelector('rbx-icon').getAttribute('name')).to.equal('grid');
+
+    button(el, 'Ungroup').click();
+
+    expect(events).to.deep.equal([{}]);
+  });
+
+  it('keeps Ungroup next to delete when the scale controls are dropped, and inert while a write is in flight', async () => {
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} .scalable=${false} .ungroupable=${true} busy></model-toolbar>`);
+    const events = listen(el, 'ungroup');
+    expect(button(el, 'Scale up')).to.equal(null);
+
+    expect(button(el, 'Ungroup').disabled).to.equal(true);
+    button(el, 'Ungroup').click();
+    expect(events).to.deep.equal([]);
+  });
+
   it('disables scale, material and delete while a write is in flight', async () => {
     const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${DUAL} busy></model-toolbar>`);
     expect(button(el, 'Delete model').disabled).to.equal(true);

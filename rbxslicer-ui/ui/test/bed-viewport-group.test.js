@@ -36,7 +36,7 @@ const GROUP = {
 
 const STEP = 8; // px between probes when scanning the canvas for a part
 const GROUP_SEL = { index: 0, key: `${PART_A}|${PART_B}` };
-const partSel = (part) => ({ index: 0, part, meshUrl: part === 0 ? PART_A : PART_B });
+const partSel = (part) => ({ index: 0, path: [part], meshUrl: part === 0 ? PART_A : PART_B });
 
 /** The 12 triangles of a cube of side 40 centred on `(cx, 0, 0)`, as packed float32 triples. */
 function cubeBytes(cx) {
@@ -126,7 +126,7 @@ describe('bed-viewport groups', function () {
       el._selected = partSel(0);
       click(p);
       // Clicking the selected part itself climbs to the group: that can only be part 0.
-      return el._selected?.key != null ? 0 : el._selected?.part;
+      return el._selected?.key != null ? 0 : el._selected?.path?.[0];
     };
     /**
      * The points well inside a cluster (an edge point is not stable), nearest its middle first. Those
@@ -194,7 +194,7 @@ describe('bed-viewport groups', function () {
     click(b);
     toolbar = await toolbarOf(el);
     expect(el._selected).to.deep.equal(partSel(1));
-    expect(toolbar.model).to.include({ index: 0, part: 1, name: 'Pair 2', extruder: 0 });
+    expect(toolbar.model).to.deep.include({ index: 0, path: [1], name: 'Pair 2', extruder: 0 });
     expect(toolbar.model.transform).to.equal(GROUP.transform);
     expect(toolbar.scalable).to.equal(false);
     expect(toolbar.shadowRoot.querySelector('input[aria-label="Scale percentage"]')).to.equal(null);
@@ -298,8 +298,29 @@ describe('bed-viewport groups', function () {
     await pick(0);
     del();
 
-    expect(extruders).to.deep.equal([{ index: 0, part: null, extruder: 1 }, { index: 0, part: 1, extruder: 0 }]);
-    expect(deletes).to.deep.equal([{ index: 0, part: null }, { index: 0, part: 1 }]);
+    expect(extruders).to.deep.equal([{ index: 0, path: [], extruder: 1 }, { index: 0, path: [1], extruder: 0 }]);
+    expect(deletes).to.deep.equal([{ index: 0, path: [] }, { index: 0, path: [1] }]);
+  });
+
+  it('offers Ungroup for a group the user made, never for an imported one, and asks for it with the group\'s index and path', async () => {
+    const user = { ...GROUP, origin: 'USER' };
+    {
+      const { el, click, b } = await mounted([user]);
+      const asked = [];
+      el.addEventListener('model-ungroup', (e) => asked.push(e.detail));
+
+      click(b);
+      const toolbar = await toolbarOf(el);
+      expect(toolbar.ungroupable).to.equal(true);
+      toolbar.dispatchEvent(new CustomEvent('ungroup', { detail: {}, bubbles: true, composed: true }));
+
+      expect(asked).to.deep.equal([{ index: 0, path: [] }]);
+    }
+    {
+      const { el, click, b } = await mounted([{ ...GROUP, origin: 'SPLIT' }]);
+      click(b);
+      expect((await toolbarOf(el)).ungroupable, 'an imported multi-part model').to.equal(false);
+    }
   });
 
   it('steps the arrow keys through top-level models, and through the parts once one is selected', async () => {

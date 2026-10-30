@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -240,11 +241,13 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_PRINT_SETTINGS -> handleSetPrintSettings(msg, callback);
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_FROM_FILE -> handleAddProjectModelFromFile(callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_EXTRUDER -> handleSetProjectModelExtruder(msg, callback);
+				case BridgeContract.CMD_GROUP_PROJECT_MODELS -> handleGroupProjectModels(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_SCALE -> handleSetProjectModelScale(msg, callback);
 				case BridgeContract.CMD_ARRANGE_PROJECT -> handleArrangeProject(callback);
 				case BridgeContract.CMD_GET_ARRANGE_PREFERENCES -> handleGetArrangePreferences(callback);
 				case BridgeContract.CMD_SET_ARRANGE_PREFERENCE -> handleSetArrangePreference(msg, callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
+				case BridgeContract.CMD_UNGROUP_PROJECT_MODEL -> handleUngroupProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
@@ -1612,21 +1615,61 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		JsonNode index = msg.path("index");
 		JsonNode extruder = msg.path("extruder");
-		JsonNode part = msg.path("part");
 		if (!index.isInt() || !extruder.isInt())
 		{
 			callback.failure(400, "'index' and 'extruder' must be integers");
 			return;
 		}
-		if (!part.isMissingNode() && !part.isNull() && !part.isInt())
+		List<Integer> path = nodePath(msg.path("path"));
+		if (path == null)
 		{
-			callback.failure(400, "'part' must be an integer when present");
+			callback.failure(400, "'path' must be an array of integers when present");
 			return;
 		}
 		submitPrinterIo(callback, "setProjectModelExtruder " + index.asInt(), () ->
 		{
-			projectCoordinator.setModelExtruder(index.asInt(), part.isInt() ? part.asInt() : null, extruder.asInt());
+			projectCoordinator.setModelExtruder(index.asInt(), path, extruder.asInt());
 			return "{}";
+		});
+	}
+
+	/**
+	 * The integers of {@code node} (an array), empty when it is absent or {@code null}; {@code null}
+	 * when it is anything else — which the caller reports as a 400.
+	 */
+	static List<Integer> nodePath(JsonNode node)
+	{
+		if (node.isMissingNode() || node.isNull())
+			return List.of();
+		if (!node.isArray())
+			return null;
+		List<Integer> path = new ArrayList<>();
+		for (JsonNode position : node)
+		{
+			if (!position.isInt())
+				return null;
+			path.add(position.asInt());
+		}
+		return path;
+	}
+
+	/**
+	 * Groups project models. See {@link BridgeContract#CMD_GROUP_PROJECT_MODELS}. The group itself
+	 * reaches the UI via {@link ProjectCoordinator}'s push; the response carries only its index.
+	 */
+	public void handleGroupProjectModels(JsonNode msg, CefQueryCallback callback)
+	{
+		List<Integer> indices = nodePath(msg.path("indices"));
+		JsonNode name = msg.path("name");
+		if (indices == null || indices.isEmpty() || !name.isTextual())
+		{
+			callback.failure(400, "'indices' must be an array of integers and 'name' a string");
+			return;
+		}
+		submitPrinterIo(callback, "groupProjectModels", () ->
+		{
+			int index = projectCoordinator.groupModels(indices, name.asText());
+			return MAPPER.createObjectNode().put("index", index).toString();
 		});
 	}
 
@@ -1719,20 +1762,45 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleRemoveProjectModel(JsonNode msg, CefQueryCallback callback)
 	{
 		JsonNode index = msg.path("index");
-		JsonNode part = msg.path("part");
 		if (!index.isInt())
 		{
 			callback.failure(400, "'index' must be an integer");
 			return;
 		}
-		if (!part.isMissingNode() && !part.isNull() && !part.isInt())
+		List<Integer> path = nodePath(msg.path("path"));
+		if (path == null)
 		{
-			callback.failure(400, "'part' must be an integer when present");
+			callback.failure(400, "'path' must be an array of integers when present");
 			return;
 		}
 		submitPrinterIo(callback, "removeProjectModel " + index.asInt(), () ->
 		{
-			projectCoordinator.removeModel(index.asInt(), part.isInt() ? part.asInt() : null);
+			projectCoordinator.removeModel(index.asInt(), path);
+			return "{}";
+		});
+	}
+
+	/**
+	 * Dissolves a user group. See {@link BridgeContract#CMD_UNGROUP_PROJECT_MODEL}.
+	 * The refreshed model list reaches the UI via {@link ProjectCoordinator}'s push, not this response.
+	 */
+	public void handleUngroupProjectModel(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode index = msg.path("index");
+		if (!index.isInt())
+		{
+			callback.failure(400, "'index' must be an integer");
+			return;
+		}
+		List<Integer> path = nodePath(msg.path("path"));
+		if (path == null)
+		{
+			callback.failure(400, "'path' must be an array of integers when present");
+			return;
+		}
+		submitPrinterIo(callback, "ungroupProjectModel " + index.asInt(), () ->
+		{
+			projectCoordinator.ungroupModel(index.asInt(), path);
 			return "{}";
 		});
 	}

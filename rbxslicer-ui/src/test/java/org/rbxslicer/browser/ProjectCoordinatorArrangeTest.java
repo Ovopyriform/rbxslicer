@@ -426,6 +426,51 @@ class ProjectCoordinatorArrangeTest
 	}
 
 	@Test
+	void aUserGroupHoldingAGroup_withRegroupOn_packsTheInnerGroupAsOneBlock(@TempDir Path dir) throws IOException
+	{
+		arrangePreferences.setRegroupUserGroups(true);
+		IProjectModel p0 = factory.createModel(stl(dir, "p0", 10, 10), "p0");
+		IProjectModel p1 = factory.createModel(stl(dir, "p1", 10, 10), "p1");
+		ModelTransformData p1Place = new ModelTransformData(30, 0, 0, 1, 1, 1, 0, 0, 0);
+		p1.applyTransform(p1Place);
+		ModelTransformData pairPlace = new ModelTransformData(5, 5, 0, 1, 1, 1, 0, 0, 0);
+		IProjectModel pair = factory.createGroup(List.of(p0, p1), pairPlace, GroupOrigin.SPLIT);
+		pair.setModelName("pair");
+		IProjectModel cube = factory.createModel(stl(dir, "cube", 10, 10), "cube");
+		cube.applyTransform(new ModelTransformData(0, 40, 0, 1, 1, 1, 0, 0, 0));
+		ModelTransformData frame = new ModelTransformData(100, 75, 0, 1, 1, 1, 0, 0, 0);
+		IProjectModel group = factory.createGroup(List.of(pair, cube), frame, GroupOrigin.USER);
+		group.setModelName("All");
+		project.addModel(group);
+		new RbxprojWriter().write(project, projectPath); // stores each leaf, so openContent() resolves
+
+		ProjectCoordinator.ArrangeOutcome outcome = coordinator.arrange();
+
+		assertThat(outcome.placed()).isEqualTo(2); // the inner group and the cube
+		assertThat(project.getTopLevelModels()).containsExactly(group);
+		assertThat(group.getChildren()).containsExactly(pair, cube);
+		assertThat(group.getTransform()).as("the outer group is never moved").isEqualTo(frame);
+		assertThat(p1.getTransform()).as("the inner group's pieces never come apart").isSameAs(p1Place);
+		MeshBounds first = innerWorld(p0, pair, frame);
+		MeshBounds second = innerWorld(p1, pair, frame);
+		MeshBounds cubeBox = worldMesh(cube, frame).bounds();
+		assertThat((double) (second.minX() - first.minX())).isCloseTo(30.0, within(TOLERANCE)); // still 30 mm along X
+		assertThat((double) (second.minY() - first.minY())).isCloseTo(0.0, within(TOLERANCE));
+		// The packer works on real shadows, so the cube may sit in the gap between the two pieces —
+		// but never nearer either than the spacing, and everything stays on the bed.
+		assertApart(first, cubeBox, SPACING);
+		assertApart(second, cubeBox, SPACING);
+		assertInsideBed(union(List.of(first, second)));
+		assertInsideBed(cubeBox);
+	}
+
+	/** A leaf of {@code inner} placed under its own transform, then {@code inner}'s, then {@code frame}'s. */
+	private static MeshBounds innerWorld(IProjectModel leaf, IProjectModel inner, ModelTransformData frame) throws IOException
+	{
+		return MeshTransform.apply(worldMesh(leaf, inner.getTransform()), frame).bounds();
+	}
+
+	@Test
 	void aUserGroupMemberCarriedThroughATurnedAndScaledGroup_endsUpSeparatedAndInside(@TempDir Path dir) throws IOException
 	{
 		arrangePreferences.setRegroupUserGroups(true);

@@ -341,6 +341,9 @@ class WorkspaceMode extends LitElement {
       this._view = saved?.view ?? 'prepare';
       this.#shownPrinterId = activeId;
     }
+    // With no project open the Prepare/Preview tabs are disabled, so neither can be left showing
+    // Preview (e.g. the last project was closed while on it).
+    if (this.#noProjects()) this._view = 'prepare';
     if (changed.has('_collapsed')) {
       this.style.setProperty('--workspace-sidebar-width', this._collapsed ? '46px' : 'var(--w-sidebar-printers)');
     }
@@ -754,7 +757,7 @@ class WorkspaceMode extends LitElement {
                 .printProfiles=${this.appState.state.printProfiles}
                 .printSettingSpecs=${this.appState.state.printSettingSpecs}
                 .models=${this.appState.state.projectModels}
-                ?noProjects=${!!activePrinter && projects.length === 0}
+                ?noProjects=${this.#noProjects()}
                 ?slicing=${!!sliceProgress}
                 @project-source-chosen=${this.#onProjectSourceChosen}></prepare-view>`
               : html`<preview-view .printer=${activePrinter}
@@ -815,6 +818,14 @@ class WorkspaceMode extends LitElement {
     `;
   }
 
+  /** True for an active printer that has no open project — the state the Prepare/Preview tabs are
+   *  disabled in and `prepare-view`'s `noProjects` overlay is shown for. */
+  #noProjects() {
+    const state = this.appState.state;
+    const hasPrinter = (state.printers || []).some((p) => p.identity === state.activePrinterId);
+    return hasPrinter && !(state.projects?.length > 0);
+  }
+
   /** The main area's tab bar: Prepare/Preview while Monitor is closed, a single non-interactive
    *  Status tab while it's open — "G-code" while it follows a print this app started (`App.jsx`'s
    *  monitor tabs; the Camera tab isn't built) — (`rbx-tabs`'s own `#select` already no-ops when
@@ -825,9 +836,13 @@ class WorkspaceMode extends LitElement {
   #renderTabsBar(monitorActive, activePrinter, projects) {
     const printJob = monitorActive ? this.#printJobOf(activePrinter) : null;
     const following = isLivePrint(printJob);
+    const noProjects = this.#noProjects();
     const items = monitorActive
       ? [{ id: 'monitor', label: following ? 'G-code' : 'Status' }]
-      : [{ id: 'prepare', label: 'Prepare' }, { id: 'preview', label: 'Preview' }];
+      : [
+        { id: 'prepare', label: 'Prepare', disabled: noProjects },
+        { id: 'preview', label: 'Preview', disabled: noProjects },
+      ];
     const value = monitorActive ? 'monitor' : this._view;
     const activeProject = projects.find((p) => p.active) ?? null;
 

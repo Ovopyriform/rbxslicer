@@ -25,7 +25,8 @@ const clampPercent = (value) => Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math
  * given, so the write reaches the screen by the host's push like every other edit.
  *
  * `scalable` (default true) is false for one part of a group: scale belongs to the whole group, so
- * the bar is just name, material and delete. A `model.extruder` of `null` means the model's parts
+ * the bar is just name, material and delete. `ungroupable` (default false) is set for a group the
+ * user made: the group glyph and an "Ungroup" button sit before delete and fire `ungroup` (no detail). A `model.extruder` of `null` means the model's parts
  * use different reels: the picker reads "Mixed", ticks nothing, and any pick is a change.
  *
  * Deltas from the design source: reel meta reads "PLA · Reel 1 · 62% remaining" rather than grams
@@ -41,6 +42,8 @@ class ModelToolbar extends LitElement {
     printer: { type: Object },
     /** Whether the scale controls show (false for one part of a group). */
     scalable: { type: Boolean },
+    /** Whether the Ungroup button shows (a group the user made — never an imported multi-part model). */
+    ungroupable: { type: Boolean },
     /** A write is in flight: every control is disabled. */
     busy: { type: Boolean },
     /** @type {string} message from the last failed write */
@@ -227,6 +230,21 @@ class ModelToolbar extends LitElement {
       background: var(--surface-2);
       color: var(--text);
     }
+    .ungroup {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .text-btn {
+      height: 26px;
+      padding: 0 8px;
+      font-weight: 500;
+      border-radius: var(--r-sm);
+      background: var(--surface-2);
+    }
+    .text-btn:hover:not(:disabled) {
+      background: var(--surface-3);
+    }
     .icon-btn.delete:hover:not(:disabled) {
       background: var(--danger-bg);
       color: var(--danger);
@@ -282,6 +300,7 @@ class ModelToolbar extends LitElement {
     this.model = null;
     this.printer = null;
     this.scalable = true;
+    this.ungroupable = false;
     this.busy = false;
     this.error = '';
     this._menuOpen = false;
@@ -452,6 +471,12 @@ class ModelToolbar extends LitElement {
             ?disabled=${disabled || percent === 100} @click=${() => this.#setPercent(100)}>
             <rbx-icon name="reset" size="12"></rbx-icon>
           </button>
+        </div>` : nothing}
+        ${this.ungroupable ? html`<span class="sep"></span>
+        <div class="ungroup">
+          <span class="scale-glyph" title="Group"><rbx-icon name="grid" size="14"></rbx-icon></span>
+          <button type="button" class="text-btn" aria-label="Ungroup" ?disabled=${disabled}
+            @click=${() => this.#emit('ungroup', {})}>Ungroup</button>
         </div>` : nothing}
         <span class="sep"></span>
         <button type="button" class="icon-btn delete" aria-label="Delete model" title="Delete model (Del)"

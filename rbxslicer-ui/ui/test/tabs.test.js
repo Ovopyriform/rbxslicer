@@ -50,4 +50,17 @@ describe('rbx-tabs', () => {
     expect(activeTab().textContent).to.equal('Flow & speed');
   });
 
+  it('ignores clicks on a disabled tab', async () => {
+    const items = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', disabled: true }];
+    const el = await fixture(html`<rbx-tabs .items=${items} value="a"></rbx-tabs>`);
+    const b = [...el.shadowRoot.querySelectorAll('.tab')].find((t) => t.textContent === 'B');
+
+    let fired = false;
+    el.addEventListener('tab-change', () => { fired = true; });
+    b.click();
+
+    expect(fired).to.equal(false);
+    expect(b.getAttribute('aria-disabled')).to.equal('true');
+  });
+
 });

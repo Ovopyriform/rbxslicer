@@ -8,9 +8,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
 
+import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.manager.ProjectSummary;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** Unit test for {@link ProjectJson}'s {@code ProjectSummary} -> JSON mapping. */
 class ProjectJsonTest
@@ -149,13 +153,88 @@ class ProjectJsonTest
 	}
 
 	@Test
-	void groupsWithoutStoredPartsAndUnstoredLeavesAreNotDrawn()
+	void groupsHoldingAnUnstoredLeafAndUnstoredLeavesAreNotDrawn()
 	{
-		org.rbxslicer.project.api.IProjectModel group = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
-		org.mockito.Mockito.when(group.getChildren()).thenReturn(List.of(group));
-		org.rbxslicer.project.api.IProjectModel unstored = org.mockito.Mockito.mock(org.rbxslicer.project.api.IProjectModel.class);
-		org.mockito.Mockito.when(unstored.getChildren()).thenReturn(List.of());
+		IProjectModel unstored = mock(IProjectModel.class);
+		when(unstored.getChildren()).thenReturn(List.of());
+		IProjectModel group = mock(IProjectModel.class);
+		when(group.getChildren()).thenReturn(List.of(unstored));
+		IProjectModel outer = mock(IProjectModel.class);
+		when(outer.getChildren()).thenReturn(List.of(group));
 
-		assertThat(ProjectJson.projectModelsArray(List.of(group, unstored))).isEmpty();
+		assertThat(ProjectJson.projectModelsArray(List.of(group, unstored, outer))).isEmpty();
+	}
+
+	@Test
+	void aGroupNestedInAGroupIsDrawnAsAGroupPart()
+	{
+		IProjectModel leafA = storedLeaf("A", "models/a.stl", 1);
+		IProjectModel leafB = storedLeaf("B", "models/b.stl", 0);
+		IProjectModel inner = mock(IProjectModel.class);
+		when(inner.getChildren()).thenReturn(List.of(leafA, leafB));
+		when(inner.getModelName()).thenReturn("Inner");
+		when(inner.getTransform()).thenReturn(new ModelTransformData(1, 2, 3, 1, 1, 1, 0, 0, 0));
+		IProjectModel leafC = storedLeaf("C", "models/c.stl", 0);
+		IProjectModel outer = mock(IProjectModel.class);
+		when(outer.getChildren()).thenReturn(List.of(inner, leafC));
+		when(outer.getModelName()).thenReturn("Outer");
+		when(outer.getTransform()).thenReturn(new ModelTransformData(10, 20, 0, 1, 1, 1, 0, 0, 0));
+
+		var json = ProjectJson.projectModelsArray(List.of(outer));
+
+		assertThat(json).hasSize(1);
+		var group = json.get(0);
+		assertThat(group.path("index").asInt()).isZero();
+		assertThat(group.path("name").asText()).isEqualTo("Outer");
+		var parts = group.path("parts");
+		assertThat(parts).hasSize(2);
+		var nested = parts.get(0);
+		assertThat(nested.path("part").asInt()).isZero();
+		assertThat(nested.path("name").asText()).isEqualTo("Inner");
+		assertThat(nested.has("meshUrl")).isFalse(); // a group has no mesh or reel of its own
+		assertThat(nested.has("extruder")).isFalse();
+		assertThat(nested.path("transform").path("x").asDouble()).isEqualTo(1.0);
+		assertThat(nested.path("parts")).hasSize(2);
+		assertThat(nested.path("parts").get(1).path("part").asInt()).isEqualTo(1);
+		assertThat(nested.path("parts").get(0).path("extruder").asInt()).isEqualTo(1);
+		assertThat(nested.path("parts").get(0).path("meshUrl").asText()).startsWith("app://project-mesh/");
+		assertThat(parts.get(1).path("part").asInt()).isEqualTo(1);
+		assertThat(parts.get(1).path("name").asText()).isEqualTo("C");
+	}
+
+	@Test
+	void aGroupCarriesHowItCameToBe_atTheTopAndNested_andALeafCarriesNone()
+	{
+		IProjectModel leafA = storedLeaf("A", "models/a.stl", 0);
+		IProjectModel leafB = storedLeaf("B", "models/b.stl", 0);
+		IProjectModel leafC = storedLeaf("C", "models/c.stl", 0);
+		IProjectModel inner = mock(IProjectModel.class);
+		when(inner.getChildren()).thenReturn(List.of(leafA, leafB));
+		when(inner.getModelName()).thenReturn("Inner");
+		when(inner.getTransform()).thenReturn(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		when(inner.getGroupOrigin()).thenReturn(org.rbxslicer.project.data.GroupOrigin.SPLIT);
+		IProjectModel outer = mock(IProjectModel.class);
+		when(outer.getChildren()).thenReturn(List.of(inner, leafC));
+		when(outer.getModelName()).thenReturn("Outer");
+		when(outer.getTransform()).thenReturn(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		when(outer.getGroupOrigin()).thenReturn(org.rbxslicer.project.data.GroupOrigin.USER);
+
+		var group = ProjectJson.projectModelsArray(List.of(outer)).get(0);
+
+		assertThat(group.path("origin").asText()).isEqualTo("USER");
+		assertThat(group.path("parts").get(0).path("origin").asText()).isEqualTo("SPLIT");
+		assertThat(group.path("parts").get(1).has("origin")).isFalse(); // a leaf has none
+		assertThat(group.path("parts").get(0).path("parts").get(0).has("origin")).isFalse();
+	}
+
+	private static IProjectModel storedLeaf(String name, String entry, int extruder)
+	{
+		IProjectModel leaf = mock(IProjectModel.class);
+		when(leaf.getChildren()).thenReturn(List.of());
+		when(leaf.getModelName()).thenReturn(name);
+		when(leaf.getRbxprojEntryPath()).thenReturn(entry);
+		when(leaf.getExtruder()).thenReturn(extruder);
+		when(leaf.getTransform()).thenReturn(new ModelTransformData(0, 0, 0, 1, 1, 1, 0, 0, 0));
+		return leaf;
 	}
 }

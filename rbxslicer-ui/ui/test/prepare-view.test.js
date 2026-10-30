@@ -166,30 +166,70 @@ describe('prepare-view', () => {
         new CustomEvent('model-extruder-change', { detail: { index: 1, extruder: 1 }, bubbles: true, composed: true }));
       await aTimeout(10);
       expect(calls.map((c) => [c.command, c.index, c.extruder])).to.deep.equal([['setProjectModelExtruder', 1, 1]]);
-      expect(calls[0], 'a plain model has no part to name').to.not.have.property('part');
+      expect(calls[0], 'a plain model has no node to name').to.not.have.property('path');
     });
 
-    it('names the part of a group when the viewport\'s extruder change or delete is for one', async () => {
+    it('names the node of a group when the viewport\'s extruder change or delete is for one', async () => {
       const el = await fixture(html`<prepare-view></prepare-view>`);
       const viewport = el.shadowRoot.querySelector('bed-viewport');
       viewport.dispatchEvent(
-        new CustomEvent('model-extruder-change', { detail: { index: 1, part: 2, extruder: 1 }, bubbles: true, composed: true }));
+        new CustomEvent('model-extruder-change', { detail: { index: 1, path: [2], extruder: 1 }, bubbles: true, composed: true }));
       await aTimeout(10);
       viewport.dispatchEvent(
-        new CustomEvent('model-delete', { detail: { index: 1, part: 0 }, bubbles: true, composed: true }));
+        new CustomEvent('model-delete', { detail: { index: 1, path: [0, 1] }, bubbles: true, composed: true }));
       await aTimeout(10);
       expect(calls).to.have.length(2);
-      expect(calls[0]).to.include({ command: 'setProjectModelExtruder', index: 1, part: 2, extruder: 1 });
-      expect(calls[1]).to.include({ command: 'removeProjectModel', index: 1, part: 0 }); // part 0 must not read as "no part"
+      expect(calls[0]).to.deep.include({ command: 'setProjectModelExtruder', index: 1, path: [2], extruder: 1 });
+      expect(calls[1]).to.deep.include({ command: 'removeProjectModel', index: 1, path: [0, 1] });
     });
 
-    it('removes the whole model when the delete names no part', async () => {
+    it('sends a path through position 0 — the first part is not "no part"', async () => {
       const el = await fixture(html`<prepare-view></prepare-view>`);
       el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
-        new CustomEvent('model-delete', { detail: { index: 1, part: null }, bubbles: true, composed: true }));
+        new CustomEvent('model-delete', { detail: { index: 1, path: [0] }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls[0]).to.deep.include({ command: 'removeProjectModel', index: 1, path: [0] });
+    });
+
+    it('removes the whole model when the delete names no node', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-delete', { detail: { index: 1, path: [] }, bubbles: true, composed: true }));
       await aTimeout(10);
       expect(calls).to.have.length(1);
-      expect(calls[0]).to.not.have.property('part');
+      expect(calls[0]).to.not.have.property('path');
+    });
+
+    it('turns the viewport\'s model-group into one groupProjectModels write of those models, under that name', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      el.shadowRoot.querySelector('bed-viewport').dispatchEvent(
+        new CustomEvent('model-group', { detail: { indices: [0, 2, 3], name: 'Wings' }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(1);
+      expect(calls[0]).to.deep.include({ command: 'groupProjectModels', indices: [0, 2, 3], name: 'Wings' });
+    });
+
+    it('turns the viewport\'s model-ungroup into an ungroupProjectModel write, naming the group\'s path only when nested', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const viewport = el.shadowRoot.querySelector('bed-viewport');
+      viewport.dispatchEvent(new CustomEvent('model-ungroup', { detail: { index: 2, path: [] }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      viewport.dispatchEvent(new CustomEvent('model-ungroup', { detail: { index: 2, path: [1, 0] }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      expect(calls).to.have.length(2);
+      expect(calls[0]).to.include({ command: 'ungroupProjectModel', index: 2 });
+      expect(calls[0]).to.not.have.property('path');
+      expect(calls[1]).to.deep.include({ command: 'ungroupProjectModel', index: 2, path: [1, 0] });
+    });
+
+    it('shows a refused group write on the viewport', async () => {
+      window.javaCall = ({ onFailure }) => onFailure(409, 'Project is being sliced');
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const viewport = el.shadowRoot.querySelector('bed-viewport');
+      viewport.dispatchEvent(new CustomEvent('model-group', { detail: { indices: [0, 1], name: 'G' }, bubbles: true, composed: true }));
+      await aTimeout(10);
+      await el.updateComplete;
+      expect(viewport.error).to.contain('sliced');
     });
   });
 });

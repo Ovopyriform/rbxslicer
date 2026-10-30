@@ -268,7 +268,7 @@ class ProjectCoordinatorGroupTest
 	void theGroupSurvivesSavingAndReopening(@TempDir Path dir) throws IOException
 	{
 		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
-		coordinator.setModelExtruder(0, 1, 1);
+		coordinator.setModelExtruder(0, List.of(1), 1);
 
 		IProject reopened = new RbxprojReader(factory, dir).read(projectPath);
 
@@ -327,13 +327,13 @@ class ProjectCoordinatorGroupTest
 	{
 		coordinator.addModelFromFile(boxesStl(dir, "three.stl", 3), "Trio");
 
-		coordinator.setModelExtruder(0, 2, 1);
+		coordinator.setModelExtruder(0, List.of(2), 1);
 		assertThat(top(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 0, 1);
 
 		coordinator.setModelExtruder(0, 1);
 		assertThat(top(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(1, 1, 1);
 
-		assertThatThrownBy(() -> coordinator.setModelExtruder(0, 3, 0)).isInstanceOf(NoSuchElementException.class);
+		assertThatThrownBy(() -> coordinator.setModelExtruder(0, List.of(3), 0)).isInstanceOf(NoSuchElementException.class);
 	}
 
 	@Test
@@ -345,11 +345,11 @@ class ProjectCoordinatorGroupTest
 		IProjectModel last = top(0).getChildren().get(2);
 		MeshBounds middleBefore = singlePartWorld(top(0), 1);
 
-		coordinator.removeModel(0, 0);
+		coordinator.removeModel(0, List.of(0));
 
 		assertThat(top(0).getChildren()).containsExactly(middle, last); // still a group of the other two
 
-		coordinator.removeModel(0, 1);
+		coordinator.removeModel(0, List.of(1));
 
 		assertThat(project.getTopLevelModels()).hasSize(1);
 		assertThat(top(0)).isSameAs(middle);
@@ -377,7 +377,7 @@ class ProjectCoordinatorGroupTest
 		coordinator.setModelPlacement(0, 90, 50, 0, 40, 0, 0);
 		MeshBounds secondBefore = singlePartWorld(top(0), 1);
 
-		coordinator.removeModel(0, 0);
+		coordinator.removeModel(0, List.of(0));
 
 		assertThat(top(0).getChildren()).isEmpty();
 		MeshBounds secondAfter = world(top(0));
@@ -391,7 +391,7 @@ class ProjectCoordinatorGroupTest
 	{
 		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Pair");
 
-		assertThatThrownBy(() -> coordinator.removeModel(0, 5)).isInstanceOf(NoSuchElementException.class);
+		assertThatThrownBy(() -> coordinator.removeModel(0, List.of(5))).isInstanceOf(NoSuchElementException.class);
 		assertThat(top(0).getChildren()).hasSize(2);
 
 		coordinator.removeModel(0);
@@ -429,5 +429,316 @@ class ProjectCoordinatorGroupTest
 		assertThat(sources).allSatisfy(p -> assertThat(p).doesNotExist());
 		// ...and the parts still read, from the archive.
 		assertThat(mesh(top(0).getChildren().get(0)).triangleCount()).isEqualTo(12);
+	}
+
+	// ---- grouping several models into a user group ----
+
+	/** Every leaf under {@code node} placed under its own transform, then each group's up to {@code t} — slicing's order, at any depth. */
+	private static float[] deepVertices(IProjectModel node, ModelTransformData t) throws IOException
+	{
+		if (node.getChildren().isEmpty())
+			return MeshTransform.apply(mesh(node), t).vertices();
+		float[] all = new float[0];
+		for (IProjectModel child : node.getChildren())
+		{
+			float[] v = MeshTransform.apply(new TriangleMesh(deepVertices(child, child.getTransform())), t).vertices();
+			float[] joined = new float[all.length + v.length];
+			System.arraycopy(all, 0, joined, 0, all.length);
+			System.arraycopy(v, 0, joined, all.length, v.length);
+			all = joined;
+		}
+		return all;
+	}
+
+	private static MeshBounds worldDeep(IProjectModel node) throws IOException
+	{
+		return MeshBounds.of(deepVertices(node, node.getTransform()));
+	}
+
+	private static void assertSameBounds(MeshBounds actual, MeshBounds expected)
+	{
+		var close = org.assertj.core.data.Offset.offset(1e-3);
+		assertThat((double) actual.minX()).isCloseTo(expected.minX(), close);
+		assertThat((double) actual.maxX()).isCloseTo(expected.maxX(), close);
+		assertThat((double) actual.minY()).isCloseTo(expected.minY(), close);
+		assertThat((double) actual.maxY()).isCloseTo(expected.maxY(), close);
+		assertThat((double) actual.minZ()).isCloseTo(expected.minZ(), close);
+		assertThat((double) actual.maxZ()).isCloseTo(expected.maxZ(), close);
+	}
+
+	private static MeshBounds union(MeshBounds a, MeshBounds b)
+	{
+		return new MeshBounds(Math.min(a.minX(), b.minX()), Math.min(a.minY(), b.minY()), Math.min(a.minZ(), b.minZ()),
+				Math.max(a.maxX(), b.maxX()), Math.max(a.maxY(), b.maxY()), Math.max(a.maxZ(), b.maxZ()));
+	}
+
+	/** Adds a single box named {@code name} and puts it at {@code (x, y)} on the bed, turned by {@code turn}. */
+	private int addBox(Path dir, String name, double x, double y, double turn) throws IOException
+	{
+		int index = coordinator.addModelFromFile(boxesStl(dir, name + ".stl", 1), name);
+		coordinator.setModelPlacement(index, x, y, 0, turn, 0, 0);
+		return index;
+	}
+
+	@Test
+	void groupingModelsMovesNothingAndMakesOneNamedUserGroupAtTheLowestIndex(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 30);
+		addBox(dir, "C", 100, 20, 0);
+		MeshBounds expected = union(worldDeep(top(0)), worldDeep(top(2)));
+		IProjectModel b = top(1);
+
+		int at = coordinator.groupModels(List.of(2, 0), "  Pair  ");
+
+		assertThat(at).isZero();
+		assertThat(project.getTopLevelModels()).hasSize(2);
+		IProjectModel group = top(0);
+		assertThat(group.getModelName()).isEqualTo("Pair");
+		assertThat(group.getGroupOrigin()).isEqualTo(org.rbxslicer.project.data.GroupOrigin.USER);
+		assertThat(group.getChildren()).extracting(IProjectModel::getModelName).containsExactly("A", "C"); // ascending index
+		assertThat(top(1)).isSameAs(b); // later indices shifted down
+		assertSameBounds(worldDeep(group), expected);
+		// The group is a pure translation to the members' bottom-centre.
+		assertThat(group.getTransform().rotationTurn).isZero();
+		assertThat(group.getTransform().xScale).isEqualTo(1.0);
+	}
+
+	@Test
+	void aSplitGroupGoesInWholeAndStaysRigid(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		coordinator.setModelPlacement(0, 60, 50, 0, 25, 0, 0);
+		addBox(dir, "Cube", 150, 90, 0);
+		IProjectModel split = top(0);
+		MeshBounds expected = union(worldDeep(split), worldDeep(top(1)));
+
+		coordinator.groupModels(List.of(0, 1), "All");
+
+		IProjectModel group = top(0);
+		assertThat(project.getTopLevelModels()).hasSize(1);
+		assertThat(group.getChildren().get(0)).isSameAs(split);
+		assertThat(split.getChildren()).hasSize(2);
+		assertThat(split.getGroupOrigin()).isEqualTo(org.rbxslicer.project.data.GroupOrigin.SPLIT);
+		assertSameBounds(worldDeep(group), expected);
+	}
+
+	@Test
+	void aNestedGroupSurvivesSavingAndReopening(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+		coordinator.groupModels(List.of(0, 1), "All");
+		MeshBounds expected = worldDeep(top(0));
+
+		IProject reopened = new RbxprojReader(factory, dir).read(projectPath);
+
+		IProjectModel group = reopened.getTopLevelModels().get(0);
+		assertThat(group.getModelName()).isEqualTo("All");
+		assertThat(group.getGroupOrigin()).isEqualTo(org.rbxslicer.project.data.GroupOrigin.USER);
+		assertThat(group.getChildren().get(0).getChildren()).hasSize(2);
+		assertSameBounds(worldDeep(group), expected);
+	}
+
+	@Test
+	void groupingRefusesWhatCannotBeGrouped(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 0);
+
+		assertThatThrownBy(() -> coordinator.groupModels(List.of(0), "One")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.groupModels(List.of(1, 1), "Twice")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.groupModels(List.of(0, 1), "  ")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.groupModels(List.of(0, 7), "Far")).isInstanceOf(NoSuchElementException.class);
+		assertThat(project.getTopLevelModels()).hasSize(2); // nothing was changed
+	}
+
+	@Test
+	void anExtruderCanBeSetOnANodeAtAnyDepth(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+		coordinator.groupModels(List.of(0, 1), "All");
+
+		coordinator.setModelExtruder(0, List.of(0, 1), 1); // the split group's second piece
+		assertThat(top(0).getChildren().get(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 1);
+		assertThat(top(0).getChildren().get(1).getExtruder()).isZero();
+
+		coordinator.setModelExtruder(0, List.of(0), 1); // the whole split group
+		assertThat(top(0).getChildren().get(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(1, 1);
+		assertThat(top(0).getChildren().get(1).getExtruder()).isZero();
+
+		coordinator.setModelExtruder(0, 0); // everything
+		assertThat(top(0).getLeafModels()).extracting(IProjectModel::getExtruder).containsOnly(0);
+	}
+
+	@Test
+	void removingAMemberLeavesItsSiblingExactlyWhereItWas(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 30);
+		IProjectModel b = top(1);
+		coordinator.groupModels(List.of(0, 1), "Pair");
+		MeshBounds placed = MeshBounds.of(MeshTransform.apply( // B's world: its own transform, then the group's
+				MeshTransform.apply(mesh(b), b.getTransform()), top(0).getTransform()).vertices());
+
+		coordinator.removeModel(0, List.of(0));
+
+		assertThat(project.getTopLevelModels()).hasSize(1);
+		assertThat(top(0)).isSameAs(b); // a group of one is not kept
+		assertSameBounds(worldDeep(top(0)), placed);
+	}
+
+	@Test
+	void removingTheLastPiecesOfANestedGroupUnwindsTheGroupsAroundIt(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+		coordinator.groupModels(List.of(0, 1), "All");
+		IProjectModel cube = top(0).getChildren().get(1);
+		MeshBounds cubeWorld = MeshBounds.of(MeshTransform.apply(
+				MeshTransform.apply(mesh(cube), cube.getTransform()), top(0).getTransform()).vertices());
+
+		coordinator.removeModel(0, List.of(0, 0)); // the split group is left with one piece and becomes it
+		assertThat(top(0).getChildren()).hasSize(2);
+		assertThat(top(0).getChildren().get(0).getChildren()).isEmpty();
+		coordinator.removeModel(0, List.of(0));
+
+		// both pieces gone: the user group of one collapsed to the cube
+		assertThat(project.getTopLevelModels()).hasSize(1);
+		assertThat(top(0)).isSameAs(cube);
+		assertSameBounds(worldDeep(top(0)), cubeWorld);
+	}
+
+	@Test
+	void exportingANestedGroupMergesEveryPiece(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+		coordinator.groupModels(List.of(0, 1), "All");
+
+		ProjectCoordinator.ExportedSource exported = coordinator.exportModelSource(0);
+
+		assertThat(StlMeshReader.read(exported.path()).triangleCount()).isEqualTo(36); // 3 boxes
+	}
+
+	@Test
+	void aPlacementOfAGroupOfGroupsClampsByItsWholeExtent(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket"); // 40 wide
+		addBox(dir, "Cube", 150, 90, 0);
+		coordinator.groupModels(List.of(0, 1), "All");
+
+		coordinator.setModelPlacement(0, 1, 75, 0, 0, 0, 0);
+
+		MeshBounds placed = worldDeep(top(0));
+		assertThat((double) placed.minX()).isGreaterThanOrEqualTo(-1e-3);
+	}
+
+	// ---- ungrouping a user group ----
+
+	/** {@code child}'s vertices in the world while it sits under {@code group}: its own placement, then the group's. */
+	private static float[] underGroup(IProjectModel group, IProjectModel child) throws IOException
+	{
+		return MeshTransform.apply(new TriangleMesh(deepVertices(child, child.getTransform())), group.getTransform()).vertices();
+	}
+
+	private static void assertSameVertices(float[] actual, float[] expected)
+	{
+		assertThat(actual).hasSameSizeAs(expected);
+		var close = org.assertj.core.data.Offset.offset(1e-3f);
+		for (int i = 0; i < expected.length; i++)
+			assertThat(actual[i]).isCloseTo(expected[i], close);
+	}
+
+	@Test
+	void ungroupingPutsTheChildrenBackAtTheGroupsPlaceAndMovesNothing(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 30);
+		addBox(dir, "C", 100, 20, 0);
+		coordinator.groupModels(List.of(2, 0), "Pair");
+		IProjectModel group = top(0), b = top(1);
+		IProjectModel a = group.getChildren().get(0), c = group.getChildren().get(1);
+		float[] aBefore = underGroup(group, a), cBefore = underGroup(group, c);
+
+		coordinator.ungroupModel(0, null);
+
+		assertThat(project.getTopLevelModels()).containsExactly(a, c, b); // in the group's place, in order; later indices shifted up
+		assertSameVertices(deepVertices(a, a.getTransform()), aBefore);
+		assertSameVertices(deepVertices(c, c.getTransform()), cBefore);
+	}
+
+	@Test
+	void ungroupingATurnedLeanedAndScaledGroupKeepsEveryChildExactlyWhereItWas(@TempDir Path dir) throws IOException
+	{
+		for (double[] angles : new double[][] { { 40, 25, 15 }, { 20, 10, 90 }, { -120, -35, -60 } })
+		{
+			project.getTopLevelModels().clear();
+			addBox(dir, "A", 50, 40, 30); // a child with a turn of its own
+			addBox(dir, "B", 150, 100, 0);
+			coordinator.groupModels(List.of(0, 1), "Pair");
+			coordinator.setModelPlacement(0, 100, 70, 0, angles[0], angles[1], angles[2]);
+			coordinator.setModelScale(0, 1.7);
+			IProjectModel group = top(0);
+			IProjectModel a = group.getChildren().get(0), b = group.getChildren().get(1);
+			float[] aBefore = underGroup(group, a), bBefore = underGroup(group, b);
+
+			coordinator.ungroupModel(0, null);
+
+			assertThat(project.getTopLevelModels()).containsExactly(a, b);
+			assertSameVertices(deepVertices(a, a.getTransform()), aBefore);
+			assertSameVertices(deepVertices(b, b.getTransform()), bBefore);
+		}
+	}
+
+	@Test
+	void ungroupingAGroupInsideAGroupJoinsItsChildrenToTheOuterOne(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 30);
+		addBox(dir, "C", 100, 20, 0);
+		coordinator.groupModels(List.of(0, 1), "Inner");
+		coordinator.groupModels(List.of(0, 1), "Outer");
+		coordinator.setModelPlacement(0, 100, 70, 0, 35, 0, 0);
+		IProjectModel outer = top(0);
+		MeshBounds expected = worldDeep(outer);
+		assertThat(outer.getChildren()).extracting(IProjectModel::getModelName).containsExactly("Inner", "C");
+
+		coordinator.ungroupModel(0, List.of(0));
+
+		assertThat(outer.getChildren()).extracting(IProjectModel::getModelName).containsExactly("A", "B", "C");
+		assertSameBounds(worldDeep(outer), expected);
+	}
+
+	@Test
+	void ungroupingRefusesALeafAndAnImportedGroupAndChangesNothing(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesStl(dir, "two.stl", 2), "Bracket");
+		addBox(dir, "Cube", 150, 90, 0);
+		IProjectModel split = top(0);
+
+		assertThatThrownBy(() -> coordinator.ungroupModel(0, null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.ungroupModel(1, null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> coordinator.ungroupModel(5, null)).isInstanceOf(NoSuchElementException.class);
+		assertThatThrownBy(() -> coordinator.ungroupModel(0, List.of(9))).isInstanceOf(NoSuchElementException.class);
+
+		assertThat(project.getTopLevelModels()).hasSize(2);
+		assertThat(top(0)).isSameAs(split);
+		assertThat(split.getChildren()).hasSize(2);
+	}
+
+	@Test
+	void anUngroupedProjectSavesAndReopensWithTheModelsLoose(@TempDir Path dir) throws IOException
+	{
+		addBox(dir, "A", 50, 40, 0);
+		addBox(dir, "B", 150, 100, 0);
+		coordinator.groupModels(List.of(0, 1), "Pair");
+
+		coordinator.ungroupModel(0, null);
+
+		IProject reopened = new RbxprojReader(factory, dir).read(projectPath);
+		assertThat(reopened.getTopLevelModels()).extracting(IProjectModel::getModelName).containsExactly("A", "B");
+		assertThat(reopened.getTopLevelModels()).allSatisfy(m -> assertThat(m.getChildren()).isEmpty());
 	}
 }

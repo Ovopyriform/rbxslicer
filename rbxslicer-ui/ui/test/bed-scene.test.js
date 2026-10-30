@@ -6,7 +6,8 @@
 import { expect } from '@open-wc/testing';
 import * as THREE from 'three';
 import {
-  bedVariant, groupSelection, modelKey, modelPlacement, partSelectables, printVolumeBox, sameSelection, selectables,
+  bedVariant, childSelectables, drillPath, groupSelection, isMacPlatform, isMultiSelectKey, leafExtruders, leafUrls, modelKey,
+  modelPlacement, nextGroupName, nodeAt, nodeSelection, printVolumeBox, sameSelection, selectables,
 } from '../src/components/bed-scene.js';
 
 describe('bedVariant', () => {
@@ -125,23 +126,24 @@ describe('group selection helpers', () => {
 
   it('names a group by its index and geometry key, and lists its parts in order', () => {
     expect(groupSelection(group)).to.deep.equal({ index: 1, key: modelKey(group) });
-    expect(partSelectables(group)).to.deep.equal([
-      { index: 1, part: 0, meshUrl: 'app://project-mesh/g1' },
-      { index: 1, part: 1, meshUrl: 'app://project-mesh/g2' },
+    expect(childSelectables([leaf, group], 1)).to.deep.equal([
+      { index: 1, path: [0], meshUrl: 'app://project-mesh/g1' },
+      { index: 1, path: [1], meshUrl: 'app://project-mesh/g2' },
     ]);
-    expect(partSelectables(leaf)).to.deep.equal([]);
+    expect(childSelectables([leaf, group], 0)).to.deep.equal([]);
   });
 
   it('tells a group from its parts, two parts apart, and a leaf from a part', () => {
-    const [p0, p1] = partSelectables(group);
+    const [p0, p1] = childSelectables([leaf, group], 1);
     const g = groupSelection(group);
     expect(sameSelection(g, { ...g })).to.equal(true);
     expect(sameSelection(g, p0)).to.equal(false);
     expect(sameSelection(g, { index: 1, key: 'other' })).to.equal(false);
     expect(sameSelection(p0, { ...p0 })).to.equal(true);
     expect(sameSelection(p0, p1)).to.equal(false);
-    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, part: null, meshUrl: 'x' })).to.equal(true);
-    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, part: 0, meshUrl: 'x' })).to.equal(false);
+    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, path: [], meshUrl: 'x' })).to.equal(true);
+    expect(sameSelection({ index: 0, meshUrl: 'x' }, { index: 0, path: [0], meshUrl: 'x' })).to.equal(false);
+    expect(sameSelection({ index: 0, path: [0, 1], meshUrl: 'x' }, { index: 0, path: [0, 2], meshUrl: 'x' })).to.equal(false);
     expect(sameSelection(null, p0)).to.equal(false);
   });
 
@@ -149,5 +151,101 @@ describe('group selection helpers', () => {
     expect(modelKey(leaf)).to.equal('app://project-mesh/a');
     expect(modelKey(group)).to.equal('app://project-mesh/g1|app://project-mesh/g2');
     expect(modelKey({ ...group, parts: group.parts.slice(1) })).to.not.equal(modelKey(group));
+  });
+});
+
+describe('nested groups', () => {
+  // A user group holding a split group (two pieces) and a loose leaf.
+  const nested = {
+    index: 2, name: 'Group 1', transform: {},
+    parts: [
+      { part: 0, name: 'Bracket', transform: {}, parts: [
+        { part: 0, name: 'Bracket 1', extruder: 1, meshUrl: 'u1', transform: {} },
+        { part: 1, name: 'Bracket 2', extruder: 0, meshUrl: 'u2', transform: {} },
+      ] },
+      { part: 1, name: 'Cube', extruder: 0, meshUrl: 'u3', transform: {} },
+    ],
+  };
+
+  it('keys a nested group by every leaf under it, in order', () => {
+    expect(leafUrls(nested)).to.deep.equal(['u1', 'u2', 'u3']);
+    expect(modelKey(nested)).to.equal('u1|u2|u3');
+    expect(modelKey(nested.parts[0])).to.equal('u1|u2');
+    expect(leafExtruders(nested)).to.deep.equal([1, 0, 0]);
+  });
+
+  it('finds the node a path leads to, or nothing', () => {
+    expect(nodeAt(nested, [])).to.equal(nested);
+    expect(nodeAt(nested, [0, 1]).name).to.equal('Bracket 2');
+    expect(nodeAt(nested, [1]).name).to.equal('Cube');
+    expect(nodeAt(nested, [1, 0])).to.equal(undefined);
+    expect(nodeAt(nested, [5])).to.equal(undefined);
+  });
+
+  it('names a node by index, path and geometry — a group by key, a leaf by mesh', () => {
+    const models = [nested];
+    expect(nodeSelection([{ ...nested, index: 0 }], 0, [])).to.deep.equal({ index: 0, key: 'u1|u2|u3' });
+    expect(nodeSelection([{ ...nested, index: 0 }], 0, [0])).to.deep.equal({ index: 0, path: [0], key: 'u1|u2' });
+    expect(nodeSelection([{ ...nested, index: 0 }], 0, [0, 1])).to.deep.equal({ index: 0, path: [0, 1], meshUrl: 'u2' });
+    expect(nodeSelection(models, 7, [])).to.equal(null);
+    expect(nodeSelection(models, 2, [9])).to.equal(null);
+  });
+
+  it('lists the children of a group at any depth', () => {
+    expect(childSelectables([nested], 2, [])).to.deep.equal([
+      { index: 2, path: [0], key: 'u1|u2' },
+      { index: 2, path: [1], meshUrl: 'u3' },
+    ]);
+    expect(childSelectables([nested], 2, [0]).map((c) => c.path)).to.deep.equal([[0, 0], [0, 1]]);
+  });
+});
+
+describe('drillPath', () => {
+  it('takes a model outside the selection whole', () => {
+    expect(drillPath(null, [])).to.deep.equal([]);
+    expect(drillPath(null, [0, 1])).to.deep.equal([]);
+  });
+
+  it('goes one level deeper towards the struck leaf', () => {
+    expect(drillPath([], [1])).to.deep.equal([1]);
+    expect(drillPath([], [0, 1])).to.deep.equal([0]);
+    expect(drillPath([0], [0, 1])).to.deep.equal([0, 1]);
+  });
+
+  it('moves across to a sibling, or to the branch the leaf is in', () => {
+    expect(drillPath([0], [1])).to.deep.equal([1]);
+    expect(drillPath([0, 0], [0, 1])).to.deep.equal([0, 1]);
+    expect(drillPath([0, 0], [1])).to.deep.equal([1]);
+    expect(drillPath([1], [0, 1])).to.deep.equal([0]);
+  });
+
+  it('goes back up from the selected leaf, and keeps a top-level leaf selected', () => {
+    expect(drillPath([1], [1])).to.deep.equal([]);
+    expect(drillPath([0, 1], [0, 1])).to.deep.equal([0]);
+    expect(drillPath([], [])).to.deep.equal([]);
+  });
+});
+
+describe('multi-select helpers', () => {
+  it('uses Command on a Mac and Control everywhere else', () => {
+    expect(isMultiSelectKey({ metaKey: true, ctrlKey: false }, true)).to.equal(true);
+    expect(isMultiSelectKey({ metaKey: false, ctrlKey: true }, true)).to.equal(false); // ctrl-click is a right click on a Mac
+    expect(isMultiSelectKey({ metaKey: false, ctrlKey: true }, false)).to.equal(true);
+    expect(isMultiSelectKey({ metaKey: true, ctrlKey: false }, false)).to.equal(false);
+    expect(isMultiSelectKey({}, false)).to.equal(false);
+  });
+
+  it('recognises a Mac by its platform string', () => {
+    expect(isMacPlatform('MacIntel')).to.equal(true);
+    expect(isMacPlatform('Win32')).to.equal(false);
+    expect(isMacPlatform('Linux x86_64')).to.equal(false);
+    expect(isMacPlatform(undefined)).to.equal(false);
+  });
+
+  it('names a new group one past the highest "Group N" already there', () => {
+    expect(nextGroupName([])).to.equal('Group 1');
+    expect(nextGroupName(undefined)).to.equal('Group 1');
+    expect(nextGroupName([{ name: 'Cube' }, { name: 'Group 1' }, { name: 'Group 3' }])).to.equal('Group 4');
+    expect(nextGroupName([{ name: 'My Group 9' }, { name: 'Group x' }])).to.equal('Group 1');
   });
 });

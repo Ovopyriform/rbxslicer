@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 47;
+	public static final int VERSION = 49;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -481,13 +481,26 @@ public final class BridgeContract
 
 	/**
 	 * Assigns a top-level model of the *active* project to an extruder and saves the
-	 * {@code .rbxproj}. Payload {@code { index, extruder, part? }} — {@code index} is a
-	 * {@code projectModels} index, {@code extruder} 0 or 1. For a group, {@code part} names one of
-	 * its {@code parts} (its {@code part} index); omitted, every part of the group is assigned. Fails
-	 * with 404 if no printer, project, model or part, 400 for a bad extruder. Responds {@code {}};
-	 * the change reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 * {@code .rbxproj}. Payload {@code { index, extruder, path? }} — {@code index} is a
+	 * {@code projectModels} index, {@code extruder} 0 or 1. For a group, {@code path} names a node
+	 * below it: the {@code part} indices to follow, one per level of nesting; omitted or empty, every
+	 * leaf of the model is assigned (as for a path to a group). Fails with 404 if no printer,
+	 * project, model or node, 400 for a bad extruder or path. Responds {@code {}}; the change
+	 * reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
 	 */
 	public static final String CMD_SET_PROJECT_MODEL_EXTRUDER = "setProjectModelExtruder";
+
+	/**
+	 * Gathers top-level models of the *active* project into one new group and saves the
+	 * {@code .rbxproj}. Payload {@code { indices, name }} — at least two distinct
+	 * {@code projectModels} indices and a non-blank name. The group (a user group, whose members
+	 * Arrange may pack separately) sits at the lowest index; the other members leave the top level,
+	 * so later indices shift down. A member that is already a group goes in whole. Nothing moves on
+	 * the bed. Fails with 400 for a bad payload or a model with no stored mesh, 404 if no printer,
+	 * project or model, 409 while the project is slicing. Responds {@code { index }} — the new
+	 * group's; the group itself reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 */
+	public static final String CMD_GROUP_PROJECT_MODELS = "groupProjectModels";
 
 	/**
 	 * Uniformly rescales a top-level model of the *active* project and saves the {@code .rbxproj}.
@@ -509,14 +522,26 @@ public final class BridgeContract
 
 	/**
 	 * Removes a top-level model from the *active* project and saves the {@code .rbxproj}. Payload
-	 * {@code { index, part? }} — a {@code projectModels} index; later models' indices shift down by
-	 * one. With {@code part} (a group's {@code parts} index) only that part is removed: a group left
-	 * with one untransformed part becomes that part, one left with none is removed. Not undoable. The
-	 * removed mesh stays in the archive (never pruned). Fails with 404 if no printer, project, model
-	 * or part. Responds {@code {}}; the change reaches the UI via {@code PUSH_STATE_UPDATE}'s
-	 * {@code projectModels}.
+	 * {@code { index, path? }} — a {@code projectModels} index; later models' indices shift down by
+	 * one. With {@code path} (the {@code part} indices to follow below the group, one per level) only
+	 * that node is removed: a group left with one child becomes that child where that moves nothing,
+	 * one left with none is removed. Not undoable. The removed mesh stays in the archive (never
+	 * pruned). Fails with 404 if no printer, project, model or node. Responds {@code {}}; the
+	 * change reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
 	 */
 	public static final String CMD_REMOVE_PROJECT_MODEL = "removeProjectModel";
+
+	/**
+	 * Dissolves a user group of the *active* project and saves the {@code .rbxproj}. Payload
+	 * {@code { index, path? }} — as {@link #CMD_REMOVE_PROJECT_MODEL}: a {@code projectModels} index,
+	 * and with {@code path} a group nested inside it. The group's children take its place in its
+	 * parent, in order, so later indices shift up; each keeps its world placement. Only a group the
+	 * user made ({@code origin} {@code "USER"}) can be dissolved — fails with 400 for a leaf or an
+	 * imported multi-part ({@code "SPLIT"}) group, 404 if no printer, project, model or node, 409
+	 * while the project is slicing. Responds {@code {}}; the change reaches the UI via
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
+	 */
+	public static final String CMD_UNGROUP_PROJECT_MODEL = "ungroupProjectModel";
 
 	/**
 	 * Slices one project through {@code SliceWorkflow} (project → CuraEngine → post processor →

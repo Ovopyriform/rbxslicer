@@ -98,20 +98,67 @@ export function modelPlacement(t) {
 }
 
 /**
- * Identity of a `ProjectModel`'s geometry, for telling "the same model" from "a different one that
- * now has its index": a leaf's `meshUrl`, or a group's part `meshUrl`s in order. `meshUrl` is
- * content-addressed, so this changes exactly when the model's meshes do.
+ * Identity of a `ProjectModel`'s geometry (or of one group nested in it), for telling "the same
+ * model" from "a different one that now has its index": a leaf's `meshUrl`, or a group's leaf
+ * `meshUrl`s in order, at any depth. `meshUrl` is content-addressed, so this changes exactly when
+ * the model's meshes do.
  *
- * @param {{meshUrl?: string, parts?: {meshUrl: string}[]}} model
+ * @param {{meshUrl?: string, parts?: object[]}} model
  * @returns {string}
  */
 export function modelKey(model) {
-  return model.parts ? model.parts.map((p) => p.meshUrl).join('|') : model.meshUrl;
+  return model.parts ? leafUrls(model).join('|') : model.meshUrl;
+}
+
+/** Every leaf `meshUrl` under `node`, in order, at any depth (a leaf's own, for a leaf). */
+export function leafUrls(node) {
+  return node.parts ? node.parts.flatMap(leafUrls) : [node.meshUrl];
+}
+
+/** The `extruder` of every leaf under `node`, in order, at any depth. */
+export function leafExtruders(node) {
+  return node.parts ? node.parts.flatMap(leafExtruders) : [node.extruder ?? 0];
 }
 
 /**
- * The viewport's selection value for a whole group: `{index, key}`, `key` being its
- * {@link modelKey}. (A leaf is `{index, meshUrl}`; a part of a group `{index, part, meshUrl}`.)
+ * The node `path` leads to below `node` — the `parts` positions to follow, one per level — or
+ * `undefined` if there isn't one. An empty path is `node` itself.
+ *
+ * @param {import('../bridge/bridge-contract.js').ProjectModel | import('../bridge/bridge-contract.js').ProjectModelPart} node
+ * @param {number[]} [path]
+ */
+export function nodeAt(node, path = []) {
+  let at = node;
+  for (const position of path) {
+    at = at?.parts?.[position];
+    if (!at) return undefined;
+  }
+  return at;
+}
+
+/**
+ * The viewport's selection value for the node at `path` below top-level model `index` — a leaf
+ * `{index, [path,] meshUrl}`, a group `{index, [path,] key}` (`key` being its {@link modelKey}).
+ * `path` is left off for a top-level node and is the `parts` positions to follow otherwise.
+ *
+ * @param {import('../bridge/bridge-contract.js').ProjectModel[]} models
+ * @param {number} index
+ * @param {number[]} [path]
+ * @returns {?{index: number, path?: number[], meshUrl?: string, key?: string}}
+ */
+export function nodeSelection(models, index, path = []) {
+  const node = nodeAt((models ?? []).find((m) => m.index === index), path);
+  if (!node) return null;
+  const sel = { index };
+  if (path.length) sel.path = [...path];
+  if (node.parts) sel.key = modelKey(node);
+  else sel.meshUrl = node.meshUrl;
+  return sel;
+}
+
+/**
+ * The viewport's selection value for a whole top-level group: `{index, key}`, `key` being its
+ * {@link modelKey}. (A top-level leaf is `{index, meshUrl}`; a node inside a group has a `path`.)
  *
  * @param {import('../bridge/bridge-contract.js').ProjectModel} group — a model with `parts`
  * @returns {{index: number, key: string}}
@@ -132,17 +179,59 @@ export function selectables(models) {
 }
 
 /**
- * The parts of one group as selection values, `{index, part, meshUrl}`, in order.
+ * The children of the group at `path` (empty: the top-level group) below top-level model `index`,
+ * as selection values, in order.
  *
- * @param {import('../bridge/bridge-contract.js').ProjectModel} group
- * @returns {{index: number, part: number, meshUrl: string}[]}
+ * @param {import('../bridge/bridge-contract.js').ProjectModel[]} models
+ * @param {number} index
+ * @param {number[]} [path]
  */
-export function partSelectables(group) {
-  return (group.parts ?? []).map((p) => ({ index: group.index, part: p.part, meshUrl: p.meshUrl }));
+export function childSelectables(models, index, path = []) {
+  const group = nodeAt((models ?? []).find((m) => m.index === index), path);
+  return (group?.parts ?? []).map((_, i) => nodeSelection(models, index, [...path, i]));
 }
 
-/** Whether two selection values (see {@link selectables}) name the same leaf, group or part. */
+/** Whether two selection values (see {@link selectables}) name the same leaf, group or nested node. */
 export function sameSelection(a, b) {
-  return !!a && !!b && a.index === b.index && (a.part ?? null) === (b.part ?? null)
+  return !!a && !!b && a.index === b.index && (a.path ?? []).join('.') === (b.path ?? []).join('.')
     && (a.meshUrl ?? null) === (b.meshUrl ?? null) && (a.key ?? null) === (b.key ?? null);
+}
+
+/**
+ * Where a click that strikes the leaf at `hitPath` takes the selection. Selection goes group-first:
+ * a model outside the current selection is taken whole (`[]`); from within it each click goes one
+ * level deeper towards the leaf, or across to a sibling of the selected node; a click on the
+ * selected leaf itself goes back up to its group. A top-level leaf stays selected.
+ *
+ * @param {?number[]} selectedPath — path of the current selection within the *struck* top-level
+ *   model, or `null` when the selection is elsewhere (or nothing)
+ * @param {number[]} hitPath — path of the struck leaf within its top-level model
+ * @returns {number[]} the path of the node to select
+ */
+export function drillPath(selectedPath, hitPath) {
+  if (selectedPath == null) return [];
+  let shared = 0;
+  while (shared < selectedPath.length && shared < hitPath.length && selectedPath[shared] === hitPath[shared]) shared++;
+  if (shared === selectedPath.length && shared === hitPath.length) return hitPath.slice(0, -1);
+  return hitPath.slice(0, shared + 1);
+}
+
+/** "Group N", with N one past the highest-numbered "Group <n>" among the top-level models — the default for a new group's name. */
+export function nextGroupName(models) {
+  let highest = 0;
+  for (const m of models ?? []) {
+    const match = /^Group (\d+)$/.exec(m.name ?? '');
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return `Group ${highest + 1}`;
+}
+
+/** Whether the platform's multi-select key is down on `e` (a key or pointer event): Command on a Mac, Control elsewhere. */
+export function isMultiSelectKey(e, mac) {
+  return mac ? !!e.metaKey : !!e.ctrlKey;
+}
+
+/** Whether `platform` (a `navigator.platform` string) is a Mac. */
+export function isMacPlatform(platform) {
+  return /Mac/i.test(platform ?? '');
 }

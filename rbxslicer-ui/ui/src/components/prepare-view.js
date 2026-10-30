@@ -32,8 +32,11 @@ import { bridge } from '../bridge/java-bridge.js';
  * **Model edits.** `<bed-viewport>` re-emits `model-extruder-change` `{index, extruder}`,
  * `model-scale-change` `{index, scale}` (from its toolbar) and `model-placement-change`
  * `{index, x, y, z, turn, lean, twist}` (from its grab handles / details panel) and
- * `model-delete` `{index}` (toolbar trash button, or Delete/Backspace on the canvas — no confirm,
- * not undoable); this view makes the bridge round trip under one
+ * `model-delete` `{index, path}` (toolbar trash button, or Delete/Backspace on the canvas — no confirm,
+ * not undoable; `path` names a node inside a group, `[]` the whole model — `model-extruder-change`
+ * carries one too), `model-ungroup` `{index, path}` (the toolbar's Ungroup on a group the user made)
+ * and `model-group` `{indices, name}` (the group toolbar over two or more models picked
+ * together); this view makes the bridge round trip under one
  * in-flight lock (passed back down as `busy`, with a failure as `error`). Nothing changes locally —
  * the new value arrives by the `projectModels` push, like every other project edit.
  *
@@ -293,8 +296,8 @@ class PrepareView extends LitElement {
   }
 
   #onExtruderChange(e) {
-    const { index, part, extruder } = e.detail;
-    return this.#editModel('setProjectModelExtruder', () => bridge.setProjectModelExtruder(index, extruder, part));
+    const { index, path, extruder } = e.detail;
+    return this.#editModel('setProjectModelExtruder', () => bridge.setProjectModelExtruder(index, extruder, path));
   }
 
   #onScaleChange(e) {
@@ -308,8 +311,18 @@ class PrepareView extends LitElement {
   }
 
   #onDelete(e) {
-    const { index, part } = e.detail;
-    return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index, part));
+    const { index, path } = e.detail;
+    return this.#editModel('removeProjectModel', () => bridge.removeProjectModel(index, path));
+  }
+
+  #onUngroup(e) {
+    const { index, path } = e.detail;
+    return this.#editModel('ungroupProjectModel', () => bridge.ungroupProjectModel(index, path));
+  }
+
+  #onGroup(e) {
+    const { indices, name } = e.detail;
+    return this.#editModel('groupProjectModels', () => bridge.groupProjectModels(indices, name));
   }
 
   #chooseProjectSource(mode) {
@@ -354,7 +367,9 @@ class PrepareView extends LitElement {
               @model-extruder-change=${this.#onExtruderChange}
               @model-scale-change=${this.#onScaleChange}
               @model-placement-change=${this.#onPlacementChange}
-              @model-delete=${this.#onDelete}></bed-viewport>
+              @model-delete=${this.#onDelete}
+              @model-ungroup=${this.#onUngroup}
+              @model-group=${this.#onGroup}></bed-viewport>
           </div>
           ${this.noProjects ? this.#renderNoProjects() : ''}
           ${this.slicing ? html`<div class="slicing-note" role="status">Slicing — editing resumes when it finishes.</div>` : ''}
