@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 50;
+export const BRIDGE_VERSION = 51;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -557,6 +557,23 @@ export const CMD_UNGROUP_PROJECT_MODEL = 'ungroupProjectModel';
  * @type {string}
  */
 export const CMD_SET_PROJECT_GROUP_LOCKED = 'setProjectGroupLocked';
+
+/**
+ * Undoes the last model-tree edit of the active project (add, delete, scale, placement, group,
+ * ungroup, extruder, lock, Arrange) and saves it. Payload `{}`. Responds `{done}` — `false` when
+ * there was nothing to undo; rejects 404 (no printer/project), 409 while the project is slicing.
+ * The restored models arrive via the `projectModels` push and `projectUndo` says what is left.
+ *
+ * @type {string}
+ */
+export const CMD_UNDO_PROJECT = 'undoProject';
+
+/**
+ * Redoes what {@link CMD_UNDO_PROJECT} undid, until the next edit. Same payload, response and errors.
+ *
+ * @type {string}
+ */
+export const CMD_REDO_PROJECT = 'redoProject';
 
 /**
  * Slices one project (project → CuraEngine → post processor → gcode written back into the
@@ -1146,6 +1163,9 @@ export const CMD_SET_ARRANGE_PREFERENCE = 'setArrangePreference';
  *   viewport; rides along with `projects`
  * @property {?SliceStatus} sliceStatus — whether the active project has a cached slice and if it
  *   is out of date; `null` when there is none. Rides along with `projects`
+ * @property {{canUndo: boolean, canRedo: boolean}} projectUndo — whether the active project has a
+ *   model-tree edit to undo / redo (see {@link CMD_UNDO_PROJECT}); both `false` with no project.
+ *   Rides along with `projects`
  * @property {Object<string, SliceProgress>} slices — the progress of every running slice, keyed by
  *   {@link ProjectSummary}'s `id` (see {@link CMD_SLICE_PROJECT}); `{}` when none is running. The
  *   whole map on every push, so a project's absence means its slice ended. Hydrated at handshake

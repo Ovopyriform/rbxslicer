@@ -7,6 +7,7 @@
 
 import { html, fixture, expect } from '@open-wc/testing';
 import '../src/components/menu-bar.js';
+import { setUndoTarget } from '../src/state/project-undo.js';
 
 const openEdit = (el) => {
   const trigger = [...el.shadowRoot.querySelectorAll('.trigger')].find((t) => t.textContent.trim().startsWith('Edit'));
@@ -57,5 +58,30 @@ describe('menu-bar Edit menu', () => {
     const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, composed: true });
     el.dispatchEvent(ev);
     expect(ev.defaultPrevented).to.equal(true);
+  });
+
+  describe('with a project undo target', () => {
+    afterEach(() => setUndoTarget(null));
+
+    it('enables Undo and Redo only for what the Prepare view can step, without a text field', async () => {
+      setUndoTarget({ canUndo: true, canRedo: false, undo() {}, redo() {} });
+      const el = await fixture(html`<menu-bar></menu-bar>`);
+      openEdit(el);
+      await el.updateComplete;
+      expect(item(el, 'Undo').classList.contains('disabled')).to.equal(false);
+      expect(item(el, 'Redo').classList.contains('disabled')).to.equal(true);
+      expect(item(el, 'Cut').classList.contains('disabled')).to.equal(true);
+    });
+
+    it('emits edit.undo from the enabled item', async () => {
+      setUndoTarget({ canUndo: true, canRedo: true, undo() {}, redo() {} });
+      const el = await fixture(html`<menu-bar></menu-bar>`);
+      openEdit(el);
+      await el.updateComplete;
+      let action = null;
+      el.addEventListener('menu-action', (e) => { action = e.detail; });
+      item(el, 'Undo').click();
+      expect(action).to.equal('edit.undo');
+    });
   });
 });

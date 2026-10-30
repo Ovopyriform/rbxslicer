@@ -2,7 +2,8 @@ import { LitElement, html, css } from 'lit';
 import { BRIDGE_VERSION } from '../bridge/bridge-contract.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
-import { installEditMenuSync } from '../state/edit-focus.js';
+import { installEditMenuSync, isEditableFocus } from '../state/edit-focus.js';
+import { undoTarget } from '../state/project-undo.js';
 import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
@@ -277,7 +278,21 @@ class AppRoot extends LitElement {
         bridge.requestQuit().catch(err => console.error('requestQuit error:', err));
         break;
       case 'edit.undo':
-      case 'edit.redo':
+      case 'edit.redo': {
+        // Text undo while a text field is focused (so the group-name field keeps its own history);
+        // otherwise the Prepare view's active project, if one is showing. Reached from the mac
+        // accelerators too: MenuBarFactory pushes these instead of calling Java's edit directly.
+        if (isEditableFocus()) {
+          bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
+          break;
+        }
+        const target = undoTarget();
+        const undo = action === 'edit.undo';
+        if (!target || !(undo ? target.canUndo : target.canRedo)) break;
+        // The view's own in-flight lock and error slot handle a failure; nothing to catch here.
+        undo ? target.undo() : target.redo();
+        break;
+      }
       case 'edit.cut':
       case 'edit.copy':
       case 'edit.paste':

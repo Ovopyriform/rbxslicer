@@ -6,6 +6,7 @@ import './printer-materials-section.js';
 import './print-settings-section.js';
 import './bed-viewport.js';
 import { bridge } from '../bridge/java-bridge.js';
+import { setUndoTarget, undoTarget } from '../state/project-undo.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').PrintProfileState} PrintProfileState */
@@ -33,13 +34,20 @@ import { bridge } from '../bridge/java-bridge.js';
  * `model-scale-change` `{index, scale}` (from its toolbar) and `model-placement-change`
  * `{index, x, y, z, turn, lean, twist}` (from its grab handles / details panel) and
  * `model-delete` `{index, path}` (toolbar trash button, or Delete/Backspace on the canvas — no confirm,
- * not undoable; `path` names a node inside a group, `[]` the whole model — `model-extruder-change`
+ * but undoable; `path` names a node inside a group, `[]` the whole model — `model-extruder-change`
  * carries one too), `model-ungroup` `{index, path}` (the toolbar's Ungroup on a group the user made),
  * `model-lock-change` `{index, path, locked}` (its padlock on a top-level user group)
  * and `model-group` `{indices, name}` (the group toolbar over two or more models picked
  * together); this view makes the bridge round trip under one
  * in-flight lock (passed back down as `busy`, with a failure as `error`). Nothing changes locally —
  * the new value arrives by the `projectModels` push, like every other project edit.
+ *
+ * **Undo.** While mounted this view is the Edit menu's *undo target* (`state/project-undo.js`):
+ * Cmd/Ctrl+Z and Shift+Z, or Edit > Undo/Redo, reach `undo()`/`redo()` here and make the
+ * `CMD_UNDO_PROJECT`/`CMD_REDO_PROJECT` round trip under the same in-flight lock as every edit.
+ * `projectUndo` (`{canUndo, canRedo}`, from the push) says what the active project has; both are
+ * withheld while there is no project or it is slicing. Other views never register, so the menu is
+ * unavailable there.
  *
  * **No projects.** With `noProjects` set (an active printer that has no open project, decided by
  * `workspace-mode.js`), the stage and side panel are dimmed and `inert` and a centred card offers
@@ -67,6 +75,8 @@ class PrepareView extends LitElement {
     noProjects: { type: Boolean },
     /** The active project is being sliced: it refuses edits (409), so the stage and panel are dimmed and `inert`. */
     slicing: { type: Boolean },
+    /** @type {{canUndo: boolean, canRedo: boolean}} what the active project can undo/redo, from `AppState#projectUndo` */
+    projectUndo: { type: Object },
     _busy: { state: true },
     _error: { state: true },
     /** The settings scroller's overflow: `over` = content taller than the region, `atEnd` = scrolled to the bottom. */
@@ -236,12 +246,18 @@ class PrepareView extends LitElement {
     this.models = [];
     this.noProjects = false;
     this.slicing = false;
+    this.projectUndo = { canUndo: false, canRedo: false };
     this._busy = false;
     this._error = '';
     this._scroll = { over: false, atEnd: false };
   }
 
   #resizeObserver = new ResizeObserver(() => this.#measure());
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (this.hasUpdated) this.updated(); // re-attached without a render: register again
+  }
 
   firstUpdated() {
     const scroller = this.shadowRoot.querySelector('.scroller');
@@ -253,6 +269,22 @@ class PrepareView extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.#resizeObserver.disconnect();
+    if (undoTarget() === this.#undoTarget) setUndoTarget(null);
+    this.#undoTarget = null;
+  }
+
+  /** The target this view last registered, so unmounting withdraws only its own. */
+  #undoTarget = null;
+
+  updated() {
+    const editable = !this.noProjects && !this.slicing;
+    this.#undoTarget = {
+      canUndo: editable && !!this.projectUndo?.canUndo,
+      canRedo: editable && !!this.projectUndo?.canRedo,
+      undo: () => this.#editModel('undoProject', () => bridge.undoProject()),
+      redo: () => this.#editModel('redoProject', () => bridge.redoProject()),
+    };
+    setUndoTarget(this.#undoTarget);
   }
 
   #measure() {

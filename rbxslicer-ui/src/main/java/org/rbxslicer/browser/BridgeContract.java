@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 50;
+	public static final int VERSION = 51;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -525,7 +525,7 @@ public final class BridgeContract
 	 * {@code { index, path? }} — a {@code projectModels} index; later models' indices shift down by
 	 * one. With {@code path} (the {@code part} indices to follow below the group, one per level) only
 	 * that node is removed: a group left with one child becomes that child where that moves nothing,
-	 * one left with none is removed. Not undoable. The removed mesh stays in the archive (never
+	 * one left with none is removed. Undoable via {@link #CMD_UNDO_PROJECT}. The removed mesh stays in the archive (never
 	 * pruned). Fails with 404 if no printer, project, model or node. Responds {@code {}}; the
 	 * change reaches the UI via {@code PUSH_STATE_UPDATE}'s {@code projectModels}.
 	 */
@@ -554,6 +554,19 @@ public final class BridgeContract
 	 * {@code projectModels}, where a locked group carries {@code locked: true}.
 	 */
 	public static final String CMD_SET_PROJECT_GROUP_LOCKED = "setProjectGroupLocked";
+
+	/**
+	 * Undoes the last model-tree edit of the *active* project (add, delete, scale, placement, group,
+	 * ungroup, extruder, lock, Arrange) and saves the {@code .rbxproj}. Payload {@code {}}. Each
+	 * project has its own history, kept in memory while it is open. Responds {@code {done}} —
+	 * {@code false} when there was nothing to undo; 404 if no printer or project is active, 409 while
+	 * the project is slicing. The restored models reach the UI via {@code PUSH_STATE_UPDATE}'s
+	 * {@code projectModels}, and {@code projectUndo} ({@code {canUndo, canRedo}}) says what is left.
+	 */
+	public static final String CMD_UNDO_PROJECT = "undoProject";
+
+	/** Redoes what {@link #CMD_UNDO_PROJECT} undid, until the next edit. Same payload, response and errors. */
+	public static final String CMD_REDO_PROJECT = "redoProject";
 
 	/**
 	 * Slices one project through {@code SliceWorkflow} (project → CuraEngine → post processor →

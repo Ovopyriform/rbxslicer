@@ -7,6 +7,7 @@
 
 import { html, fixture, expect } from '@open-wc/testing';
 import { isEditableFocus, installEditMenuSync } from '../src/state/edit-focus.js';
+import { setUndoTarget } from '../src/state/project-undo.js';
 import '../src/design-system/text-input.js';
 
 describe('isEditableFocus', () => {
@@ -89,5 +90,49 @@ describe('installEditMenuSync', () => {
       uninstall();
       b.blur();
     }
+  });
+
+  describe('with a project undo target', () => {
+    afterEach(() => {
+      setUndoTarget(null);
+      document.activeElement?.blur();
+    });
+
+    it('enables Undo/Redo from the target alone, leaving Cut/Paste/Select all off', async () => {
+      const calls = [];
+      const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
+      setUndoTarget({ canUndo: true, canRedo: false, undo() {}, redo() {} });
+      const uninstall = installEditMenuSync(api);
+      try {
+        const last = calls.at(-1);
+        expect(last['edit.undo']).to.equal(true);
+        expect(last['edit.redo']).to.equal(false);
+        expect(last['edit.cut']).to.equal(false);
+        expect(last['edit.selectAll']).to.equal(false);
+      } finally {
+        uninstall();
+      }
+    });
+
+    it('follows the target as its availability changes, and not otherwise', async () => {
+      const calls = [];
+      const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
+      const uninstall = installEditMenuSync(api);
+      try {
+        expect(calls.at(-1)['edit.undo']).to.equal(false);
+        setUndoTarget({ canUndo: true, canRedo: true, undo() {}, redo() {} });
+        expect(calls.at(-1)['edit.undo']).to.equal(true);
+        expect(calls.at(-1)['edit.redo']).to.equal(true);
+
+        const n = calls.length;
+        setUndoTarget({ canUndo: true, canRedo: true, undo() {}, redo() {} }); // same flags
+        expect(calls.length).to.equal(n);
+
+        setUndoTarget(null);
+        expect(calls.at(-1)['edit.undo']).to.equal(false);
+      } finally {
+        uninstall();
+      }
+    });
   });
 });

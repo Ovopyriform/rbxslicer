@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -134,6 +136,14 @@ import jakarta.inject.Singleton;
  * the UI can cache geometry by URL). Top-level groups are skipped — nothing in rbxslicer creates
  * them yet, and composing group transforms is out of scope.
  *
+ * <p><b>Undo.</b> Every edit of a project's model tree (add, delete, scale, placement, group,
+ * ungroup, extruder, lock, Arrange) is one undo step: {@link #recordedEdit} captures the tree
+ * ({@link ModelTreeSnapshot}) before the edit and keeps it in the project's {@link UndoHistory} only
+ * if the edit succeeds. {@link #undo}/{@link #redo} swap the tree back and save. Stacks live in
+ * memory for as long as the project is open ({@link #closeProject}, eject and app exit drop them),
+ * and the push's {@code projectUndo} says whether either is available. Print profile and setting
+ * overrides are not part of the tree and are not undone.
+ *
  * <p><b>Slicing.</b> Each open project slices independently ({@link #slice}): the project's own
  * thread validates and saves it, then {@link SliceWorkflow} runs on a bounded shared pool
  * ({@link #SLICE_PARALLELISM} at once, the rest queue) against a fresh copy of the saved archive —
@@ -213,6 +223,9 @@ public class ProjectCoordinator extends APushCoordinator
 
 	/** The phase and fraction of every running slice, by {@link ProjectSession#getId()} — the push's {@code slices} field. */
 	private final Map<String, ObjectNode> sliceProgress = new ConcurrentHashMap<>();
+
+	/** Each project's undo/redo stacks, by {@link ProjectSession#getId()}; touched only on that project's thread. */
+	private final Map<String, UndoHistory> histories = new ConcurrentHashMap<>();
 
 	private final Runnable onActivePrinterChanged = this::pushProjects;
 	private final Runnable onPrinterSetChanged = this::reconcileEjectedPrinters;
@@ -432,7 +445,7 @@ public class ProjectCoordinator extends APushCoordinator
 		if (extruder != 0 && extruder != 1)
 			throw new IllegalArgumentException("extruder must be 0 or 1");
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			IProjectModel node = nodeAt(topLevelModel(project, index), path);
 			if (node.getChildren().isEmpty())
 				node.setExtruder(extruder);
@@ -468,7 +481,7 @@ public class ProjectCoordinator extends APushCoordinator
 	public void removeModel(int index, List<Integer> path)
 	{
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			List<IProjectModel> topLevel = project.getTopLevelModels();
 			IProjectModel model = topLevelModel(project, index);
 			if (path == null || path.isEmpty())
@@ -478,6 +491,80 @@ public class ProjectCoordinator extends APushCoordinator
 			saveQuietly(session, project);
 		});
 		pushProjects();
+	}
+
+	private UndoHistory historyOf(ProjectSession session)
+	{
+		return histories.computeIfAbsent(session.getId(), id -> new UndoHistory());
+	}
+
+	/**
+	 * Runs a model-tree edit on the project's thread as one undo step: the tree is captured first and
+	 * kept only if {@code edit} returns normally, so a refused edit leaves nothing to undo.
+	 * {@code worthRecording} can decline a step that changed nothing (e.g. an Arrange that placed no one).
+	 */
+	private <T> T recordedEdit(ProjectSession session, Function<IProject, T> edit, Predicate<T> worthRecording)
+	{
+		return session.<T>callEdit(project -> {
+			ModelTreeSnapshot before = ModelTreeSnapshot.capture(project);
+			T result = edit.apply(project);
+			if (worthRecording.test(result))
+				historyOf(session).record(before);
+			return result;
+		});
+	}
+
+	private <T> T recordedEdit(ProjectSession session, Function<IProject, T> edit)
+	{
+		return recordedEdit(session, edit, result -> true);
+	}
+
+	private void recordedRunEdit(ProjectSession session, Consumer<IProject> edit)
+	{
+		recordedEdit(session, project -> {
+			edit.accept(project);
+			return Boolean.TRUE;
+		});
+	}
+
+	/**
+	 * Undoes the active project's last model-tree edit (add, delete, scale, rotate, move, group,
+	 * ungroup, extruder, lock, Arrange) and saves. See {@link BridgeContract#CMD_UNDO_PROJECT}.
+	 *
+	 * @return whether anything was undone ({@code false}: nothing to undo)
+	 * @throws NoSuchElementException if no printer is active, or it has no active project
+	 * @throws IllegalStateException  if the project is being sliced
+	 */
+	public boolean undo()
+	{
+		return stepHistory(true);
+	}
+
+	/**
+	 * Redoes what {@link #undo()} undid, until the next edit. See {@link BridgeContract#CMD_REDO_PROJECT}.
+	 *
+	 * @return whether anything was redone ({@code false}: nothing to redo)
+	 * @throws NoSuchElementException if no printer is active, or it has no active project
+	 * @throws IllegalStateException  if the project is being sliced
+	 */
+	public boolean redo()
+	{
+		return stepHistory(false);
+	}
+
+	private boolean stepHistory(boolean undo)
+	{
+		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		boolean done = session.<Boolean>callEdit(project -> {
+			UndoHistory history = historyOf(session);
+			boolean stepped = undo ? history.undo(project) : history.redo(project);
+			if (stepped)
+				saveQuietly(session, project);
+			return stepped;
+		});
+		if (done)
+			pushProjects();
+		return done;
 	}
 
 	/** The node {@code path} leads to below {@code top} — {@code top} itself for a {@code null} or empty path. */
@@ -567,7 +654,7 @@ public class ProjectCoordinator extends APushCoordinator
 	public void ungroupModel(int index, List<Integer> path)
 	{
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			List<IProjectModel> topLevel = project.getTopLevelModels();
 			IProjectModel top = topLevelModel(project, index);
 			IProjectModel group = nodeAt(top, path);
@@ -598,7 +685,7 @@ public class ProjectCoordinator extends APushCoordinator
 	public void setGroupLocked(int index, boolean locked)
 	{
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			IProjectModel group = topLevelModel(project, index);
 			if (group.getGroupOrigin() != GroupOrigin.USER)
 				throw new IllegalArgumentException("only a group made by the user can be locked");
@@ -678,7 +765,7 @@ public class ProjectCoordinator extends APushCoordinator
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
 		ProjectSession session = requireActiveSession(active);
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			IProjectModel model = topLevelModel(project, index);
 			requireStored(model, "scaled");
 
@@ -721,7 +808,7 @@ public class ProjectCoordinator extends APushCoordinator
 		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
 		double[] volume = active.map(ProjectCoordinator::buildVolume).orElse(null);
 		ProjectSession session = requireActiveSession(active);
-		session.runEdit(project -> {
+		recordedRunEdit(session, project -> {
 			IProjectModel model = topLevelModel(project, index);
 			requireStored(model, "placed");
 
@@ -760,7 +847,7 @@ public class ProjectCoordinator extends APushCoordinator
 		if (name == null || name.isBlank())
 			throw new IllegalArgumentException("a group needs a name");
 		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
-		int at = session.<Integer>callEdit(project -> {
+		int at = this.<Integer>recordedEdit(session, project -> {
 			List<IProjectModel> topLevel = project.getTopLevelModels();
 			List<Integer> sorted = indices.stream().sorted().toList();
 			List<IProjectModel> members = new ArrayList<>();
@@ -832,7 +919,8 @@ public class ProjectCoordinator extends APushCoordinator
 			throw new IllegalStateException("No build volume is known for this printer");
 		ArrangeOptions options = arrangePreferences.options();
 		boolean regroup = arrangePreferences.isRegroupUserGroups();
-		ArrangeOutcome outcome = session.callEdit(project -> arrangeProject(session, project, volume, options, regroup));
+		ArrangeOutcome outcome = recordedEdit(session, project -> arrangeProject(session, project, volume, options, regroup),
+				result -> result.placed() > 0);
 		pushProjects();
 		return outcome;
 	}
@@ -1324,6 +1412,13 @@ public class ProjectCoordinator extends APushCoordinator
 		return readActive(active, project -> sliceStatusJsonFor(active, project));
 	}
 
+	/** The active project's {@code projectUndo} — see {@link #projectUndoJson}. */
+	public ObjectNode projectUndoJson()
+	{
+		Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+		return readActive(active, project -> projectUndoJson(active, project));
+	}
+
 	/** Must run on the project's thread. */
 	private JsonNode sliceStatusJsonFor(Optional<RegisteredPrinter> active, IProject project)
 	{
@@ -1636,6 +1731,7 @@ public class ProjectCoordinator extends APushCoordinator
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
 		projectManager.forgetProject(summary);
 		previews.remove(summary.getId());
+		histories.remove(summary.getId());
 		pushProjects();
 	}
 
@@ -1746,7 +1842,7 @@ public class ProjectCoordinator extends APushCoordinator
 		double volumeX = printer.getDefinition().map(RbxPrinter::getPrintVolumeWidthMm).orElse(0).doubleValue();
 		double volumeY = printer.getDefinition().map(RbxPrinter::getPrintVolumeDepthMm).orElse(0).doubleValue();
 		ProjectSession session = requireActiveSession(printer);
-		int index = session.<Integer>callEdit(project -> {
+		int index = this.<Integer>recordedEdit(session, project -> {
 			if (project.getProjectPath() == null)
 				throw new IllegalStateException("Save the project before adding models");
 
@@ -2014,6 +2110,7 @@ public class ProjectCoordinator extends APushCoordinator
 				projectManager.releasePrinter(printerId);
 		Set<String> live = projectManager.getLiveSessions().stream().map(ProjectSession::getId).collect(Collectors.toSet());
 		previews.keySet().retainAll(live);
+		histories.keySet().retainAll(live);
 		pushProjects();
 	}
 
@@ -2167,6 +2264,18 @@ public class ProjectCoordinator extends APushCoordinator
 		patch.set("printProfiles", printProfilesJsonFor(active, project));
 		patch.set("projectModels", projectModelsJsonFor(project));
 		patch.set("sliceStatus", sliceStatusJsonFor(active, project));
+		patch.set("projectUndo", projectUndoJson(active, project));
+	}
+
+	/** {@code {canUndo, canRedo}} of the active project's history — both false with no project. Must run on its thread. */
+	private ObjectNode projectUndoJson(Optional<RegisteredPrinter> active, IProject project)
+	{
+		ProjectSession session = project == null ? null : active.map(projectManager::getActiveSession).orElse(null);
+		UndoHistory history = session == null ? null : histories.get(session.getId());
+		ObjectNode json = MAPPER.createObjectNode();
+		json.put("canUndo", history != null && history.canUndo());
+		json.put("canRedo", history != null && history.canRedo());
+		return json;
 	}
 
 	/**

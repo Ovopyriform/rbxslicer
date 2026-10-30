@@ -249,6 +249,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_UNGROUP_PROJECT_MODEL -> handleUngroupProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_GROUP_LOCKED -> handleSetProjectGroupLocked(msg, callback);
+				case BridgeContract.CMD_UNDO_PROJECT -> handleUndoRedoProject(true, callback);
+				case BridgeContract.CMD_REDO_PROJECT -> handleUndoRedoProject(false, callback);
 				case BridgeContract.CMD_SET_PROJECT_MODEL_PLACEMENT -> handleSetProjectModelPlacement(msg, callback);
 				case BridgeContract.CMD_SLICE_PROJECT -> handleSliceProject(msg, callback);
 				case BridgeContract.CMD_CANCEL_SLICE -> handleCancelSlice(msg, callback);
@@ -364,6 +366,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("printProfiles", projectCoordinator.printProfilesJson());
 			state.set("projectModels", projectCoordinator.projectModelsJson());
 			state.set("sliceStatus", projectCoordinator.sliceStatusJson());
+			state.set("projectUndo", projectCoordinator.projectUndoJson());
 			state.set("slices", projectCoordinator.slicesJson());
 			state.set("printJobs", printJobCoordinator.printJobsJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
@@ -1828,6 +1831,20 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		{
 			projectCoordinator.setGroupLocked(index.asInt(), locked.asBoolean());
 			return "{}";
+		});
+	}
+
+	/**
+	 * Undoes or redoes the active project's last model-tree edit. See
+	 * {@link BridgeContract#CMD_UNDO_PROJECT}. The refreshed models reach the UI via
+	 * {@link ProjectCoordinator}'s push; the response only says whether a step was taken.
+	 */
+	public void handleUndoRedoProject(boolean undo, CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, undo ? "undoProject" : "redoProject", () ->
+		{
+			boolean done = undo ? projectCoordinator.undo() : projectCoordinator.redo();
+			return MAPPER.createObjectNode().put("done", done).toString();
 		});
 	}
 

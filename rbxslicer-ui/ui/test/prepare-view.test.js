@@ -10,6 +10,7 @@
 
 import { html, fixture, expect, aTimeout } from '@open-wc/testing';
 import '../src/components/prepare-view.js';
+import { undoTarget, setUndoTarget } from '../src/state/project-undo.js';
 
 describe('prepare-view', () => {
 
@@ -42,6 +43,47 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('.viewport').hasAttribute('inert')).to.be.true;
     expect(el.shadowRoot.querySelector('.side').hasAttribute('inert')).to.be.true;
     expect(el.shadowRoot.querySelector('.slicing-note').textContent).to.contain('Slicing');
+  });
+
+  describe('undo target', () => {
+    afterEach(() => setUndoTarget(null));
+
+    it('registers while mounted with what the project can undo and redo, and withdraws on removal', async () => {
+      const el = await fixture(html`<prepare-view .projectUndo=${{ canUndo: true, canRedo: false }}></prepare-view>`);
+      expect(undoTarget()).to.not.equal(null);
+      expect(undoTarget().canUndo).to.equal(true);
+      expect(undoTarget().canRedo).to.equal(false);
+
+      el.projectUndo = { canUndo: true, canRedo: true };
+      await el.updateComplete;
+      expect(undoTarget().canRedo).to.equal(true);
+
+      el.remove();
+      expect(undoTarget()).to.equal(null);
+    });
+
+    it('offers nothing while there is no project or the project is being sliced', async () => {
+      const el = await fixture(html`<prepare-view noProjects .projectUndo=${{ canUndo: true, canRedo: true }}></prepare-view>`);
+      expect(undoTarget().canUndo).to.equal(false);
+      expect(undoTarget().canRedo).to.equal(false);
+
+      el.noProjects = false;
+      await el.updateComplete;
+      expect(undoTarget().canUndo).to.equal(true);
+
+      el.slicing = true;
+      await el.updateComplete;
+      expect(undoTarget().canUndo).to.equal(false);
+      expect(undoTarget().canRedo).to.equal(false);
+    });
+
+    it('does not withdraw a target another view registered since', async () => {
+      const el = await fixture(html`<prepare-view></prepare-view>`);
+      const other = { canUndo: false, canRedo: false, undo() {}, redo() {} };
+      setUndoTarget(other);
+      el.remove();
+      expect(undoTarget()).to.equal(other);
+    });
   });
 
   it('hands the print profile state to the Print settings panel', async () => {

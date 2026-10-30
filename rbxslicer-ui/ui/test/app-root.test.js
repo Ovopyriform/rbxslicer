@@ -43,6 +43,7 @@ window.javaCall = ({ request, onSuccess }) => {
 
 // ── Import component after mock is installed ──────────────────────────────
 import '../src/components/app-root.js';
+import { setUndoTarget } from '../src/state/project-undo.js';
 
 // ── Tests ─────────────────────────────────────────────────────────────────
 
@@ -112,4 +113,69 @@ describe('app-root', () => {
     expect(calls).to.deep.equal(['open']);
   });
 
+  // Edit > Undo/Redo (the mac accelerators now arrive here too): the focused text field's own
+  // undo first, else the Prepare view's project, else nothing.
+  describe('edit.undo / edit.redo', () => {
+    let commands;
+    let originalJavaCall;
+
+    beforeEach(() => {
+      commands = [];
+      originalJavaCall = window.javaCall;
+      window.javaCall = (req) => {
+        commands.push(JSON.parse(req.request));
+        return originalJavaCall(req);
+      };
+    });
+
+    afterEach(() => {
+      window.javaCall = originalJavaCall;
+      setUndoTarget(null);
+      document.activeElement?.blur();
+    });
+
+    const target = (flags) => {
+      const calls = [];
+      setUndoTarget({ ...flags, undo: () => { calls.push('undo'); return Promise.resolve(); }, redo: () => { calls.push('redo'); return Promise.resolve(); } });
+      return calls;
+    };
+
+    it('undoes the project when no text field is focused', async () => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+      const calls = target({ canUndo: true, canRedo: true });
+
+      window.__appBridge.onMenuAction('edit.undo');
+      window.__appBridge.onMenuAction('edit.redo');
+
+      expect(calls).to.deep.equal(['undo', 'redo']);
+      expect(commands.filter((c) => c.command === 'edit')).to.deep.equal([]);
+    });
+
+    it('leaves the project alone and undoes text while a text field is focused', async () => {
+      const input = await fixture(html`<input type="text" />`);
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+      const calls = target({ canUndo: true, canRedo: true });
+      input.focus();
+
+      window.__appBridge.onMenuAction('edit.undo');
+
+      expect(calls).to.deep.equal([]);
+      expect(commands.filter((c) => c.command === 'edit').map((c) => c.op)).to.deep.equal(['undo']);
+    });
+
+    it('does nothing when the project has nothing to undo or redo, or no Prepare view is showing', async () => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+
+      window.__appBridge.onMenuAction('edit.undo'); // no target at all
+      const calls = target({ canUndo: false, canRedo: false });
+      window.__appBridge.onMenuAction('edit.undo');
+      window.__appBridge.onMenuAction('edit.redo');
+
+      expect(calls).to.deep.equal([]);
+      expect(commands.filter((c) => c.command === 'edit')).to.deep.equal([]);
+    });
+  });
 });

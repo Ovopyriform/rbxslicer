@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { isEditableFocus } from '../state/edit-focus.js';
+import { undoTarget } from '../state/project-undo.js';
 
 /**
  * Win/linux menu bar — File/Edit/Help, rendered below the title bar strip in place of a native
@@ -27,6 +28,8 @@ class MenuBar extends LitElement {
     _open: { state: true },
     /** @private whether a text field was focused when the Edit menu opened (gates Cut/Paste/…) */
     _editable: { state: true },
+    /** @private the Prepare view's undo availability when the Edit menu opened (also gates Undo/Redo) */
+    _undo: { state: true },
   };
 
   static styles = css`
@@ -114,6 +117,7 @@ class MenuBar extends LitElement {
     super();
     this._open = null;
     this._editable = false;
+    this._undo = { canUndo: false, canRedo: false };
     this._onDocPointerDown = this._onDocPointerDown.bind(this);
     this._onDocKeyDown = this._onDocKeyDown.bind(this);
   }
@@ -172,8 +176,8 @@ class MenuBar extends LitElement {
     const e = this._editable;
     return html`
       <div class="panel" @pointerdown=${(ev) => ev.stopPropagation()}>
-        ${this._renderItem('edit.undo', 'Undo', 'Ctrl+Z', !e)}
-        ${this._renderItem('edit.redo', 'Redo', 'Ctrl+Shift+Z', !e)}
+        ${this._renderItem('edit.undo', 'Undo', 'Ctrl+Z', !e && !this._undo.canUndo)}
+        ${this._renderItem('edit.redo', 'Redo', 'Ctrl+Shift+Z', !e && !this._undo.canRedo)}
         <div class="sep"></div>
         ${this._renderItem('edit.cut', 'Cut', 'Ctrl+X', !e)}
         ${this._renderItem('edit.copy', 'Copy', 'Ctrl+C')}
@@ -205,7 +209,11 @@ class MenuBar extends LitElement {
   _toggle(e, menu) {
     e.stopPropagation();
     // Sampled before opening: the menu must not steal focus (see the host's mousedown handler).
-    if (menu === 'edit') this._editable = isEditableFocus();
+    if (menu === 'edit') {
+      this._editable = isEditableFocus();
+      const target = undoTarget();
+      this._undo = { canUndo: !!target?.canUndo, canRedo: !!target?.canRedo };
+    }
     this._open = this._open === menu ? null : menu;
   }
 
