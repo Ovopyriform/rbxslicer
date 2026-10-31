@@ -24,7 +24,7 @@
 	    Linux / Windows  the host's own tarball, repackaged as is (jbr-linux-x64, ...).
 
 	  Only the host platform is built; each OS's runtime is produced on that OS. Bundling the
-	  application (jpackage, Developer ID signing, notarization) is a later iteration that
+	  application (jpackage, Developer ID signing, notarization) is the rbxslicer module's job: it
 	  consumes the attached artifact. See CLAUDE.md.
 
 	  NOT listed in rbxslicer-parent's <modules> — it downloads ~500MB and must not sit in the

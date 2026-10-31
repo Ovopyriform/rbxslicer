@@ -2,6 +2,7 @@ package org.rbxslicer.shell;
 
 import java.awt.Desktop;
 import java.awt.Dimension;
+import java.awt.Frame;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
@@ -14,6 +15,7 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.browser.MonitorCoordinator;
+import org.rbxslicer.browser.OpenFileQueue;
 import org.rbxslicer.browser.PrintJobCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
@@ -164,6 +166,31 @@ public class MainWindow
 	public void show()
 	{
 		frame.setVisible(true);
+	}
+
+	/**
+	 * Sets where files the OS asked the app to open (a double-click on an associated file) are
+	 * delivered. Held by the queue until the page has completed its bridge handshake, so this can be
+	 * called as soon as the window exists — even though the files may have arrived long before it.
+	 */
+	public void attachOpenFiles(OpenFileQueue openFiles)
+	{
+		browserPanel.setOpenFileQueue(openFiles);
+	}
+
+	/**
+	 * Brings the window forward, restoring it if minimised — what a second launch on Windows/Linux
+	 * (forwarded by {@link SingleInstance}) does instead of opening a second window. Safe from any thread.
+	 */
+	public void bringToFront()
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if ((frame.getExtendedState() & Frame.ICONIFIED) != 0)
+				frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
+			frame.toFront();
+			frame.requestFocus();
+		});
 	}
 
 	/** Triggers the same close path as clicking the window's close button (Rule M-1's Quit action). */

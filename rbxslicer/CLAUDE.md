@@ -1,0 +1,156 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in `rbxslicer`.
+
+## What This Is
+
+The distributable. Packages `rbxslicer-ui`, the `rbxslicer-curaengine` natives and the
+`rbxslicer-jvm` runtime (JetBrains Runtime, JCEF built in) into an installable application for the
+**host OS** with `jpackage`, and associates rbxslicer's file types with it, with the design's icons.
+Each OS's installer is produced on that OS.
+
+| Host | App image | Installer (default, `-Dpackage.type=` to change) |
+|---|---|---|
+| macOS | `rbxslicer.app` | `.dmg` (`pkg` possible) |
+| Windows | `rbxslicer\` | `.msi` (needs WiX 3 on PATH; `exe` possible) |
+| Linux | `rbxslicer/` | `.deb` (needs `fakeroot`; `rpm` possible) |
+
+It is also the **build entry point for the whole product**: it aggregates `rbxslicer-parent` (all
+eleven libraries + `rbxslicer-ui`), `rbxslicer-curaengine` and `rbxslicer-jvm`, so the reactor
+orders everything (`curaengine` before `workflow`, `jvm` and this module last). That replaces the
+"build `rbxslicer-curaengine` standalone first" step and its stale-install trap (root `CLAUDE.md`).
+Not in `rbxslicer-parent`'s `<modules>` — it would be its own aggregator's child.
+
+## Build Commands
+
+```bash
+cd rbxslicer
+mvn install -Dcuraengine.skipBuild=true  # whole product, reusing an existing CuraEngine build
+mvn clean install                        # whole product from scratch — see the warning below
+mvn -pl . clean install                  # package only, against what is already in ~/.m2 (~30 s)
+mvn -pl . install -Dpackage.type=pkg     # a different installer type
+mvn exec:exec@package-installer          # rerun one phase (package-app-image | package-installer | package-verify)
+```
+
+**`clean` at the aggregator cleans every module**, including `rbxslicer-curaengine`'s `target/dist`,
+so the next build recompiles CuraEngine (Conan, 30-60 min cold) and `-Dcuraengine.skipBuild=true`
+can no longer help. To iterate on packaging use `-pl .`.
+
+Output: `target/package/image/` (the app), `target/package/installer/rbxslicer-installer.<type>`
+(attached to the build with classifier `<jvm.classifier>`, e.g. `osx-aarch64`).
+
+Properties (`pom.xml`): `jpackage.executable` (default the Maven JDK's own), `package.type`,
+`mac.sign.identity` (empty = ad hoc), `win.upgrade.uuid` (fixed — do not change once an installer
+has shipped, it is what makes a later MSI upgrade in place).
+
+## How It Works
+
+`src/build/java/BuildPackage.java` is a Java 25 single-file-source orchestrator (same shape as
+`BuildJvm` / `BuildCuraEngine`), configured by `-Dpkg.*` and run once per phase by
+`exec-maven-plugin`:
+
+1. **`prepare-package`** (maven-dependency-plugin): `rbxslicer-ui` + its whole runtime classpath +
+   the CuraEngine natives jar → `target/package/input/`; the JBR tarball → `target/package/jbr.tar.gz`.
+2. **`app-image`**: system `tar` unpacks the JBR; one `--file-associations` properties file is
+   generated per type; `jpackage --type app-image --runtime-image <jbr> --main-jar
+   rbxslicer-ui-<ver>.jar --main-class org.rbxslicer.App` (classpath mode, the way `rbxslicer-ui`
+   runs; same JVM flags as its `exec:exec`).
+3. **macOS fix-up** (see below), then re-sign.
+4. **`installer`**: `jpackage --type <type> --app-image …`.
+5. **`verify`** (fails loud): the CuraEngine natives jar is in the app; the runtime reports a JBR
+   version; on macOS JCEF is present, `codesign --verify --deep --strict` passes, and `Info.plist`
+   associates all six types and each has its icon.
+
+**Why `--runtime-image` of the JBR as is, not jlink:** `jbr_jcef` ships no `jmods`, so it cannot be
+`jlink`ed from. jpackage copies the runtime image as given.
+
+**The macOS fix-up — the non-obvious part.** jpackage's `--runtime-image` keeps only the JDK
+bundle's `Contents/Home`; JBR's JCEF (Chromium and its helper apps, ~300 MB) lives beside it in
+`Contents/Frameworks` and is found relative to `java.home`. Confirmed by running jpackage on the
+JBR: the resulting app has **no** `Frameworks`, and the browser could not start. `BuildPackage`
+copies it back into `Contents/runtime/Contents/Frameworks` (`ditto`, which keeps symlinks, modes and
+extended attributes) and then re-signs the whole app (`codesign --force --deep
+--preserve-metadata=entitlements`), because adding it broke the seal jpackage made. `verify` fails if
+it is missing.
+
+**CuraEngine** reaches the app as `rbxslicer-curaengine`'s `natives-<classifier>` jar **on the
+application classpath** — `CuraEngineDistribution` only discovers a distribution on the classpath
+(`-Dcuraengine.home` alone is not enough for `WorkflowInjectFactory`) — exactly what `rbxslicer-ui`'s
+`-Pnative` does in development. It is extracted to `~/.rbxslicer/curaengine` on the first slice. The
+app needed no change for this.
+
+## File Types
+
+Generated into `jpackage --file-associations` from `BuildPackage.FILE_TYPES` (one table; keep
+`rbxslicer-ui`'s `UNSUPPORTED_FILE_KINDS` in `app-root.js` in step with it):
+
+| Extension | Description | macOS role | What opening it does |
+|---|---|---|---|
+| `.rbxproj` | rbxslicer project | Editor | opens as a project on the active printer (`CMD_OPEN_PROJECT` with `path`) |
+| `.rbxmlib` | rbxslicer model library | Editor | opens as a model library (`CMD_OPEN_LIBRARY` with `path`) |
+| `.rbxmaterial` | rbxslicer material | Viewer | a notice: not importable yet |
+| `.rbxprinthead` | rbxslicer print head definition | Viewer | a notice: not importable yet |
+| `.rbxprintprofile` | rbxslicer print profile | Viewer | a notice: not importable yet |
+| `.rbxprinter` | rbxslicer printer definition | Viewer | a notice: not importable yet |
+
+All six are `LSHandlerRank=Owner`; jpackage derives the UTIs `org.rbxslicer.<ext>` and exports them
+with `UTTypeConformsTo public.data` and the icon. `.stl`/`.obj`/`.gcode` are deliberately **not**
+associated — generic formats the app does not own.
+
+How the app receives a file is in `rbxslicer-ui/CLAUDE.md` ("Files the OS asks the app to open"):
+macOS open-file event, Windows/Linux launch argument, and Windows/Linux single-instance forwarding.
+
+## Icons
+
+Source of truth: `src/packaging/icons/svg/` — the design's `assets/brand/icon-*.svg` and
+`assets/filetypes/<ext>-{256,32}.svg` (from the `rbxslicer Design system`; its C2PA provenance block
+is dropped, nothing else is changed). Generated, committed, **not rebuilt by Maven**:
+`src/packaging/icons/{macos/*.icns, windows/*.ico, linux/*.png}`, for `rbxslicer` and the six types.
+
+```bash
+cd rbxslicer-ui/ui && node scripts/render-app-icons.mjs   # .icns needs macOS (iconutil); .ico/.png anywhere
+```
+
+Per the design: the `-32` (glyph only) cut is used at rendered sizes ≤ 32 and the `-256` cut (mark +
+badge) above; the Windows app icon uses `icon-windows-16` for its 16px entry. `.icns` is 16-512 @1x/@2x,
+`.ico` is PNG-embedded at 16/24/32/48/64/128/256, Linux is one PNG (512 app / 256 types) — jpackage
+takes no SVG/hicolor set.
+
+## Verified, and not
+
+Verified 2026-10-31 on macOS aarch64 (Apple silicon, Rosetta present), `-pl .` build against installed artifacts:
+
+- `mvn -pl . clean verify` — app image + `.dmg` (265 MB) + `verify` pass, ~30 s.
+- The packaged app launched both directly and through Launch Services: `CefApp → INITIALIZED`, bridge
+  handshake OK. `open -a rbxslicer.app <files>` with the app closed and with it running: files
+  arrived in order, a `.rbxproj` reached Java's real open flow (an invalid one was refused with the
+  proper error), a `.rbxmaterial` produced the notice route; no second process.
+- macOS resolves all six extensions to `org.rbxslicer.<ext>` with `rbxslicer.app` as the handler,
+  and draws the design's six file-type icons for them (asked of `NSWorkspace`, not read from the plist).
+- The `.dmg` mounts and holds a `rbxslicer.app` that passes `codesign --verify --deep --strict` with JCEF
+  present (the volume's top level is the app only — see the `Applications` gap below).
+- The full reactor, `mvn install -Dcuraengine.skipBuild=true` from this directory: all 15 modules
+  SUCCESS (every module's tests green, none skipped), ending in this module's `verify`.
+
+**Not verified:**
+
+- **Windows and Linux entirely** — the branches follow jpackage's documented behaviour (and
+  `SingleInstance` is unit-tested in one JVM only) but have not been run. WiX/`fakeroot` untested.
+- **A slice from the packaged app** (the natives jar is present and checked, not exercised).
+- **Launching from `/Applications` after a drag-install**, and Gatekeeper on another machine.
+- **The `.dmg` has no `Applications` drag target** — the volume contains only `rbxslicer.app` (plus
+  jpackage's layout files), so the user drags it to `/Applications` themselves in Finder. jpackage's
+  `--mac-dmg-content` could add a symlink, but how it treats a symlink to `/Applications` (copy the
+  link, or the directory) was not established, so nothing is passed; test with a throwaway target first.
+- **Developer ID signing** (`-Dmac.sign.identity=…`): wired through (`--mac-sign` plus hardened-runtime
+  re-sign) but never run; **no notarization** at all.
+- **Whether `App`'s `--no-sandbox` is still needed** now that the helpers are inside a bundle — left
+  on; untested without it (the app is only ad hoc signed).
+- **A from-scratch `mvn clean install`** — it recompiles CuraEngine (Conan); only the `skipBuild`
+  path above was run.
+- jpackage's `.dmg` step scripts Finder for the window layout: it ran in a logged-in desktop session;
+  a headless macOS session is untested.
+
+**Not supported yet — universal macOS** (`rbxslicer-jvm`'s `-Djvm.universal=true`): jpackage's launcher
+always starts `Contents/Home`, but that runtime keeps its x86_64 view in `Home-x64`, so a launcher
+that picks the view by CPU is needed first. No profile here selects `osx-universal`.

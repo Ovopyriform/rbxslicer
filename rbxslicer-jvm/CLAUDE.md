@@ -21,7 +21,8 @@ compiled. JCEF is built into this runtime, which is why it is JBR and not Temuri
 Only the host platform is built; each OS's runtime is produced on that OS.
 
 Bundling the app (jpackage, the launcher, Developer ID signing, notarization) is **not** here —
-a later iteration consumes the attached artifact. Inherits from `rbxslicer-parent` but is **not in
+the `rbxslicer` module consumes the attached artifact (thin host runtime only for now; it does not
+handle `osx-universal` yet — see `rbxslicer/CLAUDE.md`). Inherits from `rbxslicer-parent` but is **not in
 its `<modules>`** (it downloads ~500MB; same reason as `rbxslicer-curaengine`). Build standalone.
 
 ## Build Commands
@@ -133,7 +134,7 @@ re-signs **ad hoc**, inside-out: every Mach-O (original entitlements carried ove
 aarch64 source file), then `*.framework`/`*.app` bundles deepest-first
 (`--preserve-metadata=entitlements`), then the outer bundle. Ad hoc because arm64 refuses to run
 code with an invalid signature. **No hardened runtime, no Developer ID, no notarization** — the
-bundling iteration re-signs everything with the real identity. `verify` runs
+`rbxslicer` module re-signs the whole app, ad hoc or with the identity it is given. `verify` runs
 `codesign --verify --deep --strict` and, after the tar round-trip, so should any consumer.
 
 ## Verify

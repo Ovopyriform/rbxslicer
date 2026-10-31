@@ -318,6 +318,10 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			.put("javaVersion", BridgeContract.VERSION)
 			.put("platform", platformName());
 		callback.success(response.toString());
+
+		// PUSH_OPEN_FILES has a receiver now; deliver any files the OS handed us before the page was up
+		if (ok)
+			browserPanel.bridgeReady();
 	}
 
 	/**
@@ -1005,6 +1009,14 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 */
 	public void handleOpenLibrary(JsonNode msg, CefQueryCallback callback)
 	{
+		if (msg.hasNonNull("path"))
+		{
+			Path requested = requestedPath(msg.get("path").asText(), ".rbxmlib", callback);
+			if (requested != null)
+				openLibraryArchive(requested, callback);
+			return;
+		}
+
 		SwingUtilities.invokeLater(() -> {
 			FileDialog dialog = new FileDialog(ownerFrame, "Open library", FileDialog.LOAD);
 			dialog.setFilenameFilter((dir, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".rbxmlib"));
@@ -1016,24 +1028,51 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				return;
 			}
 
-			Path archiveFile = Path.of(dialog.getDirectory(), fileName);
-			modelIo.submit(() -> {
-				try
-				{
-					ModelLibrary library = modelLibraryManager.openLibrary(archiveFile);
-					callback.success(modelLibraryStateJson(library.getId()));
-				}
-				catch (IllegalArgumentException e)
-				{
-					callback.failure(400, e.getMessage());
-				}
-				catch (Exception e)
-				{
-					LOGGER.error("openLibrary failed for '{}'", archiveFile, e);
-					callback.failure(500, String.valueOf(e.getMessage()));
-				}
-			});
+			openLibraryArchive(Path.of(dialog.getDirectory(), fileName), callback);
 		});
+	}
+
+	private void openLibraryArchive(Path archiveFile, CefQueryCallback callback)
+	{
+		modelIo.submit(() -> {
+			try
+			{
+				ModelLibrary library = modelLibraryManager.openLibrary(archiveFile);
+				callback.success(modelLibraryStateJson(library.getId()));
+			}
+			catch (IllegalArgumentException e)
+			{
+				callback.failure(400, e.getMessage());
+			}
+			catch (Exception e)
+			{
+				LOGGER.error("openLibrary failed for '{}'", archiveFile, e);
+				callback.failure(500, String.valueOf(e.getMessage()));
+			}
+		});
+	}
+
+	/**
+	 * Validates the {@code path} payload field of an open command, which names the file directly
+	 * instead of asking for it with a dialog. Fails {@code callback} with 400 and returns
+	 * {@code null} if it isn't a path to a file of the expected extension.
+	 */
+	static Path requestedPath(String text, String extension, CefQueryCallback callback)
+	{
+		if (!text.toLowerCase(java.util.Locale.ROOT).endsWith(extension))
+		{
+			callback.failure(400, "Not a " + extension + " file: " + text);
+			return null;
+		}
+		try
+		{
+			return Path.of(text);
+		}
+		catch (java.nio.file.InvalidPathException e)
+		{
+			callback.failure(400, "Not a valid path: " + text);
+			return null;
+		}
 	}
 
 	/**
@@ -2119,6 +2158,14 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 */
 	public void handleOpenProject(JsonNode msg, CefQueryCallback callback)
 	{
+		if (msg.hasNonNull("path"))
+		{
+			Path requested = requestedPath(msg.get("path").asText(), RbxprojFile.EXTENSION, callback);
+			if (requested != null)
+				openProjectArchive(requested, callback);
+			return;
+		}
+
 		SwingUtilities.invokeLater(() -> {
 			FileDialog dialog = new FileDialog(ownerFrame, "Open project", FileDialog.LOAD);
 			dialog.setFilenameFilter((dir, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(RbxprojFile.EXTENSION));
@@ -2130,12 +2177,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				return;
 			}
 
-			Path rbxprojPath = Path.of(dialog.getDirectory(), fileName);
-			submitPrinterIo(callback, "openProject for '" + rbxprojPath + "'", () ->
-			{
-				projectCoordinator.openProject(rbxprojPath);
-				return "{}";
-			});
+			openProjectArchive(Path.of(dialog.getDirectory(), fileName), callback);
+		});
+	}
+
+	private void openProjectArchive(Path rbxprojPath, CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "openProject for '" + rbxprojPath + "'", () ->
+		{
+			projectCoordinator.openProject(rbxprojPath);
+			return "{}";
 		});
 	}
 

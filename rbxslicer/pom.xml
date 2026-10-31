@@ -1,0 +1,349 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-parent</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer</artifactId>
+	<packaging>pom</packaging>
+	<name>rbxslicer</name>
+
+	<!--
+	  The distributable: packages rbxslicer-ui, the CuraEngine natives and the bundled JetBrains
+	  Runtime into an installable application for the HOST OS (jpackage), and associates rbxslicer's
+	  file types with it. Each OS's installer is produced on that OS.
+
+	    macOS    rbxslicer.app + rbxslicer-<ver>.dmg
+	    Windows  rbxslicer\ + .msi   (needs WiX 3 on PATH)
+	    Linux    rbxslicer/  + .deb  (needs fakeroot; dpkg-deb)
+
+	  This is also the build entry point for the whole product. It aggregates rbxslicer-parent (all
+	  eleven libraries + rbxslicer-ui), rbxslicer-curaengine and rbxslicer-jvm, so one
+	    cd rbxslicer && mvn clean install
+	  builds everything in dependency order — which also removes the "stale rbxslicer-curaengine
+	  install" trap (see root CLAUDE.md). rbxslicer-curaengine drives a Conan/C++ build and
+	  rbxslicer-jvm downloads ~250MB; to package only, against what is already installed:
+	    cd rbxslicer && mvn -pl . clean install
+	  Not listed in rbxslicer-parent's <modules>: it would be its own aggregator's child.
+	  See CLAUDE.md.
+	-->
+
+	<modules>
+		<module>../rbxslicer-parent</module>
+		<module>../rbxslicer-curaengine</module>
+		<module>../rbxslicer-jvm</module>
+	</modules>
+
+	<properties>
+		<!-- Classifier of the rbxslicer-curaengine natives jar bundled into the app (same value
+		     rbxslicer-ui's "native" profile uses). -->
+		<curaengine.classifier>${os.detected.name}-${os.detected.arch}</curaengine.classifier>
+
+		<!-- jpackage must come from a JDK; the one running Maven by default. -->
+		<jpackage.executable>${java.home}/bin/jpackage</jpackage.executable>
+
+		<!-- macOS only. Empty = ad hoc signature (runs locally, Gatekeeper prompts on other
+		     machines). Set to a "Developer ID Application: ..." identity to sign for distribution.
+		     That path is wired through but not verified, and does not notarize — see CLAUDE.md. -->
+		<mac.sign.identity></mac.sign.identity>
+
+		<!-- Windows only. Fixed so a later MSI upgrades this one in place instead of installing
+		     beside it. Do not change once an installer has shipped. -->
+		<win.upgrade.uuid>5b0a8f3e-2a6c-4d83-9d52-7f1e0c6b4a19</win.upgrade.uuid>
+
+		<maven-dependency-plugin.version>3.8.1</maven-dependency-plugin.version>
+		<build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
+	</properties>
+
+	<dependencies>
+
+		<!-- The application. Its runtime classpath (the libraries, log4j, jackson, ...) is copied
+		     alongside it into jpackage's input directory. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-ui</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+
+		<!-- CuraEngine natives. rbxslicer-curaengine's CuraEngineDistribution only discovers a
+		     distribution on the classpath, so the app ships the natives jar on its classpath and
+		     extracts it to ~/.rbxslicer/curaengine on first slice (exactly what rbxslicer-ui's
+		     -Pnative does in development). -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-curaengine</artifactId>
+			<version>${project.version}</version>
+			<classifier>natives-${curaengine.classifier}</classifier>
+			<scope>runtime</scope>
+		</dependency>
+
+		<!-- The bundled JetBrains Runtime (jbr_jcef, JCEF built in). provided: needed to build, but
+		     it is the runtime image, not something that goes on the application classpath. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-jvm</artifactId>
+			<version>${project.version}</version>
+			<type>tar.gz</type>
+			<classifier>jbr-${jvm.classifier}</classifier>
+			<scope>provided</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for curaengine.classifier. -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+		<plugins>
+
+			<!-- jpackage's input: the application jar + its whole runtime classpath, and the JBR
+			     tarball to unpack as its runtime image. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<version>${maven-dependency-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>copy-app-classpath</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>copy-dependencies</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/package/input</outputDirectory>
+							<includeScope>runtime</includeScope>
+						</configuration>
+					</execution>
+					<execution>
+						<id>copy-runtime-image</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<artifactItems>
+								<artifactItem>
+									<groupId>org.rbxslicer</groupId>
+									<artifactId>rbxslicer-jvm</artifactId>
+									<version>${project.version}</version>
+									<type>tar.gz</type>
+									<classifier>jbr-${jvm.classifier}</classifier>
+									<destFileName>jbr.tar.gz</destFileName>
+								</artifactItem>
+							</artifactItems>
+							<outputDirectory>${project.build.directory}/package</outputDirectory>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!--
+			  Packaging orchestrator (src/build/java/BuildPackage.java) — a Java 25 single-file source
+			  program, same shape as rbxslicer-jvm's BuildJvm and rbxslicer-curaengine's
+			  BuildCuraEngine. Configured by -D system properties. Rerun one phase by hand, e.g.
+			  mvn exec:exec@package-installer
+			-->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>package-app-image</id>
+						<phase>package</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>${java.home}/bin/java</executable>
+							<arguments>
+								<argument>-Dpkg.basedir=${project.basedir}</argument>
+								<argument>-Dpkg.build=${project.build.directory}</argument>
+								<argument>-Dpkg.version=${project.version}</argument>
+								<argument>-Dpkg.mainJar=rbxslicer-ui-${project.version}.jar</argument>
+								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
+								<argument>-Dpkg.type=${package.type}</argument>
+								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
+								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
+								<argument>app-image</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>package-installer</id>
+						<phase>package</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>${java.home}/bin/java</executable>
+							<arguments>
+								<argument>-Dpkg.basedir=${project.basedir}</argument>
+								<argument>-Dpkg.build=${project.build.directory}</argument>
+								<argument>-Dpkg.version=${project.version}</argument>
+								<argument>-Dpkg.mainJar=rbxslicer-ui-${project.version}.jar</argument>
+								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
+								<argument>-Dpkg.type=${package.type}</argument>
+								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
+								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
+								<argument>installer</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>package-verify</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>${java.home}/bin/java</executable>
+							<arguments>
+								<argument>-Dpkg.basedir=${project.basedir}</argument>
+								<argument>-Dpkg.build=${project.build.directory}</argument>
+								<argument>-Dpkg.version=${project.version}</argument>
+								<argument>-Dpkg.mainJar=rbxslicer-ui-${project.version}.jar</argument>
+								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
+								<argument>-Dpkg.type=${package.type}</argument>
+								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
+								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
+								<argument>verify</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Attaches the installer. BuildPackage normalises its name to rbxslicer-installer.<type>
+			     (jpackage's own is rbxslicer-<numeric version>.<type>); the type is the extension. -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<version>${build-helper-maven-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>attach-installer</id>
+						<phase>package</phase>
+						<goals>
+							<goal>attach-artifact</goal>
+						</goals>
+						<configuration>
+							<artifacts>
+								<artifact>
+									<file>${project.build.directory}/package/installer/rbxslicer-installer.${package.type}</file>
+									<type>${package.type}</type>
+									<classifier>${jvm.classifier}</classifier>
+								</artifact>
+							</artifacts>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+		</plugins>
+	</build>
+
+	<profiles>
+		<!--
+		  Per-host classifier + installer type. The classifier mirrors rbxslicer-jvm's (it selects
+		  that module's runtime tarball); the type is jpackage's per-OS default, overridable
+		  (-Dpackage.type=pkg|exe|rpm). Universal macOS (-Djvm.universal) is deliberately not
+		  handled: jpackage's launcher always starts Contents/Home, so the Home-x64 view needs a
+		  custom launcher first — see CLAUDE.md.
+		-->
+		<profile>
+			<id>osx-aarch64</id>
+			<activation>
+				<os>
+					<family>mac</family>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>osx-aarch64</jvm.classifier>
+				<package.type>dmg</package.type>
+			</properties>
+		</profile>
+		<profile>
+			<id>osx-x64</id>
+			<activation>
+				<os>
+					<family>mac</family>
+					<arch>x86_64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>osx-x64</jvm.classifier>
+				<package.type>dmg</package.type>
+			</properties>
+		</profile>
+		<profile>
+			<id>linux-x64</id>
+			<activation>
+				<os>
+					<family>unix</family>
+					<name>linux</name>
+					<arch>amd64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>linux-x64</jvm.classifier>
+				<package.type>deb</package.type>
+			</properties>
+		</profile>
+		<profile>
+			<id>linux-aarch64</id>
+			<activation>
+				<os>
+					<family>unix</family>
+					<name>linux</name>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>linux-aarch64</jvm.classifier>
+				<package.type>deb</package.type>
+			</properties>
+		</profile>
+		<profile>
+			<id>windows-x64</id>
+			<activation>
+				<os>
+					<family>windows</family>
+					<arch>amd64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>windows-x64</jvm.classifier>
+				<package.type>msi</package.type>
+			</properties>
+		</profile>
+		<profile>
+			<id>windows-aarch64</id>
+			<activation>
+				<os>
+					<family>windows</family>
+					<arch>aarch64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jvm.classifier>windows-aarch64</jvm.classifier>
+				<package.type>msi</package.type>
+			</properties>
+		</profile>
+	</profiles>
+
+</project>

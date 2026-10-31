@@ -158,6 +158,47 @@ Restated here because they're easy to violate by accident and hard to notice in 
 project's tokens change, re-read `tokens/*.css` via `DesignSync` and update `app-theme.css` —
 that file is the only place token values live locally.
 
+## Files the OS asks the app to open
+
+Bridge v53. The `rbxslicer` packaging module associates `.rbxproj`, `.rbxmlib`, `.rbxmaterial`,
+`.rbxprinthead`, `.rbxprintprofile` and `.rbxprinter` with the app (`rbxslicer/CLAUDE.md`), so a
+double-click, "Open with" or a second launch has to reach the page. Three ways in, one queue:
+
+- **macOS** — Launch Services sends an open-file event, to the running app or at launch (queued by the
+  JDK until a handler exists), never an argument. `App.installOpenFileHandler` sets
+  `Desktop#setOpenFileHandler` right after `configureSwing()`.
+- **Windows/Linux** — the file is a launch argument (`App.filesFrom` keeps existing regular files), and
+  a second launch would start a second app on the same JCEF cache. `shell/SingleInstance` prevents it
+  (`App.claimSingleInstance`, before the DI container and CEF start): the first instance holds an OS
+  file lock on `<userdir>/instance.lock` (the OS frees it if the process dies — no stale lock) and
+  listens on a loopback port, recording the port and a random token in `instance.port` (owner-only);
+  a later launch connects, sends the token and its files — possibly none, it still means "come to the
+  front" — waits for an `ok`, and exits. A wrong token is dropped without an answer. `<userdir>` is
+  `rbxslicer.userdir` or `~/.rbxslicer`, so a development run with its own `rbxslicer.userdir` does not
+  forward to an installed app. If the lock is held but nothing accepts, it logs and starts anyway.
+- All three feed `browser/OpenFileQueue`, which holds paths until the page has completed its bridge
+  handshake: `AppBridge#handleHandshake` calls `BrowserPanel#bridgeReady`, which sets the queue's sink
+  to `pushOpenFiles` → `BridgeContract.PUSH_OPEN_FILES` (`window.__appBridge.onOpenFiles(paths)`).
+  `MainWindow#attachOpenFiles` wires the queue to the panel after construction (the `setMenuItems`
+  pattern, so no constructor chain grew). Only existing regular files are kept. A re-handshake after a
+  page reload re-sets the sink and delivers nothing twice.
+
+On the page, `app-root.js#_openFile` routes each path **by extension**, one at a time
+(`_drainOpenFiles` waits for the shell, and a handshake that finishes after a file was queued drains
+too): `.rbxproj` → `app-shell#openProject('open', path)`, `.rbxmlib` → `openLibrary('open', path)`, both
+the same flows as the File menu — navigate, surface errors in the same slot — except that
+`CMD_OPEN_PROJECT`/`CMD_OPEN_LIBRARY` now take an optional **`path`** that skips the dialog
+(`AppBridge#requestedPath` refuses anything not of the command's own extension with 400, so the bridge
+cannot register an arbitrary file). A `.rbxproj` still needs an **active printer** (as the dialog flow
+does), else the usual "No printer selected" error shows. The four definition types have no import path:
+`ui/src/components/file-notice-dialog.js` (OK-only, the `material-notice-dialog` shell with a generic
+title/message) says so by file name — `UNSUPPORTED_FILE_KINDS` there must track
+`rbxslicer/src/build/java/BuildPackage.java`'s `FILE_TYPES`. `app-root.js` logs each arrival at INFO
+(`Opening file from the OS:`), which is how a double-click that appears to do nothing is traced.
+
+Verified on macOS (packaged app, `open -a … <files>` with it closed and running); the
+Windows/Linux argument and single-instance paths are covered by `SingleInstanceTest` in one JVM only.
+
 ## Build Commands
 
 ```bash
@@ -184,8 +225,9 @@ src/main/java/org/rbxslicer/
   BuildInfo.java      # version/build/CuraEngine-ref, read from the filtered build-info.properties
   browser/            # BrowserPanel, AppBridge, BridgeContract, ClasspathResourceHandler,
                       # PrinterPanelCoordinator, PrinterDiscoveryCoordinator, MonitorCoordinator,
-                      # PrinterJson, ProjectCoordinator, ProjectJson
-  shell/              # MainWindow, MenuBarFactory, AppMenus, AboutDialog, TrayManager, WindowStateStore
+                      # PrinterJson, ProjectCoordinator, ProjectJson, OpenFileQueue
+  shell/              # MainWindow, MenuBarFactory, AppMenus, AboutDialog, TrayManager, WindowStateStore,
+                      # SingleInstance (win/linux second-launch forwarding)
   settings/           # SettingsStore
   i18n/               # Messages
 src/main/resources/

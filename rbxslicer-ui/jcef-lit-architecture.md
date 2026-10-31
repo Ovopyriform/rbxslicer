@@ -1031,10 +1031,11 @@ bundled into the application's own JAR/download cache. `me.friwi:jcefmaven` (whi
 downloading and bundling JCEF natives per platform when the app ran on stock OpenJDK) is no longer
 a dependency of this module — see Rule J-3. This changes what "distributable" means for this app:
 the JAR alone is not runnable; it needs a matching JBR alongside it, either as a system
-install (documented in `../CLAUDE.md`, current dev setup) or, once the `rbxslicer` distributable
-module exists (root `CLAUDE.md`'s "future distributable module" note), packaged with it as a
-`jpackage --runtime-image` pointing at a `jbrsdk_jcef` distribution (`jbr_jcef` alone ships no
-`jmods`, so plain `jbr_jcef` cannot be `jlink`'d from).
+install (documented in `../CLAUDE.md`, current dev setup) or packaged with it: the `rbxslicer`
+distributable module runs `jpackage --runtime-image` on the standard `jbr_jcef` build as is
+(`jbr_jcef` ships no `jmods`, so it cannot be `jlink`'d from — a trimmed runtime would need
+`jbrsdk_jcef`). jpackage keeps only the runtime's `Contents/Home`, so that module copies JCEF's
+`Contents/Frameworks` back in itself — see `../rbxslicer/CLAUDE.md`.
 
 ### Rule D-4: Vite Base Path Must Match the Asset Origin
 

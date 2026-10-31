@@ -19,8 +19,12 @@ let libraryFailure = null;
 /** Set by a test to force the next createProject/openProject call to fail. */
 let projectFailure = null;
 
+/** Every request the bridge was sent, in order. */
+const requests = [];
+
 window.javaCall = ({ request, onSuccess, onFailure }) => {
   const { command } = JSON.parse(request);
+  requests.push(JSON.parse(request));
   if (command === 'getModelLibraries') {
     onSuccess(JSON.stringify({ libraries: [], activeLibraryId: null, models: [] }));
     return;
@@ -51,6 +55,7 @@ describe('app-shell', () => {
   beforeEach(() => {
     libraryFailure = null;
     projectFailure = null;
+    requests.length = 0;
   });
 
   it('does not navigate away while the dialog is in flight, and stays put on cancel', async () => {
@@ -143,4 +148,34 @@ describe('app-shell', () => {
     expect(workspaceMode._panelError).to.include('No printer selected');
   });
 
+  // A file the OS asked the app to open names its path directly; the dialog is the no-path case.
+
+  it('openProject("open", path) sends the path, so Java opens it without a dialog', async () => {
+    const el = await fixture(html`<app-shell></app-shell>`);
+
+    await el.openProject('open', '/home/me/bracket.rbxproj');
+
+    const sent = requests.find((r) => r.command === 'openProject');
+    expect(sent.path).to.equal('/home/me/bracket.rbxproj');
+    expect(el._mode).to.equal('workspace');
+  });
+
+  it('openLibrary("open", path) sends the path, and still opens Library mode on the result', async () => {
+    const el = await fixture(html`<app-shell></app-shell>`);
+
+    await el.openLibrary('open', '/home/me/mine.rbxmlib');
+
+    const sent = requests.find((r) => r.command === 'openLibrary');
+    expect(sent.path).to.equal('/home/me/mine.rbxmlib');
+    expect(el._mode).to.equal('library');
+  });
+
+  it('openProject("open") with no path sends none, so Java shows its dialog', async () => {
+    const el = await fixture(html`<app-shell></app-shell>`);
+
+    await el.openProject('open');
+
+    const sent = requests.find((r) => r.command === 'openProject');
+    expect(sent).to.not.have.property('path');
+  });
 });

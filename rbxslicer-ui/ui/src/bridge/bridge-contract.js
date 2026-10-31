@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 52;
+export const BRIDGE_VERSION = 53;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 

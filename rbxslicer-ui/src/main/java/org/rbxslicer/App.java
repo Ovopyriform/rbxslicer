@@ -1,9 +1,15 @@
 package org.rbxslicer;
 
+import java.awt.Desktop;
 import java.awt.Toolkit;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
@@ -16,6 +22,7 @@ import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
 import org.rbxslicer.browser.MonitorCoordinator;
+import org.rbxslicer.browser.OpenFileQueue;
 import org.rbxslicer.browser.PrintJobCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
@@ -26,6 +33,7 @@ import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
 import org.rbxslicer.shell.MainWindow;
+import org.rbxslicer.shell.SingleInstance;
 import org.rbxslicer.shell.WindowStateStore;
 
 import com.jetbrains.cef.JCefAppConfig;
@@ -50,6 +58,17 @@ public class App
 	{
 		configureSwing();
 
+		// Files the OS asks us to open (a double-click on an associated file) can arrive before
+		// there is a window or a page, so they queue here until the bridge handshake succeeds.
+		OpenFileQueue openFiles = new OpenFileQueue();
+		AtomicReference<MainWindow> window = new AtomicReference<>();
+		List<Path> launchFiles = filesFrom(args);
+		// Before the DI container and CEF: a launch forwarded to a running instance should exit fast.
+		if (!claimSingleInstance(launchFiles, openFiles, window))
+			return;
+		installOpenFileHandler(openFiles);
+		openFiles.add(launchFiles);
+
 		boolean isDev = System.getProperty("dev.ui.url") != null;
 		String loadUrl = isDev ? System.getProperty("dev.ui.url") : "app://ui/index.html";
 
@@ -66,8 +85,86 @@ public class App
 		SwingUtilities.invokeLater(() ->
 		{
 			CefApp cefApp = buildCefApp();
-			createWindow(cefApp, loadUrl, beanScope);
+			window.set(createWindow(cefApp, loadUrl, beanScope, openFiles));
 		});
+	}
+
+	/** Existing files named on the command line — how Windows and Linux hand over a double-clicked file. */
+	private static List<Path> filesFrom(String[] args)
+	{
+		List<Path> files = new ArrayList<>();
+		for (String arg : args)
+		{
+			try
+			{
+				Path path = Path.of(arg);
+				if (Files.isRegularFile(path))
+					files.add(path.toAbsolutePath());
+			}
+			catch (InvalidPathException e)
+			{
+				LOGGER.debug("Ignoring launch argument that is not a path: {}", arg);
+			}
+		}
+		return files;
+	}
+
+	/**
+	 * macOS delivers a double-clicked file as an open-file event, to the running app or, at launch,
+	 * queued until a handler is installed — not as an argument. Elsewhere this is unsupported and a
+	 * no-op ({@link #filesFrom} covers it).
+	 */
+	private static void installOpenFileHandler(OpenFileQueue openFiles)
+	{
+		if (!Desktop.isDesktopSupported())
+			return;
+
+		Desktop desktop = Desktop.getDesktop();
+		if (desktop.isSupported(Desktop.Action.APP_OPEN_FILE))
+			desktop.setOpenFileHandler(e -> openFiles.add(e.getFiles().stream().map(File::toPath).toList()));
+	}
+
+	/**
+	 * Windows/Linux: keeps a second launch from starting a second application (two would share one
+	 * JCEF cache directory). The first instance listens for later launches and brings its window
+	 * forward; a later one hands its files over and returns false. macOS needs none — Launch
+	 * Services reuses the running app.
+	 *
+	 * @return false if this launch was handed to a running instance and the process should exit
+	 */
+	private static boolean claimSingleInstance(List<Path> files, OpenFileQueue openFiles,
+		AtomicReference<MainWindow> window)
+	{
+		if (System.getProperty("os.name", "").toLowerCase().contains("mac"))
+			return true;
+
+		Path userDir = resolveUserDir();
+		try
+		{
+			SingleInstance instance = SingleInstance.tryBecomePrimary(userDir, forwarded ->
+			{
+				openFiles.add(forwarded);
+				MainWindow main = window.get();
+				if (main != null)
+					main.bringToFront();
+			});
+			if (instance != null)
+			{
+				Runtime.getRuntime().addShutdownHook(new Thread(instance::close, "single-instance-close"));
+				return true;
+			}
+			if (SingleInstance.forwardToPrimary(userDir, files))
+			{
+				LOGGER.info("Handed this launch to the running instance");
+				return false;
+			}
+			LOGGER.warn("An instance is running but did not accept this launch — starting anyway");
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Single-instance check failed — starting anyway", e);
+		}
+		return true;
 	}
 
 	private static void configureSwing() throws Exception
@@ -127,8 +224,9 @@ public class App
 		// --no-sandbox: without it the browser process (running as bare java, not inside a
 		// signed .app bundle) SIGTRAPs in CrBrowserMain right after CefApp reaches
 		// INITIALIZED — matches JBR-6668 ("JCEF macOS: sandbox doesn't work if cef binaries
-		// are outside the main bundle"). Revisit once rbxslicer ships as a jpackaged,
-		// code-signed .app (see root CLAUDE.md's "future distributable module" note).
+		// are outside the main bundle"). rbxslicer now ships as a jpackaged .app (the `rbxslicer`
+		// module) with the helpers inside the bundle, but it is only ad hoc signed and the app
+		// has not been run without this flag — revisit with Developer ID signing.
 		//
 		// --disable-background-networking / --disable-client-side-phishing-detection:
 		// this is an embedded, single-purpose browser — Chromium's cloud-messaging (GCM)
@@ -176,9 +274,10 @@ public class App
 		return cefApp;
 	}
 
-	private static void createWindow(CefApp cefApp, String loadUrl, BeanScope beanScope)
+	private static MainWindow createWindow(CefApp cefApp, String loadUrl, BeanScope beanScope,
+		OpenFileQueue openFiles)
 	{
-		new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
+		MainWindow window = new MainWindow(cefApp, loadUrl, beanScope.get(WindowStateStore.class),
 			beanScope.get(MaterialLibraryManager.class),
 			beanScope.get(PrintHeadLibraryManager.class),
 			beanScope.get(ModelLibraryManager.class),
@@ -187,7 +286,20 @@ public class App
 			beanScope.get(PrinterDiscoveryCoordinator.class),
 			beanScope.get(ProjectCoordinator.class),
 			beanScope.get(MonitorCoordinator.class),
-			beanScope.get(PrintJobCoordinator.class)).show();
+			beanScope.get(PrintJobCoordinator.class));
+		window.attachOpenFiles(openFiles);
+		window.show();
+		return window;
+	}
+
+	/** The application's user directory: {@code rbxslicer.userdir} if set, else {@code ~/.rbxslicer}. */
+	private static Path resolveUserDir()
+	{
+		String shared = System.getProperty("rbxslicer.userdir");
+		if (shared != null)
+			return Path.of(shared);
+
+		return Path.of(System.getProperty("user.home"), ".rbxslicer");
 	}
 
 	/**

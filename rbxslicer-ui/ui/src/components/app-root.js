@@ -8,6 +8,7 @@ import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
 import './material-notice-dialog.js';
+import './file-notice-dialog.js';
 
 /**
  * Root application component.
@@ -24,6 +25,18 @@ import './material-notice-dialog.js';
  * - L-5: no direct DOM manipulation — all updates via reactive properties
  * - L-7: child-to-parent via composed CustomEvents (not implemented yet but pattern established)
  */
+/**
+ * File types rbxslicer associates (so the OS shows its icon and offers it in "Open with") but has
+ * no import path for yet, by extension — what the notice calls them. Keep in step with
+ * rbxslicer/src/build/java/BuildPackage.java's FILE_TYPES.
+ */
+const UNSUPPORTED_FILE_KINDS = {
+  rbxmaterial: 'material',
+  rbxprinthead: 'print head definition',
+  rbxprintprofile: 'print profile',
+  rbxprinter: 'printer definition',
+};
+
 class AppRoot extends LitElement {
   static properties = {
     /** External app state; settable by Java (Rule L-2). */
@@ -34,6 +47,9 @@ class AppRoot extends LitElement {
 
     /** @private reel-material notices awaiting acknowledgement; the head one is on screen. */
     _materialNotices: { state: true },
+
+    /** @private notices for files the OS asked us to open but we can't; the head one is on screen. */
+    _fileNotices: { state: true },
 
     /** @private 'mac' | 'windows' | 'linux', from the handshake response (Rule M-1) — only
      *  'windows'/'linux' render menu-bar.js; macOS's menu is the real screen menu bar. */
@@ -104,6 +120,10 @@ class AppRoot extends LitElement {
     this._appState = new AppStateController(this);
     this._errorMessage = '';
     this._materialNotices = [];
+    this._fileNotices = [];
+    /** @private absolute paths the OS asked us to open, not yet handled (see _drainOpenFiles) */
+    this._openQueue = [];
+    this._draining = false;
   }
 
   connectedCallback() {
@@ -120,6 +140,10 @@ class AppRoot extends LitElement {
       },
       onTitleBarChanged: (state) => {
         this._applyTitleBar(state);
+      },
+      onOpenFiles: (paths) => {
+        this._openQueue.push(...paths);
+        this._drainOpenFiles();
       },
     };
 
@@ -167,16 +191,57 @@ class AppRoot extends LitElement {
         .notice=${this._materialNotices[0] || null}
         @close=${() => { this._materialNotices = this._materialNotices.slice(1); }}
       ></material-notice-dialog>
+      <file-notice-dialog
+        .notice=${this._fileNotices[0] || null}
+        @close=${() => { this._fileNotices = this._fileNotices.slice(1); }}
+      ></file-notice-dialog>
     `;
   }
 
+  // ── Files the OS asked us to open ─────────────────────────────────────────
+
   /**
-   * A reel's EEPROM added a material to the library: queue the OK prompt (several reels can land
-   * together) and tell the Materials screen its list is stale.
+   * Opens the files in `_openQueue`, one at a time. Java only pushes after the handshake, but the
+   * shell this routes through is rendered by the same update that flips `_bridgeStatus` to 'ok', so
+   * this waits for it and is also called when the handshake finishes (a file can be queued by then).
    */
-  _onMaterialNotice(notice) {
-    this._materialNotices = [...this._materialNotices, notice];
-    window.dispatchEvent(new CustomEvent('materials-changed'));
+  async _drainOpenFiles() {
+    if (this._draining || this._bridgeStatus !== 'ok') return;
+    this._draining = true;
+    try {
+      await this.updateComplete;
+      const shell = this.renderRoot.getElementById('shell');
+      if (!shell) return;
+      while (this._openQueue.length) {
+        await this._openFile(shell, this._openQueue.shift());
+      }
+    } finally {
+      this._draining = false;
+    }
+  }
+
+  /** Projects and model libraries open; the other associated types have no import path yet. */
+  async _openFile(shell, path) {
+    console.info('Opening file from the OS:', path);
+    const name = path.split(/[\\/]/).pop();
+    const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+    switch (ext) {
+      case 'rbxproj':
+        await shell.openProject('open', path);
+        break;
+      case 'rbxmlib':
+        await shell.openLibrary('open', path);
+        break;
+      default: {
+        const kind = UNSUPPORTED_FILE_KINDS[ext];
+        this._fileNotices = [...this._fileNotices, {
+          title: "Can't open this file yet",
+          message: kind
+            ? `${name} is a ${kind} file. rbxslicer can't import those yet.`
+            : `${name} isn't a file rbxslicer can open.`,
+        }];
+      }
+    }
   }
 
   // ── Bridge handshake (Rule B-7) ───────────────────────────────────────────
@@ -204,6 +269,9 @@ class AppRoot extends LitElement {
       // Full-bleed title bar metrics (no-op off JBR — Java reports supported: false there).
       const titleBar = await bridge.getTitleBar();
       this._applyTitleBar(titleBar);
+
+      // Anything the OS asked us to open before we were ready (Java pushes after the handshake).
+      this._drainOpenFiles();
     } catch (err) {
       console.warn('Bridge handshake failed:', err.message);
       // In dev mode (Vite server, no live Java), degrade gracefully

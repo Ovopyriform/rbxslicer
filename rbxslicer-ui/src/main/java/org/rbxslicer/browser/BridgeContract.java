@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 52;
+	public static final int VERSION = 53;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -204,6 +204,10 @@ public final class BridgeContract
 	 * {@code libraryId} field naming the opened library, so the UI can select it in the sidebar —
 	 * both the in-mode "Add library" chooser and the File menu's "Open library…" item (which
 	 * navigates to Library mode only after this call succeeds, not before) rely on that field.
+	 *
+	 * <p>An optional {@code path} payload field names the archive directly and skips the dialog —
+	 * how a {@code .rbxmlib} the OS asked the app to open (see {@link #PUSH_OPEN_FILES}) is opened.
+	 * It must end in {@code .rbxmlib} (400 otherwise); everything after the dialog is unchanged.
 	 */
 	public static final String CMD_OPEN_LIBRARY = "openLibrary";
 
@@ -415,11 +419,15 @@ public final class BridgeContract
 	 * there is no Prepare screen yet to open it into) — the "Open existing project" branch of the
 	 * "Add project" sidebar footer action in {@code workspace-mode.js} (see
 	 * {@link #CMD_CREATE_PROJECT} for its sibling "Create new project" branch), also reachable
-	 * from the File menu's "Open project" item. No payload. Fails with status 404 if no printer is
+	 * from the File menu's "Open project" item. Fails with status 404 if no printer is
 	 * active, status 400 if the selection isn't a readable {@code .rbxproj}, and status 0 with
 	 * message {@code "cancelled"} if the dialog is dismissed. Responds with {@code {} }; the
 	 * refreshed project list reaches the panel via {@link #PUSH_STATE_UPDATE}'s {@code projects}
 	 * field, same convention as {@link #CMD_CREATE_PROJECT}/{@link #CMD_CLOSE_PROJECT}.
+	 *
+	 * <p>An optional {@code path} payload field names the archive directly and skips the dialog —
+	 * how a {@code .rbxproj} the OS asked the app to open (see {@link #PUSH_OPEN_FILES}) is opened.
+	 * It must end in {@code .rbxproj} (400 otherwise); everything after the dialog is unchanged.
 	 */
 	public static final String CMD_OPEN_PROJECT = "openProject";
 
@@ -893,6 +901,17 @@ public final class BridgeContract
 
 	/** JS receiver for menu actions (Rule M-1). */
 	public static final String PUSH_MENU_ACTION = "window.__appBridge.onMenuAction";
+
+	/**
+	 * JS receiver for files the OS asked the app to open — a double-click on an associated file,
+	 * "Open with", or a second launch on Windows/Linux (see {@code OpenFileQueue}). Called with an
+	 * array of absolute paths, never before the bridge handshake has succeeded (anything earlier is
+	 * held and delivered then). The UI opens each by extension: {@code .rbxproj} through
+	 * {@link #CMD_OPEN_PROJECT} and {@code .rbxmlib} through {@link #CMD_OPEN_LIBRARY}, both with
+	 * their {@code path} payload; the other associated types have no import path yet and are
+	 * reported to the user instead.
+	 */
+	public static final String PUSH_OPEN_FILES = "window.__appBridge.onOpenFiles";
 
 	/**
 	 * JS receiver for state updates from background work (Rule B-6). First production callers:

@@ -115,11 +115,13 @@ class AppShell extends LitElement {
    * next update cycle.
    *
    * @param {'create'|'open'} action
+   * @param {string} [path] with 'open': the archive to open directly, skipping the dialog (a file
+   *   the OS asked the app to open — see `app-root.js#_openFile`)
    */
-  async openLibrary(action) {
+  async openLibrary(action, path) {
     let state;
     try {
-      state = action === 'create' ? await bridge.createLibrary() : await bridge.openLibrary();
+      state = action === 'create' ? await bridge.createLibrary() : await bridge.openLibrary(path);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error(`${action}Library failed:`, err);
@@ -152,10 +154,12 @@ class AppShell extends LitElement {
    * ({@link showAddProjectError}).
    *
    * @param {'create'|'open'} action
+   * @param {string} [path] with 'open': the archive to open directly, skipping the dialog (a file
+   *   the OS asked the app to open — see `app-root.js#_openFile`)
    */
-  async openProject(action) {
+  async openProject(action, path) {
     try {
-      action === 'create' ? await bridge.createProject() : await bridge.openProject();
+      action === 'create' ? await bridge.createProject() : await bridge.openProject(path);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error(`${action}Project failed:`, err);

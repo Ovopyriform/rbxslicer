@@ -3,6 +3,8 @@ package org.rbxslicer.browser;
 import java.awt.BorderLayout;
 import java.awt.Frame;
 import java.net.URI;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import javax.swing.Action;
@@ -90,6 +92,9 @@ public class BrowserPanel extends JPanel
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
+
+	/** Files the OS asked the app to open; set once by MainWindow, drained once the page is ready. */
+	private volatile OpenFileQueue openFiles;
 
 	/**
 	 * Creates the panel and its browser.
@@ -222,6 +227,44 @@ public class BrowserPanel extends JPanel
 	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		appBridge.setMenuItems(menuItems);
+	}
+
+	/** Sets where files the OS asked the app to open are delivered once the page is ready. */
+	public void setOpenFileQueue(OpenFileQueue openFiles)
+	{
+		this.openFiles = openFiles;
+	}
+
+	/**
+	 * The page has completed the bridge handshake (called by {@link AppBridge#handleHandshake}), so
+	 * {@link BridgeContract#PUSH_OPEN_FILES} has a receiver: deliver everything held so far, and
+	 * everything from now on, straight through. Safe to call again if the page reloads.
+	 */
+	void bridgeReady()
+	{
+		OpenFileQueue queue = openFiles;
+		if (queue != null)
+			queue.setSink(this::pushOpenFiles);
+	}
+
+	/**
+	 * Pushes files the OS asked the app to open to the JS layer, which opens each by type.
+	 * Safe to call from any thread.
+	 */
+	void pushOpenFiles(List<Path> files)
+	{
+		LOGGER.debug("Pushing {} file(s) to open to JS", files.size());
+		String json;
+		try
+		{
+			json = MAPPER.writeValueAsString(files.stream().map(Path::toString).toList());
+		}
+		catch (Exception e)
+		{
+			LOGGER.error("Could not serialise the files to open", e);
+			return;
+		}
+		browser.executeJavaScript(BridgeContract.PUSH_OPEN_FILES + "(" + json + ")", browser.getURL(), 0);
 	}
 
 	/**

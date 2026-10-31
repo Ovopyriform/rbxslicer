@@ -316,12 +316,14 @@ export const bridge = {
 
   /**
    * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
-   * user model library. Rejects with message 'cancelled' when the user dismisses the dialog.
+   * user model library. Rejects with message 'cancelled' when the user dismisses the dialog. With a
+   * `path` it opens that archive directly and shows no dialog (a file the OS asked the app to open).
    *
+   * @param {string} [path] absolute path of a `.rbxmlib` to open without asking
    * @returns {Promise<import('./bridge-contract.js').ModelLibraryState & {libraryId: string}>} the
    *   refreshed state, plus the id of the library just opened (for sidebar selection)
    */
-  openLibrary: () => call(CMD_OPEN_LIBRARY),
+  openLibrary: (path) => call(CMD_OPEN_LIBRARY, path ? { path } : {}),
 
   /**
    * Opens a native SAVE-mode file chooser and, on a name, creates a new empty user library there.
@@ -480,11 +482,13 @@ export const bridge = {
   /**
    * Opens a native file chooser restricted to `.rbxproj` files and, on a selection, registers it
    * on the active printer's project list. Rejects with message 'cancelled' when the user dismisses
-   * the dialog, or a "no printer selected" message if none is active.
+   * the dialog, or a "no printer selected" message if none is active. With a `path` it opens that
+   * archive directly and shows no dialog (a file the OS asked the app to open).
    *
+   * @param {string} [path] absolute path of a `.rbxproj` to open without asking
    * @returns {Promise<void>}
    */
-  openProject: () => call(CMD_OPEN_PROJECT),
+  openProject: (path) => call(CMD_OPEN_PROJECT, path ? { path } : {}),
 
   /**
    * Makes one of the active printer's open (registered) projects its active (loaded) one,
