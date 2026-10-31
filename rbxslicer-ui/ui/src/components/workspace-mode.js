@@ -1015,7 +1015,7 @@ class WorkspaceMode extends LitElement {
           <rbx-button variant="outlined" ?disabled=${!activePrinterId}
             title=${activePrinterId ? '' : 'Select a printer first — projects belong to a printer'}
             @click=${this.#onAddProjectClick}>
-            <rbx-icon name="brandMark" size="12"></rbx-icon> Add project
+            <rbx-icon name="folder" size="12"></rbx-icon> Add project
           </rbx-button>
           <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
             <rbx-icon name="printer" size="12"></rbx-icon> Add printer
@@ -1042,7 +1042,7 @@ class WorkspaceMode extends LitElement {
           </button>
         `)}
         <div class="rail-footer">
-          <icon-button variant="sidebar" icon="brandMark"
+          <icon-button variant="sidebar" icon="folder"
             label=${activePrinterId ? 'Add project' : 'Select a printer first — projects belong to a printer'}
             ?disabled=${!activePrinterId}
             @click=${this.#onAddProjectClick}></icon-button>
