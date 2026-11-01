@@ -9,7 +9,7 @@ import org.rbxslicer.project.data.ModelTransformData;
 /**
  * Pins {@link MeshTransform}'s composition order (scale, then lean/twist/turn rotation, then
  * translate) and each rotation's right-handed sense — see the class javadoc and
- * {@code rbxslicer-parent/COORDINATES.md}'s "Rotations" table.
+ * {@code rbxslicer/COORDINATES.md}'s "Rotations" table.
  */
 class MeshTransformTest
 {

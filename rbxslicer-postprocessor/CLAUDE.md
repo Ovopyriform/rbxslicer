@@ -9,7 +9,7 @@ Standalone GCode post-processing library. Part of the `rbxslicer-*` reimplementa
 Robox-executable GCode — the stage that turns generic slicer retract/unretract into valved-nozzle
 open/close manoeuvres (the `B` parameter), estimates print time and filament volume, manages
 nozzle-heater timeouts, and verifies invariants on the output. Not part of the
-`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
+`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a
 sibling module — see root CLAUDE.md) and builds standalone from this directory, Java 25.
 
 **Status: M1-M5 complete — the port is done.** (node tree through the final orchestrator,
@@ -47,7 +47,7 @@ module, verify with a real `mvn -o compile` (and re-check the compiled module de
 above) — IDE diagnostics can disagree with the actual build, and every sibling module's CLAUDE.md
 flags this same gap.
 
-**No new `rbxslicer-parent` dependency-management entries were needed.** The legacy pipeline
+**No new `rbxslicer-build` dependency-management entries were needed.** The legacy pipeline
 leaned on `org.parboiled:parboiled-java` (grammars) and `org.apache.commons:commons-math3` (2D
 geometry) — both were live open decisions in an earlier pass of this doc. Both are now resolved:
 hand-written recursive descent for the parser, ~70 lines of local 2D types for the geometry (see

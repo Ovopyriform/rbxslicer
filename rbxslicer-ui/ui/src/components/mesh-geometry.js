@@ -9,7 +9,7 @@
  * `mesh-geometry.test.js`).
  *
  * Axis frame matches `TriangleMesh`'s own documented convention (see
- * `rbxslicer-parent/COORDINATES.md`): right-handed, Z-up — X = bed width, Y = bed depth,
+ * `rbxslicer/COORDINATES.md`): right-handed, Z-up — X = bed width, Y = bed depth,
  * Z = height.
  */
 

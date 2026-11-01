@@ -40,7 +40,7 @@ applied `(x, y, z) → (x, −z, y)` to put them into JavaFX's Y-down scene; tha
 and the files themselves are Z-up. The extents confirm it: the RoboxPRO glass spans x 0..300,
 y 0..210, z −3..0, and the classic PEI x ≈ 0..210, y ≈ 0..150, z −1..0. The printing surface's top
 is at z = 0 and the origin is the print volume's front-left corner, so the bed and the print-volume
-box (`bed-scene.js#printVolumeBox`) share one frame — see `rbxslicer-parent/COORDINATES.md`.
+box (`bed-scene.js#printVolumeBox`) share one frame — see `rbxslicer/COORDINATES.md`.
 
 ## Rendering
 

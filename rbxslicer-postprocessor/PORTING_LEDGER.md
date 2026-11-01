@@ -100,7 +100,7 @@ spec §14).
 (Q-a through Q-g) are ported, pinned by dedicated tests, and verified: `mvn -o clean test` — 33
 tests, 0 failures; `mvn -o clean compile` — compiled `module-info.class` inspected directly via
 `javap`, confirms `requires` is exactly `java.base` (mandated) + `org.apache.logging.log4j`, no
-`jdk.zipfs`/`java.prefs`/`javafx.base`/jackson; full reactor (`rbxslicer-parent`) still builds
+`jdk.zipfs`/`java.prefs`/`javafx.base`/jackson; full reactor (`rbxslicer-build`) still builds
 7/7. Q-h was investigated during M1 and found not to be a real bug (see spec §5 and the Q-h row
 above) — corrected in both this ledger and `GCODE_POSTPROCESSING.md` rather than silently ported
 around.
@@ -261,7 +261,7 @@ milestone's new orchestrator) end-to-end against all 3 real captured fixtures on
 cases) and asserts byte-identical output against real captured legacy `_robox.gcode` **and**
 `.statistics` files, reading every setting from each fixture's own `.manifest.json` rather than
 hand-transcribing values. `mvn -o clean test` — 131 tests, 0 failures; full 7-module reactor
-(`rbxslicer-parent`) still builds green.
+(`rbxslicer-build`) still builds green.
 
 Landed: `PostProcessor` (root package — the whole-file orchestrator, ported from legacy's
 `processInput`/`parseLayer`/`postProcess`/`determineLayerPostProcessResult`), `RoboxiserResult`,

@@ -236,7 +236,7 @@ public final class CuraSettingsAssembler
 	 * style used for a single node's own lean/twist/turn. No further conversion is applied before
 	 * handing vertices to {@link ArcusMesh} — {@code rbxslicer-mesh}'s local frame already <em>is</em>
 	 * CuraEngine's own frame (right-handed, {@code Z}-up; see
-	 * {@code rbxslicer-parent/COORDINATES.md}).
+	 * {@code rbxslicer/COORDINATES.md}).
 	 */
 	private static List<ArcusMesh> collectMeshes(IProject project, Map<IProjectModel, TriangleMesh> meshes, RbxPrintHead head,
 			OptionalInt wholePrintNozzle)

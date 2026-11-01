@@ -297,7 +297,7 @@ public class BuildCuraEngine
 	 *
 	 * @return the {@code cura_resources} version actually resolved by Conan, read back from its
 	 *         deploy path rather than re-parsed from conandata.yml — ground truth, and it tracks
-	 *         {@code -Dcuraengine.ref} overrides automatically
+	 *         a bumped module version automatically
 	 */
 	private static String copyDefinitions(Path deployDir, Path distDir) throws Exception
 	{

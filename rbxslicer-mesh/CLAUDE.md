@@ -9,7 +9,7 @@ Standalone mesh library. Part of the `rbxslicer-*` reimplementation (see root
 OBJ files into a flat interleaved triangle-soup `TriangleMesh`, applies a `ModelTransformData` bed
 placement to one, and — via `ProjectMeshLoader` — loads geometry for every leaf model in an
 `rbxslicer-project` `IProject`. Not part of the `openautomaker-parent` reactor. Inherits
-version/plugin management from `rbxslicer-parent` (a sibling module — see root CLAUDE.md) and
+version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and
 still builds standalone from this directory, Java 25.
 
 **3MF is not supported** — deferred; not part of this module's scope yet. **OBJ material files
@@ -66,7 +66,7 @@ No debug app — not requested when this module was created.
 
 ## Axis Convention
 
-See `rbxslicer-parent/COORDINATES.md` for the single authoritative statement of this reactor's
+See `rbxslicer/COORDINATES.md` for the single authoritative statement of this reactor's
 coordinate system — right-handed, `Z`-up: `X` = bed width, `Y` = bed depth, `Z` = height. This is
 the same frame `ModelTransformData` places objects in and the same frame CuraEngine expects
 internally, so `TriangleMesh` vertices need no conversion anywhere in the pipeline.

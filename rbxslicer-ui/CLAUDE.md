@@ -21,7 +21,7 @@ Model geometry (`browser/MeshBuffer.java`, `browser/ModelMeshResourceHandler.jav
 `ui/src/components/mesh-geometry.js`) is frame-agnostic byte packing/parsing — none of it assumes
 an axis convention. `ui/src/components/model-preview.js`'s three.js viewer does: it sets its
 world-up to `Z` to match `rbxslicer-mesh`'s own frame — see
-`rbxslicer-parent/COORDINATES.md` for the single authoritative statement of that frame.
+`rbxslicer/COORDINATES.md` for the single authoritative statement of that frame.
 
 ## The prototype: `rbxslicer Design system`
 
@@ -231,7 +231,7 @@ src/main/java/org/rbxslicer/
   settings/           # SettingsStore
   i18n/               # Messages
 src/main/resources/
-  build-info.properties  # Maven-filtered — version/build.timestamp/curaengine.ref (see BuildInfo.java)
+  build-info.properties  # Maven-filtered — version/build.timestamp/rbxslicer-curaengine.version (see BuildInfo.java)
   about/about.html        # About dialog content — static, templated in Java (see AboutDialog.java), not Vite-built
   ui/                     # Vite build output, embedded in the JAR at classpath /ui/
 ui/src/

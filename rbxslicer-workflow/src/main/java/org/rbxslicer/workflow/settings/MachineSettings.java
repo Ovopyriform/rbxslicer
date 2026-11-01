@@ -34,7 +34,7 @@ public final class MachineSettings
 		settings.put("machine_height", (double) printer.getPrintVolumeHeightMm());
 		// CuraEngine's MeshGroup::finalize translates every mesh by (machine_width/2, machine_depth/2)
 		// when machine_center_is_zero is false — it expects meshes centred on the bed, not in this
-		// reactor's front-left-corner frame (rbxslicer-parent/COORDINATES.md). mesh_position_x/y
+		// reactor's front-left-corner frame (rbxslicer/COORDINATES.md). mesh_position_x/y
 		// cancels exactly that, so a mesh printed from (x, y) in the project lands at (x, y) on the
 		// bed — legacy's Cura4PlusConfigConvertor.addDefaultsForPrinter did the same. An earlier
 		// version left these unset after a single cube "landed reasonably" with the offset still in

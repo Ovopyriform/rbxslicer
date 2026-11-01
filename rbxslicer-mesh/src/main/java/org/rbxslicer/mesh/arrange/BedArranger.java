@@ -26,7 +26,7 @@ import org.rbxslicer.mesh.arrange.ArrangeResult.Placement;
  * count × turns; {@link RotationMode#FINE_15} tries 24.
  *
  * <p>Axes: X to the right, Y toward the back, origin at the bed's front-left corner (see
- * {@code rbxslicer-parent/COORDINATES.md}); a turn is counter-clockwise seen from above.
+ * {@code rbxslicer/COORDINATES.md}); a turn is counter-clockwise seen from above.
  */
 public final class BedArranger
 {

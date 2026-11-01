@@ -9,7 +9,7 @@ Standalone project-file library. Part of the `rbxslicer-*` reimplementation (see
 `.rbxproj` project file format — project identity, printer/profile references, this project's own
 print profiles, print-bed placements (a nested model/group tree), a model manifest for
 content-hash deduplication, and one cached GCode slice per project. Not part of the
-`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
+`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a
 sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 Depends on `rbxslicer-printer` (for `RegisteredPrinter`) — added for
@@ -166,7 +166,7 @@ own print profiles), `placements.json` (a nested tree of model/group bed placeme
 `gcode/{output.gcode,settings.json,profile.rbxprintprofile}` for the project's one cached slice.
 
 `ModelTransformData`'s axis/rotation fields (`x`/`y`/`z`, `rotationTurn`/`rotationLean`/
-`rotationTwist`) follow `rbxslicer-parent/COORDINATES.md`'s coordinate system — right-handed,
+`rotationTwist`) follow `rbxslicer/COORDINATES.md`'s coordinate system — right-handed,
 `Z`-up — see that doc for the single authoritative statement.
 
 ## Testing

@@ -4,10 +4,10 @@
 	<modelVersion>4.0.0</modelVersion>
 
 	<groupId>org.rbxslicer</groupId>
-	<artifactId>rbxslicer-parent</artifactId>
+	<artifactId>rbxslicer-build</artifactId>
 	<version>1.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
-	<name>rbxslicer Build Parent</name>
+	<name>rbxslicer-build</name>
 
 	<!--
 	  Shared version/plugin management for the rbxslicer-* modules (material, printhead,
@@ -32,10 +32,13 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<maven.compiler.release>25</maven.compiler.release>
 		<maven.build.timestamp.format>yyyyMMdd.HHmm</maven.build.timestamp.format>
-		<!-- Pinned CuraEngine source ref (tag/branch/sha) — lives here, not in rbxslicer-curaengine,
-		     so rbxslicer-ui's About dialog (BuildInfo) can report the same value CuraEngine itself
-		     is actually built at, with one source of truth. Override: -Dcuraengine.ref=5.12.1 -->
-		<curaengine.ref>5.13.0</curaengine.ref>
+		<!-- Artifact versions of the two bundling modules, pinned to the upstream they package rather than
+		     the reactor's 1.0-SNAPSHOT: rbxslicer-curaengine = CuraEngine release (the git tag it builds),
+		     rbxslicer-jvm = JBR <jbr.version>-<jbr.build>. Each module's own <version> is a literal and must match its
+		     property here (Maven will not take a ${property} in a project's own version). Consumers use
+		     these properties, since a classifier/type dependency isn't matched by dependencyManagement. -->
+		<rbxslicer-curaengine.version>5.13.0</rbxslicer-curaengine.version>
+		<rbxslicer-jvm.version>25.0.3-b496.62</rbxslicer-jvm.version>
 		<jackson.version>2.21.2</jackson.version>
 		<log4j.version>2.25.4</log4j.version>
 		<junit.version>5.11.3</junit.version>
@@ -118,7 +121,7 @@
 			<dependency>
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-curaengine</artifactId>
-				<version>${project.version}</version>
+				<version>${rbxslicer-curaengine.version}</version>
 			</dependency>
 
 			<dependency>

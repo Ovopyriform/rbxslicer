@@ -51,7 +51,7 @@ export function markOutsideVolume(material, uniforms) {
  * dashed box outline. Which assets and what box come from the pure helpers in `bed-scene.js`.
  *
  * Same stack and rules as `model-preview.js`: `three` and its addons are dynamic-imported
- * (Rule L-8), world-up is `Z` to match `rbxslicer-parent/COORDINATES.md`, the renderer clears to
+ * (Rule L-8), world-up is `Z` to match `rbxslicer/COORDINATES.md`, the renderer clears to
  * transparent so the stage's own gradient shows through, rendering is on demand (no idle loop),
  * and every GPU resource is disposed on teardown. Makes no bridge call (Rule L-7).
  *

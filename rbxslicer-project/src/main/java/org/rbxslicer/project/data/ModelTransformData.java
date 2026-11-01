@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * A bed placement: translation, per-axis scale, and the lean/twist/turn rotation triple. See
- * {@code rbxslicer-parent/COORDINATES.md} for the single authoritative statement of this
+ * {@code rbxslicer/COORDINATES.md} for the single authoritative statement of this
  * reactor's coordinate system (right-handed, {@code Z}-up) and each rotation's sign convention.
  */
 public class ModelTransformData {

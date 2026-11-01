@@ -5,9 +5,9 @@
 
 	<parent>
 		<groupId>org.rbxslicer</groupId>
-		<artifactId>rbxslicer-parent</artifactId>
+		<artifactId>rbxslicer-build</artifactId>
 		<version>1.0-SNAPSHOT</version>
-		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
 	</parent>
 
 	<artifactId>rbxslicer-postprocessor</artifactId>

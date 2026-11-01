@@ -9,7 +9,7 @@ Standalone GCode macro library. Part of the `rbxslicer-*` reimplementation (see 
 catalog (`before_print`, `after_print`, `Short_Purge`, etc.), resolves printer/head/nozzle/safety
 variants, recursively expands `Macro:` directives, and implements `rbxslicer-postprocessor`'s
 `IMacroSource` seam — the first production implementation of that interface. Not part of the
-`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-parent` (a
+`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a
 sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 **Read-only — no user-override layer.** Unlike the material/print-head libraries, there is no

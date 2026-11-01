@@ -5,9 +5,9 @@
 
 	<parent>
 		<groupId>org.rbxslicer</groupId>
-		<artifactId>rbxslicer-parent</artifactId>
+		<artifactId>rbxslicer-build</artifactId>
 		<version>1.0-SNAPSHOT</version>
-		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
 	</parent>
 
 	<artifactId>rbxslicer</artifactId>
@@ -23,19 +23,19 @@
 	    Windows  rbxslicer\ + .msi   (needs WiX 3 on PATH)
 	    Linux    rbxslicer/  + .deb  (needs fakeroot; dpkg-deb)
 
-	  This is also the build entry point for the whole product. It aggregates rbxslicer-parent (all
+	  This is also the build entry point for the whole product. It aggregates rbxslicer-build (all
 	  eleven libraries + rbxslicer-ui), rbxslicer-curaengine and rbxslicer-jvm, so one
 	    cd rbxslicer && mvn clean install
 	  builds everything in dependency order — which also removes the "stale rbxslicer-curaengine
 	  install" trap (see root CLAUDE.md). rbxslicer-curaengine drives a Conan/C++ build and
 	  rbxslicer-jvm downloads ~250MB; to package only, against what is already installed:
 	    cd rbxslicer && mvn -pl . clean install
-	  Not listed in rbxslicer-parent's <modules>: it would be its own aggregator's child.
+	  Not listed in rbxslicer-build's <modules>: it would be its own aggregator's child.
 	  See CLAUDE.md.
 	-->
 
 	<modules>
-		<module>../rbxslicer-parent</module>
+		<module>../rbxslicer-build</module>
 		<module>../rbxslicer-curaengine</module>
 		<module>../rbxslicer-jvm</module>
 	</modules>
@@ -78,7 +78,7 @@
 		<dependency>
 			<groupId>org.rbxslicer</groupId>
 			<artifactId>rbxslicer-curaengine</artifactId>
-			<version>${project.version}</version>
+			<version>${rbxslicer-curaengine.version}</version>
 			<classifier>natives-${curaengine.classifier}</classifier>
 			<scope>runtime</scope>
 		</dependency>
@@ -88,7 +88,7 @@
 		<dependency>
 			<groupId>org.rbxslicer</groupId>
 			<artifactId>rbxslicer-jvm</artifactId>
-			<version>${project.version}</version>
+			<version>${rbxslicer-jvm.version}</version>
 			<type>tar.gz</type>
 			<classifier>jbr-${jvm.classifier}</classifier>
 			<scope>provided</scope>
@@ -136,7 +136,7 @@
 								<artifactItem>
 									<groupId>org.rbxslicer</groupId>
 									<artifactId>rbxslicer-jvm</artifactId>
-									<version>${project.version}</version>
+									<version>${rbxslicer-jvm.version}</version>
 									<type>tar.gz</type>
 									<classifier>jbr-${jvm.classifier}</classifier>
 									<destFileName>jbr.tar.gz</destFileName>

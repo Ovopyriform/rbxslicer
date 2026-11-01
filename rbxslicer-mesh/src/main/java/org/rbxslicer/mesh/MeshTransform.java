@@ -6,7 +6,7 @@ import org.rbxslicer.project.data.ModelTransformData;
  * Applies a {@link ModelTransformData} bed placement to a {@link TriangleMesh}, staying in the
  * mesh's own local frame — see {@link TriangleMesh}'s javadoc for the {@code X}=width,
  * {@code Y}=depth, {@code Z}=height (right-handed, {@code Z}-up) axis convention this shares with
- * {@code ModelTransformData}, and {@code rbxslicer-parent/COORDINATES.md} for the single
+ * {@code ModelTransformData}, and {@code rbxslicer/COORDINATES.md} for the single
  * authoritative statement of it.
  *
  * <p><b>Composition order:</b> scale about the local origin, then rotate about the local origin,

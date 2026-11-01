@@ -5,9 +5,9 @@
 
 	<parent>
 		<groupId>org.rbxslicer</groupId>
-		<artifactId>rbxslicer-parent</artifactId>
+		<artifactId>rbxslicer-build</artifactId>
 		<version>1.0-SNAPSHOT</version>
-		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
 	</parent>
 
 	<artifactId>rbxslicer-printhead</artifactId>
@@ -98,7 +98,7 @@
 			</plugin>
 
 			<!-- avaje-inject: required alongside the annotationProcessorPath on a JPMS-modular
-			     build — see rbxslicer-parent/pom.xml pluginManagement comment -->
+			     build — see rbxslicer-build/pom.xml pluginManagement comment -->
 			<plugin>
 				<groupId>io.avaje</groupId>
 				<artifactId>avaje-inject-maven-plugin</artifactId>

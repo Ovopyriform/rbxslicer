@@ -1201,7 +1201,7 @@ public class ProjectCoordinator extends APushCoordinator
 	/**
 	 * The vector that {@code transform}'s rotation and scale (not its translation) would carry to
 	 * {@code (x, y, z)}: {@code L⁻¹·v} for {@code L = turn·twist·lean·scale} — each rotation undone in
-	 * the reverse of {@code rbxslicer-parent/COORDINATES.md}'s composition order, then the scale.
+	 * the reverse of {@code rbxslicer/COORDINATES.md}'s composition order, then the scale.
 	 */
 	private static double[] undoLinear(ModelTransformData t, double x, double y, double z)
 	{

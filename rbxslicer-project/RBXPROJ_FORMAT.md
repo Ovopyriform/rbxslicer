@@ -263,7 +263,7 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 ### Transform fields
 
 Positions are in bed coordinates (millimetres). Rotations are in degrees. The frame is
-right-handed and `Z`-up — see `rbxslicer-parent/COORDINATES.md` for the single authoritative
+right-handed and `Z`-up — see `rbxslicer/COORDINATES.md` for the single authoritative
 statement of the coordinate system and each rotation's sign convention.
 
 | Field | Type | Description |

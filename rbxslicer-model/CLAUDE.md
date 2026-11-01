@@ -9,7 +9,7 @@ Standalone 3D model library. Part of the `rbxslicer-*` reimplementation (see roo
 archive format that holds a catalog of model files (mesh bytes stored opaquely — this module
 never parses geometry) plus catalog metadata, and ships a bundled sample set in that same
 format. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from
-`rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this
+`rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from this
 directory, Java 25.
 
 `ModelLibraryManager` opens **multiple** user libraries at once (`ModelLibrary`, one per open

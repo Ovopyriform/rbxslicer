@@ -22,7 +22,7 @@ import { meshUrl, computeBounds, computeVolume } from './mesh-geometry.js';
  * top, so a session that never opens the model library never pays for it.
  *
  * The mesh arrives in `rbxslicer-mesh`'s own frame — right-handed, Z-up (see
- * `rbxslicer-parent/COORDINATES.md`) — so the scene's world-up is set to Z (`THREE.Object3D.DEFAULT_UP`,
+ * `rbxslicer/COORDINATES.md`) — so the scene's world-up is set to Z (`THREE.Object3D.DEFAULT_UP`,
  * before any camera/controls are constructed) to match; three.js otherwise defaults to Y-up, which
  * would render every model lying on its side.
  *
@@ -176,7 +176,7 @@ class ModelPreview extends LitElement {
     const modelBase = style.getPropertyValue('--model-base').trim() || '#A8A6A0';
     const modelDark = style.getPropertyValue('--model-dark').trim() || '#888780';
 
-    // Match rbxslicer-mesh's right-handed, Z-up frame (see rbxslicer-parent/COORDINATES.md) —
+    // Match rbxslicer-mesh's right-handed, Z-up frame (see rbxslicer/COORDINATES.md) —
     // three.js otherwise defaults every new Object3D (including the camera below) to Y-up.
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 

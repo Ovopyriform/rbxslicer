@@ -712,7 +712,7 @@ export const CMD_ADD_PROJECT_MODEL_TO_LIBRARY = 'addProjectModelToLibrary';
  * part's own `transform` places it within the group, and the group's `transform` places them all
  * together; nothing edits a part's. `meshUrl` serves a leaf's local-space vertices as packed
  * little-endian float32 triples (see model-mesh); it is content-addressed, so geometry may be
- * cached by URL. Transforms follow `rbxslicer-parent/COORDINATES.md`: scale, then lean (X), twist
+ * cached by URL. Transforms follow `rbxslicer/COORDINATES.md`: scale, then lean (X), twist
  * (Y), turn (Z), then translate; angles in degrees.
  *
  * @typedef {Object} ProjectModel

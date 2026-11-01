@@ -9,8 +9,8 @@ import org.apache.logging.log4j.Logger;
 
 /**
  * App version/build metadata, read once from {@code build-info.properties} — a resource
- * Maven-filters at build time from {@code rbxslicer-parent}'s {@code project.version} and
- * {@code curaengine.ref} plus this module's own {@code build.timestamp} property (see
+ * Maven-filters at build time from {@code rbxslicer-build}'s {@code project.version} and
+ * {@code rbxslicer-curaengine.version} plus this module's own {@code build.timestamp} property (see
  * {@code pom.xml}'s {@code <resources>} block). Used by {@link org.rbxslicer.shell.AboutDialog}.
  *
  * <p>A missing resource or key is logged and falls back to {@link #UNKNOWN} rather than throwing —

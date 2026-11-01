@@ -22,7 +22,7 @@ Only the host platform is built; each OS's runtime is produced on that OS.
 
 Bundling the app (jpackage, the launcher, Developer ID signing, notarization) is **not** here —
 the `rbxslicer` module consumes the attached artifact (thin host runtime only for now; it does not
-handle `osx-universal` yet — see `rbxslicer/CLAUDE.md`). Inherits from `rbxslicer-parent` but is **not in
+handle `osx-universal` yet — see `rbxslicer/CLAUDE.md`). Inherits from `rbxslicer-build` but is **not in
 its `<modules>`** (it downloads ~500MB; same reason as `rbxslicer-curaengine`). Build standalone.
 
 ## Build Commands

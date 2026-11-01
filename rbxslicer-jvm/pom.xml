@@ -5,12 +5,15 @@
 
 	<parent>
 		<groupId>org.rbxslicer</groupId>
-		<artifactId>rbxslicer-parent</artifactId>
+		<artifactId>rbxslicer-build</artifactId>
 		<version>1.0-SNAPSHOT</version>
-		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
 	</parent>
 
 	<artifactId>rbxslicer-jvm</artifactId>
+	<!-- Pinned to the JBR it packages (jbr.version-jbr.build below); keep in step with
+	     rbxslicer-build's rbxslicer-jvm.version -->
+	<version>25.0.3-b496.62</version>
 	<packaging>pom</packaging>
 	<name>rbxslicer-jvm</name>
 
@@ -27,7 +30,7 @@
 	  application (jpackage, Developer ID signing, notarization) is the rbxslicer module's job: it
 	  consumes the attached artifact. See CLAUDE.md.
 
-	  NOT listed in rbxslicer-parent's <modules> — it downloads ~500MB and must not sit in the
+	  NOT listed in rbxslicer-build's <modules> — it downloads ~500MB and must not sit in the
 	  default `mvn clean install` of the Java reactor. Build standalone:
 	    cd rbxslicer-jvm && mvn clean install
 	-->

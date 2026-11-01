@@ -5,12 +5,16 @@
 
 	<parent>
 		<groupId>org.rbxslicer</groupId>
-		<artifactId>rbxslicer-parent</artifactId>
+		<artifactId>rbxslicer-build</artifactId>
 		<version>1.0-SNAPSHOT</version>
-		<relativePath>../rbxslicer-parent/pom.xml</relativePath>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
 	</parent>
 
 	<artifactId>rbxslicer-curaengine</artifactId>
+	<!-- This version IS the CuraEngine git tag that gets cloned and built (there is no separate
+	     ref property). Bumping CuraEngine = changing this and rbxslicer-build's
+	     rbxslicer-curaengine.version. The tag must exist upstream (it is cloned as a branch/tag). -->
+	<version>5.13.0</version>
 	<packaging>jar</packaging>
 	<name>rbxslicer-curaengine</name>
 
@@ -29,15 +33,13 @@
 	  not fixable via flags. Arcus alone (protobuf, no grpc) has no such issue. Robox only
 	  drives the `slice` CLI, so plugins support is not needed functionally.
 
-	  NOT listed in rbxslicer-parent's <modules> — a native/Conan build must not sit in the
+	  NOT listed in rbxslicer-build's <modules> — a native/Conan build must not sit in the
 	  default `mvn clean install` of the Java reactor. Build standalone:
 	    cd rbxslicer-curaengine && mvn clean install
 	  See CLAUDE.md for prerequisites (Conan 2, CMake, Ninja, a C++20 toolchain).
 	-->
 
 	<properties>
-		<!-- curaengine.ref itself now lives on rbxslicer-parent (inherited from there) — see that
-		     pom's property comment; this module still honours -Dcuraengine.ref=... overrides. -->
 		<curaengine.repo>https://github.com/Ultimaker/CuraEngine.git</curaengine.repo>
 		<!-- Reuse an existing target/dist/<classifier> instead of re-running clone/conan/relocate -->
 		<curaengine.skipBuild>false</curaengine.skipBuild>
@@ -128,7 +130,7 @@
 								<argument>clone</argument>
 								<argument>${project.basedir}</argument>
 								<argument>${project.build.directory}</argument>
-								<argument>${curaengine.ref}</argument>
+								<argument>${project.version}</argument>
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
@@ -149,7 +151,7 @@
 								<argument>build</argument>
 								<argument>${project.basedir}</argument>
 								<argument>${project.build.directory}</argument>
-								<argument>${curaengine.ref}</argument>
+								<argument>${project.version}</argument>
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
@@ -170,7 +172,7 @@
 								<argument>relocate</argument>
 								<argument>${project.basedir}</argument>
 								<argument>${project.build.directory}</argument>
-								<argument>${curaengine.ref}</argument>
+								<argument>${project.version}</argument>
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>
@@ -191,7 +193,7 @@
 								<argument>verify</argument>
 								<argument>${project.basedir}</argument>
 								<argument>${project.build.directory}</argument>
-								<argument>${curaengine.ref}</argument>
+								<argument>${project.version}</argument>
 								<argument>${curaengine.repo}</argument>
 								<argument>${curaengine.classifier}</argument>
 								<argument>${curaengine.skipBuild}</argument>

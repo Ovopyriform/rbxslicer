@@ -163,7 +163,7 @@ excluded from the default build — it was the only test in this module that cou
 of this bug.
 
 **Superseded.** `rbxslicer-mesh`'s local frame was later re-axised to be right-handed and `Z`-up —
-identical to CuraEngine's own frame (see `rbxslicer-parent/COORDINATES.md`) — specifically to
+identical to CuraEngine's own frame (see `rbxslicer/COORDINATES.md`) — specifically to
 retire this conversion rather than carry it forward as permanent bridging code between two
 `rbxslicer`-internal frames that had no reason to differ. `CuraSettingsAssembler.toEngineFrame` has
 been deleted outright (not left as a no-op); `CuraSettingsAssemblerTest` gained
@@ -211,7 +211,7 @@ unnecessary (and explained away as legacy pre-centring its STLs).
 **That reading was wrong.** CuraEngine's `MeshGroup::finalize()` translates every mesh by
 `(machine_width/2, machine_depth/2)` whenever `machine_center_is_zero` is false — it assumes meshes
 arrive centred on the bed, not in this reactor's front-left-corner frame
-(`rbxslicer-parent/COORDINATES.md`). The corner cube only looked sane because a 20 mm cube at
+(`rbxslicer/COORDINATES.md`). The corner cube only looked sane because a 20 mm cube at
 `[0,20]` happens to be pushed to roughly mid-bed. Measured against the real engine once placement was
 varied (cube spanning `[x,x+20] x [y,y+20]`, Cura's own `;MINX…` header):
 

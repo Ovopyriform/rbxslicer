@@ -769,7 +769,7 @@ are now resolved — see `PORTING_LEDGER.md` and §19 for the full decision reco
    intersection). No commons-math3. Legacy usage is trivial (`Vector2D(x,y)`, `Vector3D(x,y,z)`,
    `Vector2D.distance()`) plus 5 JavaFX-free members of the 446-line `MathUtils`.
 3. **Dependency-management gap** — **RESOLVED: no new entries needed.** Both `jackson-databind`
-   and `log4j-api` are already managed in `rbxslicer-parent/pom.xml`. Choosing local geometry and
+   and `log4j-api` are already managed in `rbxslicer-build/pom.xml`. Choosing local geometry and
    a hand-written parser (decisions 1–2) means neither parboiled nor commons-math3 is ever added.
 4. **Progress/async plumbing** — **RESOLVED: plain functional interfaces.** `DoubleProperty
    taskProgress` → `DoubleConsumer`; `javafx.concurrent.Task` (used only for

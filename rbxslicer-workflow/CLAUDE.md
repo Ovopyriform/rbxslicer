@@ -17,23 +17,23 @@ gcode written back into the .rbxproj`. Replaces the legacy `GCodeGeneratorTask`/
 `.../postProcessor/`) with no JavaFX anywhere — plain `java.util.concurrent`-friendly signatures
 (`SliceWorkflow.run` takes a `BooleanSupplier`/`DoubleConsumer`, never throws a checked exception).
 Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from
-`rbxslicer-parent` (a sibling module — see root CLAUDE.md) and still builds standalone from this
+`rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from this
 directory, Java 25.
 
-**`rbxslicer-curaengine` is not in `rbxslicer-parent`'s `<modules>`** (native Conan build, by
-design — see that module's CLAUDE.md). A reactor build of `rbxslicer-parent` therefore requires a
+**`rbxslicer-curaengine` is not in `rbxslicer-build`'s `<modules>`** (native Conan build, by
+design — see that module's CLAUDE.md). A reactor build of `rbxslicer-build` therefore requires a
 prior standalone `cd rbxslicer-curaengine && mvn install` before this module (or any reactor build
 including it) will resolve. **If that install is stale** (built before this module existed, or
-before `rbxslicer-parent`'s own `dependencyManagement` gained the `protobuf-java`/mesh/workflow
+before `rbxslicer-build`'s own `dependencyManagement` gained the `protobuf-java`/mesh/workflow
 entries it now has), the symptom is a confusing one: `mvn compile` succeeds but `mvn test` fails at
 JVM boot with `java.lang.module.FindException: Module com.google.protobuf not found, required by
 org.rbxslicer.curaengine` — Maven silently drops `rbxslicer-curaengine`'s own dependencies from
 this module's resolved graph rather than erroring at resolve time, because the *installed*
 `rbxslicer-curaengine` POM's parent lookup (by GAV, not `relativePath`, since it's a
 already-installed dependency here, not a reactor sibling) resolved to a stale
-`rbxslicer-parent` POM in `~/.m2` with no `protobuf-java` entry. Fix: reinstall both, in order —
-`cd rbxslicer-curaengine && mvn install` then `cd rbxslicer-parent && mvn -N install` (or just
-rebuild the whole reactor from `rbxslicer-parent`) — before touching this module.
+`rbxslicer-build` POM in `~/.m2` with no `protobuf-java` entry. Fix: reinstall both, in order —
+`cd rbxslicer-curaengine && mvn install` then `cd rbxslicer-build && mvn -N install` (or just
+rebuild the whole reactor from `rbxslicer-build`) — before touching this module.
 
 **Building `SliceWorkflowIT` (the real-engine integration test) surfaced and fixed a real bug in
 `rbxslicer-curaengine`'s `ArcusClient`, not just in this module** — worth knowing since it means
@@ -78,7 +78,7 @@ or a dependency on a JDK/third-party module, update this file and verify with a 
 ## Build Commands
 
 ```bash
-cd rbxslicer-curaengine && mvn install    # prerequisite — not in rbxslicer-parent's reactor
+cd rbxslicer-curaengine && mvn install    # prerequisite — not in rbxslicer-build's reactor
 cd rbxslicer-workflow
 mvn clean install
 mvn test

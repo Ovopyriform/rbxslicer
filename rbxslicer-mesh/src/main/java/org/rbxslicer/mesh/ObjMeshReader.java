@@ -33,7 +33,7 @@ import java.util.StringTokenizer;
  * axis remapping is applied. This deliberately does not carry over legacy {@code ObjImporter}'s
  * {@code (x, y, z) -> (x, -z, y)} Y-up remap. OBJ is conventionally authored {@code Y}-up in the
  * wild, unlike this reactor's own {@code Z}-up frame (see {@link TriangleMesh}'s javadoc and
- * {@code rbxslicer-parent/COORDINATES.md}), so an OBJ import typically lands lying on its side —
+ * {@code rbxslicer/COORDINATES.md}), so an OBJ import typically lands lying on its side —
  * correctable with an ordinary {@code rotationLean = 90} placement rather than a reader-level
  * fix-up baked in for one format's common case.
  */

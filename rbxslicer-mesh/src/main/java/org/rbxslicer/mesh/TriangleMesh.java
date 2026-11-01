@@ -9,7 +9,7 @@ package org.rbxslicer.mesh;
  * <p><b>Axis convention:</b> right-handed, {@code Z}-up. {@code X} = bed width, {@code Y} = bed
  * depth, {@code Z} = height (up) — the same frame
  * {@code org.rbxslicer.project.data.ModelTransformData} places objects in and CuraEngine expects
- * internally. See {@code rbxslicer-parent/COORDINATES.md} for the single authoritative statement
+ * internally. See {@code rbxslicer/COORDINATES.md} for the single authoritative statement
  * of this convention, including the rotation sign conventions {@link MeshTransform#apply} uses.
  *
  * <p><b>Aliasing contract:</b> this record does <em>not</em> defensively copy {@code vertices} —

@@ -15,11 +15,11 @@ Each OS's installer is produced on that OS.
 | Windows | `rbxslicer\` | `.msi` (needs WiX 3 on PATH; `exe` possible) |
 | Linux | `rbxslicer/` | `.deb` (needs `fakeroot`; `rpm` possible) |
 
-It is also the **build entry point for the whole product**: it aggregates `rbxslicer-parent` (all
+It is also the **build entry point for the whole product**: it aggregates `rbxslicer-build` (all
 eleven libraries + `rbxslicer-ui`), `rbxslicer-curaengine` and `rbxslicer-jvm`, so the reactor
 orders everything (`curaengine` before `workflow`, `jvm` and this module last). That replaces the
 "build `rbxslicer-curaengine` standalone first" step and its stale-install trap (root `CLAUDE.md`).
-Not in `rbxslicer-parent`'s `<modules>` — it would be its own aggregator's child.
+Not in `rbxslicer-build`'s `<modules>` — it would be its own aggregator's child.
 
 ## Build Commands
 

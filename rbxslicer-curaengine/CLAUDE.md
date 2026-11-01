@@ -10,7 +10,7 @@ machine-local paths, and packages the result as a `natives-<classifier>` jar (cl
 resources) / `dist-<classifier>` zip (installer consumption), plus a small Java extraction API
 (`org.rbxslicer.curaengine.CuraEngineDistribution`). Part of the `rbxslicer-*` reimplementation
 (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Inherits version/plugin
-management from `rbxslicer-parent` but is **not listed in its `<modules>`** — a native/Conan build
+management from `rbxslicer-build` but is **not listed in its `<modules>`** — a native/Conan build
 must not sit in the default `mvn clean install` of the Java reactor. Build standalone.
 
 ## Prerequisites
@@ -24,7 +24,6 @@ Ultimaker Conan config (`cura.jinja` profile) automatically if not already prese
 ```bash
 cd rbxslicer-curaengine
 mvn clean install                          # full: clone -> conan build -> relocate -> package -> verify
-mvn install -Dcuraengine.ref=5.12.1         # build a different pinned ref
 mvn install -Dcuraengine.skipBuild=true     # repackage/re-verify an existing target/dist without rebuilding
 mvn verify -Pnative                         # also run CuraEngineSmokeIT against the packaged natives jar
 mvn install -Dcuraengine.universal=true     # macOS only: arm64+x86_64 lipo-merged build, classifier osx-universal
@@ -32,8 +31,10 @@ mvn install -Dcuraengine.universal=true     # macOS only: arm64+x86_64 lipo-merg
 
 A clean build compiles CuraEngine's dependency tree from source where `conancenter` has no
 binaries (boost, spdlog, fmt, libpng, onetbb) — ~30-60 minutes on a cold `~/.conan2` cache, fast
-once warm. `curaengine.ref` must resolve as a git tag/branch (`git clone --depth 1 --branch`) —
-arbitrary SHAs aren't supported by the clone step as written.
+once warm. The module `<version>` *is* the CuraEngine ref (there is no separate `curaengine.ref`
+property, so no `-D` override — to build another release, change the version, plus
+`rbxslicer-build`'s `rbxslicer-curaengine.version`). It must resolve as a git tag/branch
+(`git clone --depth 1 --branch`) — arbitrary SHAs aren't supported by the clone step as written.
 
 ## Why `enable_plugins=False`
 
@@ -201,7 +202,7 @@ anywhere, so `BuildCuraEngine.relocate()`'s `copyDefinitions()` does that itself
 `findFile`+copy pattern already used for the executable and `LICENSE`. The resolved
 `cura_resources` version — read back from that deploy path, not re-parsed from `conandata.yml` —
 is recorded as `manifest.properties`' `curaResourcesVersion` field, so it tracks
-`-Dcuraengine.ref` overrides automatically with no extra pom property.
+a version change automatically with no extra pom property.
 
 **No LICENSE ships inside the `cura_resources` Conan package** (confirmed — only `res/`,
 `conaninfo.txt`, `conanmanifest.txt`). Flag alongside the existing CuraEngine-AGPL note: these

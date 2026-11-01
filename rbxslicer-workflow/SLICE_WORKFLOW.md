@@ -147,7 +147,7 @@ element.
 
 **Mesh coordinate convention.** `rbxslicer-mesh`'s `TriangleMesh`/`MeshTransform` and the
 `.rbxproj` format's own local frame are right-handed, `Z`-up, **front-left-corner origin** (`X`=bed
-width, `Y`=bed depth, `Z`=height — see `rbxslicer-parent/COORDINATES.md`). CuraEngine uses the same
+width, `Y`=bed depth, `Z`=height — see `rbxslicer/COORDINATES.md`). CuraEngine uses the same
 handedness and `Z`-up, so `CuraSettingsAssembler` hands each `ArcusMesh` its vertices unmodified — no
 axis swap, no winding fix (this module once carried a `toEngineFrame` Y/Z swap for an earlier Y-up mesh
 frame; that frame is gone and the swap was deleted — `PORTING_LEDGER.md` W-09).

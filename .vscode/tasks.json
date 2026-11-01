@@ -7,7 +7,7 @@
             "command": "mvn",
             "args": ["compile"],
             "options": {
-                "cwd": "${workspaceFolder}/rbxslicer-parent"
+                "cwd": "${workspaceFolder}/rbxslicer-build"
             },
             "group": {
                 "kind": "build",
