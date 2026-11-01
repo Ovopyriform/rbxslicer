@@ -28,7 +28,7 @@ public final class OpenFileQueue
 	public synchronized void add(Collection<Path> files)
 	{
 		List<Path> existing = files.stream()
-			.map(Path::toAbsolutePath)
+			.map(path -> path.toAbsolutePath())
 			.filter(Files::isRegularFile)
 			.toList();
 		if (existing.isEmpty())
