@@ -30,6 +30,7 @@ import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
+import org.rbxslicer.printer.network.discovery.CameraInfo;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
@@ -368,6 +369,42 @@ public class PrinterSubsystem
 			case USB -> throw new IllegalArgumentException(
 					"USB printers can't be removed — unplug the printer instead: " + printer.getIdentity());
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Camera
+	// -------------------------------------------------------------------------
+
+	/**
+	 * The camera a printer can be watched through: the first camera its owning Root reported when
+	 * it connected. A camera belongs to the Root, not the printer — every printer behind that Root
+	 * shares it. Empty for a USB or virtual printer, a Root with no camera, and a Root that is not
+	 * currently {@code CONNECTED} (its cameras are dropped when it leaves that state).
+	 */
+	public Optional<CameraInfo> camera(RegisteredPrinter printer)
+	{
+		RegisteredServer root = printer.getConnectedVia();
+		if (root == null)
+			return Optional.empty();
+		return root.getCameras().stream().findFirst();
+	}
+
+	/**
+	 * Takes one snapshot from the printer's {@linkplain #camera camera} at the given size.
+	 *
+	 * <p><b>Blocking</b> — up to ~20 s while the Root's camera script runs. Call it off the UI and
+	 * event-dispatch threads.
+	 *
+	 * @return the JPEG bytes
+	 * @throws IllegalStateException if the printer has no camera
+	 * @throws IOException if the Root is unreachable or refuses (wrong PIN, camera unplugged, the
+	 *         snapshot script failed — the Root answers a bare 500 for all of them)
+	 */
+	public byte[] takeCameraSnapshot(RegisteredPrinter printer, int width, int height) throws IOException
+	{
+		CameraInfo camera = camera(printer)
+				.orElseThrow(() -> new IllegalStateException("Printer " + printer.getIdentity() + " has no camera"));
+		return serverManager.takeCameraSnapshot(printer.getConnectedVia(), camera, width, height);
 	}
 
 	// -------------------------------------------------------------------------

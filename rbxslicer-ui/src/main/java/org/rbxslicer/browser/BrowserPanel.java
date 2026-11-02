@@ -401,6 +401,8 @@ public class BrowserPanel extends JPanel
 							return new SlicePreviewResourceHandler(projectCoordinator, url);
 					if (PrintJobPreviewResourceHandler.HOST.equals(host))
 						return new PrintJobPreviewResourceHandler(printJobCoordinator, url);
+						if (PrinterCameraResourceHandler.HOST.equals(host))
+							return new PrinterCameraResourceHandler(monitorCoordinator::cameraFrame, url);
 						if ("model-thumbnail".equals(host))
 							return new ModelThumbnailResourceHandler(modelLibraryManager, appBridge, url);
 						return new ClasspathResourceHandler("/ui", url);

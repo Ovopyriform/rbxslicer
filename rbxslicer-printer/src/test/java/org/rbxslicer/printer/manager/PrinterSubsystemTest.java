@@ -33,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.rbxslicer.printer.ConnectionStatus;
 import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.printer.network.NetworkPrinterDiscoveryService;
+import org.rbxslicer.printer.network.discovery.CameraInfo;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.printer.network.discovery.RegisteredServerStore;
@@ -1542,5 +1543,63 @@ class PrinterSubsystemTest
 		subsystem.setHeaterTarget(rig.printer, Heater.BED, 80).join();
 
 		assertThat(sentGCode()).containsExactly("M140 S80");
+	}
+
+	// -------------------------------------------------------------------------
+	// Camera
+	// -------------------------------------------------------------------------
+
+	private static final CameraInfo CAMERA = new CameraInfo("video-by-id-0", "Chamber cam", 1, "192.168.1.5");
+
+	@Test
+	void camera_isTheFirstOneItsRootReported()
+	{
+		RegisteredServer root = mock(RegisteredServer.class);
+		when(root.getCameras()).thenReturn(List.of(CAMERA, new CameraInfo("video-by-id-1", "Second", 2, "")));
+		RegisteredPrinter printer = mock(RegisteredPrinter.class);
+		when(printer.getConnectedVia()).thenReturn(root);
+
+		assertThat(subsystem.camera(printer)).containsSame(CAMERA);
+	}
+
+	@Test
+	void camera_isEmptyForAPrinterWithNoRoot_andForARootWithNoCamera()
+	{
+		// USB and virtual printers have no owning Root.
+		RegisteredPrinter direct = mock(RegisteredPrinter.class);
+		when(direct.getConnectedVia()).thenReturn(null);
+		RegisteredServer cameraless = mock(RegisteredServer.class);
+		when(cameraless.getCameras()).thenReturn(List.of());
+		RegisteredPrinter networked = mock(RegisteredPrinter.class);
+		when(networked.getConnectedVia()).thenReturn(cameraless);
+
+		assertThat(subsystem.camera(direct)).isEmpty();
+		assertThat(subsystem.camera(networked)).isEmpty();
+	}
+
+	@Test
+	void takeCameraSnapshot_goesThroughTheServerManagerWithTheRootAndCamera() throws Exception
+	{
+		byte[] jpeg = { 9, 8, 7 };
+		RegisteredServer root = mock(RegisteredServer.class);
+		when(root.getCameras()).thenReturn(List.of(CAMERA));
+		RegisteredPrinter printer = mock(RegisteredPrinter.class);
+		when(printer.getConnectedVia()).thenReturn(root);
+		when(serverManager.takeCameraSnapshot(root, CAMERA, 1920, 1080)).thenReturn(jpeg);
+
+		assertThat(subsystem.takeCameraSnapshot(printer, 1920, 1080)).isSameAs(jpeg);
+	}
+
+	@Test
+	void takeCameraSnapshot_withoutACamera_failsFastAndAsksNoRoot()
+	{
+		RegisteredPrinter printer = mock(RegisteredPrinter.class);
+		when(printer.getConnectedVia()).thenReturn(null);
+		when(printer.getIdentity()).thenReturn("usb-1");
+
+		assertThatThrownBy(() -> subsystem.takeCameraSnapshot(printer, 1920, 1080))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("usb-1");
+		Mockito.verifyNoInteractions(serverManager);
 	}
 }

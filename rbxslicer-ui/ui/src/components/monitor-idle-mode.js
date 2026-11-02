@@ -10,6 +10,7 @@ import './printer-lights.js';
 import './live-gcode-stage.js';
 import './live-gcode-log.js';
 import './print-job-card.js';
+import './printer-camera-view.js';
 import { STATUS_LABEL } from './printer-card.js';
 import { isLivePrint } from './print-job.js';
 import { cssColour } from '../design-system/css-colour.js';
@@ -26,7 +27,12 @@ import { cssColour } from '../design-system/css-colour.js';
  * print, read-only) over `live-gcode-log.js` (the lines being run), and the panel gains
  * `print-job-card.js` on top. Everything shown is driven by the pushed job — nothing here can move
  * the print on. A print this app did not start has no entry, so it keeps the idle view for now (the
- * Root server is to bring those in); the camera tab is not built.
+ * Root server is to bring those in).
+ *
+ * `tab` is the Monitor tab `workspace-mode.js` chose. `'camera'` swaps only the centre for
+ * `printer-camera-view.js` (the Root camera's latest snapshot) — over the gcode log while a print
+ * is running, as `Monitor.jsx` stacks them — and leaves the side panel, and so the detail push
+ * behind it, alone. The camera view starts and stops its own feed as it is mounted and removed.
  *
  * The idle centre is the machine itself: `machine-scene.js`'s drawing of the printer, with the jog dial
  * (`axis-gizmo.js`), the lights strip (`printer-lights.js`) and a status chip laid over it. The
@@ -54,6 +60,8 @@ class MonitorIdleMode extends LitElement {
     printer: { type: Object },
     /** @type {?PrintJob} this printer's entry in the push's `printJobs`, if any */
     printJob: { type: Object },
+    /** @type {'monitor'|'camera'} which centre to show; `'camera'` only takes effect with `printer.hasCamera` */
+    tab: { type: String },
     offline: { type: Boolean, reflect: true },
     _lightsBusy: { state: true },
     _lightsError: { state: true },
@@ -147,6 +155,7 @@ class MonitorIdleMode extends LitElement {
     super();
     this.printer = null;
     this.printJob = null;
+    this.tab = 'monitor';
     this._lightsBusy = false;
     this._lightsError = '';
     this._motionBusy = false;
@@ -326,9 +335,14 @@ class MonitorIdleMode extends LitElement {
     const live = this.#liveState();
     const homeDisabled = this.#homeDisabledReason();
     const printJob = isLivePrint(this.printJob) ? this.printJob : null;
+    const camera = this.tab === 'camera' && this.printer.hasCamera;
 
     return html`
-      ${printJob ? html`
+      ${camera ? html`
+        <div class="centre live">
+          <printer-camera-view .printer=${this.printer}></printer-camera-view>
+          ${printJob ? html`<live-gcode-log .lines=${printJob.gcode} .current=${printJob.line}></live-gcode-log>` : ''}
+        </div>` : printJob ? html`
         <div class="centre live">
           <live-gcode-stage .printer=${this.printer} .printJob=${printJob}></live-gcode-stage>
           <live-gcode-log .lines=${printJob.gcode} .current=${printJob.line}></live-gcode-log>

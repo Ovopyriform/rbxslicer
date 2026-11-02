@@ -266,6 +266,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_ADD_PROJECT_MODEL_TO_LIBRARY -> handleAddProjectModelToLibrary(msg, callback);
 				case BridgeContract.CMD_START_PRINTER_DETAIL -> handleStartPrinterDetail(msg, callback);
 				case BridgeContract.CMD_STOP_PRINTER_DETAIL -> handleStopPrinterDetail(msg, callback);
+				case BridgeContract.CMD_START_CAMERA_FEED -> handleStartCameraFeed(callback);
+				case BridgeContract.CMD_STOP_CAMERA_FEED -> handleStopCameraFeed(callback);
 				case BridgeContract.CMD_SET_CHAMBER_LIGHT -> handleSetChamberLight(msg, callback);
 				case BridgeContract.CMD_SET_HEAD_LIGHT -> handleSetHeadLight(msg, callback);
 				case BridgeContract.CMD_HOME_ALL -> handleHomeAll(callback);
@@ -2197,6 +2199,33 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleStartPrinterDetail(JsonNode msg, CefQueryCallback callback)
 	{
 		submitPrinterIo(callback, "startPrinterDetail", () -> monitorCoordinator.startPrinterDetail().toString());
+	}
+
+	/**
+	 * Starts the Camera tab's snapshot feed for the active printer. See
+	 * {@link BridgeContract#CMD_START_CAMERA_FEED}. Returns as soon as the feed is scheduled — the
+	 * snapshots are taken on the feed's own thread, so nothing here waits on the Root.
+	 */
+	public void handleStartCameraFeed(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "startCameraFeed", () ->
+		{
+			monitorCoordinator.startCameraFeed();
+			return "{}";
+		});
+	}
+
+	/**
+	 * Stops the feed {@link #handleStartCameraFeed} started. See
+	 * {@link BridgeContract#CMD_STOP_CAMERA_FEED}.
+	 */
+	public void handleStopCameraFeed(CefQueryCallback callback)
+	{
+		submitPrinterIo(callback, "stopCameraFeed", () ->
+		{
+			monitorCoordinator.stopCameraFeed();
+			return "{}";
+		});
 	}
 
 	/**

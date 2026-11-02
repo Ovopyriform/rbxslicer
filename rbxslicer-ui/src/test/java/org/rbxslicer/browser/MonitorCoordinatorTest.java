@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -651,5 +652,26 @@ class MonitorCoordinatorTest
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage("rejected");
 		assertThat(pushes).isEmpty();
+	}
+
+	@Test
+	void startCameraFeed_withNoActivePrinter_isANotFound_andStartsNothing()
+	{
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		// AppBridge maps NoSuchElementException to 404, like startPrinterDetail.
+		assertThatThrownBy(() -> coordinator.startCameraFeed())
+				.isInstanceOf(NoSuchElementException.class)
+				.hasMessage("No printer selected");
+		verifyNoInteractions(subsystem);
+	}
+
+	@Test
+	void stopCameraFeed_whenNothingWasStarted_isANoOp()
+	{
+		coordinator.stopCameraFeed();
+
+		assertThat(pushes).isEmpty();
+		assertThat(coordinator.cameraFrame("0001")).isNull();
 	}
 }

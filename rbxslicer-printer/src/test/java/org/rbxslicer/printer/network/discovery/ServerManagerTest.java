@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -547,6 +548,56 @@ class ServerManagerTest
 	void connectedRootForAddress_returnsNull_forUnknownAddress() throws Exception
 	{
 		assertThat(manager.connectedRootForAddress("10.0.0.99")).isNull();
+	}
+
+	// -------------------------------------------------------------------------
+	// Cameras
+	// -------------------------------------------------------------------------
+
+	private static final CameraInfo CAMERA = new CameraInfo("video-by-id-0", "Chamber cam", 0, "192.168.1.5");
+
+	@Test
+	void connectRoot_keepsTheCamerasTheRootReported_andHasThemBeforeTheConnectedEvent() throws Exception
+	{
+		when(conn.listCameras()).thenReturn(List.of(CAMERA));
+		List<List<CameraInfo>> seenByListener = new ArrayList<>();
+		manager.addRootConnectedListener(r -> seenByListener.add(r.getCameras()));
+
+		RegisteredServer root = connectedRoot();
+
+		assertThat(root.getCameras()).containsExactly(CAMERA);
+		// A Root-connected listener (PrinterSubsystem's reconcile) goes on to push printer
+		// summaries; they must already see the cameras or the first push says "no camera".
+		assertThat(seenByListener).containsExactly(List.of(CAMERA));
+	}
+
+	@Test
+	void connectRoot_aRootWithNoCamerasHasNone() throws Exception
+	{
+		assertThat(connectedRoot().getCameras()).isEmpty();
+	}
+
+	@Test
+	void cameras_areDroppedWhenTheRootLeavesConnected() throws Exception
+	{
+		when(conn.listCameras()).thenReturn(List.of(CAMERA));
+		RegisteredServer root = connectedRoot();
+		assertThat(root.getCameras()).isNotEmpty();
+
+		for (int i = 0; i < ServerManager.HEARTBEAT_MISSES_BEFORE_DISCONNECT; i++)
+			manager.onHeartbeatResult(failed("uuid-1"));
+
+		assertThat(root.getStatus()).isEqualTo(ConnectionStatus.DISCONNECTED);
+		assertThat(root.getCameras()).isEmpty();
+	}
+
+	@Test
+	void takeCameraSnapshot_asksTheRootsOwnConnection() throws Exception
+	{
+		byte[] jpeg = { 1, 2, 3 };
+		when(conn.takeSnapshot(CAMERA, 1920, 1080)).thenReturn(jpeg);
+
+		assertThat(manager.takeCameraSnapshot(connectedRoot(), CAMERA, 1920, 1080)).isSameAs(jpeg);
 	}
 
 	// =========================================================================

@@ -27,7 +27,7 @@ import { cssColour } from '../design-system/css-colour.js';
 
 /**
  * The Workspace mode: a printers panel sidebar (this increment's real content) plus a main area
- * with a tab bar (Prepare/Preview, or a single Status tab while Monitor is open), an info bar
+ * with a tab bar (Prepare/Preview, or Status plus Camera while Monitor is open), an info bar
  * naming the current project or printer, a per-view action strip, and the content itself —
  * `<prepare-view>`'s shell, a Preview placeholder, or `<monitor-idle-mode>`. Ported from
  * `ui_kits/rbxslicer/App.jsx`'s Workspace branch + `PrintersSidebar.jsx`. Clicking a card's Monitor
@@ -88,12 +88,13 @@ class WorkspaceMode extends LitElement {
    *  session-scoped only (see class Javadoc); a project not yet in this map defaults to Prepare. */
   #viewByProject = new Map();
 
-  /** Per-printer main-area state ({ monitorOpen, view }), so switching printers restores the view
-   *  that printer was last in rather than carrying over the previous printer's. Written when the
-   *  active printer changes (`willUpdate`), not on every toggle. @type {Map<string, {monitorOpen: boolean, view: string}>} */
+  /** Per-printer main-area state ({ monitorOpen, view, monitorTab }), so switching printers restores
+   *  the view that printer was last in rather than carrying over the previous printer's. Written when
+   *  the active printer changes (`willUpdate`), not on every toggle.
+   *  @type {Map<string, {monitorOpen: boolean, view: string, monitorTab?: string}>} */
   #viewByPrinter = new Map();
 
-  /** The printer `_monitorOpen`/`_view` currently describe; `null` before the first selection. */
+  /** The printer `_monitorOpen`/`_view`/`_monitorTab` currently describe; `null` before the first selection. */
   #shownPrinterId = null;
 
   static properties = {
@@ -109,6 +110,8 @@ class WorkspaceMode extends LitElement {
     _libraryPrompt: { state: true },
     _actionError: { state: true },
     _monitorOpen: { state: true },
+    /** @type {'monitor'|'camera'} which Monitor tab is chosen; see `#monitorTab` for what is shown */
+    _monitorTab: { state: true },
     _panelError: { state: true },
     _view: { state: true },
     _sliceFailures: { state: true },
@@ -314,6 +317,7 @@ class WorkspaceMode extends LitElement {
     this._libraryPrompt = null;
     this._actionError = '';
     this._monitorOpen = false;
+    this._monitorTab = 'monitor';
     this._panelError = '';
     this._view = 'prepare';
     /** @type {Object<string, string>} failure message by project id, until its modal is closed */
@@ -335,10 +339,13 @@ class WorkspaceMode extends LitElement {
     const activeId = this.appState.state.activePrinterId ?? null;
     if (activeId !== this.#shownPrinterId) {
       if (this.#shownPrinterId !== null)
-        this.#viewByPrinter.set(this.#shownPrinterId, { monitorOpen: this._monitorOpen, view: this._view });
+        this.#viewByPrinter.set(this.#shownPrinterId, {
+          monitorOpen: this._monitorOpen, view: this._view, monitorTab: this._monitorTab,
+        });
       const saved = activeId === null ? null : this.#viewByPrinter.get(activeId);
       this._monitorOpen = saved?.monitorOpen ?? false;
       this._view = saved?.view ?? 'prepare';
+      this._monitorTab = saved?.monitorTab ?? 'monitor';
       this.#shownPrinterId = activeId;
     }
     // With no project open the Prepare/Preview tabs are disabled, so neither can be left showing
@@ -462,6 +469,7 @@ class WorkspaceMode extends LitElement {
       this.#viewByPrinter.set(identity, {
         monitorOpen: true,
         view: this.#viewByPrinter.get(identity)?.view ?? 'prepare',
+        monitorTab: this.#viewByPrinter.get(identity)?.monitorTab ?? 'monitor',
       });
     this.#setActivePrinter(identity);
   }
@@ -751,7 +759,8 @@ class WorkspaceMode extends LitElement {
           ${this._actionError ? html`<div class="action-error">${this._actionError}</div>` : ''}
           ${monitorActive
             ? html`<monitor-idle-mode .printer=${activePrinter}
-                .printJob=${this.#printJobOf(activePrinter)}></monitor-idle-mode>`
+                .printJob=${this.#printJobOf(activePrinter)}
+                .tab=${this.#monitorTab(activePrinter)}></monitor-idle-mode>`
             : this._view === 'prepare'
               ? html`<prepare-view .printer=${activePrinter}
                 .printProfiles=${this.appState.state.printProfiles}
@@ -827,10 +836,19 @@ class WorkspaceMode extends LitElement {
     return hasPrinter && !(state.projects?.length > 0);
   }
 
-  /** The main area's tab bar: Prepare/Preview while Monitor is closed, a single non-interactive
-   *  Status tab while it's open — "G-code" while it follows a print this app started (`App.jsx`'s
-   *  monitor tabs; the Camera tab isn't built) — (`rbx-tabs`'s own `#select` already no-ops when
-   *  clicking the already-active tab, so no extra guard is needed here); an info bar naming the
+  /** The Monitor tab actually shown for `printer`: the chosen one, except that Camera is only
+   *  available while the printer has a camera — a camera that goes away (its Root disconnected)
+   *  drops back to Status without touching the choice, so it returns with the camera. */
+  #monitorTab(printer) {
+    return printer?.hasCamera && this._monitorTab === 'camera' ? 'camera' : 'monitor';
+  }
+
+  /** The main area's tab bar: Prepare/Preview while Monitor is closed; while it's open, Status —
+   *  "G-code" while it follows a print this app started — plus Camera when the printer's Root has
+   *  one (`App.jsx`'s monitor tabs; hidden without a camera, as the design does with `p.camera`).
+   *  A Monitor tab change is recorded in `_monitorTab`, never `_view`, which is Prepare/Preview's
+   *  (`rbx-tabs`'s own `#select` already no-ops when clicking the already-active tab, so no extra
+   *  guard is needed here); an info bar naming the
    *  current printer (Monitor), the print and when it started (Monitor, following a print) or the
    *  project (Prepare/Preview); and the view's action strip. A tab change is recorded
    *  into `#viewByProject` for the active project, if any, so `#onProjectSelect` can restore it. */
@@ -839,18 +857,25 @@ class WorkspaceMode extends LitElement {
     const following = isLivePrint(printJob);
     const noProjects = this.#noProjects();
     const items = monitorActive
-      ? [{ id: 'monitor', label: following ? 'G-code' : 'Status' }]
+      ? [
+        { id: 'monitor', label: following ? 'G-code' : 'Status' },
+        ...(activePrinter.hasCamera ? [{ id: 'camera', label: 'Camera' }] : []),
+      ]
       : [
         { id: 'prepare', label: 'Prepare', disabled: noProjects },
         { id: 'preview', label: 'Preview', disabled: noProjects },
       ];
-    const value = monitorActive ? 'monitor' : this._view;
+    const value = monitorActive ? this.#monitorTab(activePrinter) : this._view;
     const activeProject = projects.find((p) => p.active) ?? null;
 
     return html`
       <div class="tabs-bar">
         <rbx-tabs .items=${items} value=${value}
           @tab-change=${(e) => {
+            if (monitorActive) {
+              this._monitorTab = e.detail.id;
+              return;
+            }
             this._view = e.detail.id;
             if (activeProject) this.#viewByProject.set(activeProject.path, e.detail.id);
           }}></rbx-tabs>

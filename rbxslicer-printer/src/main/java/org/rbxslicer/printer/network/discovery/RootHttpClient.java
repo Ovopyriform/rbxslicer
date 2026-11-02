@@ -210,6 +210,54 @@ public class RootHttpClient
 		}
 	}
 
+	/**
+	 * HTTP POST with a JSON body; returns the raw 2xx response body as bytes — for endpoints that
+	 * answer with binary data (a camera snapshot). Returns {@code null} on non-2xx. Logs a warning
+	 * on 401, debug for other non-2xx codes.
+	 *
+	 * @param path          path, e.g. {@code "/api/cameraControl/0/snapshot"}
+	 * @param authHeader    value for the {@code Authorization} header, or {@code null}
+	 * @param jsonBody      UTF-8 JSON string to send as the request body
+	 * @param readTimeoutMs how long to wait for the response, in milliseconds
+	 * @return the response body, or {@code null} on non-2xx
+	 * @throws IOException on network failure
+	 */
+	public byte[] postForBytes(String path, String authHeader, String jsonBody, int readTimeoutMs) throws IOException
+	{
+		String urlString = baseUrl() + path;
+		URL url = URI.create(urlString).toURL();
+		HttpURLConnection con = (HttpURLConnection) url.openConnection();
+		try
+		{
+			con.setRequestMethod("POST");
+			con.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
+			con.setReadTimeout(readTimeoutMs);
+			if (authHeader != null)
+				con.setRequestProperty("Authorization", authHeader);
+			con.setDoOutput(true);
+			byte[] bodyBytes = jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			con.setRequestProperty("Content-Type", "application/json");
+			con.setFixedLengthStreamingMode(bodyBytes.length);
+			con.getOutputStream().write(bodyBytes);
+
+			int code = con.getResponseCode();
+			LOGGER.debug("HTTP POST {} → {}", urlString, code);
+
+			if (code >= 200 && code < 300)
+				return con.getInputStream().readAllBytes();
+
+			if (code == 401)
+				LOGGER.warn("HTTP 401 from {} — wrong PIN", urlString);
+			else
+				LOGGER.debug("HTTP {} from {}", code, urlString);
+			return null;
+		}
+		finally
+		{
+			con.disconnect();
+		}
+	}
+
 	// -------------------------------------------------------------------------
 	// API — convenience (Root-protocol endpoints)
 	// -------------------------------------------------------------------------
@@ -242,6 +290,18 @@ public class RootHttpClient
 	public ListPrintersResponse listPrinters(String pin) throws IOException
 	{
 		return get("/api/discovery/listPrinters", RootBasicAuth.header(pin), ListPrintersResponse.class);
+	}
+
+	/**
+	 * Calls the authenticated {@code /api/discovery/listCameras} endpoint.
+	 *
+	 * @param pin Root PIN for HTTP Basic auth
+	 * @return the parsed response, or {@code null} on auth failure or non-200
+	 * @throws IOException on network failure
+	 */
+	public ListCamerasResponse listCameras(String pin) throws IOException
+	{
+		return get("/api/discovery/listCameras", RootBasicAuth.header(pin), ListCamerasResponse.class);
 	}
 
 	// -------------------------------------------------------------------------

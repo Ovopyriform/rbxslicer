@@ -1,5 +1,6 @@
 package org.rbxslicer.printer.network.discovery;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -589,6 +590,22 @@ public class ServerManager
 	}
 
 	/**
+	 * Takes one snapshot from a camera on {@code root} — see
+	 * {@link ServerConnection#takeSnapshot(CameraInfo, int, int)}.
+	 *
+	 * <p>Blocking (up to ~20 s): call it off the event dispatcher. Deliberately not
+	 * {@code synchronized} — that would hold this manager's monitor, which the heartbeat and
+	 * connect paths need, for the length of a camera exposure.
+	 *
+	 * @throws IOException if the Root is unreachable or refuses
+	 */
+	public byte[] takeCameraSnapshot(RegisteredServer root, CameraInfo camera, int width, int height)
+			throws IOException
+	{
+		return root.getConnection().takeSnapshot(camera, width, height);
+	}
+
+	/**
 	 * Returns the PIN for a connected Root server.
 	 *
 	 * <p>Used by {@link org.rbxslicer.printer.manager.PrinterConnectionFactory} to supply the
@@ -732,11 +749,18 @@ public class ServerManager
 		{
 			try
 			{
-				root.getConnection().open();
+				ServerConnection connection = root.getConnection();
+				connection.open();
+				// Best-effort and after open() has proved the PIN: a Root's cameras never decide
+				// whether it connects. Read here, on the worker, so the blocking call is off the
+				// dispatcher.
+				List<CameraInfo> cameras = connection.listCameras();
 				fxDispatcher.accept(() ->
 				{
 					if (root.getStatus() == ConnectionStatus.CONNECTING)
 					{
+						// Before CONNECTED, so Root-connected listeners already see them.
+						root.setCameras(cameras);
 						root.setStatus(ConnectionStatus.CONNECTED);
 						fireRootConnected(root);
 					}

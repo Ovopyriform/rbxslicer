@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 53;
+export const BRIDGE_VERSION = 54;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -823,6 +823,30 @@ export const CMD_START_PRINTER_DETAIL = 'startPrinterDetail';
 export const CMD_STOP_PRINTER_DETAIL = 'stopPrinterDetail';
 
 /**
+ * Starts the Monitor's Camera tab feed for the *active* printer: Java takes a 1080p snapshot from
+ * the printer's Root camera at once and then five seconds after each one finishes, and pushes
+ * `{ cameraFrame: {@link CameraFrame} }` through `window.__appBridge.onStateUpdate` as each lands.
+ * The picture itself is never in the push — load it from
+ * `app://printer-camera/<encodeURIComponent(identity)>?rev=<rev>`. A failed snapshot pushes the
+ * same shape with `error` set (and the last good `rev`, so the page can keep showing that image).
+ * No payload, empty response; fails with 404 if no printer is active. Idempotent. Dialog-scoped
+ * like {@link CMD_START_PRINTER_DETAIL}: {@link CMD_STOP_CAMERA_FEED} is the required counterpart.
+ *
+ * @type {string}
+ */
+export const CMD_START_CAMERA_FEED = 'startCameraFeed';
+
+/**
+ * Stops the feed {@link CMD_START_CAMERA_FEED} started, drops every stored frame and pushes
+ * `{ cameraFrame: null }`. No payload, empty response. Idempotent. Every route that leaves the
+ * Camera tab (another tab, closing Monitor, another mode, a printer with no camera) must call this,
+ * or the Root keeps being asked for pictures nobody is looking at.
+ *
+ * @type {string}
+ */
+export const CMD_STOP_CAMERA_FEED = 'stopCameraFeed';
+
+/**
  * Sets the *active* printer's chamber (ambient LED) light. Payload:
  * `{ on: boolean, daylight?: boolean }` — `on` lights it at the printer's own colour, `on` with
  * `daylight` lights it white, off is black; `daylight` is ignored when `on` is false. Fails with
@@ -1200,6 +1224,23 @@ export const CMD_SET_ARRANGE_PREFERENCE = 'setArrangePreference';
  *   see that command's own note); check `printerState.identity` against the printer being
  *   displayed before rendering it, since an active-printer change doesn't clear the previous value
  *   first (a fresh push follows immediately, but there's a gap between the two)
+ * @property {?CameraFrame} [cameraFrame] — the Camera tab's latest snapshot notice, while
+ *   {@link CMD_START_CAMERA_FEED} is running; `null` once {@link CMD_STOP_CAMERA_FEED} ran. Absent
+ *   until the first push (no handshake-time hydration). Check `cameraFrame.identity` against the
+ *   printer being displayed — the feed follows the active printer, and a switch doesn't clear it
+ */
+
+/**
+ * One Camera-tab snapshot notice — no pixels, only where to find them.
+ *
+ * @typedef {Object} CameraFrame
+ * @property {string} identity — the printer the snapshot is of (`PrinterSummary.identity`)
+ * @property {number} [rev] — snapshot number, unique across the feed; load the picture from
+ *   `app://printer-camera/<encodeURIComponent(identity)>?rev=<rev>`. Absent if none has been taken
+ *   yet (the first one failed)
+ * @property {number} [capturedAt] — when that snapshot was taken, epoch milliseconds; present with `rev`
+ * @property {string} [error] — set when the *latest* attempt failed; `rev` (if present) is then the
+ *   last good snapshot, still worth showing
  */
 
 /**
@@ -1474,6 +1515,8 @@ export const CMD_SET_ARRANGE_PREFERENCE = 'setArrangePreference';
  * @property {'stable'|'unstable'} connection — `unstable` while the owning Root's network is flagged
  *   flaky (`RegisteredServer#isNetworkUnstable`: set on any missed/slow heartbeat, cleared after 12
  *   consecutive healthy ones); always `stable` for USB/virtual printers
+ * @property {boolean} hasCamera — the owning Root reported a camera when it connected (and is still
+ *   connected); the Monitor shows a Camera tab only then. Always `false` for USB/virtual printers
  * @property {ReelStateSummary[]} reels — both reel slots, each stamped with its own `reel` index
  *   (0 or 1); material/head identity only, no temperatures — see {@link PrinterStateDetail} for
  *   the Monitor page's fuller, dialog-scoped detail

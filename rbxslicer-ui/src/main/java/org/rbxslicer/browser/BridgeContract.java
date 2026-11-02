@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 53;
+	public static final int VERSION = 54;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -732,6 +732,27 @@ public final class BridgeContract
 	 * {@link #CMD_STOP_PRINTER_DISCOVERY}).
 	 */
 	public static final String CMD_STOP_PRINTER_DETAIL = "stopPrinterDetail";
+
+	/**
+	 * Starts the Monitor's Camera tab feed for the <b>active</b> printer: Java takes a 1080p
+	 * snapshot from the printer's Root camera at once and then five seconds after each one
+	 * finishes, and pushes {@code {cameraFrame: {identity, rev?, capturedAt?, error?}}} through
+	 * {@link #PUSH_STATE_UPDATE} as each lands. The picture itself is never in the push — the page
+	 * loads it from {@code app://printer-camera/<identity>?rev=<rev>}. A failed snapshot pushes the
+	 * same shape with {@code error} set (and the last good {@code rev}, so the page can keep
+	 * showing it). No payload, empty response; fails with 404 if no printer is active. Idempotent.
+	 * Dialog-scoped like {@link #CMD_START_PRINTER_DETAIL}: {@link #CMD_STOP_CAMERA_FEED} is the
+	 * required counterpart.
+	 */
+	public static final String CMD_START_CAMERA_FEED = "startCameraFeed";
+
+	/**
+	 * Stops the feed {@link #CMD_START_CAMERA_FEED} started, drops every stored frame and pushes
+	 * {@code {cameraFrame: null}}. No payload, empty response. Idempotent. Every route that
+	 * leaves the Camera tab (another tab, closing Monitor, another mode, a printer with no
+	 * camera) must call this, or the Root keeps being asked for pictures nobody is looking at.
+	 */
+	public static final String CMD_STOP_CAMERA_FEED = "stopCameraFeed";
 
 	/**
 	 * Sets the <b>active</b> printer's chamber (ambient LED) light. Payload:

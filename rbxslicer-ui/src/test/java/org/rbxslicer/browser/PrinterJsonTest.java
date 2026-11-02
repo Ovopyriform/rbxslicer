@@ -14,7 +14,9 @@ import org.rbxslicer.printer.definition.RbxPrinter;
 import org.rbxslicer.printer.manager.ConnectionType;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.printer.network.discovery.CameraInfo;
 import org.rbxslicer.printer.network.discovery.DiscoveredServer;
+import org.rbxslicer.printer.network.discovery.RegisteredServer;
 import org.rbxslicer.material.MaterialType;
 import org.rbxslicer.printer.protocol.domain.BusyStatus;
 import org.rbxslicer.printer.protocol.domain.EEPROMState;
@@ -624,5 +626,28 @@ class PrinterJsonTest
 		assertThat(json.get("lights").get("chamber").asBoolean()).isTrue();
 		assertThat(json.get("lights").get("daylight").asBoolean()).isTrue();
 		assertThat(json.get("lights").get("head").asBoolean()).isFalse();
+	}
+
+	// ── hasCamera ──────────────────────────────────────────────────────────────
+
+	@Test
+	void hasCameraIsTrueOnlyWhenTheOwningRootReportedOne()
+	{
+		RegisteredServer withCamera = mock(RegisteredServer.class);
+		when(withCamera.getCameras()).thenReturn(List.of(new CameraInfo("video-by-id-0", "Cam", 0, "")));
+		RegisteredServer cameraless = mock(RegisteredServer.class);
+		when(cameraless.getCameras()).thenReturn(List.of());
+
+		RegisteredPrinter behindCamera = mock(RegisteredPrinter.class);
+		when(behindCamera.getConnectedVia()).thenReturn(withCamera);
+		RegisteredPrinter behindCameraless = mock(RegisteredPrinter.class);
+		when(behindCameraless.getConnectedVia()).thenReturn(cameraless);
+		// USB and virtual printers have no owning Root.
+		RegisteredPrinter direct = mock(RegisteredPrinter.class);
+		when(direct.getConnectedVia()).thenReturn(null);
+
+		assertThat(PrinterJson.hasCamera(behindCamera)).isTrue();
+		assertThat(PrinterJson.hasCamera(behindCameraless)).isFalse();
+		assertThat(PrinterJson.hasCamera(direct)).isFalse();
 	}
 }

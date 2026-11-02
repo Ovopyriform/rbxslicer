@@ -47,6 +47,13 @@ public class RegisteredServer
 	 */
 	private volatile boolean networkUnstable;
 
+	/**
+	 * The cameras this Root reported when it connected — empty until then, and again whenever it
+	 * leaves {@code CONNECTED}. Set by {@link ServerManager} in the same step that marks the Root
+	 * connected, so listeners of the Root-connected event already see them.
+	 */
+	private volatile List<CameraInfo> cameras = List.of();
+
 	/** Consecutive heartbeats with no answer; owned by {@link ServerManager}, guarded by its monitor. */
 	private int consecutiveHeartbeatMisses;
 
@@ -84,6 +91,9 @@ public class RegisteredServer
 	/** @return current connection status; safe to call from any thread */
 	public ConnectionStatus getStatus() { return statusValue; }
 
+	/** @return the cameras attached to this Root, empty if none or not connected; safe from any thread */
+	public List<CameraInfo> getCameras() { return cameras; }
+
 	/** @return {@code true} if recent heartbeats missed or were slow — see {@link #networkUnstable}; safe from any thread */
 	public boolean isNetworkUnstable() { return networkUnstable; }
 
@@ -109,10 +119,15 @@ public class RegisteredServer
 
 	void setStatus(ConnectionStatus s)
 	{
+		// Cameras describe a live session: gone the moment the Root leaves CONNECTED.
+		if (s != ConnectionStatus.CONNECTED)
+			this.cameras = List.of();
 		this.statusValue = s;
 		for (Consumer<ConnectionStatus> listener : statusListeners)
 			listener.accept(s);
 	}
+
+	void setCameras(List<CameraInfo> newCameras) { this.cameras = List.copyOf(newCameras); }
 
 	void setNetworkUnstable(boolean unstable) { this.networkUnstable = unstable; }
 

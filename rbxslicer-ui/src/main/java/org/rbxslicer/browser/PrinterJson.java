@@ -139,7 +139,8 @@ final class PrinterJson
 				.put("serverAddress", p.getType() == ConnectionType.NETWORK ? dp.getServerAddress() : null)
 				.put("colourHex", dp.getColourHex())
 				.put("removable", p.getType() != ConnectionType.USB)
-				.put("connection", connectionToken(p));
+				.put("connection", connectionToken(p))
+				.put("hasCamera", hasCamera(p));
 
 		json.set("reels", reelsJson(state, materials));
 		json.set("head", headStateJson(state.getHead()));
@@ -203,6 +204,17 @@ final class PrinterJson
 	{
 		RegisteredServer via = p.getConnectedVia();
 		return connectionToken(via != null && via.isNetworkUnstable());
+	}
+
+	/**
+	 * Whether {@code p} can be watched through a camera: its owning Root reported one when it
+	 * connected (the Root drops them again the moment it leaves {@code CONNECTED}). USB and virtual
+	 * printers have no Root, so never. Drives whether the Monitor shows a Camera tab.
+	 */
+	static boolean hasCamera(RegisteredPrinter p)
+	{
+		RegisteredServer via = p.getConnectedVia();
+		return via != null && !via.getCameras().isEmpty();
 	}
 
 	/** The wire token for a Root's {@code networkUnstable} flag. */

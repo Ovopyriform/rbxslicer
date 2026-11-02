@@ -110,6 +110,8 @@ function installMock(failure) {
         }));
         return;
       case 'stopPrinterDetail':
+      case 'startCameraFeed':
+      case 'stopCameraFeed':
         onSuccess('{}');
         return;
       case 'getSlicePreview':
@@ -923,8 +925,8 @@ describe('workspace-mode', () => {
     expect(el.shadowRoot.querySelector('preview-view')).to.not.equal(null);
   });
 
-  it('collapses the tab bar to a single Status tab while Monitor is open, and names the active ' +
-     'printer in the info bar', async () => {
+  it('collapses the tab bar to a single Status tab while Monitor is open on a printer without a ' +
+     'camera, and names the active printer in the info bar', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({
       printers: [
@@ -942,6 +944,113 @@ describe('workspace-mode', () => {
     const tabs = el.shadowRoot.querySelector('.tabs-bar rbx-tabs');
     expect(tabs.items).to.deep.equal([{ id: 'monitor', label: 'Status' }]);
     expect(el.shadowRoot.querySelector('.info').textContent).to.include('RBX01');
+  });
+
+  describe('Camera tab', () => {
+    const CAMERA_PRINTER = { identity: '0001', name: 'RBX01', connectionType: 'NETWORK', status: 'idle',
+      meta: 'Network · 192.168.1.5', serverAddress: '192.168.1.5', colourHex: 'FF8800', removable: true,
+      hasCamera: true };
+    const NO_CAMERA_PRINTER = { ...CAMERA_PRINTER, hasCamera: false };
+
+    /** Opens Monitor for the single printer in `printer`. */
+    async function openMonitor(printer) {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({ printers: [printer] });
+      await el.updateComplete;
+      el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+      el.appState.update({ activePrinterId: '0001' });
+      await el.updateComplete;
+      return el;
+    }
+
+    const selectTab = async (el, id) => {
+      el.shadowRoot.querySelector('.tabs-bar rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+    };
+
+    it('is hidden when the printer has no camera', async () => {
+      const el = await openMonitor(NO_CAMERA_PRINTER);
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').items).to.deep.equal(
+        [{ id: 'monitor', label: 'Status' }]);
+    });
+
+    it('is offered beside Status when the printer has a camera, and shows nothing of it until chosen', async () => {
+      const el = await openMonitor(CAMERA_PRINTER);
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').items).to.deep.equal(
+        [{ id: 'monitor', label: 'Status' }, { id: 'camera', label: 'Camera' }]);
+      expect(el.shadowRoot.querySelector('printer-camera-view')).to.equal(null);
+      expect(calls.some((c) => c.command === 'startCameraFeed')).to.equal(false);
+    });
+
+    it('choosing it shows the camera in the Monitor and starts the feed; choosing Status stops it', async () => {
+      const el = await openMonitor(CAMERA_PRINTER);
+
+      await selectTab(el, 'camera');
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').value).to.equal('camera');
+      const monitor = el.shadowRoot.querySelector('monitor-idle-mode');
+      expect(monitor.shadowRoot.querySelector('printer-camera-view')).to.not.equal(null);
+      expect(calls.filter((c) => c.command === 'startCameraFeed')).to.have.length(1);
+      // The side panel (and so the detail push behind it) stays: only the centre changes.
+      expect(monitor.shadowRoot.querySelector('.side-panel')).to.not.equal(null);
+
+      await selectTab(el, 'monitor');
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(el.shadowRoot.querySelector('monitor-idle-mode').shadowRoot.querySelector('printer-camera-view'))
+        .to.equal(null);
+      expect(calls.filter((c) => c.command === 'stopCameraFeed')).to.have.length(1);
+    });
+
+    it('does not disturb Prepare/Preview: a Monitor tab change never writes the project view', async () => {
+      const el = await openMonitor(CAMERA_PRINTER);
+      await selectTab(el, 'camera');
+
+      // Close Monitor again; the project views are exactly where they were.
+      el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').value).to.equal('prepare');
+    });
+
+    it('closing Monitor stops the feed', async () => {
+      const el = await openMonitor(CAMERA_PRINTER);
+      await selectTab(el, 'camera');
+      await new Promise((r) => setTimeout(r, 0));
+      calls = [];
+
+      el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(calls.filter((c) => c.command === 'stopCameraFeed')).to.have.length(1);
+    });
+
+    it('a camera that goes away falls back to Status and stops the feed, and comes back with the camera', async () => {
+      const el = await openMonitor(CAMERA_PRINTER);
+      await selectTab(el, 'camera');
+      await new Promise((r) => setTimeout(r, 0));
+      calls = [];
+
+      el.appState.update({ printers: [NO_CAMERA_PRINTER] });
+      await el.updateComplete;
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').value).to.equal('monitor');
+      expect(el.shadowRoot.querySelector('monitor-idle-mode').shadowRoot.querySelector('printer-camera-view'))
+        .to.equal(null);
+      expect(calls.filter((c) => c.command === 'stopCameraFeed')).to.have.length(1);
+
+      el.appState.update({ printers: [CAMERA_PRINTER] });
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('.tabs-bar rbx-tabs').value).to.equal('camera');
+    });
   });
 
   it('the info bar names the active project, or "—" when none is active', async () => {
@@ -1513,7 +1622,7 @@ describe('workspace-mode', () => {
       collapse(el);
       await el.updateComplete;
 
-      const addProject = el.shadowRoot.querySelector('.rail-footer icon-button[icon="brandMark"]');
+      const addProject = el.shadowRoot.querySelector('.rail-footer icon-button[icon="folder"]');
       const addPrinter = el.shadowRoot.querySelector('.rail-footer icon-button[icon="printer"]');
       expect(addProject.label).to.equal('Select a printer first — projects belong to a printer');
       expect(addProject.disabled).to.equal(true);

@@ -73,6 +73,7 @@ public class MonitorCoordinator extends APushCoordinator
 	private final MaterialLibraryManager materials;
 	private final MacroExpander macros;
 	private final PrintingPreferences printingPreferences;
+	private final CameraFeed cameraFeed;
 
 	private final BiConsumer<RegisteredPrinter, PrinterState> onPrinterStateTick = this::pushIfActive;
 	private final Runnable onActivePrinterChanged = this::pushActivePrinterDetail;
@@ -90,6 +91,7 @@ public class MonitorCoordinator extends APushCoordinator
 		this.printingPreferences = printingPreferences;
 		this.panelCoordinator = panelCoordinator;
 		this.subsystem = subsystem;
+		this.cameraFeed = new CameraFeed(panelCoordinator::activePrinter, subsystem, this::push);
 	}
 
 	/** Subscribes to every tracked printer's live state tick and to active-printer changes. Call
@@ -107,6 +109,7 @@ public class MonitorCoordinator extends APushCoordinator
 		panelCoordinator.removePrinterStateListener(onPrinterStateTick);
 		panelCoordinator.removeActivePrinterListener(onActivePrinterChanged);
 		detailEnabled = false;
+		cameraFeed.shutdown();
 		LOGGER.info("MonitorCoordinator stopped");
 	}
 
@@ -132,6 +135,35 @@ public class MonitorCoordinator extends APushCoordinator
 	public void stopPrinterDetail()
 	{
 		detailEnabled = false;
+	}
+
+	/**
+	 * Starts the Camera tab's snapshot feed for the active printer — see
+	 * {@code BridgeContract#CMD_START_CAMERA_FEED}. Returns at once: the snapshots are taken on the
+	 * feed's own thread and arrive as {@code cameraFrame} pushes. Idempotent.
+	 *
+	 * @throws NoSuchElementException if no printer is currently active
+	 */
+	public void startCameraFeed()
+	{
+		panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		cameraFeed.start();
+	}
+
+	/** Idempotent. See {@code BridgeContract#CMD_STOP_CAMERA_FEED}. */
+	public void stopCameraFeed()
+	{
+		cameraFeed.stop();
+	}
+
+	/**
+	 * The JPEG last taken for {@code identity}'s camera, or {@code null} — what
+	 * {@code app://printer-camera/<identity>} serves.
+	 */
+	byte[] cameraFrame(String identity)
+	{
+		return cameraFeed.frame(identity);
 	}
 
 	/**

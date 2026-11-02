@@ -78,6 +78,8 @@ import {
   CMD_ADD_PROJECT_MODEL_TO_LIBRARY,
   CMD_START_PRINTER_DETAIL,
   CMD_STOP_PRINTER_DETAIL,
+  CMD_START_CAMERA_FEED,
+  CMD_STOP_CAMERA_FEED,
   CMD_SET_CHAMBER_LIGHT,
   CMD_SET_HEAD_LIGHT,
   CMD_HOME_ALL,
@@ -600,6 +602,22 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   stopPrinterDetail: () => call(CMD_STOP_PRINTER_DETAIL),
+
+  /**
+   * Starts the Camera tab's snapshot feed for the active printer — see
+   * `window.__appBridge.onStateUpdate`'s `cameraFrame` field. Every route that leaves the Camera
+   * tab must be paired with {@link stopCameraFeed}. Rejects if no printer is currently active.
+   *
+   * @returns {Promise<void>}
+   */
+  startCameraFeed: () => call(CMD_START_CAMERA_FEED),
+
+  /**
+   * Stops the feed {@link startCameraFeed} started. Idempotent.
+   *
+   * @returns {Promise<void>}
+   */
+  stopCameraFeed: () => call(CMD_STOP_CAMERA_FEED),
 
   /**
    * Sets the active printer's chamber light — `on` at the printer's colour, `on` + `daylight`
