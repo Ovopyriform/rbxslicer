@@ -8,12 +8,32 @@ import '../design-system/status-dot.js';
 import './material-detail-dialog.js';
 import './new-material-modal.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
-import { cssColour } from '../design-system/css-colour.js';
+import { cssColour, hexToHsb } from '../design-system/css-colour.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
 /** @typedef {import('../bridge/bridge-contract.js').MaterialTypeOption} MaterialTypeOption */
 
 const SORTS = ['Name', 'Type', 'Category', 'Definition', 'Colour'];
+
+/** Below this saturation or brightness a colour reads as grey/black/white, whatever its (noisy) hue. */
+const ACHROMATIC_BELOW = 0.12;
+
+/**
+ * Orders two materials by display colour: greys and blacks/whites first (by brightness), then the
+ * chromatic colours around the hue wheel (hue, then saturation, then brightness). A material with
+ * no colour sorts last.
+ */
+function compareByColour(a, b) {
+  if (!a.displayColourHex || !b.displayColourHex)
+    return (a.displayColourHex ? 0 : 1) - (b.displayColourHex ? 0 : 1);
+  const ha = hexToHsb(a.displayColourHex);
+  const hb = hexToHsb(b.displayColourHex);
+  const greyA = ha.s < ACHROMATIC_BELOW || ha.b < ACHROMATIC_BELOW;
+  const greyB = hb.s < ACHROMATIC_BELOW || hb.b < ACHROMATIC_BELOW;
+  if (greyA !== greyB) return greyA ? -1 : 1;
+  if (greyA) return ha.b - hb.b;
+  return ha.h - hb.h || ha.s - hb.s || ha.b - hb.b;
+}
 
 /**
  * A brand-new material's starting values, shaped as a `MaterialSummary` the detail dialog binds
@@ -464,7 +484,7 @@ class MaterialsMode extends LitElement {
           a.name.localeCompare(b.name));
         break;
       case 'Colour':
-        sorted.sort((a, b) => (a.displayColourHex || '').localeCompare(b.displayColourHex || ''));
+        sorted.sort((a, b) => compareByColour(a, b) || a.name.localeCompare(b.name));
         break;
       default:
         sorted.sort((a, b) => a.name.localeCompare(b.name));

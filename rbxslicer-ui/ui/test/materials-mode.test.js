@@ -101,6 +101,19 @@ describe('materials-mode', () => {
     expect(rowNames(el)).to.have.members(['Atomic Grey', 'Clear Blue', 'My Custom PLA']);
   });
 
+  it('sorts by colour around the hue wheel, greys first, not by hex string', async () => {
+    const el = await loadedFixture();
+    const select = el.shadowRoot.querySelector('select');
+
+    select.value = 'Colour';
+    select.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    // Hex-string order would put Clear Blue (185FA5) first. By HSB: the grey, then orange
+    // (hue ~15), then blue (hue ~209).
+    expect(rowNames(el)).to.deep.equal(['Atomic Grey', 'My Custom PLA', 'Clear Blue']);
+  });
+
   it('search narrows rows by name, id, brand and category', async () => {
     const el = await loadedFixture();
     const input = el.shadowRoot.querySelector('.search input');
