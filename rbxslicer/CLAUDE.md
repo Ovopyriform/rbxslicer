@@ -43,6 +43,31 @@ Properties (`pom.xml`): `jpackage.executable` (default the Maven JDK's own), `pa
 `mac.sign.identity` (empty = ad hoc), `win.upgrade.uuid` (fixed — do not change once an installer
 has shipped, it is what makes a later MSI upgrade in place).
 
+## Cutting a release
+
+```bash
+cd rbxslicer
+./release.sh                 # 1.0-SNAPSHOT -> release 1.0, tag rbxslicer-1.0, then 1.1-SNAPSHOT
+./release.sh 2.0 2.1-SNAPSHOT   # explicit release / next version
+git push origin <branch> rbxslicer-<version>   # the script prints this; it never pushes
+```
+
+`release.sh` requires a clean working tree and an unused tag, then: sets every module to the release
+version (`mvn versions:set` from `rbxslicer/`, so the whole reactor is reached), runs
+`mvn -f rbxslicer-build/pom.xml clean install` (every library's tests plus `rbxslicer-ui`), commits
+`Release rbxslicer <v>`, tags `rbxslicer-<v>` (prefixed because this repo also holds openautomaker),
+sets the next `-SNAPSHOT` and commits `Prepare rbxslicer <next>`. If anything fails before the release
+commit, the POMs are restored and nothing is committed or tagged.
+
+- Release versions must be 1-3 numeric parts (`BuildPackage.appVersion()` hands them to jpackage).
+- `rbxslicer-curaengine` and `rbxslicer-jvm` keep their pinned upstream versions; only their `<parent>`
+  moves. The script fails if either pinned version changes.
+- The gate is the library reactor only. It does **not** build the installer: after tagging, run
+  `mvn install -Dcuraengine.skipBuild=true` from here (checkout of the tag) to produce it.
+- Needs `rbxslicer-curaengine` already installed, the JBR toolchain and npm (as for `rbxslicer-ui`).
+- `rbxslicer-ui/ui/src/components/settings-mode.js` hardcodes `APP_VERSION`; it is not updated by the
+  script (the About dialog reads the real version from `BuildInfo`).
+
 ## How It Works
 
 `src/build/java/BuildPackage.java` is a Java 25 single-file-source orchestrator (same shape as

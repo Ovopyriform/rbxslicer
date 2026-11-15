@@ -33,7 +33,7 @@
 		<maven.compiler.release>25</maven.compiler.release>
 		<maven.build.timestamp.format>yyyyMMdd.HHmm</maven.build.timestamp.format>
 		<!-- Artifact versions of the two bundling modules, pinned to the upstream they package rather than
-		     the reactor's 1.0-SNAPSHOT: rbxslicer-curaengine = CuraEngine release (the git tag it builds),
+		     the reactor version: rbxslicer-curaengine = CuraEngine release (the git tag it builds),
 		     rbxslicer-jvm = JBR <jbr.version>-<jbr.build>. Each module's own <version> is a literal and must match its
 		     property here (Maven will not take a ${property} in a project's own version). Consumers use
 		     these properties, since a classifier/type dependency isn't matched by dependencyManagement. -->
@@ -52,6 +52,7 @@
 		<maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
 		<maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
 		<exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+		<versions-maven-plugin.version>2.21.0</versions-maven-plugin.version>
 		<!-- 12.7-RC2, not a stable 12.7 release: pinned specifically for PR #1056
 		     ("AutoProvidesMojo: warn and skip unresolvable InjectExtension entries"), which fixes
 		     a confirmed avaje-inject-maven-plugin crash (GitHub #1057) hit by this reactor's
@@ -257,6 +258,13 @@
 					<groupId>org.codehaus.mojo</groupId>
 					<artifactId>exec-maven-plugin</artifactId>
 					<version>${exec-maven-plugin.version}</version>
+				</plugin>
+
+				<!-- Used only by rbxslicer/release.sh (mvn versions:set) to rewrite every module's version. -->
+				<plugin>
+					<groupId>org.codehaus.mojo</groupId>
+					<artifactId>versions-maven-plugin</artifactId>
+					<version>${versions-maven-plugin.version}</version>
 				</plugin>
 
 				<!-- Required alongside annotationProcessorPaths on a JPMS-modular reactor: without it,

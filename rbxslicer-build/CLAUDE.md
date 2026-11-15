@@ -69,7 +69,7 @@ erroring.
   replaces the compiler plugin configuration with `source`/`target`, because `--release` compiles
   against `ct.sym`, which has no JetBrains Runtime `jcef` module (`requires jcef;` would not
   compile). Changing the Java version here means updating that override too.
-- **`rbxslicer-curaengine` and `rbxslicer-jvm` are not versioned `1.0-SNAPSHOT`.** Each is pinned to
+- **`rbxslicer-curaengine` and `rbxslicer-jvm` don't follow the reactor version.** Each is pinned to
   the upstream it packages: curaengine = the CuraEngine release (`5.13.0`), jvm = JBR
   `<jbr.version>-<jbr.build>` (`25.0.3-b496.62`). The version is a literal in the module's own POM
   (Maven won't take a `${property}` there) *and* a property here (`rbxslicer-curaengine.version`,
