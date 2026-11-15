@@ -84,6 +84,8 @@ class PrepareView extends LitElement {
     printSettingSpecs: { type: Object },
     /** @type {import('../bridge/bridge-contract.js').ProjectModel[]} the active project's models */
     models: { type: Array },
+    /** @type {?string} the active project's id, under which the stage remembers its camera view */
+    projectKey: { type: String },
     /** Show the "no projects" overlay (create / open a project) over the dimmed stage and panel. */
     noProjects: { type: Boolean },
     /** The active project is being sliced: it refuses edits (409), so the stage and panel are dimmed and `inert`. */
@@ -447,6 +449,7 @@ class PrepareView extends LitElement {
         <div class="canvas">
           <div class="viewport" ?inert=${this.noProjects || this.slicing}>
             <bed-viewport .printer=${this.printer} .models=${this.models ?? []}
+              .projectKey=${this.projectKey}
               .busy=${this._busy} .error=${this._error}
               @selection-change=${this.#onSelectionChange}
               @model-extruder-change=${this.#onExtruderChange}

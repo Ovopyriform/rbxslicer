@@ -370,6 +370,19 @@ describe('print-settings-section', () => {
       expect(sent(calls)).to.deep.equal([['setPrintSettings', { magic_spiralize: true }]]);
     });
 
+    it('also clears the overrides a spiral print cannot use, in the same write', async () => {
+      const calls = installMock({});
+      const el = await fixture(html`<print-settings-section .state=${STATE({
+        settings: SETTINGS({ support_enable: { value: true, profileValue: false, overridden: true }, infill_sparse_density: { value: 60, profileValue: 30, overridden: true } }),
+      })}></print-settings-section>`);
+
+      section(el, 'Print settings').querySelector('rbx-toggle')
+        .dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: true }, bubbles: true, composed: true }));
+      await settle(el);
+
+      expect(sent(calls)).to.deep.equal([['setPrintSettings', { magic_spiralize: true, infill_sparse_density: null, support_enable: null }]]);
+    });
+
     it('swaps Strength for Shape and keeps Quality and Build', async () => {
       const el = await fixture(html`<print-settings-section .state=${SPIRAL()}></print-settings-section>`);
 

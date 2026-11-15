@@ -18,6 +18,7 @@ const SPECS = {
   z_seam_type: { kind: 'enum', choices: ['back', 'shortest', 'random', 'sharpest_corner'] },
   support_enable: { kind: 'bool' },
   smooth_spiralized_contours: { kind: 'bool' },
+  magic_spiralize: { kind: 'bool' },
 };
 
 const SETTINGS = (over = {}) => ({
@@ -82,12 +83,78 @@ describe('advanced-print-settings-dialog', () => {
       expect(category(el, 'Quality').getAttribute('aria-selected')).to.equal('false');
     });
 
-    it('shows only the settings that apply to a spiral print while spiralizing, and says so', async () => {
+    it('shows only the settings that apply to a spiral print while spiralizing, marked by the spiral icon beside the title', async () => {
       const el = await open({ spiral: true });
 
       expect(categoryNames(el)).to.deep.equal(['Quality', 'Special modes']);
-      expect(el.shadowRoot.querySelector('.subtitle').textContent).to.contain('spiral print');
+      const mark = el.shadowRoot.querySelector('.heading .spiral-mark');
+      expect(mark.getAttribute('aria-label')).to.equal('Spiralize print');
+      expect(mark.querySelector('rbx-icon').name).to.equal('spiral');
+      expect(mark.previousElementSibling.textContent.trim()).to.equal('Advanced settings');
+      expect(el.shadowRoot.querySelector('.subtitle')).to.equal(null);
       expect(category(el, 'Support')).to.equal(undefined);
+    });
+
+    describe('the spiralize switch in the dialog', () => {
+      const withSwitch = (over = {}) => SETTINGS({ magic_spiralize: { value: false, profileValue: false, overridden: false }, ...over });
+      const flip = async (el, on) => {
+        category(el, 'Special modes').click();
+        await el.updateComplete;
+        row(el, 'Spiralize outer contour').querySelector('rbx-toggle')
+          .dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: on }, bubbles: true, composed: true }));
+        await el.updateComplete;
+      };
+
+      it('swaps the rows to the spiral subset as soon as it is switched on, before Apply, and back when off', async () => {
+        const el = await open({ settings: withSwitch() });
+        expect(categoryNames(el)).to.include('Support');
+
+        await flip(el, true);
+        expect(categoryNames(el)).to.not.include.members(['Support', 'Walls', 'Top/bottom', 'Speed']);
+        expect(el.shadowRoot.querySelector('.spiral-mark')).to.not.equal(null);
+
+        await flip(el, false);
+        expect(categoryNames(el)).to.include('Support');
+        expect(el.shadowRoot.querySelector('.spiral-mark')).to.equal(null);
+      });
+
+      it('on Apply also clears the project\'s overrides of what a spiral print cannot use', async () => {
+        const settings = withSwitch({ support_enable: { value: true, profileValue: false, overridden: true } });
+        const el = await open({ settings });
+        const applied = listen(el, 'apply');
+
+        await flip(el, true);
+        press(button(el, 'Apply'));
+
+        expect(applied).to.deep.equal([{ overrides: { magic_spiralize: true, support_enable: null } }]);
+      });
+
+      it('sends no cleanup when it is switched off, or was already on', async () => {
+        const off = await open({ settings: withSwitch({ support_enable: { value: true, profileValue: false, overridden: true } }) });
+        const offApplied = listen(off, 'apply');
+        await type(off, 'Layer height', 0.1);
+        press(button(off, 'Apply'));
+        expect(offApplied).to.deep.equal([{ overrides: { layer_height: 0.1 } }]);
+
+        const on = await open({ settings: withSwitch({ magic_spiralize: { value: true, profileValue: false, overridden: true } }) });
+        const onApplied = listen(on, 'apply');
+        await type(on, 'Layer height', 0.1);
+        press(button(on, 'Apply'));
+        expect(onApplied).to.deep.equal([{ overrides: { layer_height: 0.1 } }]);
+      });
+
+      it('drops a draft edit to a row the switch hid', async () => {
+        const el = await open({ settings: withSwitch() });
+        const applied = listen(el, 'apply');
+        category(el, 'Speed').click();
+        await el.updateComplete;
+        await type(el, 'Infill speed', 40);
+
+        await flip(el, true);
+        press(button(el, 'Apply'));
+
+        expect(applied).to.deep.equal([{ overrides: { magic_spiralize: true } }]);
+      });
     });
 
     it('skips a setting the host did not push a value or spec for', async () => {

@@ -5,7 +5,7 @@ import '../design-system/rbx-icon.js';
 import '../design-system/rbx-toggle.js';
 import '../design-system/text-input.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
-import { draftChanges, isOverridden, optionLabel, sameValue, stepFor, visibleCategories } from './advanced-print-settings.js';
+import { draftChanges, isOverridden, optionLabel, sameValue, spiralizeChanges, stepFor, visibleCategories } from './advanced-print-settings.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrintSettingSpec} PrintSettingSpec */
 
@@ -93,9 +93,13 @@ class AdvancedPrintSettingsDialog extends LitElement {
       line-height: var(--lh-tight);
       color: var(--text);
     }
-    .subtitle {
-      margin-top: 4px;
-      font-size: var(--fs-12);
+    .heading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .spiral-mark {
+      display: flex;
       color: var(--text-3);
     }
 
@@ -298,12 +302,17 @@ class AdvancedPrintSettingsDialog extends LitElement {
     if (this.open && e.key === 'Escape') this.#cancel();
   }
 
+  /** Whether the print is spiralised as drafted: the switch in this dialog, else the project's (`spiral`). */
+  get #spiral() {
+    return this.settings?.magic_spiralize ? this.#current('magic_spiralize') === true : this.spiral;
+  }
+
   /** The categories with something to show: needs both the setting's spec and its pushed value. */
   get #categories() {
     const present = (s) => this.specs?.[s.id] && this.settings?.[s.id];
     // Rows follow their controller as drafted (a ticked switch, a changed adhesion type), so they swap before Apply.
     const valueOf = (id) => (this.settings?.[id] ? this.#current(id) : undefined);
-    return visibleCategories(this.spiral, valueOf)
+    return visibleCategories(this.#spiral, valueOf)
       .map((category) => ({ ...category, settings: category.settings.filter(present) }))
       .filter((category) => category.settings.length > 0);
   }
@@ -352,7 +361,9 @@ class AdvancedPrintSettingsDialog extends LitElement {
   }
 
   #apply() {
-    const overrides = draftChanges(this.#shownDraft, this.settings);
+    // Turning spiralize on also clears what a spiral print can't use, drafted or already in the project.
+    const spiralOn = this.settings?.magic_spiralize && this.#spiral && this.settings.magic_spiralize.value !== true;
+    const overrides = { ...(spiralOn ? spiralizeChanges(this.settings) : {}), ...draftChanges(this.#shownDraft, this.settings) };
     if (!Object.keys(overrides).length) return;
     this.dispatchEvent(new CustomEvent('apply', { detail: { overrides }, bubbles: true, composed: true }));
   }
@@ -420,8 +431,10 @@ class AdvancedPrintSettingsDialog extends LitElement {
         <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="Advanced settings">
           <div class="header">
             <div>
-              <h2 class="title">Advanced settings</h2>
-              ${this.spiral ? html`<div class="subtitle">Spiralize print: showing the settings that apply to a spiral print</div>` : nothing}
+              <div class="heading">
+                <h2 class="title">Advanced settings</h2>
+                ${this.#spiral ? html`<span class="spiral-mark" role="img" aria-label="Spiralize print" title="Spiralize print: showing the settings that apply to a spiral print"><rbx-icon name="spiral" size="18"></rbx-icon></span>` : nothing}
+              </div>
             </div>
             <icon-button variant="ghost" icon="close" label="Close" @click=${this.#cancel}></icon-button>
           </div>

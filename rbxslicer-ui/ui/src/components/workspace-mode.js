@@ -766,6 +766,7 @@ class WorkspaceMode extends LitElement {
                 .printProfiles=${this.appState.state.printProfiles}
                 .printSettingSpecs=${this.appState.state.printSettingSpecs}
                 .models=${this.appState.state.projectModels}
+                .projectKey=${activeProject?.id}
                 .projectUndo=${this.appState.state.projectUndo}
                 ?noProjects=${this.#noProjects()}
                 ?slicing=${!!sliceProgress}

@@ -46,6 +46,15 @@ export function markOutsideVolume(material, uniforms) {
 /** @typedef {import('../bridge/bridge-contract.js').ProjectModel} ProjectModel */
 
 /**
+ * Each project's last camera view (`{position, target, focus}`), by `projectKey` — session-only UI
+ * state, never persisted or sent to the host. Module-level rather than per element because
+ * `<prepare-view>` (and so this viewport) is unmounted whenever Preview or Monitor is showing.
+ *
+ * @type {Map<string, {position: number[], target: number[], focus: 'bed'|'model'}>}
+ */
+const viewsByProject = new Map();
+
+/**
  * `<bed-viewport .printer=…>` — the Prepare screen's 3D stage: the active printer's bed (legacy
  * OBJ geometry, `ui/public/bed_models/`, see `BED_MODELS.md`) with its print volume drawn as a
  * dashed box outline. Which assets and what box come from the pure helpers in `bed-scene.js`.
@@ -132,6 +141,8 @@ class BedViewport extends LitElement {
     printer: { type: Object },
     /** @type {ProjectModel[]} the active project's models */
     models: { type: Array },
+    /** @type {?string} the active project's id — its camera view is remembered under it (see {@link viewsByProject}) */
+    projectKey: { type: String },
     /** A model write is in flight — passed to the toolbar. */
     busy: { type: Boolean },
     /** @type {string} message from the last failed model write — passed to the toolbar */
@@ -259,6 +270,7 @@ class BedViewport extends LitElement {
     super();
     this.printer = null;
     this.models = [];
+    this.projectKey = null;
     this.busy = false;
     this.error = '';
     this._selected = null;
@@ -305,12 +317,16 @@ class BedViewport extends LitElement {
     if (changed.has('models') || (changed.has('_selected') && !this.#dragsSelection())) this.#endHandleDrag(true);
     if (changed.has('models') && this._selected && !this.#modelFor(this._selected)) this._selected = null;
     if (changed.has('models')) this.#reconcilePicks();
-    if (!changed.has('printer')) return;
-    const key = this.#keyFor(this.printer);
-    this.#loadPending = key !== this.#builtKey;
-    if (!this.#loadPending) return;
-    this.#builtKey = key;
-    this._state = key ? 'loading' : 'empty';
+    if (changed.has('printer')) {
+      const key = this.#keyFor(this.printer);
+      this.#loadPending = key !== this.#builtKey;
+      if (this.#loadPending) {
+        this.#builtKey = key;
+        this._state = key ? 'loading' : 'empty';
+      }
+    }
+    // A pending load rebuilds the bed and applies the view itself (see #buildContent).
+    if (changed.has('projectKey') && !this.#loadPending) this.#showProjectView();
   }
 
   updated(changed) {
@@ -403,6 +419,8 @@ class BedViewport extends LitElement {
     this.#scene = scene;
     this.#camera = camera;
     this.#controls = controls;
+    // 'end' fires for user gestures only, not for the programmatic framing/focus moves below.
+    controls.addEventListener('end', () => this.#saveView());
 
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(this);
@@ -417,6 +435,38 @@ class BedViewport extends LitElement {
     this.#content = group;
     frameBed(THREE, this.#camera, this.#controls, volume);
     this._focus = 'bed';
+    this.#restoreView();
+  }
+
+  /** Remembers the camera under the current project (no-op without one). */
+  #saveView() {
+    if (!this.projectKey || !this.#camera || !this.#controls) return;
+    viewsByProject.set(this.projectKey, {
+      position: this.#camera.position.toArray(),
+      target: this.#controls.target.toArray(),
+      focus: this._focus,
+    });
+  }
+
+  /** Puts the camera back where the current project left it; false when it has no remembered view. */
+  #restoreView() {
+    const saved = this.projectKey ? viewsByProject.get(this.projectKey) : null;
+    if (!saved || !this.#camera || !this.#controls) return false;
+    this.#camera.position.fromArray(saved.position);
+    this.#controls.target.fromArray(saved.target);
+    this.#controls.update();
+    this._focus = saved.focus;
+    this.#render();
+    return true;
+  }
+
+  /** Another project became active: its own view, or the default framing of the bed if it has none yet. */
+  #showProjectView() {
+    if (!this.#THREE || !this.#camera || !this.#content) return;
+    if (this.#restoreView()) return;
+    frameBed(this.#THREE, this.#camera, this.#controls, this.printer?.buildVolume);
+    this._focus = 'bed';
+    this.#render();
   }
 
   /**
@@ -437,6 +487,7 @@ class BedViewport extends LitElement {
       focusCamera(THREE, this.#camera, this.#controls, centre, radius, volume);
     }
     this._focus = box ? 'model' : 'bed';
+    this.#saveView();
     this.#render();
   }
 

@@ -17,7 +17,9 @@
  *
  * `spiral: true` marks a setting that still matters when the print is spiralised (one continuous
  * outer wall, no infill, no top layers, no supports); `spiralOnly: true` one that only exists
- * then. Everything else is hidden while spiralizing.
+ * then. Everything else is hidden while spiralizing. `magic_spiralize` itself is listed (`spiral`, so
+ * in both modes): flipping it in the dialog's draft swaps the rows at once, and `spiralizeChanges`
+ * is what turning it on must also write.
  *
  * `when: { <id>: [values] }` hides a setting unless every listed controller setting currently has
  * one of its values — Cura's own enable conditions, where they are a plain value match on another
@@ -169,6 +171,7 @@ export const CATEGORIES = [
     id: 'blackmagic',
     label: 'Special modes',
     settings: [
+      { id: 'magic_spiralize', label: 'Spiralize outer contour', spiral: true },
       { id: 'smooth_spiralized_contours', label: 'Smooth spiralized contours', spiralOnly: true },
     ],
   },
@@ -242,6 +245,25 @@ export function draftChanges(draft, settings) {
     if (!current || sameValue(value, current.value)) continue;
     changes[id] = sameValue(value, current.profileValue) ? null : value;
   }
+  return changes;
+}
+
+/**
+ * What turning spiralize on must write besides `magic_spiralize: true`: every override of a setting
+ * a spiral print doesn't use (a catalogue entry with neither `spiral` nor `spiralOnly`) is cleared
+ * (`null`), and supports, which a spiral print can't have, are forced off when the profile itself
+ * has them on. An override that would be cleared anyway isn't listed twice, and one that is not set
+ * is left alone.
+ *
+ * @param {Object<string, {value: *, profileValue: *, overridden?: boolean}>} settings — `printProfiles.settings`
+ * @returns {Object<string, *>} `{magic_spiralize: true, <id>: null | false, ...}`
+ */
+export function spiralizeChanges(settings) {
+  const changes = { magic_spiralize: true };
+  for (const category of CATEGORIES)
+    for (const entry of category.settings)
+      if (!entry.spiral && !entry.spiralOnly && isOverridden(settings?.[entry.id])) changes[entry.id] = null;
+  if (settings?.support_enable?.profileValue === true) changes.support_enable = false;
   return changes;
 }
 

@@ -800,7 +800,7 @@ describe('material-detail-dialog part cooling', () => {
   it('has a Cooling tab showing the material\'s effective fan settings', async () => {
     const el = await openCooling(BASE);
 
-    expect(row(el, 'Part cooling fan')).to.exist;
+    expect(row(el, 'Cooling fan')).to.exist;
     expect(row(el, 'Regular speed').textContent).to.contain('100 %');
     expect(row(el, 'Maximum speed').textContent).to.contain('100 %');
     expect(row(el, 'Bridge speed').textContent).to.contain('100 %');
@@ -833,7 +833,7 @@ describe('material-detail-dialog part cooling', () => {
     await el.updateComplete;
     expect(row(el, 'Maximum speed').querySelector('text-input')).to.exist;
 
-    row(el, 'Part cooling fan').querySelector('rbx-toggle')
+    row(el, 'Cooling fan').querySelector('rbx-toggle')
       .dispatchEvent(new CustomEvent('toggle-change', { detail: { checked: false } }));
     await el.updateComplete;
 

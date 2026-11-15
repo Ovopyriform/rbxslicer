@@ -6,7 +6,7 @@
  */
 
 import { expect } from '@open-wc/testing';
-import { CATEGORIES, draftChanges, isOverridden, modeKeys, optionLabel, stepFor, visibleCategories } from '../src/components/advanced-print-settings.js';
+import { CATEGORIES, draftChanges, isOverridden, modeKeys, optionLabel, spiralizeChanges, stepFor, visibleCategories } from '../src/components/advanced-print-settings.js';
 
 const ids = (spiral) => modeKeys(spiral);
 
@@ -14,7 +14,7 @@ describe('advanced-print-settings', () => {
   describe('visibleCategories', () => {
     it('lists Cura\'s categories in Cura\'s order for a regular print', () => {
       expect(visibleCategories(false).map((c) => c.id)).to.deep.equal(
-        ['resolution', 'shell', 'top_bottom', 'infill', 'speed', 'travel', 'support', 'platform_adhesion', 'experimental']);
+        ['resolution', 'shell', 'top_bottom', 'infill', 'speed', 'travel', 'support', 'platform_adhesion', 'blackmagic', 'experimental']);
     });
 
     it('shows only what a spiral print uses while spiralizing: no infill, walls count or supports', () => {
@@ -25,10 +25,9 @@ describe('advanced-print-settings', () => {
       expect(ids(true)).to.include.members(['layer_height', 'wall_line_width', 'bottom_layers', 'adhesion_type', 'smooth_spiralized_contours']);
     });
 
-    it('offers smooth spiralized contours only while spiralizing, and then drops the category it leaves empty', () => {
-      expect(ids(false)).to.not.include('smooth_spiralized_contours');
-      expect(visibleCategories(false).map((c) => c.id)).to.not.include('blackmagic');
-      expect(visibleCategories(true).map((c) => c.id)).to.include('blackmagic');
+    it('offers the spiralize switch in both modes, and smooth spiralized contours only while spiralizing', () => {
+      expect(ids(false)).to.include('magic_spiralize').and.to.not.include('smooth_spiralized_contours');
+      expect(ids(true)).to.include.members(['magic_spiralize', 'smooth_spiralized_contours']);
     });
 
     describe('by controlling setting', () => {
@@ -171,7 +170,32 @@ describe('advanced-print-settings', () => {
       // the host's whitelist is PrintSettings.java; these are the families it deliberately leaves out
       const all = CATEGORIES.flatMap((c) => c.settings.map((s) => s.id));
       expect(all.filter((id) => /^cool_|_fan_|_extruder_nr$|^retraction_(amount|speed|hop)|^machine_|^material_/.test(id))).to.deep.equal([]);
-      expect(all).to.not.include.members(['speed_print', 'speed_wall', 'speed_support', 'support_z_distance', 'magic_spiralize']);
+      expect(all).to.not.include.members(['speed_print', 'speed_wall', 'speed_support', 'support_z_distance']);
+    });
+  });
+
+  describe('spiralizeChanges', () => {
+    const S = (value, profileValue = value, overridden = value !== profileValue) => ({ value, profileValue, overridden });
+
+    it('is just the switch when nothing a spiral print can\'t use is overridden', () => {
+      expect(spiralizeChanges({ support_enable: S(false), infill_sparse_density: S(30), layer_height: S(0.2) }))
+        .to.deep.equal({ magic_spiralize: true });
+    });
+
+    it('clears an override of any setting a spiral print does not use, and keeps one it does', () => {
+      const changes = spiralizeChanges({
+        support_enable: S(true, false), support_structure: S('tree', 'normal'), infill_sparse_density: S(60, 30), ironing_enabled: S(true, false),
+        layer_height: S(0.1, 0.2), adhesion_type: S('brim', 'skirt'),
+      });
+
+      expect(changes).to.deep.equal({
+        magic_spiralize: true, ironing_enabled: null, infill_sparse_density: null, support_enable: null, support_structure: null,
+      });
+    });
+
+    it('forces supports off when the profile itself has them on', () => {
+      expect(spiralizeChanges({ support_enable: S(true, true) })).to.deep.equal({ magic_spiralize: true, support_enable: false });
+      expect(spiralizeChanges({ support_enable: S(false, true) })).to.deep.equal({ magic_spiralize: true, support_enable: false });
     });
   });
 

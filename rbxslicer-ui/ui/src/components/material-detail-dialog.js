@@ -733,7 +733,7 @@ class MaterialDetailDialog extends LitElement {
     const flagged = this._overridden('fanEnabled');
     const typeDefault = this._typeCooling.fanEnabled;
     return this._row(
-      'Part cooling fan',
+      'Cooling fan',
       html`
         <rbx-toggle
           ?checked=${value}

@@ -4,7 +4,7 @@ import '../design-system/rbx-slider.js';
 import '../design-system/rbx-toggle.js';
 import '../design-system/rbx-button.js';
 import './advanced-print-settings-dialog.js';
-import { isOverridden, modeKeys, sameValue } from './advanced-print-settings.js';
+import { isOverridden, modeKeys, sameValue, spiralizeChanges } from './advanced-print-settings.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 
@@ -51,7 +51,7 @@ const PANEL_KEYS = {
 };
 const keysFor = (spiral, valueOf) => [...new Set([
   ...PANEL_KEYS[spiral ? 'spiral' : 'regular'],
-  ...modeKeys(spiral, valueOf).filter((k) => !SUPPORT_KEYS.includes(k)),
+  ...modeKeys(spiral, valueOf).filter((k) => !SUPPORT_KEYS.includes(k) && k !== 'magic_spiralize'),
 ])];
 
 /** Wall thickness slider's upper bound and bottom thickness's, mm (from the design). */
@@ -581,7 +581,7 @@ class PrintSettingsSection extends LitElement {
           <div class="row spiralize">
             <span class="row-label stacked">Spiralize print<span class="sub">Single continuous outer wall</span></span>
             <rbx-toggle ?checked=${spiral} label="Spiralize print" ?disabled=${this._busy}
-              @toggle-change=${(e) => this.#set({ magic_spiralize: e.detail.checked })}></rbx-toggle>
+              @toggle-change=${(e) => this.#set(e.detail.checked ? spiralizeChanges(this.state.settings) : { magic_spiralize: false })}></rbx-toggle>
           </div>
         ` : nothing}
         ${this._error ? html`<div class="error">${this._error}</div>` : nothing}

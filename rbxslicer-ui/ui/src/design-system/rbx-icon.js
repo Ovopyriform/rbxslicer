@@ -61,6 +61,9 @@ const PATHS = {
   download: '<path d="M8 2v9M5 8l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 13h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   camera: '<path d="M2 5.7c0-.9.7-1.6 1.6-1.6h1.6l.8-1.3c.1-.2.4-.4.6-.4h2.8c.2 0 .5.2.6.4l.8 1.3h1.6c.9 0 1.6.7 1.6 1.6v6c0 .9-.7 1.6-1.6 1.6H3.6C2.7 13.3 2 12.6 2 11.7v-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8.7" r="2.3" stroke="currentColor" stroke-width="1.3"/>',
   bulb: '<path d="M5 11h6M6 9c-1-.5-2-2-2-3a4 4 0 018 0c0 1-1 2.5-2 3v3a1 1 0 01-1 1h-2a1 1 0 01-1-1v-3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
+  // spiral: design-sourced (assets/icons/spiral.svg in the migrated design artifact) — the Advanced
+  // settings dialog's spiralize-mode marker.
+  spiral: '<path d="M8.00 7.45C8.14 7.33 8.39 7.28 8.64 7.36C8.89 7.44 9.14 7.67 9.26 8.00C9.38 8.33 9.36 8.76 9.14 9.14C8.93 9.52 8.52 9.85 8.00 9.97C7.48 10.09 6.87 9.99 6.36 9.64C5.84 9.30 5.44 8.70 5.32 8.00C5.21 7.30 5.38 6.50 5.86 5.86C6.33 5.21 7.11 4.73 8.00 4.61C8.89 4.50 9.87 4.75 10.64 5.36C11.42 5.96 11.98 6.93 12.09 8.00C12.21 9.07 11.89 10.24 11.15 11.15C10.41 12.05 9.26 12.69 8.00 12.80C6.74 12.92 5.39 12.52 4.35 11.65C3.31 10.78 2.61 9.44 2.49 8.00C2.37 6.56 2.85 5.02 3.85 3.85C4.85 2.68 6.37 1.90 8.00 1.78C9.63 1.66 11.35 2.22 12.65 3.35C13.95 4.48 14.81 6.19 14.93 8.00" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   // brandMark is the rbxslicer mark, not a line glyph — fill-based currentColor, ported verbatim
   // from the design project's assets/brand/mark-mono.svg (same one-off as starFilled/play). The
   // outer transform fits its 100-unit viewBox into this registry's 16x16 one.

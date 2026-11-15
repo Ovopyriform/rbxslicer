@@ -97,7 +97,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 | Build tool | Vite | Fast HMR for development |
 | CSS | CSS custom properties + Shadow DOM encapsulation | No CSS-in-JS |
 | State management | Lit Reactive Controllers or @lit-labs/context | No external state library required |
-| Component library | Custom, ported from the `rbxslicer Design system` Claude Design project (`9d995832-c088-4a5b-bde9-34d650798b0c`) | See Rule L-9 and `rbxslicer-ui/CLAUDE.md` |
+| Component library | Custom, ported from the `rbxslicer Design system` design artifact (moved from Claude Design project `9d995832-…`) | See Rule L-9 and `rbxslicer-ui/CLAUDE.md` |
 
 ---
 
@@ -707,11 +707,11 @@ await import('./components/heavy-report-view.js');
 ### Rule L-9: Components Come From the Design System, Not From Invention
 
 Every visual component, token, and icon in this UI has a counterpart in the `rbxslicer Design
-system` Claude Design project (`9d995832-c088-4a5b-bde9-34d650798b0c`,
-https://claude.ai/design/p/9d995832-c088-4a5b-bde9-34d650798b0c). Before authoring or changing a
-Lit component, consult it via the `DesignSync` tool — read-only (`list_files`/`get_file` only;
-never write to it) — rather than inventing markup, colors, or spacing from scratch. If a call is
-unauthorized, the user runs `/design-login`.
+system` design artifact (https://claude.ai/code/artifact/437730e2-058a-4c85-8776-6bbb5570100a;
+it replaced the standalone Claude Design project `9d995832-c088-4a5b-bde9-34d650798b0c`, now a
+stale copy). Before authoring or changing a Lit component, consult it via the `Artifact` tool —
+read-only (`action: "list"`/`"read"` only, files under `project/`; never publish to it) — rather
+than inventing markup, colors, or spacing from scratch.
 
 Two consequences that follow directly:
 
