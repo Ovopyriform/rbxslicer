@@ -1,5 +1,5 @@
 /**
- * Settings > Printing > Arrange tests (Rule TE-1): the four arrange preferences load from, and write
+ * Settings > Print and Prepare > Arrange tests (Rule TE-1): the four arrange preferences load from, and write
  * through, the bridge — nothing flips locally, and a refusal leaves each control where it was. The
  * bridge is mocked via window.javaCall (Rule TE-2).
  *
@@ -53,7 +53,7 @@ async function settle(el) {
   await el.updateComplete;
 }
 
-describe('settings-mode — Printing page, Arrange section', () => {
+describe('settings-mode — Print and Prepare page, Arrange section', () => {
 
   it('shows the stored preferences', async () => {
     arrange = { spacingMm: 7.5, rotation: 'fine', anchor: 'backLeft', regroupUserGroups: true };

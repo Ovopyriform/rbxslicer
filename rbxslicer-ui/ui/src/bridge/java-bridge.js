@@ -96,6 +96,8 @@ import {
   CMD_ARRANGE_PROJECT,
   CMD_GET_ARRANGE_PREFERENCES,
   CMD_SET_ARRANGE_PREFERENCE,
+  CMD_GET_APPEARANCE_PREFERENCES,
+  CMD_SET_APPEARANCE_PREFERENCE,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -756,4 +758,13 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').ArrangePreferences>}
    */
   setArrangePreference: (changes) => call(CMD_SET_ARRANGE_PREFERENCE, changes),
+
+  /** @returns {Promise<import('./bridge-contract.js').AppearancePreferences>} */
+  getAppearancePreferences: () => call(CMD_GET_APPEARANCE_PREFERENCES, {}),
+
+  /**
+   * @param {import('./bridge-contract.js').AppearancePreferences['theme']} theme
+   * @returns {Promise<import('./bridge-contract.js').AppearancePreferences>}
+   */
+  setAppearancePreference: (theme) => call(CMD_SET_APPEARANCE_PREFERENCE, { theme }),
 };

@@ -6,6 +6,7 @@ import java.util.prefs.Preferences;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
@@ -41,9 +42,16 @@ public class SettingsStore
 
 	private final Preferences prefs;
 
+	@Inject
 	public SettingsStore()
 	{
-		this.prefs = Preferences.userRoot().node(PREF_NODE);
+		this(Preferences.userRoot().node(PREF_NODE));
+	}
+
+	/** Points this store at {@code prefsNode} — a throwaway node, for tests. */
+	public SettingsStore(Preferences prefsNode)
+	{
+		this.prefs = prefsNode;
 		migrate();
 	}
 
@@ -56,14 +64,26 @@ public class SettingsStore
 	 */
 	public String getTheme()
 	{
-		return prefs.get(KEY_THEME, THEME_SYSTEM);
+		String stored = prefs.get(KEY_THEME, THEME_SYSTEM);
+		return isTheme(stored) ? stored : THEME_SYSTEM;
 	}
 
-	/** Persists the chosen theme. */
+	/**
+	 * Persists the chosen theme.
+	 *
+	 * @throws IllegalArgumentException if {@code theme} is not {@link #THEME_SYSTEM}, {@link #THEME_LIGHT} or {@link #THEME_DARK}
+	 */
 	public void setTheme(String theme)
 	{
+		if (!isTheme(theme))
+			throw new IllegalArgumentException("'theme' must be one of system, light, dark");
 		prefs.put(KEY_THEME, theme);
 		flush();
+	}
+
+	private static boolean isTheme(String theme)
+	{
+		return THEME_SYSTEM.equals(theme) || THEME_LIGHT.equals(theme) || THEME_DARK.equals(theme);
 	}
 
 	/**

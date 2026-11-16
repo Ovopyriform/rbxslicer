@@ -32,6 +32,7 @@ import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 import org.rbxslicer.printer.manager.PrinterSubsystem;
+import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.SingleInstance;
 import org.rbxslicer.shell.WindowStateStore;
@@ -286,7 +287,8 @@ public class App
 			beanScope.get(PrinterDiscoveryCoordinator.class),
 			beanScope.get(ProjectCoordinator.class),
 			beanScope.get(MonitorCoordinator.class),
-			beanScope.get(PrintJobCoordinator.class));
+			beanScope.get(PrintJobCoordinator.class),
+			beanScope.get(SettingsStore.class));
 		window.attachOpenFiles(openFiles);
 		window.show();
 		return window;

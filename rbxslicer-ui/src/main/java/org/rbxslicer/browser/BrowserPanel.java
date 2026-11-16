@@ -39,6 +39,7 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 
@@ -87,6 +88,7 @@ public class BrowserPanel extends JPanel
 	private final PrinterPanelCoordinator printerPanelCoordinator;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
 	private final ProjectCoordinator projectCoordinator;
+	private final SettingsStore settingsStore;
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
 
@@ -121,6 +123,7 @@ public class BrowserPanel extends JPanel
 	 *        and pushes {@code printerState} state via {@link #pushStateUpdate} (Rule B-6)
 	 * @param printJobCoordinator backs the send-to-printer and pause/resume/cancel commands and pushes
 	 *        {@code printJobs} state via {@link #pushStateUpdate} (Rule B-6)
+	 * @param settingsStore backs {@code CMD_GET_APPEARANCE_PREFERENCES} and the handshake's {@code theme}
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
 		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
@@ -128,7 +131,7 @@ public class BrowserPanel extends JPanel
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator)
+		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
@@ -141,6 +144,7 @@ public class BrowserPanel extends JPanel
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
 		this.printJobCoordinator = printJobCoordinator;
+		this.settingsStore = settingsStore;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -460,7 +464,7 @@ public class BrowserPanel extends JPanel
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
 			printHeadLibraryManager, modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
-			projectCoordinator, monitorCoordinator, printJobCoordinator);
+			projectCoordinator, monitorCoordinator, printJobCoordinator, settingsStore);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

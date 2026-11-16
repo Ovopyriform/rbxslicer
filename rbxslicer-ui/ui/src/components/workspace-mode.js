@@ -55,7 +55,7 @@ import { cssColour } from '../design-system/css-colour.js';
  * failure is kept per project and shown in the modal whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
  * it can't be; the card shows the transfer and then the print as a bar) and, while Monitor shows a
  * printing or paused printer, the strip is Pause/Resume and Cancel print. Prepare's Arrange is
- * live (`CMD_ARRANGE_PROJECT`; the host packs the models per the Settings > Printing > Arrange
+ * live (`CMD_ARRANGE_PROJECT`; the host packs the models per the Settings > Print and Prepare > Arrange
  * preferences and the new placements arrive by push). The one remaining action, Save G-code, stays
  * permanently disabled with a `title` explaining why (Rule L-9's source guidance,
  * "never hide an unavailable action") — there is no bridge command to save g-code yet;

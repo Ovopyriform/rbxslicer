@@ -60,6 +60,7 @@ const PATHS = {
   stop: '<rect x="4" y="4" width="8" height="8" fill="currentColor"/>',
   download: '<path d="M8 2v9M5 8l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 13h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
   camera: '<path d="M2 5.7c0-.9.7-1.6 1.6-1.6h1.6l.8-1.3c.1-.2.4-.4.6-.4h2.8c.2 0 .5.2.6.4l.8 1.3h1.6c.9 0 1.6.7 1.6 1.6v6c0 .9-.7 1.6-1.6 1.6H3.6C2.7 13.3 2 12.6 2 11.7v-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8.7" r="2.3" stroke="currentColor" stroke-width="1.3"/>',
+  contrast: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 2a6 6 0 010 12" fill="currentColor"/>',
   bulb: '<path d="M5 11h6M6 9c-1-.5-2-2-2-3a4 4 0 018 0c0 1-1 2.5-2 3v3a1 1 0 01-1 1h-2a1 1 0 01-1-1v-3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
   // spiral: design-sourced (assets/icons/spiral.svg in the migrated design artifact) — the Advanced
   // settings dialog's spiralize-mode marker.

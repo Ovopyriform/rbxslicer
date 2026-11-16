@@ -9,9 +9,11 @@ import '../design-system/segmented-control.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import '../design-system/settings-section.js';
 import '../design-system/settings-row.js';
+import { applyTheme } from '../state/theme.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').LibraryPreference} LibraryPreference */
 /** @typedef {import('../bridge/bridge-contract.js').ArrangePreferences} ArrangePreferences */
+/** @typedef {import('../bridge/bridge-contract.js').AppearancePreferences} AppearancePreferences */
 
 /** Rotation choices for Arrange, in the order the segmented control shows them. */
 const ARRANGE_ROTATIONS = [
@@ -29,6 +31,13 @@ const ARRANGE_ANCHORS = [
   { value: 'backRight', label: 'Back right' },
 ];
 
+/** Theme choices, in the order the segmented control shows them (`Settings.jsx`'s Appearance page). */
+const THEMES = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'Match system' },
+];
+
 /** The stored defaults, shown when there is no live Java backend (Vite dev server). */
 const ARRANGE_DEFAULTS = { spacingMm: 2.5, rotation: 'quarter', anchor: 'centre', regroupUserGroups: false };
 
@@ -37,15 +46,20 @@ const ARRANGE_DEFAULTS = { spacingMm: 2.5, rotation: 'quarter', anchor: 'centre'
 const APP_VERSION = '1.0-SNAPSHOT';
 
 /**
- * Major runtime dependencies, for the Information page's Libraries card — an open-source
- * attribution list, not the full dependency tree. Just a name plus where to find it: `website`
- * is the project's own site (omitted when it has none distinct from its source repo — the name
- * then renders as plain text instead of a link), `repo` is always shown.
+ * Libraries distributed with the app, for the Information page's Libraries card — an open-source
+ * attribution list of rbxslicer's *direct* dependencies only: what the `rbxslicer-*` poms declare,
+ * the bundled CuraEngine and JetBrains Runtime, and the web UI's runtime npm dependencies.
+ * Anything those pull in (CuraEngine's native libraries, JBR's JCEF, Avaje's helpers, …) is
+ * covered by the dependency that brings it. Just a name plus where to find it: `website` is the
+ * project's own site (omitted when it has none distinct from its source repo — the name then
+ * renders as plain text instead of a link), `repo` is always shown, labelled by where it is
+ * hosted (see `repoLabel`).
  */
 const RUNTIME_LIBRARIES = [
   { name: 'JetBrains Runtime (JBR)', repo: 'https://github.com/JetBrains/JetBrainsRuntime' },
   { name: 'JBR API', repo: 'https://github.com/JetBrains/JetBrainsRuntimeApi' },
-  { name: 'Jackson Databind', repo: 'https://github.com/FasterXML/jackson-databind' },
+  { name: 'CuraEngine', repo: 'https://github.com/Ultimaker/CuraEngine' },
+  { name: 'Jackson', repo: 'https://github.com/FasterXML/jackson' },
   {
     name: 'Apache Commons Lang',
     website: 'https://commons.apache.org/proper/commons-lang/',
@@ -57,6 +71,7 @@ const RUNTIME_LIBRARIES = [
     repo: 'https://github.com/Fazecast/jSerialComm',
   },
   { name: 'JavaDoesUSB', repo: 'https://github.com/manuelbl/JavaDoesUSB' },
+  { name: 'JSch (mwiede fork)', repo: 'https://github.com/mwiede/jsch' },
   {
     name: 'Protocol Buffers',
     website: 'https://protobuf.dev',
@@ -76,14 +91,32 @@ const RUNTIME_LIBRARIES = [
   { name: 'three.js', website: 'https://threejs.org', repo: 'https://github.com/mrdoob/three.js' },
 ];
 
+/** Hosts whose link text differs from their bare hostname. */
+const HOST_LABELS = {
+  'github.com': 'GitHub',
+};
+
+/**
+ * Link text for a library's repository URL — where it is hosted (e.g. "GitHub"), falling back to
+ * the bare hostname for a host not in `HOST_LABELS`.
+ *
+ * @param {string} url
+ * @returns {string}
+ */
+function repoLabel(url) {
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  return HOST_LABELS[host] ?? host;
+}
+
 const PAGES = [
   { id: 'libraries', label: 'Model Libraries', icon: 'folder' },
-  { id: 'printing', label: 'Printing', icon: 'printer' },
+  { id: 'printing', label: 'Print and Prepare', icon: 'printer' },
+  { id: 'appearance', label: 'Appearance', icon: 'contrast' },
   { id: 'information', label: 'Information', icon: 'infoCircle' },
 ];
 
 /**
- * The Settings mode: a three-item sidebar (Model Libraries, Printing, Information) over a card-style main pane,
+ * The Settings mode: a four-item sidebar (Model Libraries, Print and Prepare, Appearance, Information) over a card-style main pane,
  * styled after `ui_kits/rbxslicer/Settings.jsx` (`SettingsSection`/`SettingsRow` cards) — but
  * scoped to only the pages this increment actually backs with real data, unlike the design's
  * much larger multi-page mockup (Printers/Account/Materials/Profiles/Network/... aren't built
@@ -111,6 +144,9 @@ class SettingsMode extends LitElement {
     /** @type {?number} the spacing slider's value while it is being dragged (written on release) */
     _spacingDraft: { state: true },
     _arrangeError: { state: true },
+    /** @type {?AppearancePreferences} null until loaded */
+    _appearance: { state: true },
+    _appearanceError: { state: true },
     _pendingId: { state: true },
     _writeError: { state: true },
   };
@@ -198,19 +234,29 @@ class SettingsMode extends LitElement {
       color: var(--text-3);
     }
 
+    /* One fixed-width column for every input on the Print and Prepare page (slider, radio, dropdown), so the
+       descriptions all start at the same x. A toggle is 28px wide, so it takes the same column as
+       a right margin and stays left-aligned within it. */
+    :host {
+      --control-w: 240px;
+    }
     .control {
-      max-width: 360px;
+      flex: none;
+      width: var(--control-w);
+    }
+    rbx-toggle.in-column {
+      flex: none;
+      margin-right: calc(var(--control-w) - 28px);
     }
 
     select {
       ${nativeSelectBase}
       padding: 5px 10px;
+      width: 100%;
     }
 
-    .about-footer {
-      margin-top: var(--sp-6);
-      padding-top: var(--sp-6);
-      border-top: var(--hairline) solid var(--border);
+    .about-description {
+      padding: var(--sp-6) 0;
       font-size: var(--fs-11);
       color: var(--text-3);
       line-height: var(--lh-help);
@@ -243,6 +289,8 @@ class SettingsMode extends LitElement {
     this._arrange = null;
     this._spacingDraft = null;
     this._arrangeError = '';
+    this._appearance = null;
+    this._appearanceError = '';
   }
 
   connectedCallback() {
@@ -251,6 +299,7 @@ class SettingsMode extends LitElement {
     this._load();
     this._loadPrinting();
     this._loadArrange();
+    this._loadAppearance();
   }
 
   async _load() {
@@ -295,6 +344,31 @@ class SettingsMode extends LitElement {
       // Dev mode (Vite server, no live Java) — show the defaults rather than an error.
       if (window.location.hostname === 'localhost') this._arrange = { ...ARRANGE_DEFAULTS };
       else this._arrangeError = err.message;
+    }
+  }
+
+  async _loadAppearance() {
+    try {
+      const prefs = await bridge.getAppearancePreferences();
+      this._appearance = { theme: THEMES.some((t) => t.value === prefs.theme) ? prefs.theme : 'system' };
+    } catch (err) {
+      console.error('getAppearancePreferences failed:', err);
+      // Dev mode (Vite server, no live Java) — show the default rather than an error.
+      if (window.location.hostname === 'localhost') this._appearance = { theme: 'system' };
+      else this._appearanceError = err.message;
+    }
+  }
+
+  /** @param {AppearancePreferences['theme']} theme
+   *  Nothing flips locally: the control and the app's colours change only once Java has stored it. */
+  async #onTheme(theme) {
+    this._appearanceError = '';
+    try {
+      this._appearance = await bridge.setAppearancePreference(theme);
+      applyTheme(this._appearance.theme);
+    } catch (err) {
+      console.error('setAppearancePreference failed:', err);
+      this._appearanceError = err.message;
     }
   }
 
@@ -390,21 +464,44 @@ class SettingsMode extends LitElement {
   #renderPage() {
     switch (this._page) {
       case 'information': return this.#renderInformation();
+      case 'appearance': return this.#renderAppearance();
       case 'printing': return this.#renderPrinting();
       default: return this.#renderLibraries();
     }
   }
 
+  #renderAppearance() {
+    const a = this._appearance;
+    return html`
+      <h2>Appearance</h2>
+      <p class="sub">How rbxslicer looks.</p>
+
+      ${this._appearanceError ? html`<div class="state error">${this._appearanceError}</div>` : ''}
+
+      ${a ? html`
+        <settings-section>
+          <settings-row first label="Theme">
+            <div class="control">
+              <rbx-segmented-control fill .options=${THEMES} .value=${a.theme}
+                @sc-change=${(e) => this.#onTheme(e.detail.value)}></rbx-segmented-control>
+            </div>
+            <span class="note">Match system follows your computer's light or dark setting.</span>
+          </settings-row>
+        </settings-section>
+      ` : ''}
+    `;
+  }
+
   #renderPrinting() {
     return html`
-      <h2>Printing</h2>
+      <h2>Print and Prepare</h2>
       <p class="sub">How rbxslicer checks what you load on a printer.</p>
 
       ${this._printingError ? html`<div class="state error">${this._printingError}</div>` : ''}
 
-      <settings-section>
+      <settings-section title="Restrictions">
         <settings-row first label="Require a hardened head for filled materials">
-          <rbx-toggle
+          <rbx-toggle class="in-column"
             ?checked=${this._enforceHardened !== false}
             ?disabled=${this._enforceHardened === null}
             label="Require a hardened head for filled materials"
@@ -416,7 +513,7 @@ class SettingsMode extends LitElement {
           </span>
         </settings-row>
         <settings-row label="Safety features enabled">
-          <rbx-toggle
+          <rbx-toggle class="in-column"
             ?checked=${this._safetyFeatures !== false}
             ?disabled=${this._safetyFeatures === null}
             label="Safety features enabled"
@@ -454,7 +551,7 @@ class SettingsMode extends LitElement {
         </settings-row>
         <settings-row label="Turning models">
           <div class="control">
-            <rbx-segmented-control .options=${ARRANGE_ROTATIONS} .value=${a.rotation}
+            <rbx-segmented-control fill .options=${ARRANGE_ROTATIONS} .value=${a.rotation}
               @sc-change=${(e) => this.#setArrange({ rotation: e.detail.value })}></rbx-segmented-control>
           </div>
           <span class="note">
@@ -471,7 +568,7 @@ class SettingsMode extends LitElement {
           <span class="note">Where the arranged models sit on the bed.</span>
         </settings-row>
         <settings-row label="Pack grouped models separately">
-          <rbx-toggle
+          <rbx-toggle class="in-column"
             ?checked=${a.regroupUserGroups}
             label="Pack grouped models separately"
             @toggle-change=${(e) => this.#setArrange({ regroupUserGroups: e.detail.checked })}
@@ -523,18 +620,18 @@ class SettingsMode extends LitElement {
       <p class="sub">A ground-up slicer and host for the Robox line of printers.</p>
 
       <settings-section title="About">
-        <settings-row first label="Version"><span class="mono">${APP_VERSION}</span></settings-row>
+        <div class="about-description">
+          rbxslicer is a ground-up reimplementation of a slicer and host for the Robox line of
+          printers, inspired by AutoMaker. It is not a continuation of AutoMaker's own codebase.
+          Robox is a trademark of CEL UK Ltd. This project is not affiliated with CEL.
+        </div>
+        <settings-row label="Version"><span class="mono">${APP_VERSION}</span></settings-row>
         <settings-row label="License"><span class="mono">GPL-3.0</span></settings-row>
         <settings-row label="Resources">
           <rbx-button variant="outlined" disabled>Documentation</rbx-button>
           <rbx-button variant="outlined" disabled>GitHub</rbx-button>
           <rbx-button variant="outlined" disabled>Report issue</rbx-button>
         </settings-row>
-        <div class="about-footer">
-          rbxslicer is a ground-up reimplementation of a slicer and host for the Robox line of
-          printers, inspired by AutoMaker. It is not a continuation of AutoMaker's own codebase.
-          Robox is a trademark of CEL UK Ltd. This project is not affiliated with CEL.
-        </div>
       </settings-section>
 
       <settings-section title="Libraries">
@@ -543,7 +640,7 @@ class SettingsMode extends LitElement {
             ${lib.website ? html`
               <a slot="label" href="#" class="link" @click=${(e) => this.#openLink(e, lib.website)}>${lib.name}</a>
             ` : ''}
-            <a href="#" class="link" @click=${(e) => this.#openLink(e, lib.repo)}>Repository</a>
+            <a href="#" class="link" @click=${(e) => this.#openLink(e, lib.repo)}>${repoLabel(lib.repo)}</a>
           </settings-row>
         `)}
       </settings-section>

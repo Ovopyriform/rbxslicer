@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 54;
+export const BRIDGE_VERSION = 55;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -977,7 +977,7 @@ export const CMD_SET_VIRTUAL_HEAD = 'setVirtualHead';
 export const CMD_SET_VIRTUAL_REEL = 'setVirtualReel';
 
 /**
- * Reads the Settings > Printing page's preferences. Payload: {}. Responds with
+ * Reads the Settings > Print and Prepare page's preferences. Payload: {}. Responds with
  * {@link PrintingPreferences}.
  *
  * @type {string}
@@ -1008,7 +1008,7 @@ export const CMD_SET_PRINTING_PREFERENCE = 'setPrintingPreference';
 export const CMD_ARRANGE_PROJECT = 'arrangeProject';
 
 /**
- * Reads the Settings > Printing page's arrange preferences. Payload `{}`. Responds with
+ * Reads the Settings > Print and Prepare page's arrange preferences. Payload `{}`. Responds with
  * {@link ArrangePreferences}.
  *
  * @type {string}
@@ -1023,6 +1023,28 @@ export const CMD_GET_ARRANGE_PREFERENCES = 'getArrangePreferences';
  * @type {string}
  */
 export const CMD_SET_ARRANGE_PREFERENCE = 'setArrangePreference';
+
+/**
+ * Reads the Settings > Appearance page's preferences. Payload `{}`. Responds
+ * {@link AppearancePreferences}. The handshake response carries the same `theme`, so the page can
+ * apply it before anything renders.
+ *
+ * @type {string}
+ */
+export const CMD_GET_APPEARANCE_PREFERENCES = 'getAppearancePreferences';
+
+/**
+ * Sets appearance preferences. Payload `{ theme }`, one of `system|light|dark`; anything else fails
+ * with 400. Responds with the refreshed {@link AppearancePreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_APPEARANCE_PREFERENCE = 'setAppearancePreference';
+
+/**
+ * @typedef {Object} AppearancePreferences
+ * @property {'system'|'light'|'dark'} theme — `system` follows the OS light/dark setting (default)
+ */
 
 /**
  * @typedef {Object} PrintingPreferences

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 54;
+	public static final int VERSION = 55;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -871,7 +871,7 @@ public final class BridgeContract
 	public static final String CMD_SET_VIRTUAL_REEL = "setVirtualReel";
 
 	/**
-	 * Reads the Settings &gt; Printing page's preferences. Payload: {@code {} }. Responds with
+	 * Reads the Settings &gt; Print and Prepare page's preferences. Payload: {@code {} }. Responds with
 	 * {@code { enforceHardenedHeadForFilled, safetyFeaturesEnabled } } — whether a filled
 	 * (abrasive) material may only be chosen for a hardened print head, and whether safety
 	 * features are enabled when macros are resolved (maintenance commands such as Remove head; a
@@ -899,7 +899,7 @@ public final class BridgeContract
 	public static final String CMD_ARRANGE_PROJECT = "arrangeProject";
 
 	/**
-	 * Reads the Settings > Printing page's arrange preferences. Payload {@code {}}. Responds
+	 * Reads the Settings > Print and Prepare page's arrange preferences. Payload {@code {}}. Responds
 	 * {@code { spacingMm, rotation, anchor, regroupUserGroups }}: {@code spacingMm} 0–20 (default
 	 * 2.5), {@code rotation} {@code none|quarter|fine} (default {@code quarter}: the model's own
 	 * turn and a further 90 degrees; {@code fine} tries every 15), {@code anchor}
@@ -915,6 +915,20 @@ public final class BridgeContract
 	 * Responds with the refreshed {@link #CMD_GET_ARRANGE_PREFERENCES} shape.
 	 */
 	public static final String CMD_SET_ARRANGE_PREFERENCE = "setArrangePreference";
+
+	/**
+	 * Reads the Settings &gt; Appearance page's preferences. Payload {@code {}}. Responds
+	 * {@code { theme }}: {@code system} (follow the OS light/dark setting, the default),
+	 * {@code light} or {@code dark}. The handshake response carries the same {@code theme} so the page
+	 * can apply it before anything renders.
+	 */
+	public static final String CMD_GET_APPEARANCE_PREFERENCES = "getAppearancePreferences";
+
+	/**
+	 * Sets appearance preferences. Payload: {@code { theme }}, one of {@code system|light|dark}; anything
+	 * else fails with 400. Responds with the refreshed {@link #CMD_GET_APPEARANCE_PREFERENCES} shape.
+	 */
+	public static final String CMD_SET_APPEARANCE_PREFERENCE = "setAppearancePreference";
 
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names

@@ -36,6 +36,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
 
 import org.rbxslicer.material.MaterialEntry;
+import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printhead.RbxPrintHead;
@@ -96,6 +97,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
+	private final SettingsStore settingsStore;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
 	 *  missed {@link #dispose()} can never wedge JVM exit. */
@@ -138,7 +140,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator)
+		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
@@ -153,6 +155,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
 		this.printJobCoordinator = printJobCoordinator;
+		this.settingsStore = settingsStore;
 	}
 
 	/** Shuts down the material-io, model-io and printer-io threads. Call on shell close (Rule J-5),
@@ -246,6 +249,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_ARRANGE_PROJECT -> handleArrangeProject(callback);
 				case BridgeContract.CMD_GET_ARRANGE_PREFERENCES -> handleGetArrangePreferences(callback);
 				case BridgeContract.CMD_SET_ARRANGE_PREFERENCE -> handleSetArrangePreference(msg, callback);
+				case BridgeContract.CMD_GET_APPEARANCE_PREFERENCES -> handleGetAppearancePreferences(callback);
+				case BridgeContract.CMD_SET_APPEARANCE_PREFERENCE -> handleSetAppearancePreference(msg, callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_UNGROUP_PROJECT_MODEL -> handleUngroupProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_GROUP_LOCKED -> handleSetProjectGroupLocked(msg, callback);
@@ -318,7 +323,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		ObjectNode response = MAPPER.createObjectNode()
 			.put("ok", ok)
 			.put("javaVersion", BridgeContract.VERSION)
-			.put("platform", platformName());
+			.put("platform", platformName())
+			.put("theme", settingsStore.getTheme());
 		callback.success(response.toString());
 
 		// PUSH_OPEN_FILES has a receiver now; deliver any files the OS handed us before the page was up
@@ -1800,6 +1806,38 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				rotation.isTextual() ? rotation.asText() : null,
 				anchor.isTextual() ? anchor.asText() : null,
 				regroup.isBoolean() ? regroup.asBoolean() : null).toString());
+	}
+
+	/** Reads the appearance preferences. See {@link BridgeContract#CMD_GET_APPEARANCE_PREFERENCES}. */
+	public void handleGetAppearancePreferences(CefQueryCallback callback)
+	{
+		callback.success(appearancePreferencesJson().toString());
+	}
+
+	/** Sets appearance preferences. See {@link BridgeContract#CMD_SET_APPEARANCE_PREFERENCE}. */
+	public void handleSetAppearancePreference(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode theme = msg.path("theme");
+		if (!theme.isTextual())
+		{
+			callback.failure(400, "'theme' must be a string");
+			return;
+		}
+		try
+		{
+			settingsStore.setTheme(theme.asText());
+		}
+		catch (IllegalArgumentException e)
+		{
+			callback.failure(400, e.getMessage());
+			return;
+		}
+		callback.success(appearancePreferencesJson().toString());
+	}
+
+	private ObjectNode appearancePreferencesJson()
+	{
+		return MAPPER.createObjectNode().put("theme", settingsStore.getTheme());
 	}
 
 	/**

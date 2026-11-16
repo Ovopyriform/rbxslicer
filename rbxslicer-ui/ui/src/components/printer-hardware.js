@@ -99,7 +99,7 @@ export function headPickerOptions(heads, printer) {
 
 /**
  * The material picker's rows. A filled (abrasive) material is disabled — with the design's reason
- * — unless the printer's head is hardened, while `enforceHardened` (the Settings > Printing
+ * — unless the printer's head is hardened, while `enforceHardened` (the Settings > Print and Prepare
  * preference) is on.
  *
  * @param {MaterialSummary[]} materials

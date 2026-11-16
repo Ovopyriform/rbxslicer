@@ -180,7 +180,7 @@ public class PrinterDiscoveryCoordinator extends APushCoordinator
 				.orElseThrow(() -> new java.util.NoSuchElementException("No printer selected"));
 	}
 
-	/** The Settings &gt; Printing page's data: {@code { enforceHardenedHeadForFilled, safetyFeaturesEnabled } }. */
+	/** The Settings &gt; Print and Prepare page's data: {@code { enforceHardenedHeadForFilled, safetyFeaturesEnabled } }. */
 	public ObjectNode printingPreferencesJson()
 	{
 		return MAPPER.createObjectNode()

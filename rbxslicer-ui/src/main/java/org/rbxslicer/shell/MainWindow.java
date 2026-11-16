@@ -23,6 +23,7 @@ import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.material.MaterialLibraryManager;
 import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
 
@@ -72,7 +73,7 @@ public class MainWindow
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator)
+		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
@@ -122,7 +123,7 @@ public class MainWindow
 			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
 			modelLibraryRegistryStore,
 			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator,
-			printJobCoordinator);
+			printJobCoordinator, settingsStore);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);

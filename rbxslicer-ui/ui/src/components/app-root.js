@@ -9,6 +9,7 @@ import './menu-bar.js';
 import './app-shell.js';
 import './material-notice-dialog.js';
 import './file-notice-dialog.js';
+import { applyTheme } from '../state/theme.js';
 
 /**
  * Root application component.
@@ -248,7 +249,7 @@ class AppRoot extends LitElement {
 
   async _runHandshake() {
     try {
-      const { ok, javaVersion, platform } = await bridge.handshake();
+      const { ok, javaVersion, platform, theme } = await bridge.handshake();
       if (!ok) {
         this._fatalError(
           `Bridge version mismatch: ui=${BRIDGE_VERSION}, java=${javaVersion}. ` +
@@ -258,6 +259,7 @@ class AppRoot extends LitElement {
       }
 
       this._platform = platform;
+      applyTheme(theme);
       this._bridgeStatus = 'ok';
       // Edit menu enable/disable follows text-field focus (Rule M-3); runs on every platform
       // because macOS's native screen-menu items are driven by it.
