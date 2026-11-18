@@ -9,11 +9,13 @@ import '../design-system/segmented-control.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import '../design-system/settings-section.js';
 import '../design-system/settings-row.js';
+import '../design-system/text-input.js';
 import { applyTheme } from '../state/theme.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').LibraryPreference} LibraryPreference */
 /** @typedef {import('../bridge/bridge-contract.js').ArrangePreferences} ArrangePreferences */
 /** @typedef {import('../bridge/bridge-contract.js').AppearancePreferences} AppearancePreferences */
+/** @typedef {import('../bridge/bridge-contract.js').NotificationPreferences} NotificationPreferences */
 
 /** Rotation choices for Arrange, in the order the segmented control shows them. */
 const ARRANGE_ROTATIONS = [
@@ -37,6 +39,30 @@ const THEMES = [
   { value: 'dark', label: 'Dark' },
   { value: 'system', label: 'Match system' },
 ];
+
+/** How a notification is delivered, in the order the segmented control shows them. */
+const NOTIFICATION_DELIVERIES = [
+  { value: 'app', label: 'In app' },
+  { value: 'native', label: 'System' },
+  { value: 'both', label: 'Both' },
+];
+
+/** The events that can notify, in the order the Events card lists them. `printFailed` covers a print that
+ *  stopped part way, never started or couldn't be sent; `printerOffline` also covers it coming back. */
+const NOTIFICATION_EVENTS = [
+  { key: 'printFinished', label: 'Print finished', note: 'A print you sent from rbxslicer reached the end.' },
+  { key: 'printFailed', label: 'Print stopped or failed', note: 'A print stopped part way, never started, or could not be sent. Cancelling it yourself does not notify.' },
+  { key: 'printerOffline', label: 'Printer lost connection', note: 'A connected printer went offline, and when it is back.' },
+  { key: 'reelLow', label: 'Reel running low', note: 'A reel dropped below the level set underneath.' },
+  { key: 'sliceFinished', label: 'Slice finished', note: 'A slice completed and is ready to preview.' },
+  { key: 'sliceFailed', label: 'Slice failed', note: 'A slice could not be completed.' },
+];
+
+/** The stored notification defaults, shown when there is no live Java backend (Vite dev server). */
+const NOTIFICATION_DEFAULTS = {
+  enabled: true, delivery: 'both', printFinished: true, printFailed: true, printerOffline: true,
+  reelLow: true, sliceFinished: true, sliceFailed: true, reelLowThresholdM: 20,
+};
 
 /** The stored defaults, shown when there is no live Java backend (Vite dev server). */
 const ARRANGE_DEFAULTS = { spacingMm: 2.5, rotation: 'quarter', anchor: 'centre', regroupUserGroups: false };
@@ -111,12 +137,13 @@ function repoLabel(url) {
 const PAGES = [
   { id: 'libraries', label: 'Model Libraries', icon: 'folder' },
   { id: 'printing', label: 'Print and Prepare', icon: 'printer' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'appearance', label: 'Appearance', icon: 'contrast' },
   { id: 'information', label: 'Information', icon: 'infoCircle' },
 ];
 
 /**
- * The Settings mode: a four-item sidebar (Model Libraries, Print and Prepare, Appearance, Information) over a card-style main pane,
+ * The Settings mode: a five-item sidebar (Model Libraries, Print and Prepare, Notifications, Appearance, Information) over a card-style main pane,
  * styled after `ui_kits/rbxslicer/Settings.jsx` (`SettingsSection`/`SettingsRow` cards) — but
  * scoped to only the pages this increment actually backs with real data, unlike the design's
  * much larger multi-page mockup (Printers/Account/Materials/Profiles/Network/... aren't built
@@ -147,6 +174,9 @@ class SettingsMode extends LitElement {
     /** @type {?AppearancePreferences} null until loaded */
     _appearance: { state: true },
     _appearanceError: { state: true },
+    /** @type {?NotificationPreferences} null until loaded */
+    _notifications: { state: true },
+    _notificationsError: { state: true },
     _pendingId: { state: true },
     _writeError: { state: true },
   };
@@ -244,6 +274,10 @@ class SettingsMode extends LitElement {
       flex: none;
       width: var(--control-w);
     }
+    .control.off {
+      opacity: 0.5;
+      pointer-events: none;
+    }
     rbx-toggle.in-column {
       flex: none;
       margin-right: calc(var(--control-w) - 28px);
@@ -291,6 +325,8 @@ class SettingsMode extends LitElement {
     this._arrangeError = '';
     this._appearance = null;
     this._appearanceError = '';
+    this._notifications = null;
+    this._notificationsError = '';
   }
 
   connectedCallback() {
@@ -300,6 +336,7 @@ class SettingsMode extends LitElement {
     this._loadPrinting();
     this._loadArrange();
     this._loadAppearance();
+    this._loadNotifications();
   }
 
   async _load() {
@@ -356,6 +393,30 @@ class SettingsMode extends LitElement {
       // Dev mode (Vite server, no live Java) — show the default rather than an error.
       if (window.location.hostname === 'localhost') this._appearance = { theme: 'system' };
       else this._appearanceError = err.message;
+    }
+  }
+
+  async _loadNotifications() {
+    try {
+      this._notifications = await bridge.getNotificationPreferences();
+    } catch (err) {
+      console.error('getNotificationPreferences failed:', err);
+      // Dev mode (Vite server, no live Java) — show the defaults rather than an error.
+      if (window.location.hostname === 'localhost') this._notifications = { ...NOTIFICATION_DEFAULTS };
+      else this._notificationsError = err.message;
+    }
+  }
+
+  /** @param {Partial<NotificationPreferences>} changes
+   *  Nothing flips locally: the controls show only what comes back, so a refusal leaves them where they were. */
+  async #setNotifications(changes) {
+    this._notificationsError = '';
+    try {
+      this._notifications = await bridge.setNotificationPreference(changes);
+    } catch (err) {
+      console.error('setNotificationPreference failed:', err);
+      this._notificationsError = err.message;
+      this.requestUpdate(); // an input the user typed into reverts to the stored value
     }
   }
 
@@ -464,10 +525,60 @@ class SettingsMode extends LitElement {
   #renderPage() {
     switch (this._page) {
       case 'information': return this.#renderInformation();
+      case 'notifications': return this.#renderNotifications();
       case 'appearance': return this.#renderAppearance();
       case 'printing': return this.#renderPrinting();
       default: return this.#renderLibraries();
     }
+  }
+
+  #renderNotifications() {
+    const n = this._notifications;
+    return html`
+      <h2>Notifications</h2>
+      <p class="sub">Choose which events alert you, and how.</p>
+
+      ${this._notificationsError ? html`<div class="state error">${this._notificationsError}</div>` : ''}
+
+      ${n ? html`
+        <settings-section title="Delivery">
+          <settings-row first label="Notifications">
+            <rbx-toggle class="in-column" ?checked=${n.enabled} label="Notifications"
+              @toggle-change=${(e) => this.#setNotifications({ enabled: e.detail.checked })}></rbx-toggle>
+            <span class="note">Turn off to silence every event below.</span>
+          </settings-row>
+          <settings-row label="Show notifications">
+            <div class=${classMap({ control: true, off: !n.enabled })}>
+              <rbx-segmented-control fill .options=${NOTIFICATION_DELIVERIES} .value=${n.delivery}
+                @sc-change=${(e) => this.#setNotifications({ delivery: e.detail.value })}></rbx-segmented-control>
+            </div>
+            <span class="note">
+              In app is the bell in the title bar. System is your computer's notification centre.
+              Both does each.
+            </span>
+          </settings-row>
+        </settings-section>
+
+        <settings-section title="Events">
+          ${NOTIFICATION_EVENTS.map((ev, i) => html`
+            <settings-row ?first=${i === 0} label=${ev.label}>
+              <rbx-toggle class="in-column" ?checked=${n[ev.key]} ?disabled=${!n.enabled} label=${ev.label}
+                @toggle-change=${(e) => this.#setNotifications({ [ev.key]: e.detail.checked })}></rbx-toggle>
+              <span class="note">${ev.note}</span>
+            </settings-row>
+            ${ev.key === 'reelLow' ? html`
+              <settings-row label="Warn when reel below">
+                <div class="control">
+                  <text-input mono suffix="metres" .width=${110} min="1" max="200" step="1"
+                    ?disabled=${!n.enabled || !n.reelLow} .value=${String(n.reelLowThresholdM)}
+                    @input-commit=${(e) => this.#setNotifications({ reelLowThresholdM: Number(e.detail.value) })}></text-input>
+                </div>
+                <span class="note">Whole metres of filament left, 1 to 200.</span>
+              </settings-row>` : ''}
+          `)}
+        </settings-section>
+      ` : ''}
+    `;
   }
 
   #renderAppearance() {

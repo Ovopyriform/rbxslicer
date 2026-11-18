@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 55;
+export const BRIDGE_VERSION = 58;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -61,6 +61,18 @@ export const EDIT_OPS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];
 
 /** @type {string} */
 export const CMD_GET_TITLE_BAR = 'getTitleBar';
+
+/**
+ * Tells the shell where the clickable parts of the page are in the custom title bar strip. Payload
+ * `{ hotspots: [{ id, x, y, width, height }] }` in CSS pixels from the page's top-left; replaces the
+ * previous set, so `[]` clears it. JBR's native title bar takes every mouse event in the strip and
+ * hands it to AWT, never to the browser, so the page cannot hear its own clicks there: Java relays a
+ * press on a hotspot back through `window.__appBridge.onTitleBarPress(id)` (Rule J-10). Responds `{}`;
+ * a no-op off JBR.
+ *
+ * @type {string}
+ */
+export const CMD_SET_TITLE_BAR_HOTSPOTS = 'setTitleBarHotspots';
 
 /**
  * Returns the print head library as a flat array of {@link PrintHeadSummary}. Read-only — head
@@ -1042,6 +1054,78 @@ export const CMD_GET_APPEARANCE_PREFERENCES = 'getAppearancePreferences';
 export const CMD_SET_APPEARANCE_PREFERENCE = 'setAppearancePreference';
 
 /**
+ * Reads the Settings > Notifications page's preferences. Payload `{}`. Responds
+ * {@link NotificationPreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_GET_NOTIFICATION_PREFERENCES = 'getNotificationPreferences';
+
+/**
+ * Sets notification preferences. Payload: any of the {@link NotificationPreferences} fields, at least
+ * one; all are validated first and none stored if any is invalid (400). Responds with the refreshed
+ * {@link NotificationPreferences}.
+ *
+ * @type {string}
+ */
+export const CMD_SET_NOTIFICATION_PREFERENCE = 'setNotificationPreference';
+
+/**
+ * Removes one notification from the title bar's list. Payload `{ id }`; an unknown id is ignored.
+ * Responds `{}`; the list arrives by push.
+ *
+ * @type {string}
+ */
+export const CMD_DISMISS_NOTIFICATION = 'dismissNotification';
+
+/**
+ * Empties the title bar's notification list. Payload `{}`. Responds `{}`; the list arrives by push.
+ *
+ * @type {string}
+ */
+export const CMD_CLEAR_NOTIFICATIONS = 'clearNotifications';
+
+/**
+ * Marks every notification read (the bell pop-over was closed). Payload `{}`. Responds `{}`; the list
+ * arrives by push.
+ *
+ * @type {string}
+ */
+export const CMD_MARK_NOTIFICATIONS_SEEN = 'markNotificationsSeen';
+
+/**
+ * @typedef {Object} NotificationPreferences
+ * @property {boolean} enabled — master switch (default true)
+ * @property {'app'|'native'|'both'} delivery — the title bar's list only, the operating system's
+ *   notification centre only, or both (default)
+ * @property {boolean} printFinished
+ * @property {boolean} printFailed — a print that stopped part way, never started or couldn't be sent
+ * @property {boolean} printerOffline — a printer losing, and getting back, its connection
+ * @property {boolean} reelLow
+ * @property {boolean} sliceFinished
+ * @property {boolean} sliceFailed
+ * @property {number} reelLowThresholdM — whole metres of filament left below which a reel counts as
+ *   running low, 1–200 (default 20)
+ */
+
+/**
+ * One entry of the push's `notifications` list, newest first.
+ *
+ * @typedef {Object} AppNotification
+ * @property {string} id
+ * @property {string} kind — the preference key of the event that raised it
+ * @property {'danger'|'warning'|'success'|'info'} tone
+ * @property {string} [icon] — an icon name overriding the tone's glyph
+ * @property {string} title
+ * @property {string} [body]
+ * @property {string} [printer] — printer name, shown in the meta line
+ * @property {string} [printerId] — `PrinterSummary.identity`, the printer a click jumps to
+ * @property {string} [projectId] — `ProjectSummary.id`, the project a click activates
+ * @property {number} createdAt — epoch ms
+ * @property {boolean} unread
+ */
+
+/**
  * @typedef {Object} AppearancePreferences
  * @property {'system'|'light'|'dark'} theme — `system` follows the OS light/dark setting (default)
  */
@@ -1238,6 +1322,8 @@ export const CMD_SET_APPEARANCE_PREFERENCE = 'setAppearancePreference';
  * @property {Object<string, PrintJob>} printJobs — the jobs this app started, keyed by printer
  *   `identity` (see {@link CMD_SEND_TO_PRINTER}); `{}` when none. The whole map on every push, so a
  *   printer's absence means its job ended. Hydrated at handshake
+ * @property {AppNotification[]} notifications — the title bar's notification list, newest first. The
+ *   whole list on every push; hydrated at handshake. In memory in Java only (empty after a restart)
  * @property {MaterialNotice} [materialNotice] — pushed once when a reel's EEPROM added a material
  *   to the library (not hydrated at handshake); app-root queues it for an OK-only dialog
  * @property {PrinterStateDetail} [printerState] — the active printer's detail, for the Monitor

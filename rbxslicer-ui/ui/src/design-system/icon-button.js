@@ -64,6 +64,10 @@ class IconButton extends LitElement {
       background: var(--surface-4);
       color: var(--text-2);
     }
+    :host([active][variant='chrome']) button {
+      background: var(--surface-4);
+      color: var(--text);
+    }
 
     :host([variant='ghost']) button {
       width: var(--icon-button-box, 28px);

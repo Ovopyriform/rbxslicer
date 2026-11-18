@@ -142,6 +142,9 @@ class AppRoot extends LitElement {
       onTitleBarChanged: (state) => {
         this._applyTitleBar(state);
       },
+      onTitleBarPress: (id) => {
+        this.shadowRoot.querySelector('window-chrome')?.press(id);
+      },
       onOpenFiles: (paths) => {
         this._openQueue.push(...paths);
         this._drainOpenFiles();
@@ -182,7 +185,13 @@ class AppRoot extends LitElement {
 
     return html`
       <div class="titlebar">
-        <window-chrome printerLabel=${activePrinter ? activePrinter.name : 'No printer'} fileLabel="—"></window-chrome>
+        <window-chrome printerLabel=${activePrinter ? activePrinter.name : 'No printer'} fileLabel="—"
+          .notifications=${this._appState.state.notifications}
+          @notification-dismiss=${this._onNotificationDismiss}
+          @notifications-clear=${this._onNotificationsClear}
+          @notifications-seen=${this._onNotificationsSeen}
+          @notification-open=${this._onNotificationOpen}
+          @titlebar-hotspots=${this._onTitleBarHotspots}></window-chrome>
       </div>
       ${this._platform && this._platform !== 'mac'
         ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
@@ -198,6 +207,44 @@ class AppRoot extends LitElement {
       ></file-notice-dialog>
     `;
   }
+
+  // ── Title bar hotspots (Rule J-10) ────────────────────────────────────────
+
+  /** Tells Java where the clickable parts of the title bar strip are; it relays presses on them back. */
+  _onTitleBarHotspots = (e) => {
+    bridge.setTitleBarHotspots(e.detail.hotspots).catch((err) => console.error('setTitleBarHotspots failed:', err));
+  };
+
+  // ── Notifications (the title bar's bell) ──────────────────────────────────
+
+  _onNotificationDismiss = (e) => {
+    bridge.dismissNotification(e.detail.id).catch((err) => console.error('dismissNotification failed:', err));
+  };
+
+  _onNotificationsClear = () => {
+    bridge.clearNotifications().catch((err) => console.error('clearNotifications failed:', err));
+  };
+
+  _onNotificationsSeen = () => {
+    bridge.markNotificationsSeen().catch((err) => console.error('markNotificationsSeen failed:', err));
+  };
+
+  /** A row was clicked: go to the printer (and project) it is about, when it names one that still exists. */
+  _onNotificationOpen = async (e) => {
+    const { printerId, projectId } = e.detail.notification;
+    const state = this._appState.state;
+    if (!printerId || !(state.printers || []).some((p) => p.identity === printerId)) return;
+    try {
+      await bridge.setActivePrinter(printerId);
+      const project = projectId && (state.projects || []).find((p) => p.id === projectId);
+      if (project) await bridge.setActiveProject(project.path);
+    } catch (err) {
+      console.error('Opening a notification failed:', err);
+      return;
+    }
+    await this.updateComplete;
+    this.renderRoot.getElementById('shell')?.showMode('workspace');
+  };
 
   // ── Files the OS asked us to open ─────────────────────────────────────────
 

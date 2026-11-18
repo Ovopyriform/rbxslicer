@@ -44,7 +44,7 @@ describe('settings-mode — Print and Prepare page', () => {
   it('lists Print and Prepare after Model Libraries', async () => {
     const el = await fixture(html`<settings-mode></settings-mode>`);
     const labels = [...el.shadowRoot.querySelectorAll('.sidebar .item')].map((i) => i.textContent.trim());
-    expect(labels).to.deep.equal(['Model Libraries', 'Print and Prepare', 'Appearance', 'Information']);
+    expect(labels).to.deep.equal(['Model Libraries', 'Print and Prepare', 'Notifications', 'Appearance', 'Information']);
   });
 
   it('shows the stored preference', async () => {

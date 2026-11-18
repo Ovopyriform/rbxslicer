@@ -3,7 +3,9 @@ package org.rbxslicer.browser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +44,7 @@ import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
+import org.rbxslicer.settings.NotificationPreferences.Event;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +66,7 @@ class PrintJobCoordinatorTest
 	private final MaterialLibraryManager materials = mock(MaterialLibraryManager.class);
 	private final MacroExpander macros = mock(MacroExpander.class);
 	private final PrintingPreferences preferences = mock(PrintingPreferences.class);
+	private final NotificationCoordinator notifications = mock(NotificationCoordinator.class);
 	private final RegisteredPrinter printer = mock(RegisteredPrinter.class);
 	private final PrinterState state = mock(PrinterState.class);
 
@@ -90,7 +94,8 @@ class PrintJobCoordinatorTest
 		when(state.getReel1()).thenReturn(ReelState.absent(1));
 		when(materials.findById(any())).thenReturn(Optional.empty());
 
-		coordinator = new PrintJobCoordinator(projectCoordinator, panelCoordinator, subsystem, materials, macros, preferences);
+		coordinator = new PrintJobCoordinator(projectCoordinator, panelCoordinator, subsystem, materials, macros, preferences,
+				notifications);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 
@@ -643,6 +648,134 @@ class PrintJobCoordinatorTest
 		coordinator.cancel();
 
 		verify(subsystem).cancelPrint(eq(printer), eq(MacroId.CANCEL_PRINT.getMacroJobId()), any(), eq(false));
+	}
+
+	// -------------------------------------------------------------------------
+	// Telling the user how a print ended
+	// -------------------------------------------------------------------------
+
+	/** Gives the printer the name the notifications should carry. */
+	private void printerNamed(String name)
+	{
+		DiscoveredPrinter discovered = mock(DiscoveredPrinter.class);
+		when(discovered.getFriendlyName()).thenReturn(name);
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+	}
+
+	private void printerReports(int line)
+	{
+		when(state.getRunningPrintJobID()).thenReturn(JOB_ID);
+		when(state.getPrintJobLineNumber()).thenReturn(line);
+		onPrinterState.accept(printer, state);
+	}
+
+	private void printerStopsReportingTheJob()
+	{
+		when(state.getRunningPrintJobID()).thenReturn("");
+		onPrinterState.accept(printer, state);
+	}
+
+	private void verifyNothingPosted()
+	{
+		verify(notifications, never()).post(any(), any(), any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void aPrintThatReachesTheEndOfItsFile_notifiesThatItFinished() throws Exception
+	{
+		printerNamed("RBX-01");
+		startedAndPrinting();
+
+		printerReports(5); // all five executable lines
+		printerStopsReportingTheJob();
+
+		verify(notifications).post(eq(Event.PRINT_FINISHED), eq("success"), isNull(), eq("Print finished"),
+				contains("My project completed in"), eq("RBX-01"), eq(IDENTITY), isNull());
+	}
+
+	@Test
+	void aPrintThatStopsPartWay_notifiesWhereItStopped() throws Exception
+	{
+		printerNamed("RBX-01");
+		startedAndPrinting();
+
+		printerReports(2);
+		printerStopsReportingTheJob();
+
+		verify(notifications).post(eq(Event.PRINT_FAILED), eq("danger"), isNull(), eq("Print stopped"),
+				eq("My project stopped at layer 1 of 1."), eq("RBX-01"), eq(IDENTITY), isNull());
+	}
+
+	@Test
+	void aPrintTheUserCancelled_isNotNews() throws Exception
+	{
+		printerNamed("RBX-01");
+		startedAndPrinting();
+		stubCancelMacro();
+		when(subsystem.cancelPrint(any(), any(), any(), eq(true))).thenReturn(CompletableFuture.completedFuture(null));
+
+		printerReports(2);
+		coordinator.cancel();
+		printerStopsReportingTheJob();
+
+		verifyNothingPosted();
+	}
+
+	@Test
+	void aCancelThePrinterRefused_leavesTheEndOfThePrintNews() throws Exception
+	{
+		printerNamed("RBX-01");
+		startedAndPrinting();
+		stubCancelMacro();
+		when(subsystem.cancelPrint(any(), any(), any(), eq(true))).thenThrow(new IllegalStateException("not paused"));
+
+		printerReports(2);
+		assertThatThrownBy(() -> coordinator.cancel()).isInstanceOf(IllegalStateException.class);
+		printerStopsReportingTheJob();
+
+		verify(notifications).post(eq(Event.PRINT_FAILED), eq("danger"), isNull(), eq("Print stopped"),
+				any(), eq("RBX-01"), eq(IDENTITY), isNull());
+	}
+
+	@Test
+	void aSendThatFails_notifiesWhy() throws Exception
+	{
+		printerNamed("RBX-01");
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice());
+		CompletableFuture<Void> sent = new CompletableFuture<>();
+		startReturns(sent, ArgumentCaptor.forClass(PrintJobRequest.class));
+
+		coordinator.sendToPrinter(null);
+		sent.completeExceptionally(new IllegalStateException("Root refused"));
+
+		verify(notifications).post(eq(Event.PRINT_FAILED), eq("danger"), isNull(), eq("Print failed"),
+				eq("My project couldn't be sent: Root refused"), eq("RBX-01"), eq(IDENTITY), isNull());
+	}
+
+	@Test
+	void aTransferTheUserCancelled_isNotNews() throws Exception
+	{
+		printerNamed("RBX-01");
+		when(projectCoordinator.printableSlice(null)).thenReturn(slice());
+		CompletableFuture<Void> sent = new CompletableFuture<>();
+		startReturns(sent, ArgumentCaptor.forClass(PrintJobRequest.class));
+
+		coordinator.sendToPrinter(null);
+		sent.cancel(true);
+
+		verifyNothingPosted();
+	}
+
+	private void stubCancelMacro()
+	{
+		DiscoveredPrinter discovered = mock(DiscoveredPrinter.class);
+		when(discovered.getFriendlyName()).thenReturn("RBX-01");
+		when(discovered.getModel()).thenReturn("RBX01");
+		when(printer.getDiscoveredPrinter()).thenReturn(discovered);
+		HeadState head = mock(HeadState.class);
+		when(head.getTypeCode()).thenReturn("RBXDV-S1");
+		when(state.getHead()).thenReturn(head);
+		when(macros.expand(any(), any(), any(), eq(false), eq(false), eq(true))).thenReturn(List.of("M104 S0"));
 	}
 
 	@Test

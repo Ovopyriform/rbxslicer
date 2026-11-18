@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/icon-button.js';
+import '../design-system/notifications-popover.js';
 
 /**
  * Title-bar content: logo + wordmark, printer·file breadcrumb, notifications.
@@ -17,6 +18,15 @@ import '../design-system/icon-button.js';
  * already pads for `--titlebar-inset-left/right` from the real title bar's
  * traffic-light insets — this component fills the remaining width.
  *
+ * The bell toggles a `<notifications-popover>` over `notifications` (a list the page is given, newest
+ * first) and wears an unread badge. Closing the pop-over fires `notifications-seen`; the popover's own
+ * `notification-dismiss`/`notifications-clear`/`notification-open` events bubble up unchanged for
+ * `app-root.js` to act on (Rule L-7) — this component never calls the bridge.
+ *
+ * Presses in the title bar strip never reach the page (JBR's native title bar takes them, Rule J-10), so
+ * the bell cannot hear its own clicks. The component reports where it is (`titlebar-hotspots`) and
+ * `app-root.js` hands that to Java, which relays a press on it back as a call to `press('notifications')`.
+ *
  * Rules honoured:
  * - L-1: Shadow DOM on by default
  * - L-2: printerLabel/fileLabel are bridge-settable properties
@@ -25,6 +35,9 @@ class WindowChrome extends LitElement {
   static properties = {
     printerLabel: { type: String },
     fileLabel: { type: String },
+    /** @type {import('../bridge/bridge-contract.js').AppNotification[]} */
+    notifications: { type: Array },
+    _open: { state: true },
   };
 
   static styles = css`
@@ -84,9 +97,110 @@ class WindowChrome extends LitElement {
       gap: 4px;
       flex-shrink: 0;
     }
+
+    .anchor {
+      position: relative;
+    }
+
+    .badge {
+      position: absolute;
+      top: -2px;
+      right: -3px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 4px;
+      box-sizing: border-box;
+      border-radius: var(--r-pill);
+      background: var(--brand);
+      color: #fff;
+      font-size: var(--fs-9);
+      font-weight: var(--fw-semibold);
+      line-height: 14px;
+      text-align: center;
+      box-shadow: 0 0 0 1.5px var(--surface-3);
+      pointer-events: none;
+    }
+
+    notifications-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: -6px;
+      z-index: 900;
+    }
   `;
 
+  constructor() {
+    super();
+    this.notifications = [];
+    this._open = false;
+  }
+
+  #toggle() {
+    if (this._open) this.#close();
+    else this._open = true;
+  }
+
+  #close() {
+    if (!this._open) return;
+    this._open = false;
+    this.dispatchEvent(new CustomEvent('notifications-seen', { bubbles: true, composed: true }));
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener('resize', this.#reportHotspots);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('resize', this.#reportHotspots);
+    this.#resizeObserver?.disconnect();
+    super.disconnectedCallback();
+  }
+
+  firstUpdated() {
+    // The strip's insets (and so where the actions sit) change with the host's width.
+    this.#resizeObserver = new ResizeObserver(this.#reportHotspots);
+    this.#resizeObserver.observe(this);
+    this.#resizeObserver.observe(this.renderRoot.querySelector('.anchor'));
+  }
+
+  updated() {
+    this.#reportHotspots();
+  }
+
+  #resizeObserver = null;
+  #lastHotspots = '';
+
+  /** Tells `app-root.js` where this component's clickable parts are, whenever that changes. */
+  #reportHotspots = () => {
+    const anchor = this.renderRoot?.querySelector('.anchor');
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return; // not laid out yet; the resize observer calls again once it is
+    const hotspots = [{ id: 'notifications', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }];
+    const key = JSON.stringify(hotspots);
+    if (key === this.#lastHotspots) return;
+    this.#lastHotspots = key;
+    this.dispatchEvent(new CustomEvent('titlebar-hotspots', { detail: { hotspots }, bubbles: true, composed: true }));
+  };
+
+  /**
+   * A press the shell saw on one of the reported hotspots (the strip never delivers it to us itself).
+   *
+   * @param {string} id
+   */
+  press(id) {
+    if (id === 'notifications') this.#toggle();
+  }
+
+  #onOpen(e) {
+    // Let the row's own event carry on up to app-root, and close the pop-over behind it.
+    this.#close();
+  }
+
   render() {
+    const list = this.notifications || [];
+    const unread = list.filter((n) => n.unread).length;
     return html`
       <div class="wordmark">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -107,7 +221,14 @@ class WindowChrome extends LitElement {
         <span>${this.fileLabel || '—'}</span>
       </div>
       <div class="actions">
-        <icon-button variant="chrome" icon="bell" label="Notifications"></icon-button>
+        <div class="anchor" data-notifications-anchor>
+          <icon-button variant="chrome" icon="bell" ?active=${this._open}
+            label=${unread ? `Notifications, ${unread} unread` : 'Notifications'}
+            @click=${this.#toggle}></icon-button>
+          ${unread > 0 ? html`<span class="badge" aria-hidden="true">${unread > 9 ? '9+' : unread}</span>` : ''}
+          <notifications-popover ?open=${this._open} .notifications=${list}
+            @popover-close=${this.#close} @notification-open=${this.#onOpen}></notifications-popover>
+        </div>
       </div>
     `;
   }

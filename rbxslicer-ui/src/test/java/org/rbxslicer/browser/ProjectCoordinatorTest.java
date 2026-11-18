@@ -57,6 +57,7 @@ import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSession;
 import org.rbxslicer.project.manager.ProjectSummary;
 import org.rbxslicer.settings.ArrangePreferences;
+import org.rbxslicer.settings.NotificationPreferences.Event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,6 +66,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -96,6 +98,7 @@ class ProjectCoordinatorTest
 	@Mock private PrintingPreferences printingPreferences;
 	@Mock private ArrangePreferences arrangePreferences;
 	@Mock private IProjectReader projectReader;
+	@Mock private NotificationCoordinator notifications;
 
 	/** The real bundled library: every bundled head has draft/normal/fine. */
 	private final PrintProfileLibraryManager profileLibrary = new PrintProfileLibraryManager(null);
@@ -125,7 +128,8 @@ class ProjectCoordinatorTest
 		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(printer));
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory,
-				sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader, 4);
+				sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader,
+				notifications, 4);
 		coordinator.setStateSink(pushes::add);
 		coordinator.start();
 	}
@@ -1458,6 +1462,67 @@ class ProjectCoordinatorTest
 		assertThat(pushes).anyMatch(p -> p.contains("\"" + id + "\":{\"phase\":\"SLICE\",\"progress\":0.42}"));
 		assertThat(pushes).last().asString().contains("\"slices\":{}");
 		assertThat(sessionOf(project).isSlicing()).isFalse();
+	}
+
+	private void verifySliceNotification(Event event, String tone, String title, String body)
+	{
+		verify(notifications).post(eq(event), eq(tone), isNull(), eq(title), eq(body), eq("RBX-01"),
+				eq("printer-a"), eq(sessionOf(project).getId()));
+	}
+
+	private void givenASliceableProjectOnPrinterNamedRbx01() throws Exception
+	{
+		activate(project);
+		givenSliceable(project, Path.of("/tmp/a.rbxproj"));
+		when(printer.getDiscoveredPrinter().getFriendlyName()).thenReturn("RBX-01");
+	}
+
+	@Test
+	void aSliceThatSucceeds_tellsTheUserItIsReadyToPreview() throws Exception
+	{
+		givenASliceableProjectOnPrinterNamedRbx01();
+		when(sliceWorkflow.run(any(), any(), any()))
+				.thenReturn(new SliceOutcome(SliceStatus.SUCCEEDED, null, "done", null, null));
+
+		coordinator.slice().get();
+
+		verifySliceNotification(Event.SLICE_FINISHED, "success", "Slice finished", "name is ready to preview.");
+	}
+
+	@Test
+	void aSliceThatFails_tellsTheUserWhy() throws Exception
+	{
+		givenASliceableProjectOnPrinterNamedRbx01();
+		when(sliceWorkflow.run(any(), any(), any())).thenReturn(SliceOutcome.failed(SlicePhase.SLICE, "CuraEngine exited with 1"));
+
+		coordinator.slice().get();
+
+		verifySliceNotification(Event.SLICE_FAILED, "danger", "Slice failed", "name — CuraEngine exited with 1");
+	}
+
+	@Test
+	void aSliceThatThrows_isAFailureToo() throws Exception
+	{
+		givenASliceableProjectOnPrinterNamedRbx01();
+		when(sliceWorkflow.run(any(), any(), any())).thenThrow(new IllegalStateException("disk full"));
+
+		assertThatThrownBy(() -> coordinator.slice().get()).hasCauseInstanceOf(IllegalStateException.class);
+
+		verifySliceNotification(Event.SLICE_FAILED, "danger", "Slice failed", "name — disk full");
+	}
+
+	@Test
+	void aCancelledSlice_andOneThatWasAlreadyUpToDate_sayNothing() throws Exception
+	{
+		givenASliceableProjectOnPrinterNamedRbx01();
+		when(sliceWorkflow.run(any(), any(), any()))
+				.thenReturn(SliceOutcome.cancelled(SlicePhase.SLICE))
+				.thenReturn(SliceOutcome.notStale(null));
+
+		coordinator.slice().get();
+		coordinator.slice().get();
+
+		verify(notifications, never()).post(any(), any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test

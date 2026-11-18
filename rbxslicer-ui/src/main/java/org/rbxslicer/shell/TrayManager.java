@@ -15,6 +15,7 @@ import javax.swing.SwingUtilities;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.rbxslicer.browser.NotificationCoordinator;
 import org.rbxslicer.i18n.Messages;
 
 /**
@@ -27,7 +28,7 @@ import org.rbxslicer.i18n.Messages;
  * <p>No icon asset exists yet in {@code src/main/resources}, so the icon is drawn
  * programmatically, sized from {@link SystemTray#getTrayIconSize()}.
  */
-public class TrayManager
+public class TrayManager implements NotificationCoordinator.NativeSink
 {
 	private static final Logger LOGGER = LogManager.getLogger();
 
@@ -76,6 +77,33 @@ public class TrayManager
 			LOGGER.warn("Failed to add tray icon", e);
 			trayIcon = null;
 		}
+	}
+
+	/** Whether the tray icon is installed, which is what a system notification needs to be shown from. */
+	@Override
+	public boolean isAvailable()
+	{
+		return trayIcon != null;
+	}
+
+	/**
+	 * Shows a system notification from the tray icon. No-op if the icon is not installed.
+	 *
+	 * @param tone {@code danger}, {@code warning}, {@code success} or {@code info}
+	 */
+	@Override
+	public void show(String title, String body, String tone)
+	{
+		TrayIcon icon = trayIcon;
+		if (icon == null)
+			return;
+		TrayIcon.MessageType type = switch (tone)
+		{
+			case "danger" -> TrayIcon.MessageType.ERROR;
+			case "warning" -> TrayIcon.MessageType.WARNING;
+			default -> TrayIcon.MessageType.INFO;
+		};
+		SwingUtilities.invokeLater(() -> icon.displayMessage(title, body, type));
 	}
 
 	/** Removes the tray icon. No-op if it was never installed. */

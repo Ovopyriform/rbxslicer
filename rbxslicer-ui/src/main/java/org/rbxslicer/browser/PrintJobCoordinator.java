@@ -6,7 +6,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -31,6 +33,7 @@ import org.rbxslicer.printer.manager.PrintingPreferences;
 import org.rbxslicer.printer.manager.RegisteredPrinter;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
+import org.rbxslicer.settings.NotificationPreferences.Event;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -104,6 +107,8 @@ public class PrintJobCoordinator extends APushCoordinator
 		volatile Following following;
 		/** Whether the printer has been seen reporting this job — before that, a blank id means "not yet", not "done". */
 		volatile boolean seenRunning;
+		/** Whether the user asked the app to cancel this job, so its going is not news. */
+		volatile boolean cancelRequested;
 
 		Job(ProjectCoordinator.PrintableSlice slice)
 		{
@@ -132,6 +137,7 @@ public class PrintJobCoordinator extends APushCoordinator
 	private final MaterialLibraryManager materials;
 	private final MacroExpander macros;
 	private final PrintingPreferences printingPreferences;
+	private final NotificationCoordinator notifications;
 
 	/** Printer identity → its job. */
 	private final Map<String, Job> jobs = new ConcurrentHashMap<>();
@@ -141,7 +147,7 @@ public class PrintJobCoordinator extends APushCoordinator
 	@Inject
 	public PrintJobCoordinator(ProjectCoordinator projectCoordinator, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, MaterialLibraryManager materials, MacroExpander macros,
-			PrintingPreferences printingPreferences)
+			PrintingPreferences printingPreferences, NotificationCoordinator notifications)
 	{
 		this.projectCoordinator = projectCoordinator;
 		this.panelCoordinator = panelCoordinator;
@@ -149,6 +155,7 @@ public class PrintJobCoordinator extends APushCoordinator
 		this.materials = materials;
 		this.macros = macros;
 		this.printingPreferences = printingPreferences;
+		this.notifications = notifications;
 	}
 
 	/** Subscribes to every tracked printer's state tick. Call once, at app startup. */
@@ -273,6 +280,7 @@ public class PrintJobCoordinator extends APushCoordinator
 			{
 				jobs.remove(identity, job);
 				discard(job);
+				notifySendFailed(printer, job, error);
 			}
 			else
 			{
@@ -330,7 +338,29 @@ public class PrintJobCoordinator extends APushCoordinator
 				headTypeCode == null || headTypeCode.isBlank() ? null : headTypeCode,
 				false, false, safety);
 
-		return subsystem.cancelPrint(printer, MacroId.CANCEL_PRINT.getMacroJobId(), abortMacro, safety);
+		Job job = jobs.get(printer.getIdentity());
+		if (job != null)
+			job.cancelRequested = true;
+		CompletableFuture<Void> cancelled;
+		try
+		{
+			cancelled = subsystem.cancelPrint(printer, MacroId.CANCEL_PRINT.getMacroJobId(), abortMacro, safety);
+		}
+		catch (RuntimeException e)
+		{
+			// Refused up front (e.g. not paused): the print carries on, so its end is news after all.
+			if (job != null)
+				job.cancelRequested = false;
+			throw e;
+		}
+		if (job != null)
+			// A refused cancel leaves the print going; if it later ends, that is news again.
+			cancelled.whenComplete((ok, error) ->
+			{
+				if (error != null)
+					job.cancelRequested = false;
+			});
+		return cancelled;
 	}
 
 	// -------------------------------------------------------------------------
@@ -432,6 +462,64 @@ public class PrintJobCoordinator extends APushCoordinator
 			jobs.remove(printer.getIdentity(), job);
 			discard(job);
 			pushJobs();
+			notifyEnded(printer, job);
+		}
+	}
+
+	/** Tells the user a print ended, unless they cancelled it themselves. */
+	private void notifyEnded(RegisteredPrinter printer, Job job)
+	{
+		try
+		{
+			Following last = job.following;
+			int total = job.toolpath.executableLines() > 0 ? job.toolpath.executableLines() : job.totalLines;
+			PrintEnd.Kind kind = PrintEnd.classify(job.cancelRequested, job.seenRunning,
+					last == null ? 0 : last.line(), total);
+			String project = job.projectName == null || job.projectName.isBlank() ? "The print" : job.projectName;
+			String name = PrinterJson.displayName(printer);
+			String id = printer.getIdentity();
+			switch (kind)
+			{
+				case CANCELLED_BY_USER -> { }
+				case FINISHED -> notifications.post(Event.PRINT_FINISHED, "success", null, "Print finished",
+						project + " completed in "
+								+ PrintEnd.formatElapsed(System.currentTimeMillis() - job.startedAtMillis) + ".",
+						name, id, null);
+				case DID_NOT_START -> notifications.post(Event.PRINT_FAILED, "danger", null, "Print failed",
+						project + " never started on the printer.", name, id, null);
+				case STOPPED ->
+				{
+					int layerCount = job.toolpath.layers().size();
+					String where = last == null || layerCount == 0 ? ""
+							: " at layer " + (last.position().layer() + 1) + " of " + layerCount;
+					notifications.post(Event.PRINT_FAILED, "danger", null, "Print stopped",
+							project + " stopped" + where + ".", name, id, null);
+				}
+			}
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.warn("Could not post the print-ended notification", e);
+		}
+	}
+
+	/** Tells the user a job could not be sent, unless it was cancelled on purpose. */
+	private void notifySendFailed(RegisteredPrinter printer, Job job, Throwable error)
+	{
+		Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+		if (job.cancelRequested || cause instanceof CancellationException)
+			return;
+		String project = job.projectName == null || job.projectName.isBlank() ? "The print" : job.projectName;
+		String reason = cause.getMessage();
+		try
+		{
+			notifications.post(Event.PRINT_FAILED, "danger", null, "Print failed",
+					project + " couldn't be sent" + (reason == null || reason.isBlank() ? "." : ": " + reason),
+					PrinterJson.displayName(printer), printer.getIdentity(), null);
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.warn("Could not post the send-failed notification", e);
 		}
 	}
 

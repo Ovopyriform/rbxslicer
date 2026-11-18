@@ -362,7 +362,7 @@ client.addLoadHandler(new CefLoadHandlerAdapter() {
 
 The overlay itself must be a **heavyweight** window (`JWindow`), not a lightweight component layered in the same container as the browser panel — same reasoning as Rule J-1's popup gotcha: a lightweight overlay paints *behind* the heavyweight windowed browser surface instead of over it. Give it a timeout fallback so a load that never completes doesn't strand it on screen forever.
 
-### Rule J-10: Custom Title Bar is Full-Bleed, and Native Drag Does Not Reach the Browser
+### Rule J-10: Custom Title Bar is Full-Bleed, and the Page Never Hears a Click in It
 
 On JBR, `com.jetbrains:jbr-api`'s `WindowDecorations.CustomTitleBar` removes the system title bar
 and extends the client area to the top of the frame, with the native macOS traffic lights painted
@@ -381,27 +381,34 @@ if (JBR.isWindowDecorationsSupported()) {
 `browserPanel` fills the whole content pane (Rule J-1), so it extends under the strip with no
 layout change — the browser surface is full-bleed by construction, not by extra code.
 
-**Native drag/double-click-to-maximize does not work where the browser covers the strip.**
-`CustomTitleBar`'s hit testing is Java-component-based: a component with no mouse listener is
-treated as transparent to native title-bar actions (draggable), one with a listener is not, unless
-`forceHitTest()` is called per-event. The browser is a **heavyweight native NSView**
-(`browser.getUIComponent()`) — mouse events over it never enter AWT's Java event pipeline, so
-`forceHitTest()` has no component to call it from. Confirmed on screen: the traffic lights stay
-visible and clickable (AppKit draws them in the window's theme frame, above the content view,
-independent of what that view contains), but dragging or double-clicking the strip where the
-browser is underneath does nothing. There is no macOS fallback for this — `JBR.getWindowMove()` is
-documented as an X11-only ("WM-assisted") facility.
+The traffic lights stay live regardless of what is underneath: AppKit draws them in the window's
+theme frame, above the content view. Native window drag and double-click-to-maximize work across the
+whole strip, over the browser too (`JBR.getWindowMove()`, X11-only, is not involved).
+
+**The browser never sees a mouse event in the strip — not a press, not a hover.** The browser is a
+heavyweight native NSView (`browser.getUIComponent()`), and JBR covers the strip
+with a native `AWTWindowDragView` (read from `libawt_lwawt.dylib`'s disassembly) that takes every mouse
+event there and forwards it to the window's AWT content view, not to the browser underneath; a drag
+then starts natively unless `CustomTitleBar`'s hit test (an AWT-dispatch result, or
+`CustomTitleBar.forceHitTest(client)`) says the spot is client area. So the page can never hear a
+click on its own control in the strip — tried first: no-op listeners on `BrowserPanel`/the browser
+`Canvas`, then page-reported hover → `forceHitTest`, neither reached the page because no hover or
+press does. What does arrive is the **AWT** mouse event. So the page reports where its clickable parts
+are (`CMD_SET_TITLE_BAR_HOTSPOTS`, bridge v58: `window-chrome.js` fires `titlebar-hotspots` with the
+bell's rect in CSS px, `app-root.js` forwards it), `BrowserPanel` listens to AWT mouse events for the
+frame (`TitleBarHotspots`), and a press on a reported rect is pushed back (`PUSH_TITLE_BAR_PRESS` →
+`window.__appBridge.onTitleBarPress(id)` → `window-chrome.press(id)`). While the pointer is over a
+rect `forceHitTest(true)` keeps it from starting a native drag or double-click zoom; everywhere else
+in the strip native drag works as before. Any new clickable thing in the strip must report itself the
+same way and handle `press(id)`. Confirmed on hardware (macOS): AWT delivers the forwarded press as a
+`MOUSE_PRESSED`, but twice, ~2 ms apart, so `TitleBarHotspots` treats a repeat within 50 ms as the same press (otherwise a
+toggle opens and shuts at once).
 
 Push the current metrics to the JS layer over the bridge (`CMD_GET_TITLE_BAR` /
 `PUSH_TITLE_BAR_CHANGED` — see Rule B-7) so the UI can pad its own header around the insets rather
 than painting under the traffic lights, and re-push on `WindowStateListener` maximize/restore
 transitions (`MainWindow`) — the insets also change when macOS fullscreen hides the traffic lights
 entirely, a transition not currently distinguished from an ordinary state change.
-
-If native drag over the full-bleed strip turns out to matter in practice, the fallback is a
-reserved Swing strip (`BorderLayout.NORTH`, sized to `titleBar.getHeight()`) with the browser at
-`CENTER` instead of filling the frame — native drag and double-click work there since that strip is
-real Swing/AWT, at the cost of the web UI no longer reaching the top edge.
 
 ### Rule J-11: The Live-Resize Repaint Gap is Accepted, Not Worked Around
 
@@ -1133,6 +1140,6 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 - **Render process is a separate subprocess.** It can crash independently of the JVM, leaving a blank pane while the app appears healthy. Rule J-6 mandates crash detection and reload; treat a blank pane as a recoverable error state, not an impossible one.
 - **Startup latency.** JCEF init and first paint are not instant (hundreds of ms to seconds). The loading state in Rule J-9 is required, not optional, for acceptable perceived startup.
 - **Multi-monitor / mixed-DPI.** Scaling consistency between the Swing chrome and the JCEF pane must be verified on real hardware (Rule A-1); it cannot be assumed correct.
-- **Full-bleed title bar drag/double-click does not reach the browser-covered strip.** See Rule J-10 — the traffic lights themselves stay live, but native window-drag and double-click-to-maximize only work over the parts of the strip that are real Swing/AWT, not over the heavyweight browser surface.
+- **Clicks in the full-bleed title strip never reach the page.** JBR's `AWTWindowDragView` takes them; native drag/double-click work across the strip, and a page control there must report itself as a hotspot (Rule J-10).
 - **No `jlink` from `jbr_jcef`.** That distribution ships no `jmods`; a future custom runtime image needs `jbrsdk_jcef` instead (see Rule D-3).
 - **Windowed CEF doesn't repaint mid-resize on macOS — unfixed upstream, and accepted as-is.** See Rule J-11 — [java-cef#447](https://github.com/chromiumembedded/java-cef/issues/447), no known fix. A freeze-frame overlay was tried and reverted (looked worse than the defect); resizing just looks bad mid-drag and corrects itself at drag end.

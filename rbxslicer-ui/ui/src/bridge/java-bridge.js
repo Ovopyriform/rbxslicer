@@ -20,6 +20,7 @@ import {
   CMD_SHOW_ABOUT,
   CMD_EDIT,
   CMD_GET_TITLE_BAR,
+  CMD_SET_TITLE_BAR_HOTSPOTS,
   CMD_GET_MATERIALS,
   CMD_GET_PRINT_HEADS,
   CMD_SAVE_MATERIAL,
@@ -98,6 +99,11 @@ import {
   CMD_SET_ARRANGE_PREFERENCE,
   CMD_GET_APPEARANCE_PREFERENCES,
   CMD_SET_APPEARANCE_PREFERENCE,
+  CMD_GET_NOTIFICATION_PREFERENCES,
+  CMD_SET_NOTIFICATION_PREFERENCE,
+  CMD_DISMISS_NOTIFICATION,
+  CMD_CLEAR_NOTIFICATIONS,
+  CMD_MARK_NOTIFICATIONS_SEEN,
 } from './bridge-contract.js';
 
 // ── Low-level call ────────────────────────────────────────────────────────
@@ -195,6 +201,14 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').TitleBarState>}
    */
   getTitleBar: () => call(CMD_GET_TITLE_BAR),
+
+  /**
+   * Reports where the page's clickable parts in the custom title bar strip are, so Java can relay a
+   * press on one (the native title bar never lets it reach the page).
+   *
+   * @param {{id: string, x: number, y: number, width: number, height: number}[]} hotspots CSS px
+   */
+  setTitleBarHotspots: (hotspots) => call(CMD_SET_TITLE_BAR_HOTSPOTS, { hotspots }),
 
   /**
    * Requests the full effective material library — bundled defaults plus any user
@@ -767,4 +781,20 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').AppearancePreferences>}
    */
   setAppearancePreference: (theme) => call(CMD_SET_APPEARANCE_PREFERENCE, { theme }),
+
+  /** @returns {Promise<import('./bridge-contract.js').NotificationPreferences>} */
+  getNotificationPreferences: () => call(CMD_GET_NOTIFICATION_PREFERENCES, {}),
+
+  /**
+   * @param {Partial<import('./bridge-contract.js').NotificationPreferences>} changes
+   * @returns {Promise<import('./bridge-contract.js').NotificationPreferences>}
+   */
+  setNotificationPreference: (changes) => call(CMD_SET_NOTIFICATION_PREFERENCE, changes),
+
+  /** @param {string} id */
+  dismissNotification: (id) => call(CMD_DISMISS_NOTIFICATION, { id }),
+
+  clearNotifications: () => call(CMD_CLEAR_NOTIFICATIONS, {}),
+
+  markNotificationsSeen: () => call(CMD_MARK_NOTIFICATIONS_SEEN, {}),
 };

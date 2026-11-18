@@ -15,9 +15,11 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.browser.MonitorCoordinator;
+import org.rbxslicer.browser.NotificationCoordinator;
 import org.rbxslicer.browser.OpenFileQueue;
 import org.rbxslicer.browser.PrintJobCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
+import org.rbxslicer.browser.PrinterEventWatcher;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.i18n.Messages;
@@ -43,9 +45,9 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  * the native macOS traffic lights painted over it. {@code JBR.isWindowDecorationsSupported()}
  * gates this off a non-JBR runtime, where the system title bar is kept instead — the
  * supported degraded path, not an error. The browser surface is a heavyweight native NSView
- * (Rule J-1), so JBR's hit testing — which is Java-component-based — cannot make the strip
- * draggable where the browser covers it; the Lit UI's own header just needs to avoid painting
- * under the traffic lights (see {@code CMD_GET_TITLE_BAR} / {@code AppBridge}).
+ * (Rule J-1) under JBR's own drag view, so the strip stays natively draggable but the page never
+ * hears a click in it (see {@code TitleBarHotspots}, Rule J-10); the Lit UI's own header just needs
+ * to avoid painting under the traffic lights (see {@code CMD_GET_TITLE_BAR} / {@code AppBridge}).
  *
  * <p>Window geometry is persisted/restored via {@link WindowStateStore} (Rule P-2). CEF is
  * disposed cleanly on close (Rule J-5).
@@ -67,13 +69,15 @@ public class MainWindow
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
+	private final PrinterEventWatcher printerEventWatcher;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
 		MaterialLibraryManager materialLibraryManager, PrintHeadLibraryManager printHeadLibraryManager,
 		ModelLibraryManager modelLibraryManager, ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
+		PrintJobCoordinator printJobCoordinator, NotificationCoordinator notificationCoordinator,
+		PrinterEventWatcher printerEventWatcher, SettingsStore settingsStore)
 	{
 		this.cefApp = cefApp;
 		this.windowStateStore = windowStateStore;
@@ -82,6 +86,7 @@ public class MainWindow
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
 		this.printJobCoordinator = printJobCoordinator;
+		this.printerEventWatcher = printerEventWatcher;
 		this.frame = new JFrame(Messages.get("app.title"));
 		frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 		frame.setPreferredSize(new Dimension(1280, 800));
@@ -118,12 +123,13 @@ public class MainWindow
 		projectCoordinator.start();
 		monitorCoordinator.start();
 		printJobCoordinator.start();
+		printerEventWatcher.start();
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
 			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
 			modelLibraryRegistryStore,
 			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator,
-			printJobCoordinator, settingsStore);
+			printJobCoordinator, notificationCoordinator, settingsStore);
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
@@ -137,6 +143,7 @@ public class MainWindow
 
 		this.trayManager = new TrayManager(frame);
 		trayManager.install();
+		notificationCoordinator.setNativeSink(trayManager);
 
 		frame.addWindowListener(new WindowAdapter()
 		{
@@ -212,6 +219,7 @@ public class MainWindow
 		LOGGER.info("Window closing — disposing CEF");
 		windowStateStore.save(frame);
 		trayManager.uninstall();
+		printerEventWatcher.stop();
 		printJobCoordinator.stop();
 		monitorCoordinator.stop();
 		projectCoordinator.stop();

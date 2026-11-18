@@ -223,6 +223,12 @@ final class PrinterJson
 		return networkUnstable ? "unstable" : "stable";
 	}
 
+	/** The name {@link #resolveName} gives {@code printer}, for notifications and the like. */
+	static String displayName(RegisteredPrinter printer)
+	{
+		return resolveName(printer.getDiscoveredPrinter(), printer.getDefinition(), printer.getIdentity());
+	}
+
 	/**
 	 * The name ladder that gives a printer card its own identity rather than its hardware model's:
 	 * the printer's own EEPROM/config friendly name first (populated for all three transports —

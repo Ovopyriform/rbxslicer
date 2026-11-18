@@ -191,6 +191,16 @@ class AppShell extends LitElement {
 
   /** A mode asking to hand the user to another one (e.g. Workspace's "Add model → From library"
    *  goes to Library, whose "Add to project" comes back) — `{detail: {mode}}`. */
+  /**
+   * Switches to {@code mode} (a key of the mode table) without any other effect — for callers outside
+   * the shell, e.g. a notification that jumps to the printer it is about.
+   *
+   * @param {string} mode
+   */
+  showMode(mode) {
+    if (MODES[mode]) this._mode = mode;
+  }
+
   #onNavigate(e) {
     if (MODES[e.detail?.mode]) this._mode = e.detail.mode;
   }

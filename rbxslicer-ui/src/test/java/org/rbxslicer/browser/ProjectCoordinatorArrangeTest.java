@@ -125,7 +125,7 @@ class ProjectCoordinatorArrangeTest
 		arrangePreferences = new ArrangePreferences(Preferences.userRoot().node(prefsPath));
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
 				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences,
-				arrangePreferences, projectReader);
+				arrangePreferences, projectReader, mock(NotificationCoordinator.class));
 		coordinator.setStateSink(json -> {});
 	}
 

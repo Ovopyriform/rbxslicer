@@ -1,7 +1,14 @@
 package org.rbxslicer.browser;
 
+import java.awt.AWTEvent;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Frame;
+import java.awt.IllegalComponentStateException;
+import java.awt.Point;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import java.awt.event.MouseEvent;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
@@ -91,6 +98,11 @@ public class BrowserPanel extends JPanel
 	private final SettingsStore settingsStore;
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
+	private final NotificationCoordinator notificationCoordinator;
+	/** The strip's clickable page parts; {@code null} off JBR, where there is no custom title bar. */
+	private final TitleBarHotspots titleBarHotspots;
+	private final AWTEventListener titleBarMouseListener;
+	private final Frame ownerFrame;
 
 	private int crashCount = 0;
 	private long lastCrashTimeMs = 0;
@@ -123,6 +135,8 @@ public class BrowserPanel extends JPanel
 	 *        and pushes {@code printerState} state via {@link #pushStateUpdate} (Rule B-6)
 	 * @param printJobCoordinator backs the send-to-printer and pause/resume/cancel commands and pushes
 	 *        {@code printJobs} state via {@link #pushStateUpdate} (Rule B-6)
+	 * @param notificationCoordinator backs the notification commands and pushes {@code notifications}
+	 *        state via {@link #pushStateUpdate} (Rule B-6)
 	 * @param settingsStore backs {@code CMD_GET_APPEARANCE_PREFERENCES} and the handshake's {@code theme}
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
@@ -131,7 +145,8 @@ public class BrowserPanel extends JPanel
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
+		PrintJobCoordinator printJobCoordinator, NotificationCoordinator notificationCoordinator,
+		SettingsStore settingsStore)
 	{
 		super(new BorderLayout());
 		this.isDev = loadUrl.startsWith("http://");
@@ -144,7 +159,11 @@ public class BrowserPanel extends JPanel
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
 		this.printJobCoordinator = printJobCoordinator;
+		this.notificationCoordinator = notificationCoordinator;
 		this.settingsStore = settingsStore;
+		this.ownerFrame = ownerFrame;
+		this.titleBarHotspots = titleBar == null ? null : new TitleBarHotspots(titleBar, this::pushTitleBarPress);
+		this.titleBarMouseListener = this::onAwtMouse;
 
 		LOGGER.info("Creating client for {}", loadUrl);
 		client = cefApp.createClient();
@@ -168,8 +187,13 @@ public class BrowserPanel extends JPanel
 		projectCoordinator.setStateSink(this::pushStateUpdate);
 		monitorCoordinator.setStateSink(this::pushStateUpdate);
 		printJobCoordinator.setStateSink(this::pushStateUpdate);
+		notificationCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
+
+		if (titleBarHotspots != null)
+			Toolkit.getDefaultToolkit().addAWTEventListener(titleBarMouseListener,
+				AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
 	}
 
 	// -------------------------------------------------------------------------
@@ -272,6 +296,59 @@ public class BrowserPanel extends JPanel
 	}
 
 	/**
+	 * Replaces the clickable parts of the page that sit in the custom title bar strip. A no-op off JBR.
+	 * Safe to call from any thread.
+	 */
+	void setTitleBarHotspots(List<TitleBarHotspots.Hotspot> hotspots)
+	{
+		if (titleBarHotspots != null)
+			titleBarHotspots.set(hotspots);
+	}
+
+	/** Tells the page a press landed on one of its reported title bar hotspots. Safe from any thread. */
+	private void pushTitleBarPress(String id)
+	{
+		browser.executeJavaScript(BridgeContract.PUSH_TITLE_BAR_PRESS + "(" + quote(id) + ")", browser.getURL(), 0);
+	}
+
+	/**
+	 * Every AWT mouse event in the app. JBR's native title bar view takes the strip's mouse events and
+	 * hands them to AWT instead of the browser, so this is the only place the strip's presses show up
+	 * (see {@link TitleBarHotspots}).
+	 */
+	private void onAwtMouse(AWTEvent event)
+	{
+		if (!(event instanceof MouseEvent mouse) || !(mouse.getSource() instanceof Component source))
+			return;
+		if (SwingUtilities.getRoot(source) != ownerFrame)
+			return;
+		Component surface = browser.getUIComponent();
+		Point at;
+		try
+		{
+			at = mouse.getLocationOnScreen();
+			SwingUtilities.convertPointFromScreen(at, surface);
+		}
+		catch (IllegalComponentStateException e)
+		{
+			return; // not on screen (yet, or any more) — nothing to test
+		}
+		switch (mouse.getID())
+		{
+			case MouseEvent.MOUSE_MOVED, MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_ENTERED,
+				MouseEvent.MOUSE_EXITED -> titleBarHotspots.moved(at.x, at.y);
+			case MouseEvent.MOUSE_PRESSED ->
+			{
+				if (mouse.getButton() == MouseEvent.BUTTON1)
+					titleBarHotspots.pressed(at.x, at.y);
+			}
+			default ->
+			{
+			}
+		}
+	}
+
+	/**
 	 * Pushes the current title bar metrics to the JS layer, e.g. after a maximize/restore or
 	 * fullscreen transition changes the traffic-light insets (see {@code MainWindow}).
 	 * Safe to call from any thread.
@@ -291,6 +368,7 @@ public class BrowserPanel extends JPanel
 	public void dispose()
 	{
 		LOGGER.info("BrowserPanel disposing CEF resources");
+		Toolkit.getDefaultToolkit().removeAWTEventListener(titleBarMouseListener);
 		appBridge.dispose();
 		browser.close(true);
 		client.dispose();
@@ -464,7 +542,7 @@ public class BrowserPanel extends JPanel
 
 		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
 			printHeadLibraryManager, modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
-			projectCoordinator, monitorCoordinator, printJobCoordinator, settingsStore);
+			projectCoordinator, monitorCoordinator, printJobCoordinator, notificationCoordinator, settingsStore);
 		CefMessageRouter router = CefMessageRouter.create(config);
 		router.addHandler(bridge, true);
 		client.addMessageRouter(router);

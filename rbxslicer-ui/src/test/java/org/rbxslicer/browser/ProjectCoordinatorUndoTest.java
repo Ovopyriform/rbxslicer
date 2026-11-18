@@ -129,7 +129,7 @@ class ProjectCoordinatorUndoTest
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
 				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences,
-				arrangePreferences, projectReader);
+				arrangePreferences, projectReader, mock(NotificationCoordinator.class));
 		coordinator.setStateSink(json -> {});
 	}
 

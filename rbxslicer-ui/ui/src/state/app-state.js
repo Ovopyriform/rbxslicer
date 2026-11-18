@@ -38,6 +38,7 @@ const defaultState = {
   projectUndo: { canUndo: false, canRedo: false },
   slices: {},
   printJobs: {},
+  notifications: [],
   discovery: { scanning: false, roots: [], discoveredPrinters: [] },
   printerModels: [],
   printSettingSpecs: {},

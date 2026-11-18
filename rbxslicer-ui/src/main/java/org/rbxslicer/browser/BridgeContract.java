@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 55;
+	public static final int VERSION = 58;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -930,6 +930,43 @@ public final class BridgeContract
 	 */
 	public static final String CMD_SET_APPEARANCE_PREFERENCE = "setAppearancePreference";
 
+	/**
+	 * Tells the shell where the clickable parts of the page are in the custom title bar strip. Payload
+	 * {@code {hotspots: [{id, x, y, width, height}]}} in CSS pixels from the page's top-left (400 if
+	 * the array, an {@code id}, or a number is missing or malformed); replaces the previous set, so
+	 * {@code []} clears it. JBR's native title bar takes every mouse event in the strip and hands it to
+	 * AWT, never to the browser, so a press on the page's own control there is relayed back as
+	 * {@link #PUSH_TITLE_BAR_PRESS} (Rule J-10). Responds {@code {}}; a no-op off JBR.
+	 */
+	public static final String CMD_SET_TITLE_BAR_HOTSPOTS = "setTitleBarHotspots";
+
+	/**
+	 * Reads the Settings &gt; Notifications page's preferences. Payload {@code {}}. Responds
+	 * {@code { enabled, delivery, printFinished, printFailed, printerOffline, reelLow, sliceFinished,
+	 * sliceFailed, reelLowThresholdM }}: {@code enabled} is the master switch, {@code delivery} one of
+	 * {@code app} (the title bar's list only), {@code native} (the operating system's notification centre
+	 * only) or {@code both} (the default), the event fields are booleans (all on by default) and
+	 * {@code reelLowThresholdM} the whole metres of filament left below which a reel counts as running low
+	 * (default 20, 1-200).
+	 */
+	public static final String CMD_GET_NOTIFICATION_PREFERENCES = "getNotificationPreferences";
+
+	/**
+	 * Sets notification preferences. Payload: any of the {@link #CMD_GET_NOTIFICATION_PREFERENCES} fields,
+	 * at least one; all are validated first and none stored if any is invalid (400). Responds with the
+	 * refreshed {@link #CMD_GET_NOTIFICATION_PREFERENCES} shape.
+	 */
+	public static final String CMD_SET_NOTIFICATION_PREFERENCE = "setNotificationPreference";
+
+	/** Removes one notification from the title bar's list. Payload {@code {id}} (400 unless a string); an unknown id is ignored. Responds {@code {}}; the list arrives by push. */
+	public static final String CMD_DISMISS_NOTIFICATION = "dismissNotification";
+
+	/** Empties the title bar's notification list. Payload {@code {}}. Responds {@code {}}; the list arrives by push. */
+	public static final String CMD_CLEAR_NOTIFICATIONS = "clearNotifications";
+
+	/** Marks every notification read (the bell pop-over was closed). Payload {@code {}}. Responds {@code {}}; the list arrives by push. */
+	public static final String CMD_MARK_NOTIFICATIONS_SEEN = "markNotificationsSeen";
+
 	// -------------------------------------------------------------------------
 	// Push events (Java → JS) — Java calls executeJavaScript with these names
 	// -------------------------------------------------------------------------
@@ -957,6 +994,13 @@ public final class BridgeContract
 	 * while {@link #CMD_START_PRINTER_DETAIL} is running — see each class's own Javadoc.
 	 */
 	public static final String PUSH_STATE_UPDATE = "window.__appBridge.onStateUpdate";
+
+	/**
+	 * JS receiver for a press on one of the title bar hotspots the page reported with
+	 * {@link #CMD_SET_TITLE_BAR_HOTSPOTS}. Called with the hotspot's {@code id} string; the page acts on
+	 * it as if it had been clicked.
+	 */
+	public static final String PUSH_TITLE_BAR_PRESS = "window.__appBridge.onTitleBarPress";
 
 	/** JS receiver for title bar metric changes, e.g. on fullscreen/maximize transitions. */
 	public static final String PUSH_TITLE_BAR_CHANGED = "window.__appBridge.onTitleBarChanged";

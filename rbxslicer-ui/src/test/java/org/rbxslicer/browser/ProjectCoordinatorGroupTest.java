@@ -122,7 +122,8 @@ class ProjectCoordinatorGroupTest
 		}).when(projectManager).saveProject(any());
 
 		coordinator = new ProjectCoordinator(projectManager, panelCoordinator, subsystem,
-				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader);
+				new PrintProfileLibraryManager(null), factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, projectReader,
+				mock(NotificationCoordinator.class));
 		coordinator.setStateSink(json -> {});
 	}
 

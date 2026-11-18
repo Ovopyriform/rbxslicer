@@ -22,9 +22,11 @@ import org.cef.CefSettings;
 import org.cef.callback.CefSchemeRegistrar;
 import org.cef.handler.CefAppHandlerAdapter;
 import org.rbxslicer.browser.MonitorCoordinator;
+import org.rbxslicer.browser.NotificationCoordinator;
 import org.rbxslicer.browser.OpenFileQueue;
 import org.rbxslicer.browser.PrintJobCoordinator;
 import org.rbxslicer.browser.PrinterDiscoveryCoordinator;
+import org.rbxslicer.browser.PrinterEventWatcher;
 import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.material.MaterialLibraryManager;
@@ -288,6 +290,8 @@ public class App
 			beanScope.get(ProjectCoordinator.class),
 			beanScope.get(MonitorCoordinator.class),
 			beanScope.get(PrintJobCoordinator.class),
+			beanScope.get(NotificationCoordinator.class),
+			beanScope.get(PrinterEventWatcher.class),
 			beanScope.get(SettingsStore.class));
 		window.attachOpenFiles(openFiles);
 		window.show();

@@ -97,6 +97,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private final ProjectCoordinator projectCoordinator;
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
+	private final NotificationCoordinator notificationCoordinator;
 	private final SettingsStore settingsStore;
 
 	/** Serialises all material reads and writes onto one thread (see class Javadoc). Daemon, so a
@@ -140,7 +141,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
 		ProjectCoordinator projectCoordinator, MonitorCoordinator monitorCoordinator,
-		PrintJobCoordinator printJobCoordinator, SettingsStore settingsStore)
+		PrintJobCoordinator printJobCoordinator, NotificationCoordinator notificationCoordinator,
+		SettingsStore settingsStore)
 	{
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
@@ -155,6 +157,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.projectCoordinator = projectCoordinator;
 		this.monitorCoordinator = monitorCoordinator;
 		this.printJobCoordinator = printJobCoordinator;
+		this.notificationCoordinator = notificationCoordinator;
 		this.settingsStore = settingsStore;
 	}
 
@@ -208,6 +211,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
 				case BridgeContract.CMD_EDIT -> handleEdit(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
+				case BridgeContract.CMD_SET_TITLE_BAR_HOTSPOTS -> handleSetTitleBarHotspots(msg, callback);
 				case BridgeContract.CMD_GET_PRINT_HEADS -> handleGetPrintHeads(msg, callback);
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
@@ -251,6 +255,11 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_SET_ARRANGE_PREFERENCE -> handleSetArrangePreference(msg, callback);
 				case BridgeContract.CMD_GET_APPEARANCE_PREFERENCES -> handleGetAppearancePreferences(callback);
 				case BridgeContract.CMD_SET_APPEARANCE_PREFERENCE -> handleSetAppearancePreference(msg, callback);
+				case BridgeContract.CMD_GET_NOTIFICATION_PREFERENCES -> handleGetNotificationPreferences(callback);
+				case BridgeContract.CMD_SET_NOTIFICATION_PREFERENCE -> handleSetNotificationPreference(msg, callback);
+				case BridgeContract.CMD_DISMISS_NOTIFICATION -> handleDismissNotification(msg, callback);
+				case BridgeContract.CMD_CLEAR_NOTIFICATIONS -> handleClearNotifications(callback);
+				case BridgeContract.CMD_MARK_NOTIFICATIONS_SEEN -> handleMarkNotificationsSeen(callback);
 				case BridgeContract.CMD_REMOVE_PROJECT_MODEL -> handleRemoveProjectModel(msg, callback);
 				case BridgeContract.CMD_UNGROUP_PROJECT_MODEL -> handleUngroupProjectModel(msg, callback);
 				case BridgeContract.CMD_SET_PROJECT_GROUP_LOCKED -> handleSetProjectGroupLocked(msg, callback);
@@ -383,6 +392,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			state.set("projectUndo", projectCoordinator.projectUndoJson());
 			state.set("slices", projectCoordinator.slicesJson());
 			state.set("printJobs", printJobCoordinator.printJobsJson());
+			state.set("notifications", notificationCoordinator.notificationsJson());
 			state.set("discovery", printerDiscoveryCoordinator.discoveryStateJson());
 			state.set("printerModels", printerDiscoveryCoordinator.printerModelsJson());
 			state.set("printSettingSpecs", PrintSettings.specsJson(MAPPER));
@@ -484,6 +494,32 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleGetTitleBar(JsonNode msg, CefQueryCallback callback)
 	{
 		callback.success(titleBarStateJson());
+	}
+
+	/** Records where the page's clickable parts in the title bar strip are. See {@link BridgeContract#CMD_SET_TITLE_BAR_HOTSPOTS}. */
+	public void handleSetTitleBarHotspots(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode array = msg.path("hotspots");
+		if (!array.isArray())
+		{
+			callback.failure(400, "'hotspots' must be an array");
+			return;
+		}
+		List<TitleBarHotspots.Hotspot> hotspots = new ArrayList<>();
+		for (JsonNode h : array)
+		{
+			String id = h.path("id").asText("");
+			if (id.isEmpty() || !h.path("x").isNumber() || !h.path("y").isNumber()
+				|| !h.path("width").isNumber() || !h.path("height").isNumber())
+			{
+				callback.failure(400, "each hotspot needs an 'id' and numeric 'x', 'y', 'width' and 'height'");
+				return;
+			}
+			hotspots.add(new TitleBarHotspots.Hotspot(id, h.get("x").asDouble(), h.get("y").asDouble(),
+				h.get("width").asDouble(), h.get("height").asDouble()));
+		}
+		browserPanel.setTitleBarHotspots(hotspots);
+		callback.success("{}");
 	}
 
 	/** Shared with {@link BrowserPanel#pushTitleBarChanged()} so the query response and the push
@@ -1833,6 +1869,92 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			return;
 		}
 		callback.success(appearancePreferencesJson().toString());
+	}
+
+	/** Reads the notification preferences. See {@link BridgeContract#CMD_GET_NOTIFICATION_PREFERENCES}. */
+	public void handleGetNotificationPreferences(CefQueryCallback callback)
+	{
+		callback.success(notificationPreferencesJson().toString());
+	}
+
+	/** Sets notification preferences. See {@link BridgeContract#CMD_SET_NOTIFICATION_PREFERENCE}. */
+	public void handleSetNotificationPreference(JsonNode msg, CefQueryCallback callback)
+	{
+		Map<String, Object> changes = new LinkedHashMap<>();
+		for (var field : (Iterable<Map.Entry<String, JsonNode>>) msg::fields)
+		{
+			if ("command".equals(field.getKey()))
+				continue;
+			JsonNode value = field.getValue();
+			if (value.isBoolean())
+				changes.put(field.getKey(), value.asBoolean());
+			else if (value.isNumber())
+				changes.put(field.getKey(), value.numberValue());
+			else if (value.isTextual())
+				changes.put(field.getKey(), value.asText());
+			else
+			{
+				callback.failure(400, "'" + field.getKey() + "' must be a boolean, number or string");
+				return;
+			}
+		}
+		if (changes.isEmpty())
+		{
+			callback.failure(400, "at least one notification preference is required");
+			return;
+		}
+		try
+		{
+			notificationCoordinator.preferences().apply(changes);
+		}
+		catch (IllegalArgumentException e)
+		{
+			callback.failure(400, e.getMessage());
+			return;
+		}
+		callback.success(notificationPreferencesJson().toString());
+	}
+
+	/** Removes one notification. See {@link BridgeContract#CMD_DISMISS_NOTIFICATION}. */
+	public void handleDismissNotification(JsonNode msg, CefQueryCallback callback)
+	{
+		JsonNode id = msg.path("id");
+		if (!id.isTextual())
+		{
+			callback.failure(400, "'id' must be a string");
+			return;
+		}
+		notificationCoordinator.dismiss(id.asText());
+		callback.success("{}");
+	}
+
+	/** Empties the notification list. See {@link BridgeContract#CMD_CLEAR_NOTIFICATIONS}. */
+	public void handleClearNotifications(CefQueryCallback callback)
+	{
+		notificationCoordinator.clear();
+		callback.success("{}");
+	}
+
+	/** Marks every notification read. See {@link BridgeContract#CMD_MARK_NOTIFICATIONS_SEEN}. */
+	public void handleMarkNotificationsSeen(CefQueryCallback callback)
+	{
+		notificationCoordinator.markSeen();
+		callback.success("{}");
+	}
+
+	private ObjectNode notificationPreferencesJson()
+	{
+		ObjectNode json = MAPPER.createObjectNode();
+		notificationCoordinator.preferences().asMap().forEach((key, value) ->
+		{
+			if (value instanceof Boolean b)
+				json.put(key, b);
+			else if (value instanceof Integer i)
+				json.put(key, i);
+			else
+				json.put(key, String.valueOf(value));
+		});
+		return json;
 	}
 
 	private ObjectNode appearancePreferencesJson()

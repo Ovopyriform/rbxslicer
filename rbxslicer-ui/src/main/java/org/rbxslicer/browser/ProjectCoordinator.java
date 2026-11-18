@@ -88,6 +88,8 @@ import org.rbxslicer.workflow.SliceOutcome;
 import org.rbxslicer.workflow.SlicePhase;
 import org.rbxslicer.workflow.SliceWorkflow;
 import org.rbxslicer.settings.ArrangePreferences;
+import org.rbxslicer.settings.NotificationPreferences.Event;
+import org.rbxslicer.workflow.SliceStatus;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -212,6 +214,7 @@ public class ProjectCoordinator extends APushCoordinator
 	private final PrintingPreferences printingPreferences;
 	private final ArrangePreferences arrangePreferences;
 	private final IProjectReader projectReader;
+	private final NotificationCoordinator notifications;
 
 	/** The parsed gcode of one project's cached slice, keyed by where and when it was sliced. */
 	private record CachedPreview(Path path, String slicedAt, GcodeToolpath toolpath, List<GcodeMaterialRecord> materials)
@@ -243,10 +246,12 @@ public class ProjectCoordinator extends APushCoordinator
 	public ProjectCoordinator(ProjectManager projectManager, PrinterPanelCoordinator panelCoordinator,
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
-			PrintingPreferences printingPreferences, ArrangePreferences arrangePreferences, IProjectReader projectReader)
+			PrintingPreferences printingPreferences, ArrangePreferences arrangePreferences, IProjectReader projectReader,
+			NotificationCoordinator notifications)
 	{
 		this(projectManager, panelCoordinator, subsystem, profileLibrary, projectFactory, sliceWorkflow,
-				materialLibrary, printingPreferences, arrangePreferences, projectReader, SLICE_PARALLELISM);
+				materialLibrary, printingPreferences, arrangePreferences, projectReader, notifications,
+				SLICE_PARALLELISM);
 	}
 
 	/** As the injected constructor, with an explicit number of slices that may run at once (tests pin it). */
@@ -254,7 +259,7 @@ public class ProjectCoordinator extends APushCoordinator
 			PrinterSubsystem subsystem, PrintProfileLibraryManager profileLibrary, IProjectFactory projectFactory,
 			SliceWorkflow sliceWorkflow, MaterialLibraryManager materialLibrary,
 			PrintingPreferences printingPreferences, ArrangePreferences arrangePreferences, IProjectReader projectReader,
-			int sliceParallelism)
+			NotificationCoordinator notifications, int sliceParallelism)
 	{
 		this.slicePool = Executors.newFixedThreadPool(sliceParallelism, new ThreadFactory()
 		{
@@ -278,6 +283,7 @@ public class ProjectCoordinator extends APushCoordinator
 		this.printingPreferences = printingPreferences;
 		this.arrangePreferences = arrangePreferences;
 		this.projectReader = projectReader;
+		this.notifications = notifications;
 	}
 
 	/** Subscribes to the active-printer selection and the printer set itself (see the class
@@ -1366,7 +1372,8 @@ public class ProjectCoordinator extends APushCoordinator
 	}
 
 	/** What the session thread settles before a slice is handed to the pool. */
-	private record PreparedSlice(Path path, PrintContext context)
+	private record PreparedSlice(Path path, PrintContext context, String projectName, String printerName,
+			String printerId)
 	{
 	}
 
@@ -1452,7 +1459,8 @@ public class ProjectCoordinator extends APushCoordinator
 		PrintContext context = PrintContext.fromRegisteredPrinter(printer, materialLibrary,
 				printingPreferences.isSafetyFeaturesEnabled());
 		saveQuietly(session, project);
-		return new PreparedSlice(project.getProjectPath(), context);
+		return new PreparedSlice(project.getProjectPath(), context, session.getSummary().getProjectName(),
+				PrinterJson.displayName(printer), printer.getIdentity());
 	}
 
 	/** Runs on a {@link #slicePool} thread. */
@@ -1490,11 +1498,37 @@ public class ProjectCoordinator extends APushCoordinator
 				deleteQuietly(workDir);
 			finishSlice(session);
 		}
+		notifySliceEnd(session, prepared, outcome, failure);
 		// Complete last: a caller woken by the future sees the slice already idle (and may start another).
 		if (failure != null)
 			result.completeExceptionally(failure);
 		else
 			result.complete(outcome);
+	}
+
+	/** Tells the user how a slice ended: finished or failed. A cancelled or already-up-to-date slice says nothing. */
+	private void notifySliceEnd(ProjectSession session, PreparedSlice prepared, SliceOutcome outcome, Throwable failure)
+	{
+		String project = prepared.projectName() == null || prepared.projectName().isBlank()
+				? "Project" : prepared.projectName();
+		try
+		{
+			if (failure != null || (outcome != null && outcome.status() == SliceStatus.FAILED))
+			{
+				String reason = failure != null ? failure.getMessage() : outcome.message();
+				notifications.post(Event.SLICE_FAILED, "danger", null, "Slice failed",
+						project + (reason == null || reason.isBlank() ? "" : " — " + reason),
+						prepared.printerName(), prepared.printerId(), session.getId());
+			}
+			else if (outcome != null && outcome.status() == SliceStatus.SUCCEEDED)
+				notifications.post(Event.SLICE_FINISHED, "success", null, "Slice finished",
+						project + " is ready to preview.", prepared.printerName(), prepared.printerId(),
+						session.getId());
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.warn("Could not post the slice notification", e);
+		}
 	}
 
 	/** Marks {@code session}'s slice over and pushes the project's new state; never throws. */

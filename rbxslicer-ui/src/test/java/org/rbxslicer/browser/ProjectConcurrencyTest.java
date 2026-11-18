@@ -109,7 +109,8 @@ class ProjectConcurrencyTest
 		RbxprojReader reader = new RbxprojReader(factory, dir.resolve("tmp"));
 		manager = new ProjectManager(factory, reader, new RbxprojWriter(), null);
 		coordinator = new ProjectCoordinator(manager, panelCoordinator, subsystem, new PrintProfileLibraryManager(null),
-				factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, reader, 4);
+				factory, sliceWorkflow, materialLibrary, printingPreferences, arrangePreferences, reader,
+				mock(NotificationCoordinator.class), 4);
 		coordinator.setStateSink(json -> {});
 
 		stl = dir.resolve("box.stl");
