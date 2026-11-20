@@ -54,10 +54,14 @@ class RbxButton extends LitElement {
       flex-grow: 1;
     }
 
+    /* On the host, not just the inner button: a consumer's @click lives on the host, and with
+       only the inner button inert a click falls through to the host and still fires it. */
+    :host([disabled]) {
+      pointer-events: none;
+    }
     :host([disabled]) button {
       opacity: 0.5;
       cursor: default;
-      pointer-events: none;
     }
 
     :host([variant='outlined']) button,
