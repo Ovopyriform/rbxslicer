@@ -20,10 +20,12 @@ import { STATUS_LABEL } from './printer-card.js';
  * @param {?{stale: boolean}} s.sliceStatus `null` when the project has no cached slice
  * @param {?{phase: string}} s.printJob this printer's entry in the push's `printJobs`, if any
  * @param {boolean} s.sending whether a send is already out
+ * @param {boolean} [s.slicing] whether the project is being sliced right now
  * @returns {string}
  */
-export function sendBlockedReason({ project, printer, sliceStatus, printJob, sending }) {
+export function sendBlockedReason({ project, printer, sliceStatus, printJob, sending, slicing }) {
   if (project?.state !== 'saved') return 'Select or create a saved project first';
+  if (slicing) return 'This project is being sliced';
   if (!printer) return 'Select a printer first';
   // The design's copy: a virtual printer slices but has no hardware to print on.
   if (printer.connectionType === 'VIRTUAL')

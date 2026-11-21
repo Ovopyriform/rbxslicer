@@ -29,6 +29,11 @@ describe('sendBlockedReason', () => {
     expect(sendBlockedReason({ ...READY, sliceStatus: { stale: true } })).to.contain('out of date');
   });
 
+  it('refuses while the project is being sliced — its cached slice is about to be replaced', () => {
+    expect(sendBlockedReason({ ...READY, slicing: true })).to.equal('This project is being sliced');
+    expect(sendBlockedReason({ ...READY, slicing: false })).to.equal('');
+  });
+
   it('never offers a virtual printer, whatever else is true', () => {
     const virtual = { ...PRINTER, name: 'Bench', connectionType: 'VIRTUAL' };
 

@@ -32,17 +32,16 @@ describe('prepare-view', () => {
     expect(el.shadowRoot.querySelector('.settings .scroller print-settings-section')).to.not.equal(null);
   });
 
-  it('is inert, with a note saying why, while its project is being sliced — and editable otherwise', async () => {
+  it('is inert while its project is being sliced (the parent shows the progress dialog) — and editable otherwise', async () => {
     const el = await fixture(html`<prepare-view></prepare-view>`);
     expect(el.shadowRoot.querySelector('.viewport').hasAttribute('inert')).to.be.false;
-    expect(el.shadowRoot.querySelector('.slicing-note')).to.equal(null);
 
     el.slicing = true;
     await el.updateComplete;
 
     expect(el.shadowRoot.querySelector('.viewport').hasAttribute('inert')).to.be.true;
     expect(el.shadowRoot.querySelector('.side').hasAttribute('inert')).to.be.true;
-    expect(el.shadowRoot.querySelector('.slicing-note').textContent).to.contain('Slicing');
+    expect(el.shadowRoot.querySelector('.slicing-note')).to.equal(null);
   });
 
   describe('undo target', () => {

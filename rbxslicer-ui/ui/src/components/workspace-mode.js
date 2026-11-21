@@ -47,12 +47,14 @@ import { cssColour } from '../design-system/css-colour.js';
  * (`CMD_ADD_PROJECT_MODEL_FROM_FILE`), then offers to import it into a writable library too. The
  * "Slice" is live too: `CMD_SLICE_PROJECT` runs the whole pipeline on a project while
  * `<slice-progress-modal>` shows that project's pushed progress (the `slices` map; Cancel →
- * `CMD_CANCEL_SLICE`). Projects slice independently: the modal belongs to the *active* project
- * and can be hidden (the slice carries on, and the project's row in the printers panel shows its
- * progress), so another project can be prepared — or sliced — meanwhile; a project that is
- * slicing refuses edits, so Prepare dims for it. A successful (or already-up-to-date) slice
- * closes the modal and, if that project is still the active one, switches to the Preview tab; a
- * failure is kept per project and shown in the modal whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
+ * `CMD_CANCEL_SLICE`). Projects slice independently: the modal is scoped to the *active* project
+ * and sits over this mode's content area only (Prepare or Preview, never Monitor), not the
+ * printers panel, so printers and projects can be switched meanwhile — switching away removes it
+ * and the project's row in the printers panel shows its progress; switching back shows it again.
+ * A project that is slicing refuses edits, so Prepare and Preview are disabled for it. A
+ * successful (or already-up-to-date) slice closes the modal and, if that project is still the
+ * active one, switches to the Preview tab; a failure is kept per project and shown in the modal
+ * whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
  * it can't be; the card shows the transfer and then the print as a bar) and, while Monitor shows a
  * printing or paused printer, the strip is Pause/Resume and Cancel print. Prepare's Arrange is
  * live (`CMD_ARRANGE_PROJECT`; the host packs the models per the Settings > Print and Prepare > Arrange
@@ -115,7 +117,6 @@ class WorkspaceMode extends LitElement {
     _panelError: { state: true },
     _view: { state: true },
     _sliceFailures: { state: true },
-    _slicesHidden: { state: true },
     _slicesPending: { state: true },
     _slicesCancelling: { state: true },
     _printBusy: { state: true },
@@ -322,8 +323,6 @@ class WorkspaceMode extends LitElement {
     this._view = 'prepare';
     /** @type {Object<string, string>} failure message by project id, until its modal is closed */
     this._sliceFailures = {};
-    /** @type {Set<string>} projects whose running slice's modal was hidden */
-    this._slicesHidden = new Set();
     /** @type {Set<string>} projects whose slice command is out but whose first `slices` push hasn't landed */
     this._slicesPending = new Set();
     /** @type {Set<string>} projects with a cancel requested that hasn't taken effect yet */
@@ -563,7 +562,6 @@ class WorkspaceMode extends LitElement {
     if (!project || this.appState.state.slices?.[project.id]) return;
     const id = project.id;
     this._sliceFailures = this.#without(this._sliceFailures, id);
-    this._slicesHidden = this.#withoutMember(this._slicesHidden, id);
     this._slicesCancelling = this.#withoutMember(this._slicesCancelling, id);
     this._slicesPending = new Set(this._slicesPending).add(id);
     try {
@@ -582,7 +580,6 @@ class WorkspaceMode extends LitElement {
       this._sliceFailures = { ...this._sliceFailures, [id]: err.message };
     } finally {
       this._slicesPending = this.#withoutMember(this._slicesPending, id);
-      this._slicesHidden = this.#withoutMember(this._slicesHidden, id);
       this._slicesCancelling = this.#withoutMember(this._slicesCancelling, id);
     }
   }
@@ -774,7 +771,17 @@ class WorkspaceMode extends LitElement {
               : html`<preview-view .printer=${activePrinter}
                 .sliceStatus=${this.appState.state.sliceStatus}
                 .sliceBlockedReason=${this.#sliceBlockedReason(activeProject)}
+                ?slicing=${!!sliceProgress}
                 @slice-request=${() => this.#onSliceClick(activeProject)}></preview-view>`}
+          ${monitorActive ? '' : html`
+            <slice-progress-modal
+              ?open=${!!sliceError || !!sliceProgress || this._slicesPending.has(activeProject?.id)}
+              .progress=${sliceProgress}
+              .error=${sliceError}
+              ?cancelling=${this._slicesCancelling.has(activeProject?.id)}
+              @cancel=${() => this.#onSliceCancel(activeProject.id)}
+              @close=${() => { this._sliceFailures = this.#without(this._sliceFailures, activeProject.id); }}
+            ></slice-progress-modal>`}
         </div>
       </div>
 
@@ -799,16 +806,6 @@ class WorkspaceMode extends LitElement {
         @close=${this.#onAddProjectClose}
         @project-source-chosen=${this.#onProjectSourceChosen}
       ></add-project-modal>
-
-      <slice-progress-modal
-        ?open=${!!sliceError || ((!!sliceProgress || this._slicesPending.has(activeProject?.id)) && !this._slicesHidden.has(activeProject?.id))}
-        .progress=${sliceProgress}
-        .error=${sliceError}
-        ?cancelling=${this._slicesCancelling.has(activeProject?.id)}
-        @cancel=${() => this.#onSliceCancel(activeProject.id)}
-        @hide=${() => { this._slicesHidden = new Set(this._slicesHidden).add(activeProject.id); }}
-        @close=${() => { this._sliceFailures = this.#without(this._sliceFailures, activeProject.id); }}
-      ></slice-progress-modal>
 
       <add-model-modal
         ?open=${this._addModelOpen}
@@ -947,6 +944,7 @@ class WorkspaceMode extends LitElement {
       sliceStatus: state.sliceStatus,
       printJob: this.#printJobOf(activePrinter),
       sending: this._printBusy,
+      slicing: !!state.slices?.[activeProject?.id],
     });
     return html`
       <rbx-button variant="outlined" disabled title="Not built yet — nothing has been sliced">

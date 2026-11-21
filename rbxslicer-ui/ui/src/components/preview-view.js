@@ -72,6 +72,8 @@ class PreviewView extends LitElement {
     sliceStatus: { type: Object },
     /** Why Slice can't run right now (shown as its title), or empty when it can. */
     sliceBlockedReason: { type: String },
+    /** The active project is being sliced: its controls are `inert` (`workspace-mode.js` puts the progress dialog over this view). */
+    slicing: { type: Boolean },
     _preview: { state: true },
     _loading: { state: true },
     _error: { state: true },
@@ -108,6 +110,9 @@ class PreviewView extends LitElement {
       border-radius: var(--r-lg);
       border: var(--hairline) solid var(--border);
       background: linear-gradient(180deg, var(--canvas-from) 0%, var(--canvas-to) 100%);
+    }
+    .canvas[inert] > * {
+      opacity: 0.3;
     }
 
     .tools {
@@ -330,6 +335,7 @@ class PreviewView extends LitElement {
     this.printer = null;
     this.sliceStatus = null;
     this.sliceBlockedReason = '';
+    this.slicing = false;
     this._preview = null;
     this._loading = false;
     this._error = '';
@@ -370,6 +376,8 @@ class PreviewView extends LitElement {
 
   updated(changed) {
     if (changed.has('sliceStatus')) this.#syncPreview();
+    // The timeline is inert while slicing, so don't leave the replay clock running behind it.
+    if (changed.has('slicing') && this.slicing && this._playing) this.#pause();
   }
 
   async #syncPreview() {
@@ -649,7 +657,7 @@ class PreviewView extends LitElement {
     const showPreview = Boolean(preview) && hasSlice;
     return html`
       <div class="stage">
-        <div class="canvas">
+        <div class="canvas" ?inert=${this.slicing}>
           <toolpath-viewport .printer=${this.printer} .preview=${showPreview ? preview : null}
             .layer=${this._layer} .colorBy=${this._colorBy} .showTravel=${this._showTravel}
             .time=${this._playback ? this._time : null}></toolpath-viewport>
@@ -675,7 +683,7 @@ class PreviewView extends LitElement {
           ${showPreview ? '' : this.#renderEmpty()}
         </div>
       </div>
-      <div class="side" ?inert=${!showPreview}>
+      <div class="side" ?inert=${!showPreview || this.slicing}>
         ${showPreview ? this.#renderPanel() : ''}
       </div>
     `;

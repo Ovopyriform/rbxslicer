@@ -1456,7 +1456,7 @@ describe('workspace-mode', () => {
       await settle();
     });
 
-    it('shows the pushed progress of the active project only, and Hide keeps the slice running', async () => {
+    it('shows the pushed progress of the active project only, and follows the user between projects', async () => {
       let release;
       sliceResult = () => new Promise((r) => { release = () => r({ status: 'SUCCEEDED', message: 'ok' }); });
       const el = await ready();
@@ -1467,17 +1467,68 @@ describe('workspace-mode', () => {
       el.appState.update({ slices: { p1: { phase: 'SLICE', progress: 0.3 }, p2: { phase: 'SLICE', progress: 0.9 } } });
       await el.updateComplete;
 
-      const modal = el.shadowRoot.querySelector('slice-progress-modal');
-      expect(modal.open).to.equal(true);
-      expect(modal.progress).to.deep.equal({ phase: 'SLICE', progress: 0.3 });
+      const modal = () => el.shadowRoot.querySelector('slice-progress-modal');
+      expect(modal().open).to.equal(true);
+      expect(modal().progress).to.deep.equal({ phase: 'SLICE', progress: 0.3 });
 
-      modal.dispatchEvent(new CustomEvent('hide', { bubbles: true, composed: true }));
+      // Another project is active: it is not the one slicing here, so it is editable with no dialog.
+      el.appState.update({ projects: [{ ...PROJECT, active: false }, { ...other, active: true }], slices: { p1: { phase: 'SLICE', progress: 0.5 } } });
       await el.updateComplete;
-      expect(modal.open).to.equal(false);
+      expect(modal().open).to.equal(false);
+      expect(el.shadowRoot.querySelector('prepare-view').slicing).to.equal(false);
+
+      // Back on the slicing project: the dialog is there again, with its current progress, still running.
+      el.appState.update({ projects: [PROJECT, other] });
+      await el.updateComplete;
+      expect(modal().open).to.equal(true);
+      expect(modal().progress).to.deep.equal({ phase: 'SLICE', progress: 0.5 });
       expect(calls.map((c) => c.command)).to.not.include('cancelSlice');
 
       release();
       await settle();
+    });
+
+    it('puts the dialog over the content area only, never over the printers panel', async () => {
+      const el = await ready({ slices: { p1: { phase: 'SLICE', progress: 0.5 } } });
+
+      const modal = el.shadowRoot.querySelector('slice-progress-modal');
+      expect(modal.open).to.equal(true);
+      expect(modal.parentElement.classList.contains('content')).to.equal(true);
+      expect(el.shadowRoot.querySelector('.content').contains(el.shadowRoot.querySelector('prepare-view'))).to.equal(true);
+    });
+
+    it('shows the dialog over Preview too, with Preview and Send disabled while the project is sliced', async () => {
+      const el = await ready({
+        slices: { p1: { phase: 'SLICE', progress: 0.5 } },
+        sliceStatus: { slicedAt: 'one', stale: false },
+        printers: [{ ...PRINTER, connectionType: 'USB' }],
+      });
+      el.shadowRoot.querySelector('rbx-tabs').dispatchEvent(new CustomEvent('tab-change', {
+        detail: { id: 'preview' }, bubbles: true, composed: true,
+      }));
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('preview-view').slicing).to.equal(true);
+      expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(true);
+      const send = [...el.shadowRoot.querySelectorAll('.actions rbx-button')]
+        .find((b) => b.textContent.includes('Send to'));
+      expect(send.disabled).to.be.true;
+      expect(send.title).to.contain('being sliced');
+    });
+
+    it('does not show the dialog over Monitor', async () => {
+      // Monitor's header action is disabled for a virtual printer, so slice on a USB one.
+      const el = await ready({
+        printers: [{ ...PRINTER, connectionType: 'USB', meta: 'USB · /dev/ttyACM0' }],
+        slices: { p1: { phase: 'SLICE', progress: 0.5 } },
+      });
+      expect(el.shadowRoot.querySelector('slice-progress-modal').open).to.equal(true);
+
+      el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.equal(null);
+      expect(el.shadowRoot.querySelector('slice-progress-modal')).to.equal(null);
     });
 
     it('dims Prepare and disables Slice and Add model for a project that is being sliced', async () => {

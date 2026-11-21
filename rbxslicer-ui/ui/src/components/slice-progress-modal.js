@@ -18,12 +18,15 @@ const PHASE_LABEL = {
  * reimplementation of `Modal.jsx`'s shape, net-new capability with no design-source component of
  * its own.
  *
- * Presentational — makes no bridge call (Rule B-5/L-7). It shows one project's slice. While it
- * runs (`error` empty) it offers Cancel, firing `cancel`, and Hide (also scrim click and Escape),
- * firing `hide`: slices of different projects run side by side, so a slice must never trap the
- * user from preparing another project — hidden, it keeps running and the project's row in the
- * printers panel shows its progress. After a failure (`error` set) it offers Close, firing
- * `close`. The parent closes it itself when the slice ends successfully or is cancelled.
+ * Presentational — makes no bridge call (Rule B-5/L-7). It shows one project's slice, and is scoped
+ * to that project: it fills its positioned parent (the Workspace content area, not the window), so
+ * the printers panel and project list stay usable and undimmed — slices of different projects run
+ * side by side, and the user may switch printer or project at any time. The parent renders it only
+ * for the active project, so switching away removes it and switching back shows it again; the
+ * views behind it disable themselves (`inert`). While it runs (`error` empty) its one action is
+ * Cancel, firing `cancel`; there is no Hide. After a failure (`error` set) it offers Close (also
+ * the close icon, scrim click and Escape), firing `close`. The parent closes it itself when the
+ * slice ends successfully or is cancelled.
  */
 class SliceProgressModal extends LitElement {
   static properties = {
@@ -41,15 +44,15 @@ class SliceProgressModal extends LitElement {
       display: contents;
     }
 
+    /* Fills the parent (workspace-mode's .content), not the window — no dimming of its own: the
+       view underneath is inert and dims itself. */
     .scrim {
-      position: fixed;
+      position: absolute;
       inset: 0;
-      background: var(--scrim);
-      backdrop-filter: var(--scrim-blur);
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
+      z-index: 5;
     }
 
     .dialog {
@@ -136,13 +139,7 @@ class SliceProgressModal extends LitElement {
   }
 
   #onKeydown(e) {
-    if (!this.open || e.key !== 'Escape') return;
-    if (this.error) this.#close();
-    else this.#hide();
-  }
-
-  #hide() {
-    this.dispatchEvent(new CustomEvent('hide', { bubbles: true, composed: true }));
+    if (this.open && this.error && e.key === 'Escape') this.#close();
   }
 
   #close() {
@@ -154,9 +151,8 @@ class SliceProgressModal extends LitElement {
   }
 
   #onScrimClick(e) {
-    if (e.target !== e.currentTarget) return;
-    if (this.error) this.#close();
-    else this.#hide();
+    if (e.target !== e.currentTarget || !this.error) return;
+    this.#close();
   }
 
   render() {
@@ -166,13 +162,13 @@ class SliceProgressModal extends LitElement {
     const label = this.cancelling ? 'Cancelling…' : PHASE_LABEL[this.progress?.phase] ?? 'Starting…';
     return html`
       <div class="scrim" @click=${this.#onScrimClick}>
-        <div class="dialog" role="dialog" aria-modal="true" tabindex="-1"
+        <div class="dialog" role="dialog" tabindex="-1"
           aria-label=${failed ? 'Slice failed' : 'Slicing'}>
           <div class="header">
             <h2 class="title">${failed ? 'Slice failed' : 'Slicing'}</h2>
             ${failed
               ? html`<icon-button variant="ghost" icon="close" label="Close" @click=${this.#close}></icon-button>`
-              : html`<icon-button variant="ghost" icon="close" label="Hide — keeps slicing" @click=${this.#hide}></icon-button>`}
+              : ''}
           </div>
           <div class="body">
             ${failed
@@ -186,9 +182,7 @@ class SliceProgressModal extends LitElement {
           <div class="footer">
             ${failed
               ? html`<rbx-button variant="outlined" @click=${this.#close}>Close</rbx-button>`
-              : html`
-                <rbx-button variant="outlined" @click=${this.#hide}>Hide</rbx-button>
-                <rbx-button variant="outlined" ?disabled=${this.cancelling} @click=${this.#cancel}>Cancel</rbx-button>`}
+              : html`<rbx-button variant="outlined" ?disabled=${this.cancelling} @click=${this.#cancel}>Cancel</rbx-button>`}
           </div>
         </div>
       </div>

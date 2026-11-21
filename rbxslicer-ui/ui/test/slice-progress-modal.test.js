@@ -46,19 +46,40 @@ describe('slice-progress-modal', () => {
     expect(el.shadowRoot.querySelector('.phase').textContent).to.contain('Cancelling');
   });
 
-  it('Hide, Escape and the scrim all fire `hide` (never `close`) while running — the slice carries on', async () => {
+  it('offers only Cancel while running — no Hide, no close icon, and Escape/scrim clicks do nothing', async () => {
     const el = await fixture(html`<slice-progress-modal ?open=${true}></slice-progress-modal>`);
-    let closed = false;
-    let hidden = 0;
-    el.addEventListener('close', () => { closed = true; });
-    el.addEventListener('hide', () => { hidden += 1; });
+    const events = [];
+    ['hide', 'close'].forEach((name) => el.addEventListener(name, () => events.push(name)));
 
-    footerButton(el, 'Hide').shadowRoot.querySelector('button').click();
+    expect(footerButton(el, 'Hide')).to.not.exist;
+    expect(el.shadowRoot.querySelector('icon-button')).to.not.exist;
+    expect([...el.shadowRoot.querySelectorAll('rbx-button')].map((b) => b.textContent.trim())).to.deep.equal(['Cancel']);
+
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     el.shadowRoot.querySelector('.scrim').click();
 
-    expect(hidden).to.equal(3);
-    expect(closed).to.be.false;
+    expect(events).to.deep.equal([]);
+  });
+
+  it('does not dim or block the app around it — it only fills its parent', async () => {
+    const el = await fixture(html`<div style="position: relative; height: 300px">
+      <slice-progress-modal ?open=${true}></slice-progress-modal></div>`);
+    const scrim = el.querySelector('slice-progress-modal').shadowRoot.querySelector('.scrim');
+    const style = getComputedStyle(scrim);
+    expect(style.position).to.equal('absolute');
+    expect(style.backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+    expect(scrim.getBoundingClientRect().height).to.equal(el.getBoundingClientRect().height);
+  });
+
+  it('Escape and the scrim fire `close` after a failure', async () => {
+    const el = await fixture(html`<slice-progress-modal ?open=${true} error="boom"></slice-progress-modal>`);
+    let closed = 0;
+    el.addEventListener('close', () => { closed += 1; });
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    el.shadowRoot.querySelector('.scrim').click();
+
+    expect(closed).to.equal(2);
   });
 
   it('shows the message and a Close button after a failure, and Close fires `close`', async () => {

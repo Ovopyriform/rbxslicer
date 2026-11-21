@@ -140,6 +140,19 @@ describe('preview-view', () => {
       expect(el.shadowRoot.querySelector('toolpath-viewport').layer).to.equal(1);
     });
 
+    it('is inert while its project is being sliced — the parent shows the progress dialog over it', async () => {
+      const el = await mounted({ sliceStatus: FRESH });
+      await waitUntil(() => el.shadowRoot.querySelector('layer-scrubber'), 'the preview never loaded');
+      expect(el.shadowRoot.querySelector('.canvas').hasAttribute('inert')).to.equal(false);
+      expect(el.shadowRoot.querySelector('.side').hasAttribute('inert')).to.equal(false);
+
+      el.slicing = true;
+      await el.updateComplete;
+
+      expect(el.shadowRoot.querySelector('.canvas').hasAttribute('inert')).to.equal(true);
+      expect(el.shadowRoot.querySelector('.side').hasAttribute('inert')).to.equal(true);
+    });
+
     describe('playback', () => {
       const viewport = (el) => el.shadowRoot.querySelector('toolpath-viewport');
       const timeline = (el) => el.shadowRoot.querySelector('toolpath-timeline');
@@ -216,6 +229,23 @@ describe('preview-view', () => {
         await new Promise((resolve) => setTimeout(resolve, 150));
         expect(viewport(el).time).to.equal(paused);
         expect(timeline(el).playing).to.equal(false);
+      });
+
+      it('pauses when its project starts being sliced, so the clock does not run behind the dialog', async () => {
+        const el = await loaded();
+        await playbackOn(el);
+        fire(el, 'speed-change', { speed: 1 });
+        bar(el)[1].click();
+        await waitUntil(() => viewport(el).time > 10, 'the clock never started');
+
+        el.slicing = true;
+        await el.updateComplete;
+        await el.updateComplete; // `updated` set `_playing`, which renders once more
+        const paused = viewport(el).time;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(timeline(el).playing).to.equal(false);
+        expect(viewport(el).time).to.equal(paused);
       });
 
       it('plays the stops out in full when waits are included', async () => {
