@@ -87,6 +87,27 @@ describe('<window-chrome> title bar hotspots', () => {
     expect(popover(chrome).open).to.equal(false);
   });
 
+  it('closes the open pop-over, marking it seen, when the bare title bar is pressed', async () => {
+    const chrome = await fixture(html`<window-chrome></window-chrome>`);
+    chrome.press('notifications');
+    await chrome.updateComplete;
+    let seen = 0;
+    chrome.addEventListener('notifications-seen', () => { seen += 1; });
+
+    chrome.press('titlebar');
+    await chrome.updateComplete;
+
+    expect(popover(chrome).open).to.equal(false);
+    expect(seen).to.equal(1);
+  });
+
+  it('does not open the pop-over when the bare title bar is pressed', async () => {
+    const chrome = await fixture(html`<window-chrome></window-chrome>`);
+    chrome.press('titlebar');
+    await chrome.updateComplete;
+    expect(popover(chrome).open).to.equal(false);
+  });
+
   it('ignores a press on a hotspot it does not own', async () => {
     const chrome = await fixture(html`<window-chrome></window-chrome>`);
     chrome.press('something-else');

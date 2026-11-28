@@ -16,7 +16,9 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  * BridgeContract#CMD_SET_TITLE_BAR_HOTSPOTS}), AWT reports where the mouse is, and a press that lands
  * on a reported part is sent back to the page ({@link BridgeContract#PUSH_TITLE_BAR_PRESS}) to act on.
  * While the pointer is over a part the strip is also marked client area, so a press does not start a
- * native window drag or a double-click zoom; everywhere else in the strip it stays a title bar.
+ * native window drag or a double-click zoom; everywhere else in the strip it stays a title bar, and a
+ * press there is relayed as {@link #STRIP}. JBR resets the hit test to "title bar" at the start of every
+ * mouse event, so "client area" has to be said again on each one, not just when the pointer arrives.
  *
  * <p>Coordinates are CSS pixels from the browser's top-left, which equal AWT points here (no page
  * zoom). Mouse methods are called on the EDT.
@@ -32,6 +34,9 @@ final class TitleBarHotspots
 		}
 	}
 
+	/** The id relayed for a press in the strip that is on no hotspot; the page closes its pop-overs. */
+	static final String STRIP = "titlebar";
+
 	/**
 	 * One physical press reaches AWT twice, a couple of milliseconds apart (seen on macOS: the native
 	 * title bar view and the content view both forward it), which would open the pop-over and close it
@@ -43,8 +48,6 @@ final class TitleBarHotspots
 	private final Consumer<String> onPress;
 	private final LongSupplier nanoClock;
 	private volatile List<Hotspot> hotspots = List.of();
-	/** What {@link CustomTitleBar#forceHitTest} was last told; touched on the EDT only. */
-	private boolean overHotspot;
 	private long lastPressNanos;
 	private boolean anyPress;
 
@@ -70,29 +73,30 @@ final class TitleBarHotspots
 		this.hotspots = List.copyOf(hotspots);
 	}
 
-	/** The pointer is at {@code (x, y)}: make the strip client area while it is over a hotspot. */
+	/**
+	 * A mouse event arrived at {@code (x, y)}: if that is on a hotspot, mark it client area for this event.
+	 * Call for every mouse event, whatever its kind or button.
+	 */
 	void moved(double x, double y)
 	{
-		boolean over = find(x, y) != null;
-		if (over == overHotspot)
-			return;
-		overHotspot = over;
-		titleBar.forceHitTest(over);
+		if (find(x, y) != null)
+			titleBar.forceHitTest(true);
 	}
 
-	/** The primary button went down at {@code (x, y)}: if that is on a hotspot, tell the page. */
+	/** The primary button went down at {@code (x, y)}: if that is in the strip, tell the page what it hit. */
 	void pressed(double x, double y)
 	{
+		moved(x, y); // before the repeat check: the second copy resets the hit test too
 		long now = nanoClock.getAsLong();
 		if (anyPress && now - lastPressNanos < SAME_PRESS_NANOS)
 			return;
 		anyPress = true;
 		lastPressNanos = now;
 		Hotspot hit = find(x, y);
-		if (hit == null)
-			return;
-		moved(x, y);
-		onPress.accept(hit.id());
+		if (hit != null)
+			onPress.accept(hit.id());
+		else if (y >= 0 && y < titleBar.getHeight())
+			onPress.accept(STRIP);
 	}
 
 	private Hotspot find(double x, double y)

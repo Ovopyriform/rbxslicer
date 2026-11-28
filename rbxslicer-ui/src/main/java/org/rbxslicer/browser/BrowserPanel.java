@@ -336,11 +336,13 @@ public class BrowserPanel extends JPanel
 		switch (mouse.getID())
 		{
 			case MouseEvent.MOUSE_MOVED, MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_ENTERED,
-				MouseEvent.MOUSE_EXITED -> titleBarHotspots.moved(at.x, at.y);
+				MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED -> titleBarHotspots.moved(at.x, at.y);
 			case MouseEvent.MOUSE_PRESSED ->
 			{
 				if (mouse.getButton() == MouseEvent.BUTTON1)
 					titleBarHotspots.pressed(at.x, at.y);
+				else
+					titleBarHotspots.moved(at.x, at.y);
 			}
 			default ->
 			{

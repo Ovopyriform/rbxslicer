@@ -400,7 +400,10 @@ frame (`TitleBarHotspots`), and a press on a reported rect is pushed back (`PUSH
 `window.__appBridge.onTitleBarPress(id)` → `window-chrome.press(id)`). While the pointer is over a
 rect `forceHitTest(true)` keeps it from starting a native drag or double-click zoom; everywhere else
 in the strip native drag works as before. Any new clickable thing in the strip must report itself the
-same way and handle `press(id)`. Confirmed on hardware (macOS): AWT delivers the forwarded press as a
+same way and handle `press(id)`. A press in the strip on no rect is pushed as `titlebar`, so pop-overs
+can close on it. `forceHitTest` lasts one event only — `Component.dispatchEventImpl` resets the answer to
+"title bar" before AWT event listeners run — so it is repeated on every mouse event over a rect,
+including the duplicate press. Confirmed on hardware (macOS): AWT delivers the forwarded press as a
 `MOUSE_PRESSED`, but twice, ~2 ms apart, so `TitleBarHotspots` treats a repeat within 50 ms as the same press (otherwise a
 toggle opens and shuts at once).
 

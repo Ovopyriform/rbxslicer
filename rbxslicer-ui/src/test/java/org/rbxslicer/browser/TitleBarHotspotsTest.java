@@ -2,9 +2,11 @@ package org.rbxslicer.browser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +29,7 @@ class TitleBarHotspotsTest
 	private final TitleBarHotspots hotspots = new TitleBarHotspots(bar, pressed::add, nanos::get);
 
 	{
+		when(bar.getHeight()).thenReturn(38f);
 		hotspots.set(List.of(new TitleBarHotspots.Hotspot("notifications", 900, 5, 28, 28)));
 	}
 
@@ -39,7 +42,7 @@ class TitleBarHotspotsTest
 	}
 
 	@Test
-	void aPressElsewhereInTheStrip_isNotRelayed_soTheWindowStillDrags()
+	void aPressElsewhereInTheStrip_isRelayedAsTheStrip_andLeavesTheWindowDraggable()
 	{
 		for (int x : new int[] { 300, 899, 928 }) // the far edge is outside
 		{
@@ -47,31 +50,40 @@ class TitleBarHotspotsTest
 			nanos.addAndGet(1_000_000_000L);
 		}
 
+		assertThat(pressed).containsExactly("titlebar", "titlebar", "titlebar");
+		verify(bar, never()).forceHitTest(true);
+	}
+
+	@Test
+	void aPressBelowTheStrip_isNotRelayed_thePageHearsThatItself()
+	{
+		hotspots.pressed(300, 38);
+
 		assertThat(pressed).isEmpty();
 	}
 
+	/** JBR forgets the answer after each mouse event, so one missed event lets the window drag or zoom. */
 	@Test
-	void overAHotspot_theStripIsClientArea_andTitleBarAgainOnceTheMouseLeaves()
+	void overAHotspot_everyMouseEventKeepsTheStripClientArea()
 	{
-		hotspots.moved(910, 20);
-		verify(bar).forceHitTest(true);
+		hotspots.moved(905, 10);
+		hotspots.moved(906, 11);
+		hotspots.pressed(906, 11);
+		nanos.addAndGet(2_000_000L);
+		hotspots.pressed(906, 11); // AWT's second copy of the same press
 
-		hotspots.moved(300, 20);
-		verify(bar).forceHitTest(false);
+		verify(bar, times(4)).forceHitTest(true);
 	}
 
 	@Test
-	void movingWithinTheSameState_doesNotTouchTheTitleBarAgain()
+	void offAHotspot_theStripIsLeftAsATitleBar()
 	{
-		hotspots.moved(300, 20);
-		hotspots.moved(310, 20);
-		verifyNoMoreInteractions(bar);
-
 		hotspots.moved(905, 10);
-		hotspots.moved(906, 11);
-		hotspots.moved(907, 12);
-		verify(bar).forceHitTest(true);
-		verify(bar, never()).forceHitTest(false);
+		clearInvocations(bar);
+
+		hotspots.moved(300, 20);
+
+		verify(bar, never()).forceHitTest(true);
 	}
 
 	@Test
@@ -80,7 +92,8 @@ class TitleBarHotspotsTest
 		hotspots.set(List.of(new TitleBarHotspots.Hotspot("notifications", 100, 5, 28, 28)));
 
 		hotspots.pressed(910, 20);
-		assertThat(pressed).isEmpty();
+		assertThat(pressed).containsExactly("titlebar");
+		pressed.clear();
 		nanos.addAndGet(1_000_000_000L);
 
 		hotspots.pressed(110, 20);
@@ -88,13 +101,13 @@ class TitleBarHotspotsTest
 	}
 
 	@Test
-	void withNoHotspots_nothingIsRelayed()
+	void withNoHotspots_thePressIsJustOnTheStrip()
 	{
 		hotspots.set(List.of());
 
 		hotspots.pressed(910, 20);
 
-		assertThat(pressed).isEmpty();
+		assertThat(pressed).containsExactly("titlebar");
 	}
 
 	@Test

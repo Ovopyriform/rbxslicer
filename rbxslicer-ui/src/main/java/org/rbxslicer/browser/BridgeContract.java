@@ -998,7 +998,7 @@ public final class BridgeContract
 	/**
 	 * JS receiver for a press on one of the title bar hotspots the page reported with
 	 * {@link #CMD_SET_TITLE_BAR_HOTSPOTS}. Called with the hotspot's {@code id} string; the page acts on
-	 * it as if it had been clicked.
+	 * it as if it had been clicked. A press anywhere else in the strip is sent as {@code "titlebar"}.
 	 */
 	public static final String PUSH_TITLE_BAR_PRESS = "window.__appBridge.onTitleBarPress";
 

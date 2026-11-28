@@ -67,7 +67,8 @@ export const CMD_GET_TITLE_BAR = 'getTitleBar';
  * `{ hotspots: [{ id, x, y, width, height }] }` in CSS pixels from the page's top-left; replaces the
  * previous set, so `[]` clears it. JBR's native title bar takes every mouse event in the strip and
  * hands it to AWT, never to the browser, so the page cannot hear its own clicks there: Java relays a
- * press on a hotspot back through `window.__appBridge.onTitleBarPress(id)` (Rule J-10). Responds `{}`;
+ * press on a hotspot back through `window.__appBridge.onTitleBarPress(id)` (`titlebar` for a press elsewhere
+ * in the strip, Rule J-10). Responds `{}`;
  * a no-op off JBR.
  *
  * @type {string}

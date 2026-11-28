@@ -25,7 +25,8 @@ import '../design-system/notifications-popover.js';
  *
  * Presses in the title bar strip never reach the page (JBR's native title bar takes them, Rule J-10), so
  * the bell cannot hear its own clicks. The component reports where it is (`titlebar-hotspots`) and
- * `app-root.js` hands that to Java, which relays a press on it back as a call to `press('notifications')`.
+ * `app-root.js` hands that to Java, which relays a press on it back as a call to `press('notifications')`,
+ * and a press anywhere else in the strip as `press('titlebar')`, which closes the pop-over.
  *
  * Rules honoured:
  * - L-1: Shadow DOM on by default
@@ -185,12 +186,14 @@ class WindowChrome extends LitElement {
   };
 
   /**
-   * A press the shell saw on one of the reported hotspots (the strip never delivers it to us itself).
+   * A press the shell saw in the title bar strip (which never delivers it to us itself): on one of the
+   * reported hotspots, or `titlebar` for anywhere else in it.
    *
    * @param {string} id
    */
   press(id) {
     if (id === 'notifications') this.#toggle();
+    else if (id === 'titlebar') this.#close();
   }
 
   #onOpen(e) {
