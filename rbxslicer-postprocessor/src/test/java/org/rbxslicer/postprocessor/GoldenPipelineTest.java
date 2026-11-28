@@ -94,6 +94,9 @@ class GoldenPipelineTest
 				requireResource("/golden/expected/" + rungDir + "/" + fixtureName + ".manifest.json"));
 
 		PostProcessorSettings settings = settingsFrom(manifest);
+		PostProcessorFeatureSet featureSet = featureSetFrom(manifest);
+		// the captures are legacy output, which charges time for redundant tool selects (ledger N-15)
+		featureSet.enableFeature(PostProcessorFeature.CHARGE_REDUNDANT_TOOL_SELECTS);
 		String headTypeCode = manifest.get("headTypeCode").asText();
 
 		IMacroSource fixedMacroSource = (name, code, n0, n1, safety) ->
@@ -103,7 +106,7 @@ class GoldenPipelineTest
 				"GOLDEN-" + fixtureName,
 				"golden-" + fixtureName,
 				manifest.get("profileName").asText(),
-				featureSetFrom(manifest),
+				featureSet,
 				settings,
 				headType,
 				headTypeCode,

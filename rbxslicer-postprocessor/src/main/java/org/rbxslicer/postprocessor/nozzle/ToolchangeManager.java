@@ -108,7 +108,7 @@ public class ToolchangeManager
 			}
 			else if (lastToolSelectNode.getToolNumber() == toolSelectNode.getToolNumber())
 			{
-				toolSelectNode.suppressNodeOutput(true);
+				toolSelectNode.markRedundant();
 			}
 			else
 			{

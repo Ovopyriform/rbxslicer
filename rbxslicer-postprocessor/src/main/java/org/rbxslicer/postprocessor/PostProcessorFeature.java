@@ -17,5 +17,11 @@ public enum PostProcessorFeature
 	INSERT_CAMERA_CONTROL_POINTS,
 	RETRACT_AT_TOOLCHANGE,
 	MOVE_PERIMETERS_TO_FRONT,
-	MOVE_SUPPORT_AFTER_MODEL
+	MOVE_SUPPORT_AFTER_MODEL,
+	/**
+	 * Legacy timing: charge a nozzle select for a redundant (same nozzle) tool select, which emits
+	 * no {@code T} command. Off in production (ledger N-15); only the golden diffs against captured
+	 * legacy output enable it.
+	 */
+	CHARGE_REDUNDANT_TOOL_SELECTS
 }

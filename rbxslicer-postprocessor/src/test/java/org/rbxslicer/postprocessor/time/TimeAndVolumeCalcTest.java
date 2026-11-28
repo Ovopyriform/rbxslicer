@@ -52,6 +52,33 @@ class TimeAndVolumeCalcTest
 	}
 
 	@Test
+	void calculateVolumeAndTime_onlyToolSelectsThatChangeSomethingCostTime()
+	{
+		ToolSelectNode redundant = new ToolSelectNode();
+		redundant.setToolNumber(0);
+		redundant.markRedundant();
+		// suppressed because the change was fused into a movement: still a real nozzle change
+		ToolSelectNode fused = new ToolSelectNode();
+		fused.setToolNumber(1);
+		fused.suppressNodeOutput(true);
+
+		assertThat(secondsFor(redundant, false)).isZero();
+		assertThat(secondsFor(fused, false)).isEqualTo(TimeAndVolumeCalc.TIME_FOR_NOZZLE_SELECT_S);
+		assertThat(secondsFor(redundant, true)).isEqualTo(TimeAndVolumeCalc.TIME_FOR_NOZZLE_SELECT_S);
+	}
+
+	/** What a layer holding only {@code toolSelect} costs, beyond homing and purge. */
+	private static double secondsFor(ToolSelectNode toolSelect, boolean chargeRedundantToolSelects)
+	{
+		LayerNode layer = new LayerNode(0);
+		layer.getChildren().add(toolSelect);
+		TimeAndVolumeCalcResult result = new TimeAndVolumeCalc(HeadType.DUAL_MATERIAL_HEAD, chargeRedundantToolSelects)
+				.calculateVolumeAndTime(List.of(new LayerPostProcessResult(layer, 0, null, null, null, 200, 0)));
+		return result.getFeedrateIndependentDuration().getTotalDuration() - TimeAndVolumeCalc.TIME_FOR_INITIAL_HOMING_S
+				- TimeAndVolumeCalc.TIME_FOR_PURGE_AND_LEVELLING_S;
+	}
+
+	@Test
 	void calculateVolumeAndTime_leadingMCodeIsNotStamped()
 	{
 		List<LayerDefinition> layers = new ArrayList<>();

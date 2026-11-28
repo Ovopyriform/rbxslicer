@@ -17,10 +17,12 @@ package org.rbxslicer.postprocessor.time;
  * feedrate in force. Its {@code F150 E…} is the replenish, not a feedrate the estimator reads;</li>
  * <li>{@code G1} with E/D only is a retract/unretract: no time, but its F becomes the feedrate in
  * force;</li>
- * <li>a {@code T<n>} line (no movement words) or a {@code ; Suppressed Tool Node} comment is a
- * {@code ToolSelectNode}: {@link TimeAndVolumeCalc#TIME_FOR_NOZZLE_SELECT_S}. A merged
- * {@code T<n> F… X… Y…} is only the movement — its tool node renders as the suppressed comment
- * after it. {@code T<n>; Reselect nozzle} is a {@code ToolReselectNode}: no time;</li>
+ * <li>a {@code T<n>} line (no movement words) is a {@code ToolSelectNode}:
+ * {@link TimeAndVolumeCalc#TIME_FOR_NOZZLE_SELECT_S}. A merged {@code T<n> F… X… Y…} is only the
+ * movement — its tool node renders as the {@code ; Suppressed Tool Node} comment after it, which
+ * then costs the select. Any other suppressed comment is a redundant select of the nozzle already
+ * in use: no time (ledger N-15). {@code T<n>; Reselect nozzle} is a {@code ToolReselectNode}: no
+ * time;</li>
  * <li>{@code G4} is a dwell ({@code S} seconds, {@code P} milliseconds);</li>
  * <li>{@code M109}/{@code M190} are heat waits the estimator does <em>not</em> time: reported as a
  * zero-length {@link Kind#HEAT} so a consumer can mark where the printer will stop.</li>
@@ -71,6 +73,24 @@ public final class OutputTimeReplay
 	private double lastB = 0;
 	private double feedrateInForce = 200;
 	private MotionPlanner.TMove lastTMove = null;
+	// a tool change was fused into a movement and its suppressed tool node has not been reached yet
+	private boolean fusedToolChangePending = false;
+	private final boolean chargeRedundantToolSelects;
+
+	public OutputTimeReplay()
+	{
+		this(false);
+	}
+
+	/**
+	 * @param chargeRedundantToolSelects legacy timing, for replaying output captured from the legacy
+	 *        pipeline: see
+	 *        {@link org.rbxslicer.postprocessor.PostProcessorFeature#CHARGE_REDUNDANT_TOOL_SELECTS}
+	 */
+	public OutputTimeReplay(boolean chargeRedundantToolSelects)
+	{
+		this.chargeRedundantToolSelects = chargeRedundantToolSelects;
+	}
 
 	/**
 	 * @param line one line of output gcode, comment included
@@ -84,8 +104,11 @@ public final class OutputTimeReplay
 
 		if (code.isEmpty())
 		{
-			if (line.startsWith(SUPPRESSED_TOOL_COMMENT))
+			if (line.startsWith(SUPPRESSED_TOOL_COMMENT) && (fusedToolChangePending || chargeRedundantToolSelects))
+			{
+				fusedToolChangePending = false;
 				return new LineTime(Kind.TOOL_CHANGE, TimeAndVolumeCalc.TIME_FOR_NOZZLE_SELECT_S);
+			}
 			return LineTime.NONE;
 		}
 
@@ -99,6 +122,8 @@ public final class OutputTimeReplay
 			return new LineTime(Kind.TOOL_CHANGE, TimeAndVolumeCalc.TIME_FOR_NOZZLE_SELECT_S);
 		}
 
+		if (toolWord)
+			fusedToolChangePending = true;
 		if (toolWord || head.equals("G1") || head.equals("G0"))
 			return acceptMotion(words);
 		if (head.equals("G4"))

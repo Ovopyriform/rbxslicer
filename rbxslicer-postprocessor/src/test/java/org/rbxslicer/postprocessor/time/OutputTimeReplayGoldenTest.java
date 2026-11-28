@@ -55,7 +55,8 @@ class OutputTimeReplayGoldenTest
 		boolean exact = rung.startsWith("A_");
 		PrintJobStatistics stats = PrintJobStatistics.importStatisticsFromGCodeFile(read(rung, fixture + ".statistics"));
 
-		OutputTimeReplay replay = new OutputTimeReplay();
+		// the captures are legacy output, which charges time for redundant tool selects (ledger N-15)
+		OutputTimeReplay replay = new OutputTimeReplay(true);
 		List<Double> layerSeconds = new ArrayList<>();
 		double clock = 0;
 		boolean inLayers = false;

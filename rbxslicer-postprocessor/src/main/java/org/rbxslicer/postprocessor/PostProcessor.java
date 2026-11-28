@@ -272,7 +272,8 @@ public class PostProcessor
 			}
 		}
 
-		TimeAndVolumeCalc timeAndVolumeCalc = new TimeAndVolumeCalc(headType);
+		TimeAndVolumeCalc timeAndVolumeCalc = new TimeAndVolumeCalc(headType,
+				featureSet.isEnabled(PostProcessorFeature.CHARGE_REDUNDANT_TOOL_SELECTS));
 		TimeAndVolumeCalcResult timeAndVolumeCalcResult = timeAndVolumeCalc.calculateVolumeAndTime(postProcessResults);
 
 		boolean nozzle0HeatRequired;

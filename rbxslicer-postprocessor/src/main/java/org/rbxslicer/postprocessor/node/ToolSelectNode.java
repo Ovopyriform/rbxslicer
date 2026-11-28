@@ -17,6 +17,7 @@ public class ToolSelectNode extends GCodeEventNode implements IRenderable
 {
 	private int toolNumber = -1;
 	private boolean outputSuppressed = false;
+	private boolean redundant = false;
 	private double estimatedDuration_ignoresFeedrate = 0;
 	private Optional<Double> startTimeFromStartOfPrint_secs = Optional.empty();
 
@@ -38,6 +39,23 @@ public class ToolSelectNode extends GCodeEventNode implements IRenderable
 	public boolean isNodeOutputSuppressed()
 	{
 		return outputSuppressed;
+	}
+
+	/**
+	 * Marks this select as changing nothing - the nozzle is already selected - so no {@code T}
+	 * command is written for it. A select that is only suppressed because the change was fused into
+	 * a movement is not redundant.
+	 */
+	public void markRedundant()
+	{
+		redundant = true;
+		outputSuppressed = true;
+	}
+
+	/** @return whether this select changes nothing, see {@link #markRedundant()} */
+	public boolean isRedundant()
+	{
+		return redundant;
 	}
 
 	public void setEstimatedDuration(double estimatedDuration)

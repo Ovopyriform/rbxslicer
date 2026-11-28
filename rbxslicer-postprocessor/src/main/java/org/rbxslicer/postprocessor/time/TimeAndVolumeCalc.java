@@ -60,6 +60,7 @@ public class TimeAndVolumeCalc
 	public static final double TIME_FOR_NOZZLE_SELECT_S = 1;
 
 	private final HeadType currentHeadType;
+	private final boolean chargeRedundantToolSelects;
 
 	private enum TimeAllocation
 	{
@@ -68,7 +69,18 @@ public class TimeAndVolumeCalc
 
 	public TimeAndVolumeCalc(HeadType headType)
 	{
+		this(headType, false);
+	}
+
+	/**
+	 * @param headType the fitted head
+	 * @param chargeRedundantToolSelects legacy timing, see
+	 *        {@link org.rbxslicer.postprocessor.PostProcessorFeature#CHARGE_REDUNDANT_TOOL_SELECTS}
+	 */
+	public TimeAndVolumeCalc(HeadType headType, boolean chargeRedundantToolSelects)
+	{
 		this.currentHeadType = headType;
+		this.chargeRedundantToolSelects = chargeRedundantToolSelects;
 	}
 
 	public TimeAndVolumeCalcResult calculateVolumeAndTime(List<LayerPostProcessResult> allLayerPostProcessResults)
@@ -223,7 +235,7 @@ public class TimeAndVolumeCalc
 
 					lastNodeContainingMovement = node;
 				}
-				else if (node instanceof ToolSelectNode)
+				else if (node instanceof ToolSelectNode toolSelectNode && (chargeRedundantToolSelects || !toolSelectNode.isRedundant()))
 				{
 					eventDuration = TIME_FOR_NOZZLE_SELECT_S;
 					chosenAllocation = TimeAllocation.FEEDRATE_INDEPENDENT;

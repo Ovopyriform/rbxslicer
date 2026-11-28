@@ -56,6 +56,7 @@ class ToolchangeManagerTest
 
 		assertThat(tool0a.isNodeOutputSuppressed()).isFalse();
 		assertThat(tool0b.isNodeOutputSuppressed()).isTrue();
+		assertThat(tool0b.isRedundant()).isTrue();
 	}
 
 	@Test
@@ -80,6 +81,7 @@ class ToolchangeManagerTest
 
 		assertThat(layerChange.renderForOutput()).startsWith("T1");
 		assertThat(tool1.isNodeOutputSuppressed()).isTrue();
+		assertThat(tool1.isRedundant()).isFalse();
 	}
 
 	@Test
