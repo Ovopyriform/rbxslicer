@@ -216,6 +216,40 @@ class ProjectCoordinatorTest
 	}
 
 	@Test
+	void openProject_alreadyOpenOnAnotherPrinter_switchesThereInsteadOfOpeningAgain()
+	{
+		Path path = Path.of("/tmp/existing.rbxproj");
+		ProjectSummary summary = new ProjectSummary("printer-b", path, "Existing", null);
+		RegisteredPrinter other = mock(RegisteredPrinter.class);
+		when(other.getIdentity()).thenReturn("printer-b");
+		when(projectManager.findProject(path)).thenReturn(Optional.of(summary));
+		when(panelCoordinator.findByIdentity("printer-b")).thenReturn(Optional.of(other));
+
+		assertThat(coordinator.openProject(path, new ProjectCoordinator.OpenTarget.Current())).isEmpty();
+
+		verify(projectManager).setActiveProject(other, summary);
+		verify(panelCoordinator).selectPrinter("printer-b");
+		verify(projectManager, never()).registerExistingProject(any(), any());
+		assertThat(pushes).isNotEmpty();
+	}
+
+	@Test
+	void openProject_listedOnlyOnAnUntrackedPrinter_opensOnTheActiveOne()
+	{
+		Path path = Path.of("/tmp/existing.rbxproj");
+		ProjectSummary summary = new ProjectSummary("printer-a", path, "Existing", null);
+		when(projectManager.findProject(path))
+				.thenReturn(Optional.of(new ProjectSummary("printer-gone", path, "Existing", null)));
+		when(projectManager.registerExistingProject(path, printer)).thenReturn(true);
+		when(projectManager.getProjectsForPrinter(printer)).thenReturn(List.of(summary));
+
+		coordinator.openProject(path, null);
+
+		verify(projectManager).registerExistingProject(path, printer);
+		verify(projectManager).setActiveProject(printer, summary);
+	}
+
+	@Test
 	void openProject_unreadableArchive_throwsAndNeverActivates()
 	{
 		Path path = Path.of("/tmp/broken.rbxproj");

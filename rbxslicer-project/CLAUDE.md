@@ -43,6 +43,11 @@ shape claimed to support but couldn't (no `equals()` anywhere in the chain). No 
 has ever existed at version 1 — no `IProjectFactory` implementation had been written yet, so
 nothing could have written one — so this was a clean redesign, not a migration.
 
+**One entry per file.** A `.rbxproj` is on at most one printer's list (`findProject` matches by
+file, not path spelling); registering/saving it for a printer removes any other printer's entry,
+and `restore` drops persisted duplicates (keeping the active one). `rbxslicer-ui` switches to the
+owning printer instead of moving a file that a tracked printer already lists.
+
 **Open vs. active.** `ProjectManager` distinguishes a project that's merely *open* — a registered
 `ProjectSummary`, metadata only, no archive load — from a printer's one *active* project, the one
 currently *shown* (`getActiveSession`/`getActiveProjectSummary`). Every open project that has been

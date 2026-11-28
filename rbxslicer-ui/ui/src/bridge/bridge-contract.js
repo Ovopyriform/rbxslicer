@@ -430,6 +430,9 @@ export const CMD_CREATE_PROJECT = 'createProject';
  * command again with { path: printerChoice.path, target } to open it, where target is
  * { kind: 'current' | 'printer' | 'virtual', identity? } (identity is for 'printer').
  *
+ * A file a tracked printer already lists is not opened again: that printer is selected, the
+ * project shown there, `target` ignored, and the response is {}.
+ *
  * @typedef {{identity: string, name: string, modelName: ?string}} ChoicePrinter
  * @typedef {{path: string, projectName: string, modelId: string, modelName: string,
  *   currentPrinter: ?ChoicePrinter, matchingPrinters: ChoicePrinter[], canCreateVirtual: boolean}} PrinterChoice

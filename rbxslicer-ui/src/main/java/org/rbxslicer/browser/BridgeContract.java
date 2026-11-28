@@ -437,6 +437,10 @@ public final class BridgeContract
 	 * {@code target: { kind: "current" | "printer" | "virtual", identity? }}; {@code identity} is
 	 * required for {@code "printer"}. A malformed target is 400. Opening records the printer's
 	 * model in the archive.
+	 *
+	 * <p>If a tracked printer already lists the file, it is not opened again: that printer becomes
+	 * the active one with the project as its active project, any {@code target} is ignored, and the
+	 * response is {@code {}}.
 	 */
 	public static final String CMD_OPEN_PROJECT = "openProject";
 

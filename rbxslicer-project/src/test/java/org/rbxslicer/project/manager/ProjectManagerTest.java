@@ -2,6 +2,7 @@ package org.rbxslicer.project.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -388,6 +389,41 @@ class ProjectManagerTest {
 		assertThat(manager.getProjectsForPrinter(printerA)).hasSize(1); // list kept
 		assertThat(sessionB.isClosed()).isFalse();
 		assertThat(manager.getActiveSession(printerB)).isSameAs(sessionB);
+	}
+
+	@Test
+	void registerExistingProject_onAnotherPrinter_movesTheFile_soItIsNeverListedTwice() throws Exception {
+		Path path = tempDir.resolve("one.rbxproj");
+		Files.createFile(path);
+		when(projectReader.readMetadata(any())).thenReturn(Optional.of(
+				new ProjectMetadata(2, "One", "2026-01-01T00:00:00Z", "RBX01", null, null, null)));
+		when(projectReader.read(path)).thenReturn(project);
+		manager.registerExistingProject(path, printerA);
+		ProjectSession onA = manager.setActiveProject(printerA, manager.getProjectsForPrinter(printerA).get(0));
+		Path link = Files.createSymbolicLink(tempDir.resolve("link.rbxproj"), path);
+
+		manager.registerExistingProject(link, printerB);
+
+		assertThat(manager.getAllProjects()).extracting(ProjectSummary::getPrinterId).containsExactly("printer-b");
+		assertThat(manager.findProject(path)).isPresent();
+		assertThat(onA.isClosed()).isTrue();
+		assertThat(manager.getActiveSession(printerA)).isNull();
+	}
+
+	@Test
+	void restore_fileListedOnTwoPrinters_keepsOnlyTheActiveEntry() throws Exception {
+		Path path = tempDir.resolve("twice.rbxproj");
+		Files.createFile(path);
+		FakeStore preloaded = new FakeStore();
+		preloaded.saves.add(List.of(
+				new PersistedProjectRef("printer-a", path.toString(), "Twice", "2026-01-01T00:00:00Z", false),
+				new PersistedProjectRef("printer-b", path.toString(), "Twice", "2026-01-01T00:00:00Z", true)));
+		when(projectReader.read(path)).thenReturn(project);
+
+		ProjectManager restored = new ProjectManager(projectFactory, projectReader, projectWriter, preloaded);
+
+		assertThat(restored.getAllProjects()).extracting(ProjectSummary::getPrinterId).containsExactly("printer-b");
+		assertThat(activeProject(restored, printerB)).isSameAs(project);
 	}
 
 	/** Records every {@link #save} call, and seeds {@link #load()} from the most recent one. */

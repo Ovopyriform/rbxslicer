@@ -48,6 +48,10 @@ import jakarta.inject.Singleton;
  * At most one per printer, and always loaded; making another active leaves the previous one live,
  * so it can keep slicing while the user prepares a different project.
  *
+ * <p><b>One entry per file.</b> A {@code .rbxproj} file is on at most one printer's list, so it can
+ * never be open on two printers at once ({@link #findProject} says where it is). Adding it to a
+ * printer's list removes any entry another printer had for it.
+ *
  * <p><b>Threading.</b> This class is thread-safe, but only its registry: the project list, the
  * session map and the active selection, guarded by this object's monitor. That monitor is never
  * held across archive I/O or while waiting on a session thread. Everything that touches an
@@ -92,6 +96,15 @@ public class ProjectManager {
 			if (!Files.exists(path)) {
 				LOGGER.warn("Skipping persisted project ref — file no longer exists: {}", path);
 				continue;
+			}
+			ProjectSummary duplicate = findProject(path).orElse(null);
+			if (duplicate != null) {
+				// one entry per file: the first listed wins, unless a later one is a printer's active project
+				if (!ref.isActive() || activeSummaries.contains(duplicate)) {
+					LOGGER.warn("Skipping persisted project ref — file is already listed on another entry: {}", path);
+					continue;
+				}
+				projects.remove(duplicate);
 			}
 			ProjectSummary summary = new ProjectSummary(ref.getPrinterId(), path, ref.getProjectName(), ref.getLastModified());
 			projects.add(summary);
@@ -149,7 +162,8 @@ public class ProjectManager {
 	 * it — reads only {@code project.json} via {@link IProjectReader#readMetadata}. Useful for
 	 * populating a printer's project list before an {@link IProjectFactory}/model-loading
 	 * pipeline exists. A file already on the printer's list keeps its entry (and its live session,
-	 * if any); only its name and timestamp are refreshed.
+	 * if any); only its name and timestamp are refreshed. A file on another printer's list moves to
+	 * this one, closing the session it had there.
 	 *
 	 * @param rbxprojPath path on the base filesystem to the {@code .rbxproj} file
 	 * @param printer     the printer this project belongs to
@@ -161,8 +175,10 @@ public class ProjectManager {
 			return false;
 
 		String printerId = printer.getIdentity();
+		List<ProjectSession> displaced;
 		synchronized (this) {
 			ProjectSummary existing = findSummary(printerId, rbxprojPath);
+			displaced = removeStaleEntry(rbxprojPath, existing == null ? null : existing.getId());
 			ProjectSummary refreshed = existing == null
 					? new ProjectSummary(printerId, rbxprojPath, metadata.get().projectName, metadata.get().lastModified)
 					: new ProjectSummary(existing.getId(), printerId, rbxprojPath, metadata.get().projectName, metadata.get().lastModified);
@@ -175,6 +191,7 @@ public class ProjectManager {
 			projects.add(refreshed);
 			persist();
 		}
+		displaced.forEach(ProjectSession::close);
 		return true;
 	}
 
@@ -440,6 +457,15 @@ public class ProjectManager {
 		return unmodifiableProjects;
 	}
 
+	/**
+	 * @param rbxprojPath path on the base filesystem to a {@code .rbxproj} file
+	 * @return the entry for that file on whichever printer's list holds it — matched by file, not
+	 *         by path spelling, so a symlink or differently-cased path finds it too
+	 */
+	public Optional<ProjectSummary> findProject(Path rbxprojPath) {
+		return unmodifiableProjects.stream().filter(s -> sameFile(rbxprojPath, s.getPath())).findFirst();
+	}
+
 	/** @return snapshot of {@code printer}'s known projects at the time of the call */
 	public List<ProjectSummary> getProjectsForPrinter(RegisteredPrinter printer) {
 		return getProjectsForPrinter(printer.getIdentity());
@@ -457,21 +483,34 @@ public class ProjectManager {
 
 	private ProjectSummary findSummary(String printerId, Path path) {
 		return unmodifiableProjects.stream()
-				.filter(s -> printerId.equals(s.getPrinterId()) && path.equals(s.getPath()))
+				.filter(s -> printerId.equals(s.getPrinterId()) && sameFile(path, s.getPath()))
 				.findFirst()
 				.orElse(null);
+	}
+
+	private static boolean sameFile(Path path, Path other) {
+		if (other == null)
+			return false;
+		if (path.equals(other))
+			return true;
+		try {
+			return Files.isSameFile(path, other);
+		}
+		catch (IOException e) {
+			return false; // one of them doesn't exist
+		}
 	}
 
 	private ProjectSummary findById(String id) {
 		return unmodifiableProjects.stream().filter(s -> s.getId().equals(id)).findFirst().orElse(null);
 	}
 
-	/** Adds a brand-new session and its summary, displacing any stale entry (and session) at the same path. */
+	/** Adds a brand-new session and its summary, displacing any stale entry (and session) for the same file. */
 	private ProjectSession register(ProjectSession session) {
 		List<ProjectSession> displaced;
 		synchronized (this) {
 			ProjectSummary summary = session.getSummary();
-			displaced = removeStaleEntry(summary.getPrinterId(), summary.getPath(), session.getId());
+			displaced = removeStaleEntry(summary.getPath(), session.getId());
 			projects.add(summary);
 			sessions.put(session.getId(), session);
 			persist();
@@ -480,13 +519,13 @@ public class ProjectManager {
 		return session;
 	}
 
-	/** Replaces {@code session}'s current summary (keeping its id) and any stale entry at the same path. */
+	/** Replaces {@code session}'s current summary (keeping its id) and any stale entry for the same file. */
 	private void track(ProjectSession session, String printerId, Path path, String projectName, String lastModified) {
 		List<ProjectSession> displaced;
 		synchronized (this) {
 			ProjectSummary old = session.getSummary();
 			projects.remove(old);
-			displaced = removeStaleEntry(printerId, path, session.getId());
+			displaced = removeStaleEntry(path, session.getId());
 
 			ProjectSummary summary = new ProjectSummary(session.getId(), printerId, path, projectName, lastModified);
 			session.setSummary(summary);
@@ -496,20 +535,19 @@ public class ProjectManager {
 		displaced.forEach(ProjectSession::close);
 	}
 
-	/** Removes every other entry at {@code path} for {@code printerId}, returning the sessions to close. Caller holds the monitor. */
-	private List<ProjectSession> removeStaleEntry(String printerId, Path path, String keepId) {
+	/** Removes every entry for the file at {@code path}, on any printer, other than {@code keepId}, returning the sessions to close. Caller holds the monitor. */
+	private List<ProjectSession> removeStaleEntry(Path path, String keepId) {
 		List<ProjectSession> displaced = new ArrayList<>();
 		if (path == null)
 			return displaced;
 		for (ProjectSummary other : List.copyOf(projects)) {
-			if (other.getId().equals(keepId) || !path.equals(other.getPath()) || !printerId.equals(other.getPrinterId()))
+			if (other.getId().equals(keepId) || !sameFile(path, other.getPath()))
 				continue;
 			projects.remove(other);
 			ProjectSession stale = sessions.remove(other.getId());
 			if (stale != null)
 				displaced.add(stale);
-			if (other.getId().equals(activeByPrinter.get(printerId)))
-				activeByPrinter.remove(printerId);
+			activeByPrinter.remove(other.getPrinterId(), other.getId());
 		}
 		return displaced;
 	}

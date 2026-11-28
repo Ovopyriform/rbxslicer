@@ -2011,6 +2011,9 @@ public class ProjectCoordinator extends APushCoordinator
 	 * project" branch of the "Add project" sidebar footer action. See
 	 * {@link BridgeContract#CMD_OPEN_PROJECT}.
 	 *
+	 * <p>A file already on a tracked printer's list is never opened a second time: that printer is
+	 * selected and the project made its active one, whatever {@code target} says.
+	 *
 	 * @param target where to open it, or {@code null} to open on the active printer only if its
 	 *               model doesn't conflict with the project's
 	 * @return the choice the user has to make, in which case nothing was changed; empty once opened
@@ -2021,6 +2024,9 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public Optional<PrinterChoice> openProject(Path rbxprojPath, OpenTarget target)
 	{
+		if (switchToOpenProject(rbxprojPath))
+			return Optional.empty();
+
 		Optional<ProjectMetadata> metadata = projectReader.readMetadata(rbxprojPath);
 		String projectModel = metadata.map(m -> m.printerModelId).orElse(null);
 		if (target == null)
@@ -2063,6 +2069,29 @@ public class ProjectCoordinator extends APushCoordinator
 		recordPrinterModel(session, printer, projectModel);
 		pushProjects();
 		return Optional.empty();
+	}
+
+	/**
+	 * Selects the printer that already has {@code rbxprojPath} on its list and shows the project
+	 * there. An entry left by a printer that is no longer tracked doesn't count.
+	 *
+	 * @return {@code false} if no tracked printer has it
+	 * @throws IllegalArgumentException if the archive fails to load — the selection is unchanged
+	 */
+	private boolean switchToOpenProject(Path rbxprojPath)
+	{
+		ProjectSummary summary = projectManager.findProject(rbxprojPath).orElse(null);
+		if (summary == null)
+			return false;
+		RegisteredPrinter printer = panelCoordinator.findByIdentity(summary.getPrinterId()).orElse(null);
+		if (printer == null)
+			return false;
+
+		ProjectSession session = projectManager.setActiveProject(printer, summary);
+		panelCoordinator.selectPrinter(printer.getIdentity());
+		recordPrinterModel(session, printer, null);
+		pushProjects();
+		return true;
 	}
 
 	private RegisteredPrinter requireActivePrinter()
