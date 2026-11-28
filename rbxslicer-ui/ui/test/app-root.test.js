@@ -71,6 +71,38 @@ describe('app-root', () => {
     }
   });
 
+  it('refuses files and links dropped on the window, but not plain text', async () => {
+    await fixture(html`<app-root></app-root>`);
+    const refused = (type, data) => {
+      const dataTransfer = new DataTransfer();
+      if (type === 'file') dataTransfer.items.add(new File(['x'], 'part.stl'));
+      else dataTransfer.setData(type, data);
+      return ['dragover', 'drop'].map((name) => {
+        const e = new DragEvent(name, { bubbles: true, composed: true, cancelable: true, dataTransfer });
+        document.body.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    };
+    expect(refused('file')).to.deep.equal([true, true]);
+    expect(refused('text/uri-list', 'https://example.com')).to.deep.equal([true, true]);
+    expect(refused('text/plain', 'hello')).to.deep.equal([false, false]);
+  });
+
+  it('cancels pinch / Ctrl+wheel page zoom, but still lets a viewport see it and plain scroll work', async () => {
+    await fixture(html`<app-root></app-root>`);
+    const viewport = await fixture(html`<div></div>`);
+    let seen = 0;
+    viewport.addEventListener('wheel', () => { seen += 1; });
+    const wheel = (ctrlKey) => {
+      const e = new WheelEvent('wheel', { bubbles: true, composed: true, cancelable: true, ctrlKey, deltaY: 10 });
+      viewport.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(wheel(true)).to.be.true;
+    expect(wheel(false)).to.be.false;
+    expect(seen).to.equal(2);
+  });
+
   it('has a shadow root (Rule L-1)', async () => {
     const el = await fixture(html`<app-root></app-root>`);
     expect(el.shadowRoot).to.exist;

@@ -4,7 +4,7 @@ import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import { installEditMenuSync, isEditableFocus } from '../state/edit-focus.js';
 import { undoTarget } from '../state/project-undo.js';
-import { installNativeDragGuard } from '../state/native-drag-guard.js';
+import { installBrowserDefaultsGuard } from '../state/browser-defaults-guard.js';
 import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
@@ -140,7 +140,7 @@ class AppRoot extends LitElement {
   connectedCallback() {
     super.connectedCallback();
 
-    installNativeDragGuard();
+    installBrowserDefaultsGuard();
 
     // Expose the stable receiver for Java → JS pushes (Rule B-6 / Rule M-1)
     window.__appBridge = {

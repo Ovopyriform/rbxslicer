@@ -99,5 +99,9 @@
   <div class="engine">{{engineLabel}} {{curaVersion}}</div>
   <div class="copyright">{{copyright}}</div>
   <div class="links">{{licencesLabel}} &nbsp;·&nbsp; {{releaseNotesLabel}}</div>
+  <script>
+    // No pinch / Ctrl+wheel page zoom (Rule J-8).
+    addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  </script>
 </body>
 </html>

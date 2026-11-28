@@ -343,6 +343,12 @@ client.addContextMenuHandler(new CefContextMenuHandlerAdapter() {
 });
 ```
 
+The same goes for the other web-page defaults a desktop app must not show:
+
+- **Popups** are refused in Java (`CefLifeSpanHandler.onBeforePopup` returns `true`).
+- **Native drag (images, links, selected text), file/link drops and pinch / Ctrl+wheel zoom** are cancelled in the page by `ui/src/state/browser-defaults-guard.js`. Do not build on HTML5 drag-and-drop; use pointer events.
+- **Text selection** is off app-wide (`user-select: none` on `app-root`'s host). Opt content the user may need to copy back in with `user-select: text`.
+
 Any application context menus should be implemented in the Lit UI, not via Chromium's menu.
 
 ### Rule J-9: Show a Loading State Until the Browser is Ready

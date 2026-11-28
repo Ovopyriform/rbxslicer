@@ -31,6 +31,7 @@ import org.cef.browser.CefMessageRouter;
 import org.cef.browser.CefMessageRouter.CefMessageRouterConfig;
 import org.cef.handler.CefContextMenuHandlerAdapter;
 import org.cef.handler.CefDisplayHandlerAdapter;
+import org.cef.handler.CefLifeSpanHandlerAdapter;
 import org.cef.handler.CefLoadHandlerAdapter;
 import org.cef.handler.CefRequestHandler;
 import org.cef.handler.CefRequestHandlerAdapter;
@@ -64,7 +65,7 @@ import org.rbxslicer.model.ModelLibraryRegistryStore;
  *   <li>J-5: clean shutdown via {@link #dispose()}
  *   <li>J-6: render-process crash recovery with reload-loop guard
  *   <li>J-7: JS console forwarded to Java logger
- *   <li>J-8: default context menu suppressed in production
+ *   <li>J-8: default context menu suppressed in production; popups refused
  *   <li>J-9: loading overlay hidden on {@code onLoadEnd}
  *   <li>B-2: single named {@code javaCall} router
  *   <li>S-1: navigation allowlist (app:// + localhost)
@@ -173,6 +174,7 @@ public class BrowserPanel extends JPanel
 		appBridge = wireMessageRouter(ownerFrame, titleBar, showAboutAction);
 		wireRequestHandler();
 		wireContextMenuHandler();
+		wirePopupBlocker();
 
 		// windowed browser — false = not OSR (Rule J-1)
 		browser = client.createBrowser(loadUrl, false, false);
@@ -531,6 +533,24 @@ public class BrowserPanel extends JPanel
 			{
 				if (!isDev)
 					model.clear();
+			}
+		});
+	}
+
+	/**
+	 * Refuses every popup window (Rule J-8): a Cmd/Ctrl/middle-click on a link would otherwise open a
+	 * bare Chromium window outside the app. External links go through the bridge instead.
+	 */
+	private void wirePopupBlocker()
+	{
+		client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter()
+		{
+			@Override
+			public boolean onBeforePopup(CefBrowser browser, CefFrame frame, String targetUrl,
+				String targetFrameName)
+			{
+				LOGGER.debug("Popup blocked: {}", targetUrl);
+				return true;
 			}
 		});
 	}

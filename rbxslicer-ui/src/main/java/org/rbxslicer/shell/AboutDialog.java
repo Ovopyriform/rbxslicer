@@ -125,6 +125,8 @@ public final class AboutDialog
 			+ Base64.getEncoder().encodeToString(renderHtml(topPad).getBytes(StandardCharsets.UTF_8));
 
 		client = cefApp.createClient();
+		// Nothing is ever dropped here; without this a dropped file replaces the page (Rule J-8).
+		client.addDragHandler((source, dragData, mask) -> true);
 		browser = client.createBrowser(dataUrl, false, false);
 		dialog.add(browser.getUIComponent(), BorderLayout.CENTER);
 
