@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 58;
+export const BRIDGE_VERSION = 59;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -424,6 +424,15 @@ export const CMD_CREATE_PROJECT = 'createProject';
  * `.rbxproj`, and 0 with message 'cancelled' if the dialog is dismissed. Responds with {}; the
  * refreshed project list reaches the panel via `window.__appBridge.onStateUpdate`'s `projects`
  * field, same convention as {@link CMD_CREATE_PROJECT}/{@link CMD_CLOSE_PROJECT}.
+ *
+ * If the project was last used on a printer model other than the active printer's (or no printer
+ * is active), nothing is opened and the response is { printerChoice: PrinterChoice }. Send the
+ * command again with { path: printerChoice.path, target } to open it, where target is
+ * { kind: 'current' | 'printer' | 'virtual', identity? } (identity is for 'printer').
+ *
+ * @typedef {{identity: string, name: string, modelName: ?string}} ChoicePrinter
+ * @typedef {{path: string, projectName: string, modelId: string, modelName: string,
+ *   currentPrinter: ?ChoicePrinter, matchingPrinters: ChoicePrinter[], canCreateVirtual: boolean}} PrinterChoice
  *
  * @type {string}
  */

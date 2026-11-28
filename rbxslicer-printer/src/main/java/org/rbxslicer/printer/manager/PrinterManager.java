@@ -752,8 +752,9 @@ public class PrinterManager
 	 * @param headId print head id, or {@code null}/blank for the model's first compatible head
 	 * @throws IllegalArgumentException if {@code modelId} isn't in the definition library, or
 	 *                                  {@code headId} is unknown or not compatible with that model
+	 * @return the newly tracked printer
 	 */
-	public synchronized void connectVirtual(String modelId, String displayName, String headId)
+	public synchronized RegisteredPrinter connectVirtual(String modelId, String displayName, String headId)
 	{
 		RbxPrinter definition = definitions.findByModel(modelId)
 				.orElseThrow(() -> new IllegalArgumentException("Unknown printer model: " + modelId));
@@ -770,6 +771,7 @@ public class PrinterManager
 		VirtualPrinterConfig config = new VirtualPrinterConfig(definition.getId(), mintVirtualSerial(),
 				friendlyName, VIRTUAL_PRINTER_COLOUR_HEX, head, null, null);
 		connectVirtual(config);
+		return byIdentity.get(identityFor(toDiscoveredPrinter(config)));
 	}
 
 	private RbxPrintHead requireCompatibleHead(RbxPrinter definition, String headId)

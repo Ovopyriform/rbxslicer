@@ -320,10 +320,11 @@ public class PrinterSubsystem
 	 * @param headId print head id, or {@code null} for the model's default
 	 * @throws IllegalArgumentException if {@code model} or {@code headId} is unknown, or the head
 	 *                                  isn't compatible with the model
+	 * @return the newly tracked printer
 	 */
-	public void addVirtualPrinter(String model, String displayName, String headId)
+	public RegisteredPrinter addVirtualPrinter(String model, String displayName, String headId)
 	{
-		printerManager.connectVirtual(model, displayName, headId);
+		return printerManager.connectVirtual(model, displayName, headId);
 	}
 
 	/**

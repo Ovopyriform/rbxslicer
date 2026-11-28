@@ -73,6 +73,7 @@ import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.data.ProjectMetadata;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.GroupOrigin;
@@ -1931,7 +1932,8 @@ public class ProjectCoordinator extends APushCoordinator
 				.filter(s -> pathMatches(s, path))
 				.findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Unknown project: " + path));
-		projectManager.setActiveProject(printer, summary);
+		ProjectSession session = projectManager.setActiveProject(printer, summary);
+		recordPrinterModel(session, printer, null);
 		pushProjects();
 	}
 
@@ -1966,19 +1968,90 @@ public class ProjectCoordinator extends APushCoordinator
 		pushProjects();
 	}
 
-	/**
-	 * Registers an existing {@code .rbxproj} archive on the active printer's project list and
-	 * makes it that printer's active project — the "Open existing project" branch of the "Add
-	 * project" sidebar footer action. See {@link BridgeContract#CMD_OPEN_PROJECT}.
-	 *
-	 * @throws NoSuchElementException  if no printer is active
-	 * @throws IllegalArgumentException if {@code rbxprojPath} isn't a readable {@code .rbxproj},
-	 *         or its metadata reads but the full archive fails to load
-	 */
-	public void openProject(Path rbxprojPath)
+	/** Where the user chose to open a project whose recorded printer model differs from the active printer's. */
+	public sealed interface OpenTarget
 	{
-		RegisteredPrinter printer = panelCoordinator.activePrinter()
-				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+		/** The active printer, whatever its model. */
+		record Current() implements OpenTarget
+		{
+		}
+
+		/** The registered printer with this identity. */
+		record Printer(String identity) implements OpenTarget
+		{
+		}
+
+		/** A new virtual printer built from the project's own configuration. */
+		record NewVirtual() implements OpenTarget
+		{
+		}
+	}
+
+	/** One printer offered by a {@link PrinterChoice}. */
+	public record ChoicePrinter(String identity, String name, String modelName)
+	{
+	}
+
+	/**
+	 * What the user has to decide before a project can be opened: it was last used on a printer model
+	 * other than the active printer's, or there is no active printer.
+	 *
+	 * @param currentPrinter   the active printer, or {@code null} if there is none
+	 * @param matchingPrinters other registered printers of the project's model
+	 * @param canCreateVirtual no registered printer has the project's model, and one can be made
+	 */
+	public record PrinterChoice(String path, String projectName, String modelId, String modelName,
+			ChoicePrinter currentPrinter, List<ChoicePrinter> matchingPrinters, boolean canCreateVirtual)
+	{
+	}
+
+	/**
+	 * Registers an existing {@code .rbxproj} archive on a printer's project list, makes it that
+	 * printer's active project and records the printer's model in the archive — the "Open existing
+	 * project" branch of the "Add project" sidebar footer action. See
+	 * {@link BridgeContract#CMD_OPEN_PROJECT}.
+	 *
+	 * @param target where to open it, or {@code null} to open on the active printer only if its
+	 *               model doesn't conflict with the project's
+	 * @return the choice the user has to make, in which case nothing was changed; empty once opened
+	 * @throws NoSuchElementException   if no printer is active and there is nothing else to offer,
+	 *                                  or {@code target} names an unknown printer
+	 * @throws IllegalArgumentException if {@code rbxprojPath} isn't a readable {@code .rbxproj},
+	 *                                  or its metadata reads but the full archive fails to load
+	 */
+	public Optional<PrinterChoice> openProject(Path rbxprojPath, OpenTarget target)
+	{
+		Optional<ProjectMetadata> metadata = projectReader.readMetadata(rbxprojPath);
+		String projectModel = metadata.map(m -> m.printerModelId).orElse(null);
+		if (target == null)
+		{
+			Optional<RegisteredPrinter> active = panelCoordinator.activePrinter();
+			if (projectModel != null && (active.isEmpty() || conflicts(projectModel, active.get())))
+			{
+				PrinterChoice choice = printerChoice(rbxprojPath, metadata.get(), active.orElse(null));
+				if (choice.currentPrinter() != null || !choice.matchingPrinters().isEmpty() || choice.canCreateVirtual())
+					return Optional.of(choice);
+			}
+		}
+
+		RegisteredPrinter printer = switch (target)
+		{
+			case null -> requireActivePrinter();
+			case OpenTarget.Current current -> requireActivePrinter();
+			case OpenTarget.Printer chosen ->
+			{
+				panelCoordinator.selectPrinter(chosen.identity());
+				yield requireActivePrinter();
+			}
+			case OpenTarget.NewVirtual virtual ->
+			{
+				RegisteredPrinter created = createVirtualPrinterFor(rbxprojPath, metadata
+						.orElseThrow(() -> new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath)));
+				panelCoordinator.selectPrinter(created.getIdentity());
+				yield created;
+			}
+		};
+
 		if (!projectManager.registerExistingProject(rbxprojPath, printer))
 			throw new IllegalArgumentException("Not a readable .rbxproj: " + rbxprojPath);
 
@@ -1986,8 +2059,124 @@ public class ProjectCoordinator extends APushCoordinator
 				.filter(s -> rbxprojPath.equals(s.getPath()))
 				.findFirst()
 				.orElseThrow(() -> new IllegalStateException("Just-registered project vanished: " + rbxprojPath));
-		projectManager.setActiveProject(printer, summary);
+		ProjectSession session = projectManager.setActiveProject(printer, summary);
+		recordPrinterModel(session, printer, projectModel);
 		pushProjects();
+		return Optional.empty();
+	}
+
+	private RegisteredPrinter requireActivePrinter()
+	{
+		return panelCoordinator.activePrinter()
+				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
+	}
+
+	private static String modelIdOf(RegisteredPrinter printer)
+	{
+		return printer.getDefinition().map(RbxPrinter::getId).orElse(null);
+	}
+
+	/** A printer with no resolved definition can't be judged, so never conflicts. */
+	private static boolean conflicts(String projectModel, RegisteredPrinter printer)
+	{
+		String modelId = modelIdOf(printer);
+		return modelId != null && !modelId.equalsIgnoreCase(projectModel);
+	}
+
+	private PrinterChoice printerChoice(Path path, ProjectMetadata metadata, RegisteredPrinter current)
+	{
+		Optional<RbxPrinter> model = subsystem.printerModels().stream()
+				.filter(m -> m.getId().equalsIgnoreCase(metadata.printerModelId))
+				.findFirst();
+		List<ChoicePrinter> matching = subsystem.registeredPrinters().stream()
+				.filter(p -> metadata.printerModelId.equalsIgnoreCase(modelIdOf(p)))
+				.map(ProjectCoordinator::choicePrinter)
+				.toList();
+		return new PrinterChoice(path.toString(), metadata.projectName, metadata.printerModelId,
+				model.map(RbxPrinter::getName).orElse(metadata.printerModelId),
+				current == null ? null : choicePrinter(current), matching, matching.isEmpty() && model.isPresent());
+	}
+
+	private static ChoicePrinter choicePrinter(RegisteredPrinter printer)
+	{
+		return new ChoicePrinter(printer.getIdentity(), PrinterJson.displayName(printer),
+				printer.getDefinition().map(RbxPrinter::getName).orElse(null));
+	}
+
+	/**
+	 * Adds a virtual printer of the project's model, fitted with the head and reels of its cached
+	 * slice where those are still usable. An unusable head falls back to the model's default, an
+	 * unusable material leaves its reel empty.
+	 */
+	private RegisteredPrinter createVirtualPrinterFor(Path rbxprojPath, ProjectMetadata metadata)
+	{
+		RbxPrinter definition = subsystem.printerModels().stream()
+				.filter(m -> m.getId().equalsIgnoreCase(metadata.printerModelId))
+				.findFirst()
+				.orElseThrow(() -> new IllegalArgumentException("Unknown printer model: " + metadata.printerModelId));
+		Optional<GcodeSettingsData> slice = projectReader.readGcodeSettings(rbxprojPath);
+
+		String head = Stream.of(slice.map(GcodeSettingsData::headTypeCode).orElse(null),
+					metadata.selectedProfile == null ? null : metadata.selectedProfile.headType())
+				.filter(id -> id != null && definition.getCompatibleHeads().contains(id))
+				.findFirst()
+				.orElse(null);
+		RegisteredPrinter created = subsystem.addVirtualPrinter(definition.getId(), "", head);
+
+		List<GcodeMaterialRecord> materials = slice.map(GcodeSettingsData::materials).orElse(null);
+		for (int reel = 0; materials != null && reel < Math.min(materials.size(), 2); reel++)
+		{
+			GcodeMaterialRecord material = materials.get(reel);
+			if (material == null || material.materialId() == null)
+				continue;
+			try
+			{
+				subsystem.setVirtualReel(created, reel, material.materialId(),
+						printingPreferences.isEnforceHardenedHeadForFilled());
+			}
+			catch (IllegalArgumentException e)
+			{
+				LOGGER.warn("Leaving reel {} of {} empty: {}", reel, created.getIdentity(), e.getMessage());
+			}
+		}
+		return created;
+	}
+
+	/**
+	 * Makes the project record {@code printer}'s model as the one it was last opened on, saving only
+	 * if that changes something. Never fails the open: a project that is slicing, or can't be
+	 * written, keeps its old value.
+	 *
+	 * @param fileModel the model the archive on disk records, if just read — it can differ from the
+	 *                  in-memory one when the same file is open on another printer; else {@code null}
+	 */
+	private void recordPrinterModel(ProjectSession session, RegisteredPrinter printer, String fileModel)
+	{
+		String modelId = modelIdOf(printer);
+		if (modelId == null)
+			return;
+		try
+		{
+			boolean current = session.call(project -> modelId.equalsIgnoreCase(project.getPrinterModelId())
+					&& (fileModel == null || modelId.equalsIgnoreCase(fileModel)));
+			if (current)
+				return;
+			session.runEdit(project -> {
+				project.setPrinterModelId(modelId);
+				try
+				{
+					saveIfPersisted(session, project);
+				}
+				catch (IOException e)
+				{
+					throw new UncheckedIOException(e);
+				}
+			});
+		}
+		catch (IllegalStateException | UncheckedIOException e)
+		{
+			LOGGER.warn("Could not record printer model {} on '{}'", modelId, session.getSummary().getProjectName(), e);
+		}
 	}
 
 	/** A model's bytes on disk for re-import elsewhere; {@code temporary} files are the caller's to delete. */

@@ -47,8 +47,8 @@ collisions when multiple imported files share the same name (e.g. two separate `
 `models/manifest.json` maps each stored filename back to the original and records the content hash
 used for deduplication.
 
-**A project holds at most one cached slice at a time.** A project is defined against a single
-printer (`project.json`'s `printerModelId`), so `gcode/` has no per-printer-type subdirectory —
+**A project holds at most one cached slice at a time.** A project records a single printer
+model (`project.json`'s `printerModelId`), so `gcode/` has no per-printer-type subdirectory —
 re-slicing replaces `output.gcode`, `settings.json`, and `profile.rbxprintprofile` together. If a
 project is later opened against a different printer model, the cached slice's `printerModelId`
 will disagree with the one it's now opened against — that is a staleness condition (see "GCode
@@ -91,7 +91,7 @@ predated `rbxslicer-printprofile`'s Cura-native settings model and duplicated it
 | `version` | int | Archive version. Current: `2`. Also governs the atomically co-written `placements.json` and `models/manifest.json` — neither carries its own `version` (see "Versioning" below) |
 | `projectName` | string | Display name of the project |
 | `lastModified` | string | ISO-8601 UTC timestamp of last save |
-| `printerModelId` | string | `org.rbxslicer.printer.definition.RbxPrinter` id this project is defined against, e.g. `"RBX01"`. Bundled-only, immutable — the most stable reference in the reactor. Bed coordinates in `placements.json` are meaningless without knowing which bed (RBX10 is 300×210×400mm vs. RBX01/RBX02's 210×150×100mm) |
+| `printerModelId` | string | `org.rbxslicer.printer.definition.RbxPrinter` id of the printer model the project was last opened on, e.g. `"RBX01"`. Bundled-only. Opening the project file on another model asks the user first, then rewrites this; `placements.json` is left as it is and the cached slice reads as stale. Bed coordinates in `placements.json` are meaningless without knowing which bed (RBX10 is 300×210×400mm vs. RBX01/RBX02's 210×150×100mm) |
 | `selectedProfile` | object, nullable | `{headType, id}` reference to the profile currently active in the UI — may name a profile in this project's own `profiles/`, or a bundled/user profile in the print profile library. `null` if none selected yet |
 | `recommendedMaterials` | array of string, optional | Advisory-only `org.rbxslicer.material.MaterialType` wire codes (e.g. `"PLA"`, `"PTG"`) this project prints well in. Not an extruder assignment — see `gcode/settings.json`'s `materials` for what a project was actually sliced with. Typed as the material *family* rather than a specific `RbxMaterial` id deliberately: a closed enum needs no library lookup and is portable by construction, unlike a material id which may be user-minted (`U…`, per-installation) or silently shadowed by a user override. Omitted (not `[]`) when the author set none |
 | `settingOverrides` | object, optional | Sparse Cura-setting overrides the user applied on top of `selectedProfile` in the Prepare view, keyed by Cura setting id with JSON-native values (`{"layer_height": 0.15, "support_enable": true}`). Resolved as a third layer after the profile — see "Resolution" below. Additive to version 2: an archive without it reads as no overrides, and no version bump was needed. Omitted when empty. Cleared by the UI when the selected profile or the fitted head type changes (the values are head-specific) |

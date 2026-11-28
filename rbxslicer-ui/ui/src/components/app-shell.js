@@ -158,8 +158,9 @@ class AppShell extends LitElement {
    *   the OS asked the app to open — see `app-root.js#_openFile`)
    */
   async openProject(action, path) {
+    let response;
     try {
-      action === 'create' ? await bridge.createProject() : await bridge.openProject(path);
+      response = action === 'create' ? await bridge.createProject() : await bridge.openProject(path);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error(`${action}Project failed:`, err);
@@ -167,7 +168,8 @@ class AppShell extends LitElement {
       workspaceMode?.showAddProjectError(err.message);
       return;
     }
-    await this.#showWorkspaceMode();
+    const workspaceMode = await this.#showWorkspaceMode();
+    if (response?.printerChoice) workspaceMode?.showPrinterChoice(response.printerChoice);
   }
 
   /** Switches to Workspace mode and returns the mounted `<workspace-mode>` once it's ready. */

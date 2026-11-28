@@ -18,6 +18,8 @@ import { html, fixture, expect } from '@open-wc/testing';
 let libraryFailure = null;
 /** Set by a test to force the next createProject/openProject call to fail. */
 let projectFailure = null;
+/** Set by a test to make the next openProject ask which printer to use. */
+let printerChoice = null;
 
 /** Every request the bridge was sent, in order. */
 const requests = [];
@@ -42,7 +44,7 @@ window.javaCall = ({ request, onSuccess, onFailure }) => {
   }
   if (command === 'createProject' || command === 'openProject') {
     if (projectFailure) { onFailure(projectFailure.code, projectFailure.message); return; }
-    onSuccess('{}');
+    onSuccess(JSON.stringify(printerChoice ? { printerChoice } : {}));
     return;
   }
   onFailure(500, `unmocked command: ${command}`);
@@ -55,6 +57,7 @@ describe('app-shell', () => {
   beforeEach(() => {
     libraryFailure = null;
     projectFailure = null;
+    printerChoice = null;
     requests.length = 0;
   });
 
@@ -100,6 +103,20 @@ describe('app-shell', () => {
     const libraryMode = el.shadowRoot.querySelector('model-library-mode');
     await libraryMode.updateComplete;
     expect(libraryMode._addLibraryError).to.include('already exists');
+  });
+
+  it('openProject asks which printer to use when Java cannot decide', async () => {
+    printerChoice = { path: '/p/vase.rbxproj', projectName: 'Vase', modelId: 'RBX10', modelName: 'RoboxPRO',
+      currentPrinter: null, matchingPrinters: [], canCreateVirtual: true };
+    const el = await fixture(html`<app-shell></app-shell>`);
+    el._mode = 'library';
+    await el.updateComplete;
+
+    await el.openProject('open', '/p/vase.rbxproj');
+
+    expect(el._mode).to.equal('workspace');
+    const modal = el.shadowRoot.querySelector('workspace-mode').shadowRoot.querySelector('printer-choice-modal');
+    expect(modal.choice).to.deep.equal(printerChoice);
   });
 
   it('openProject does not navigate away while the dialog is in flight, and stays put on cancel', async () => {

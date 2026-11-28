@@ -158,4 +158,12 @@ final class ProjectJson
 				.put("rotationTurn", t.rotationTurn).put("rotationLean", t.rotationLean)
 				.put("rotationTwist", t.rotationTwist);
 	}
+	/** {@code { printerChoice: {...} }} — see {@link BridgeContract#CMD_OPEN_PROJECT}. */
+	static ObjectNode printerChoiceResponse(ProjectCoordinator.PrinterChoice choice)
+	{
+		ObjectNode response = MAPPER.createObjectNode();
+		response.set("printerChoice", MAPPER.valueToTree(choice));
+		return response;
+	}
+
 }

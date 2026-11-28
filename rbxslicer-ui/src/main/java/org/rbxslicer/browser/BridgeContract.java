@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 58;
+	public static final int VERSION = 59;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -428,6 +428,15 @@ public final class BridgeContract
 	 * <p>An optional {@code path} payload field names the archive directly and skips the dialog —
 	 * how a {@code .rbxproj} the OS asked the app to open (see {@link #PUSH_OPEN_FILES}) is opened.
 	 * It must end in {@code .rbxproj} (400 otherwise); everything after the dialog is unchanged.
+	 *
+	 * <p>If the project was last used on a printer model other than the active printer's (or no
+	 * printer is active), nothing is opened and the response is {@code { printerChoice: { path,
+	 * projectName, modelId, modelName, currentPrinter, matchingPrinters, canCreateVirtual } }},
+	 * where a printer is {@code { identity, name, modelName }} and {@code currentPrinter} may be
+	 * {@code null}. The UI asks the user and sends the command again with that {@code path} and a
+	 * {@code target: { kind: "current" | "printer" | "virtual", identity? }}; {@code identity} is
+	 * required for {@code "printer"}. A malformed target is 400. Opening records the printer's
+	 * model in the archive.
 	 */
 	public static final String CMD_OPEN_PROJECT = "openProject";
 

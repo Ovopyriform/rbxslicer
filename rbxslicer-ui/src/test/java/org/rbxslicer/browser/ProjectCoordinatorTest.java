@@ -19,6 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.rbxslicer.project.data.ProjectMetadata;
+import org.rbxslicer.printer.definition.PrinterDefinitionLibrary;
+import org.rbxslicer.printer.DiscoveredPrinter;
 import org.rbxslicer.mesh.MeshBounds;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.StlMeshReader;
@@ -207,7 +210,7 @@ class ProjectCoordinatorTest
 		when(projectManager.registerExistingProject(path, printer)).thenReturn(true);
 		when(projectManager.getProjectsForPrinter(printer)).thenReturn(List.of(summary));
 
-		coordinator.openProject(path);
+		coordinator.openProject(path, null);
 
 		verify(projectManager).setActiveProject(printer, summary);
 	}
@@ -218,9 +221,156 @@ class ProjectCoordinatorTest
 		Path path = Path.of("/tmp/broken.rbxproj");
 		when(projectManager.registerExistingProject(path, printer)).thenReturn(false);
 
-		assertThatThrownBy(() -> coordinator.openProject(path))
+		assertThatThrownBy(() -> coordinator.openProject(path, null))
 				.isInstanceOf(IllegalArgumentException.class);
 		verify(projectManager, never()).setActiveProject(eq(printer), any(ProjectSummary.class));
+	}
+
+	// -------------------------------------------------------------------------
+	// Opening a project last used on another printer model
+	// -------------------------------------------------------------------------
+
+	private static final Path OTHER_MODEL = Path.of("/tmp/pro.rbxproj");
+
+	private static final PrinterDefinitionLibrary DEFINITIONS = new PrinterDefinitionLibrary();
+
+	private static RbxPrinter model(String id)
+	{
+		return DEFINITIONS.findByModel(id).orElseThrow();
+	}
+
+	private void givenPrinterModel(RegisteredPrinter p, String identity, String modelId)
+	{
+		DiscoveredPrinter discovered = mock(DiscoveredPrinter.class);
+		when(p.getIdentity()).thenReturn(identity);
+		when(p.getDiscoveredPrinter()).thenReturn(discovered);
+		when(p.getDefinition()).thenReturn(Optional.of(model(modelId)));
+		when(subsystem.printerModels()).thenReturn(DEFINITIONS.getAll().stream().toList());
+	}
+
+	/** An archive recorded against {@code modelId}, openable on {@code target}. */
+	private void givenArchive(String modelId, RegisteredPrinter target)
+	{
+		when(projectReader.readMetadata(OTHER_MODEL)).thenReturn(Optional.of(new ProjectMetadata(2, "Vase", null, modelId,
+				new ProfileRef("RBX01-DM", "normal"), null, null)));
+		ProjectSummary summary = new ProjectSummary(target.getIdentity(), OTHER_MODEL, "Vase", null);
+		when(projectManager.registerExistingProject(OTHER_MODEL, target)).thenReturn(true);
+		when(projectManager.getProjectsForPrinter(target)).thenReturn(List.of(summary));
+		when(projectManager.setActiveProject(target, summary)).thenReturn(sessionOf(project));
+		when(project.getPrinterModelId()).thenReturn(modelId);
+		when(project.getProjectPath()).thenReturn(OTHER_MODEL);
+	}
+
+	@Test
+	void openProject_onTheSameModel_opensWithoutAskingOrRewritingTheFile() throws IOException
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		givenArchive("rbx01", printer);
+
+		assertThat(coordinator.openProject(OTHER_MODEL, null)).isEmpty();
+
+		verify(project, never()).setPrinterModelId(any());
+		verify(projectManager, never()).saveProject(any());
+	}
+
+	@Test
+	void openProject_onAnotherModel_asksAndChangesNothing()
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		RegisteredPrinter pro = mock(RegisteredPrinter.class);
+		givenPrinterModel(pro, "printer-pro", "RBX10");
+		when(subsystem.registeredPrinters()).thenReturn(List.of(printer, pro));
+		givenArchive("RBX10", printer);
+
+		ProjectCoordinator.PrinterChoice choice = coordinator.openProject(OTHER_MODEL, null).orElseThrow();
+
+		assertThat(choice.currentPrinter().identity()).isEqualTo("printer-a");
+		assertThat(choice.matchingPrinters()).extracting(ProjectCoordinator.ChoicePrinter::identity)
+				.containsExactly("printer-pro");
+		assertThat(choice.canCreateVirtual()).isFalse();
+		verify(projectManager, never()).registerExistingProject(any(), any());
+	}
+
+	@Test
+	void openProject_withNoActivePrinter_offersAVirtualPrinterOfTheProjectsModel()
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		givenArchive("RBX10", printer);
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.empty());
+
+		ProjectCoordinator.PrinterChoice choice = coordinator.openProject(OTHER_MODEL, null).orElseThrow();
+
+		assertThat(choice.currentPrinter()).isNull();
+		assertThat(choice.canCreateVirtual()).isTrue();
+		assertThat(choice.modelName()).isEqualTo(model("RBX10").getName());
+	}
+
+	@Test
+	void openProject_onTheCurrentPrinterAnyway_recordsItsModelInTheFile() throws IOException
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		givenArchive("RBX10", printer);
+
+		assertThat(coordinator.openProject(OTHER_MODEL, new ProjectCoordinator.OpenTarget.Current())).isEmpty();
+
+		verify(project).setPrinterModelId("RBX01");
+		verify(projectManager).saveProject(sessionOf(project));
+	}
+
+	@Test
+	void openProject_onAChosenPrinter_selectsItAndOpensThere()
+	{
+		RegisteredPrinter pro = mock(RegisteredPrinter.class);
+		givenPrinterModel(pro, "printer-pro", "RBX10");
+		givenArchive("RBX10", pro);
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(pro));
+
+		coordinator.openProject(OTHER_MODEL, new ProjectCoordinator.OpenTarget.Printer("printer-pro"));
+
+		verify(panelCoordinator).selectPrinter("printer-pro");
+		verify(projectManager).registerExistingProject(OTHER_MODEL, pro);
+	}
+
+	@Test
+	void openProject_onANewVirtualPrinter_buildsItFromTheCachedSlice_evenIfAMaterialIsUnusable()
+	{
+		RegisteredPrinter created = mock(RegisteredPrinter.class);
+		givenPrinterModel(created, "VP1", "RBX10");
+		givenArchive("RBX10", created);
+		when(projectReader.readGcodeSettings(OTHER_MODEL)).thenReturn(Optional.of(cachedSlice("2026-01-01T00:00:00Z")));
+		when(subsystem.addVirtualPrinter("RBX10", "", "RBX01-DM")).thenReturn(created);
+		doThrow(new IllegalArgumentException("Unknown material: pla-red"))
+				.when(subsystem).setVirtualReel(created, 0, "pla-red", false);
+		when(panelCoordinator.activePrinter()).thenReturn(Optional.of(created));
+
+		coordinator.openProject(OTHER_MODEL, new ProjectCoordinator.OpenTarget.NewVirtual());
+
+		verify(subsystem).setVirtualReel(created, 1, "pla-blue", false);
+		verify(panelCoordinator).selectPrinter("VP1");
+		verify(projectManager).registerExistingProject(OTHER_MODEL, created);
+	}
+
+	@Test
+	void openProject_withNoRecordedModel_opensAndRecordsTheCurrentOne()
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		givenArchive(null, printer);
+
+		assertThat(coordinator.openProject(OTHER_MODEL, null)).isEmpty();
+
+		verify(project).setPrinterModelId("RBX01");
+	}
+
+	@Test
+	void setActiveProject_recordsTheModelWithoutAsking() throws IOException
+	{
+		givenPrinterModel(printer, "printer-a", "RBX01");
+		givenArchive("RBX10", printer);
+
+		coordinator.setActiveProject(OTHER_MODEL.toString());
+
+		verify(project).setPrinterModelId("RBX01");
+		verify(projectManager).saveProject(sessionOf(project));
 	}
 
 	@Test

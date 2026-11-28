@@ -757,6 +757,40 @@ describe('workspace-mode', () => {
     expect(el.shadowRoot.textContent).to.include('No printer selected');
   });
 
+  it('asks which printer to use, then reopens the same file on the chosen one', async () => {
+    const choice = { path: '/p/vase.rbxproj', projectName: 'Vase', modelId: 'RBX10', modelName: 'RoboxPRO',
+      currentPrinter: null, matchingPrinters: [], canCreateVirtual: true };
+    const previous = window.javaCall;
+    window.javaCall = (req) => {
+      const { command, target } = JSON.parse(req.request);
+      if (command !== 'openProject') { previous(req); return; }
+      calls.push({ command, payload: JSON.parse(req.request) });
+      req.onSuccess(JSON.stringify(target ? {} : { printerChoice: choice }));
+    };
+    calls.length = 0;
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+
+    el.shadowRoot.querySelector('add-project-modal').dispatchEvent(new CustomEvent('project-source-chosen', {
+      detail: { mode: 'open' }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    const modal = el.shadowRoot.querySelector('printer-choice-modal');
+    expect(modal.choice).to.deep.equal(choice);
+
+    modal.dispatchEvent(new CustomEvent('printer-choice-chosen', {
+      detail: { path: choice.path, target: { kind: 'virtual' } }, bubbles: true, composed: true,
+    }));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    const opens = calls.filter((c) => c.command === 'openProject');
+    expect(opens[1].payload.path).to.equal(choice.path);
+    expect(opens[1].payload.target).to.deep.equal({ kind: 'virtual' });
+    expect(modal.choice).to.equal(null);
+    window.javaCall = previous;
+  });
+
   describe('no-projects overlay', () => {
     const PRINTER = { identity: '0002', name: 'RBX02', connectionType: 'VIRTUAL', status: 'idle',
       meta: 'Virtual', serverAddress: null, colourHex: '888780', removable: true };

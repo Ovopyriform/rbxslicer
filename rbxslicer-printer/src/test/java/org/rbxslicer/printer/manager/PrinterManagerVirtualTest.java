@@ -123,10 +123,12 @@ class PrinterManagerVirtualTest
 	{
 		PrinterManager manager = newManager();
 
-		manager.connectVirtual("RBX01", "My Test Printer");
+		RegisteredPrinter added = manager.connectVirtual("RBX01", "My Test Printer", null);
 
 		assertThat(manager.getRegisteredPrinters()).hasSize(1);
 		RegisteredPrinter printer = manager.getRegisteredPrinters().get(0);
+		// the caller opens a project on the printer it just added, so it must get that one back
+		assertThat(added).isSameAs(printer);
 		assertThat(printer.getType()).isEqualTo(ConnectionType.VIRTUAL);
 		assertThat(printer.getDefinition()).isPresent();
 		assertThat(printer.getDefinition().get().getId()).isEqualTo("RBX01");

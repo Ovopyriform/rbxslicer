@@ -13,6 +13,7 @@ import { formatStarted, isLivePrint, jobProgress, printControls, sendBlockedReas
 import './project-list.js';
 import './add-printer-modal.js';
 import './add-project-modal.js';
+import './printer-choice-modal.js';
 import './add-model-modal.js';
 import './add-model-library-modal.js';
 import './slice-progress-modal.js';
@@ -107,6 +108,7 @@ class WorkspaceMode extends LitElement {
     /** @type {import('../bridge/bridge-contract.js').PrintHeadSummary[]} the virtual-printer head dropdown's library */
     _printHeads: { state: true },
     _addProjectOpen: { state: true },
+    _printerChoice: { state: true }, // CMD_OPEN_PROJECT's printerChoice while the user decides
     _addModelOpen: { state: true },
     /** @type {?{index: number, fileName: string, libraries: Array}} the "also add to a library?" prompt after a file import */
     _libraryPrompt: { state: true },
@@ -314,6 +316,7 @@ class WorkspaceMode extends LitElement {
     this._addPrinterError = '';
     this._printHeads = [];
     this._addProjectOpen = false;
+    this._printerChoice = null;
     this._addModelOpen = false;
     this._libraryPrompt = null;
     this._actionError = '';
@@ -543,15 +546,30 @@ class WorkspaceMode extends LitElement {
   /** Pops a native file chooser restricted to `.rbxproj` files (`AppBridge#handleOpenProject`)
    *  and, on a selection, registers it on the active printer's project list. Same
    *  cancelled-is-silent-no-op convention as `#createProject`. */
-  async #openProject() {
+  async #openProject(path, target) {
     this._panelError = '';
     try {
-      await bridge.openProject();
+      const response = await bridge.openProject(path, target);
+      if (response?.printerChoice) this.showPrinterChoice(response.printerChoice);
     } catch (err) {
       if (err.message === 'cancelled') return;
       console.error('openProject failed:', err);
       this._panelError = err.message;
     }
+  }
+
+  /** Asks which printer to open a project on. Also called by `app-shell.js#openProject`. */
+  showPrinterChoice(choice) {
+    this._printerChoice = choice;
+  }
+
+  #onPrinterChoiceClose() {
+    this._printerChoice = null;
+  }
+
+  #onPrinterChoiceChosen(e) {
+    this._printerChoice = null;
+    this.#openProject(e.detail.path, e.detail.target);
   }
 
   /** "Slice" click on `project`: its progress modal opens (from the pushed `slices` entry) and we
@@ -806,6 +824,12 @@ class WorkspaceMode extends LitElement {
         @close=${this.#onAddProjectClose}
         @project-source-chosen=${this.#onProjectSourceChosen}
       ></add-project-modal>
+
+      <printer-choice-modal
+        .choice=${this._printerChoice}
+        @close=${this.#onPrinterChoiceClose}
+        @printer-choice-chosen=${this.#onPrinterChoiceChosen}
+      ></printer-choice-modal>
 
       <add-model-modal
         ?open=${this._addModelOpen}

@@ -2320,11 +2320,30 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 */
 	public void handleOpenProject(JsonNode msg, CefQueryCallback callback)
 	{
+		ProjectCoordinator.OpenTarget target = null;
+		if (msg.hasNonNull("target"))
+		{
+			String kind = msg.get("target").path("kind").asText("");
+			String identity = textOrNull(msg.get("target"), "identity");
+			if ("current".equals(kind))
+				target = new ProjectCoordinator.OpenTarget.Current();
+			else if ("virtual".equals(kind))
+				target = new ProjectCoordinator.OpenTarget.NewVirtual();
+			else if ("printer".equals(kind) && identity != null)
+				target = new ProjectCoordinator.OpenTarget.Printer(identity);
+			else
+			{
+				callback.failure(400, "'target' needs a kind of current, virtual, or printer with an identity");
+				return;
+			}
+		}
+		ProjectCoordinator.OpenTarget chosen = target;
+
 		if (msg.hasNonNull("path"))
 		{
 			Path requested = requestedPath(msg.get("path").asText(), RbxprojFile.EXTENSION, callback);
 			if (requested != null)
-				openProjectArchive(requested, callback);
+				openProjectArchive(requested, chosen, callback);
 			return;
 		}
 
@@ -2339,17 +2358,16 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				return;
 			}
 
-			openProjectArchive(Path.of(dialog.getDirectory(), fileName), callback);
+			openProjectArchive(Path.of(dialog.getDirectory(), fileName), chosen, callback);
 		});
 	}
 
-	private void openProjectArchive(Path rbxprojPath, CefQueryCallback callback)
+	private void openProjectArchive(Path rbxprojPath, ProjectCoordinator.OpenTarget target, CefQueryCallback callback)
 	{
 		submitPrinterIo(callback, "openProject for '" + rbxprojPath + "'", () ->
-		{
-			projectCoordinator.openProject(rbxprojPath);
-			return "{}";
-		});
+			projectCoordinator.openProject(rbxprojPath, target)
+					.map(choice -> ProjectJson.printerChoiceResponse(choice).toString())
+					.orElse("{}"));
 	}
 
 	/**

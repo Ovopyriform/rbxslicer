@@ -503,10 +503,15 @@ export const bridge = {
    * the dialog, or a "no printer selected" message if none is active. With a `path` it opens that
    * archive directly and shows no dialog (a file the OS asked the app to open).
    *
+   * Resolves with `{ printerChoice }` instead of opening when the user has to pick a printer
+   * first — send it again with that choice's `path` and a `target`.
+   *
    * @param {string} [path] absolute path of a `.rbxproj` to open without asking
-   * @returns {Promise<void>}
+   * @param {{kind: 'current'|'printer'|'virtual', identity?: string}} [target]
+   * @returns {Promise<{printerChoice?: import('./bridge-contract.js').PrinterChoice}>}
    */
-  openProject: (path) => call(CMD_OPEN_PROJECT, path ? { path } : {}),
+  openProject: (path, target) =>
+    call(CMD_OPEN_PROJECT, { ...(path ? { path } : {}), ...(target ? { target } : {}) }),
 
   /**
    * Makes one of the active printer's open (registered) projects its active (loaded) one,
