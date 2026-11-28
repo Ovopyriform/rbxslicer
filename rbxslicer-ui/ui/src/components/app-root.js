@@ -4,6 +4,7 @@ import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import { installEditMenuSync, isEditableFocus } from '../state/edit-focus.js';
 import { undoTarget } from '../state/project-undo.js';
+import { installNativeDragGuard } from '../state/native-drag-guard.js';
 import './window-chrome.js';
 import './menu-bar.js';
 import './app-shell.js';
@@ -66,6 +67,12 @@ class AppRoot extends LitElement {
       background: var(--bg);
       color: var(--text);
       font-family: var(--font-body);
+      /* A desktop app, not a web page: drag, double-click and shift-click must not highlight UI
+         text. Inherited through every shadow root; text fields stay selectable. Opt content the
+         user may want to copy back in with user-select: text. */
+      -webkit-user-select: none;
+      user-select: none;
+      cursor: default;
       /* Overridden per-instance from Java's title bar metrics (see _applyTitleBar) —
          these defaults apply in dev mode, where there is no live Java to ask. */
       --titlebar-height: 0px;
@@ -97,6 +104,9 @@ class AppRoot extends LitElement {
       height: 100%;
       gap: 12px;
       color: var(--danger-text);
+      -webkit-user-select: text;
+      user-select: text;
+      cursor: auto;
     }
 
     .fatal-error h2 {
@@ -129,6 +139,8 @@ class AppRoot extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+
+    installNativeDragGuard();
 
     // Expose the stable receiver for Java → JS pushes (Rule B-6 / Rule M-1)
     window.__appBridge = {

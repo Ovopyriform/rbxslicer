@@ -54,6 +54,23 @@ describe('app-root', () => {
     expect(el).to.exist;
   });
 
+  it('does not let UI text be selected', async () => {
+    const el = await fixture(html`<app-root></app-root>`);
+    expect(getComputedStyle(el).userSelect).to.equal('none');
+  });
+
+  it('cancels the browser\'s own drag of images and links, even from inside a shadow root', async () => {
+    await fixture(html`<app-root></app-root>`);
+    const host = await fixture(html`<div></div>`);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<img alt="thumbnail"><a href="#">link</a>';
+    for (const node of root.children) {
+      const drag = new DragEvent('dragstart', { bubbles: true, composed: true, cancelable: true });
+      node.dispatchEvent(drag);
+      expect(drag.defaultPrevented, node.localName).to.be.true;
+    }
+  });
+
   it('has a shadow root (Rule L-1)', async () => {
     const el = await fixture(html`<app-root></app-root>`);
     expect(el.shadowRoot).to.exist;
