@@ -42,7 +42,7 @@ public final class MeshSeparator
 		int[] vertexIds = new int[triangleCount * 3];
 		for (int v = 0; v < vertexIds.length; v++)
 		{
-			VertexKey key = new VertexKey(bits(vertices[v * 3]), bits(vertices[v * 3 + 1]), bits(vertices[v * 3 + 2]));
+			VertexKey key = VertexKey.at(vertices, v);
 			Integer id = ids.get(key);
 			if (id == null)
 			{
@@ -117,7 +117,12 @@ public final class MeshSeparator
 		return v == 0f ? 0 : Float.floatToIntBits(v);
 	}
 
-	private record VertexKey(int x, int y, int z)
+	/** A position as exact bits — what makes two soup vertices the same point. */
+	record VertexKey(int x, int y, int z)
 	{
+		static VertexKey at(float[] vertices, int vertex)
+		{
+			return new VertexKey(bits(vertices[vertex * 3]), bits(vertices[vertex * 3 + 1]), bits(vertices[vertex * 3 + 2]));
+		}
 	}
 }

@@ -45,6 +45,8 @@ import org.rbxslicer.mesh.MeshBounds;
 import org.rbxslicer.mesh.MeshSeparator;
 import org.rbxslicer.mesh.MeshTransform;
 import org.rbxslicer.mesh.ObjMeshReader;
+import org.rbxslicer.mesh.ObjPart;
+import org.rbxslicer.mesh.ObjPartJoiner;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
@@ -2221,10 +2223,15 @@ public class ProjectCoordinator extends APushCoordinator
 	 * Adds a mesh file to the active project, centred on the print volume (resting on the bed,
 	 * {@code z = -minZ}) on the first present reel's extruder, and saves the archive. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}.
 	 *
-	 * <p>A mesh made of several separate pieces (see {@link MeshSeparator}) is added as one group of
-	 * parts — one leaf per piece, the group carrying the placement — instead of a single leaf, so the
-	 * pieces can be selected and given extruders individually but never move relative to each other.
-	 * A mesh with more than {@link #MAX_GROUP_PARTS} pieces stays one model.
+	 * <p>A mesh made of several parts is added as one group of parts — one leaf per part, the group
+	 * carrying the placement — instead of a single leaf, so they can be selected and given extruders
+	 * individually but never move relative to each other. An {@code .obj} naming more than one
+	 * object/group or material is split that way ({@link ObjMeshReader#readParts}, with parts that are
+	 * only surfaces of one solid rejoined by {@link ObjPartJoiner}), and with exactly two materials,
+	 * both extruders fitted and a head that prints from both, the first material named goes to
+	 * extruder 0 and the second to extruder 1. Otherwise the mesh is split into its separate pieces (see
+	 * {@link MeshSeparator}). More than {@link #MAX_GROUP_PARTS} OBJ parts falls back to that split,
+	 * and more than that many pieces stays one model.
 	 *
 	 * @return the new model's top-level index
 	 * @throws NoSuchElementException   if no printer is active, or it has no active project
@@ -2250,17 +2257,13 @@ public class ProjectCoordinator extends APushCoordinator
 			ModelTransformData centred = new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
 					1, 1, 1, 0, 0, 0);
 			int extruder = firstPresentReel(printer.getState());
-
-			List<TriangleMesh> pieces = MeshSeparator.separate(mesh);
-			if (pieces.size() > MAX_GROUP_PARTS)
-				LOGGER.warn("'{}' has {} separate pieces (more than {}) — importing it as one model", displayName,
-						pieces.size(), MAX_GROUP_PARTS);
+			List<PartSpec> parts = partsOf(source, mesh, displayName, extruder, canPrintFromBothExtruders(printer.getState()));
 
 			Path partsDirectory = null;
 			try
 			{
 				IProjectModel model;
-				if (pieces.size() < 2 || pieces.size() > MAX_GROUP_PARTS)
+				if (parts.size() < 2)
 				{
 					model = projectFactory.createModel(source, displayName);
 					model.setExtruder(extruder);
@@ -2269,7 +2272,7 @@ public class ProjectCoordinator extends APushCoordinator
 				else
 				{
 					partsDirectory = Files.createTempDirectory("rbxslicer-parts");
-					model = createGroupOfParts(pieces, partsDirectory, displayName, extruder, centred);
+					model = createGroupOfParts(parts, partsDirectory, displayName, centred);
 				}
 				project.addModel(model);
 				projectManager.saveProject(session); // records each part's archive entry, so the temp files can go
@@ -2288,23 +2291,95 @@ public class ProjectCoordinator extends APushCoordinator
 		return index;
 	}
 
+	/** One leaf of an imported group. */
+	private record PartSpec(String name, int extruder, TriangleMesh mesh) {}
+
+	/** The parts {@code mesh} (read from {@code source}) imports as; fewer than two means one model. */
+	private static List<PartSpec> partsOf(Path source, TriangleMesh mesh, String displayName, int extruder,
+			boolean bothExtruders)
+	{
+		if (source.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".obj"))
+		{
+			List<ObjPart> objParts = ObjPartJoiner.joinOpenSurfaces(readObjParts(source));
+			if (objParts.size() > MAX_GROUP_PARTS)
+				LOGGER.warn("'{}' names {} object/material parts (more than {}) — ignoring them", displayName,
+						objParts.size(), MAX_GROUP_PARTS);
+			else if (objParts.size() > 1)
+				return objPartSpecs(objParts, displayName, extruder, bothExtruders);
+		}
+
+		List<TriangleMesh> pieces = MeshSeparator.separate(mesh);
+		if (pieces.size() > MAX_GROUP_PARTS)
+		{
+			LOGGER.warn("'{}' has {} separate pieces (more than {}) — importing it as one model", displayName,
+					pieces.size(), MAX_GROUP_PARTS);
+			return List.of();
+		}
+		List<PartSpec> specs = new ArrayList<>(pieces.size());
+		for (int i = 0; i < pieces.size(); i++)
+			specs.add(new PartSpec(displayName + " " + (i + 1), extruder, pieces.get(i)));
+		return specs;
+	}
+
 	/**
-	 * A group of one leaf per piece, named {@code "<displayName> N"}. Each piece is written to its
-	 * own file in {@code directory} keeping its vertices exactly as they were in the source mesh and
-	 * given an identity transform; the group carries {@code placement}. So the group sits exactly
-	 * where the unsplit model would have, and nothing can move one part relative to another.
+	 * Names each OBJ part after its object (adding the material when one object spans several), else
+	 * its material, and routes two materials to the two extruders in order of first use.
 	 */
-	private IProjectModel createGroupOfParts(List<TriangleMesh> pieces, Path directory, String displayName,
-			int extruder, ModelTransformData placement) throws IOException
+	private static List<PartSpec> objPartSpecs(List<ObjPart> objParts, String displayName, int extruder,
+			boolean bothExtruders)
+	{
+		List<String> materials = objParts.stream().map(ObjPart::materialName).filter(Objects::nonNull).distinct().toList();
+		boolean routeByMaterial = bothExtruders && materials.size() == 2;
+
+		List<PartSpec> specs = new ArrayList<>(objParts.size());
+		for (int i = 0; i < objParts.size(); i++)
+		{
+			ObjPart part = objParts.get(i);
+			String object = part.objectName();
+			String material = part.materialName();
+			String name;
+			if (object == null)
+				name = material != null ? material : displayName + " " + (i + 1);
+			else if (material != null && objParts.stream().filter(other -> object.equals(other.objectName())).count() > 1)
+				name = object + " (" + material + ")";
+			else
+				name = object;
+			int partExtruder = routeByMaterial && material != null ? materials.indexOf(material) : extruder;
+			specs.add(new PartSpec(name, partExtruder, part.mesh()));
+		}
+		return specs;
+	}
+
+	private static List<ObjPart> readObjParts(Path source)
+	{
+		try
+		{
+			return ObjMeshReader.readParts(source);
+		}
+		catch (IOException e)
+		{
+			throw new IllegalArgumentException("Cannot read " + source.getFileName() + ": " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * A group of one leaf per part. Each part is written to its own file in {@code directory} keeping
+	 * its vertices exactly as they were in the source mesh and given an identity transform; the group
+	 * carries {@code placement}. So the group sits exactly where the unsplit model would have, and
+	 * nothing can move one part relative to another.
+	 */
+	private IProjectModel createGroupOfParts(List<PartSpec> specs, Path directory, String displayName,
+			ModelTransformData placement) throws IOException
 	{
 		String fileStem = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
-		List<IProjectModel> parts = new ArrayList<>(pieces.size());
-		for (int i = 0; i < pieces.size(); i++)
+		List<IProjectModel> parts = new ArrayList<>(specs.size());
+		for (int i = 0; i < specs.size(); i++)
 		{
+			PartSpec spec = specs.get(i);
 			Path file = directory.resolve(fileStem + " " + (i + 1) + ".stl");
-			StlMeshWriter.writeBinary(pieces.get(i), file);
-			IProjectModel part = projectFactory.createModel(file, displayName + " " + (i + 1));
-			part.setExtruder(extruder);
+			StlMeshWriter.writeBinary(spec.mesh(), file);
+			IProjectModel part = projectFactory.createModel(file, spec.name());
+			part.setExtruder(spec.extruder());
 			parts.add(part);
 		}
 		IProjectModel group = projectFactory.createGroup(parts, placement, GroupOrigin.SPLIT);
@@ -2337,6 +2412,22 @@ public class ProjectCoordinator extends APushCoordinator
 		if (isPresent(state.getReel0()))
 			return 0;
 		return isPresent(state.getReel1()) ? 1 : 0;
+	}
+
+	/**
+	 * Whether both extruders are fitted (a present reel counts, since an offline printer reports no
+	 * extruders) and the fitted head has a nozzle fed by each. A single-material head would print an
+	 * extruder 1 model from extruder 0's nozzle.
+	 */
+	private static boolean canPrintFromBothExtruders(PrinterState state)
+	{
+		if (state == null || !(state.isExtruderEPresent() || isPresent(state.getReel0()))
+				|| !(state.isExtruderDPresent() || isPresent(state.getReel1())))
+			return false;
+		HeadState head = state.getHead();
+		return head != null && head.getHead()
+				.map(h -> h.getNozzleIndexForExtruder("E").isPresent() && h.getNozzleIndexForExtruder("D").isPresent())
+				.orElse(false);
 	}
 
 	private static boolean isPresent(ReelState reel)

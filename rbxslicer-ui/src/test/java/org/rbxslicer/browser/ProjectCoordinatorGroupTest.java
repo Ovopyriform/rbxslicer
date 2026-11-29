@@ -39,6 +39,7 @@ import org.rbxslicer.printer.protocol.domain.EEPROMState;
 import org.rbxslicer.printer.state.HeadState;
 import org.rbxslicer.printer.state.PrinterState;
 import org.rbxslicer.printer.state.ReelState;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
 import org.rbxslicer.printprofile.PrintProfileLibraryManager;
 import org.rbxslicer.project.RbxProjectFactory;
 import org.rbxslicer.project.RbxprojReader;
@@ -236,6 +237,120 @@ class ProjectCoordinatorGroupTest
 		assertThat(centreY(placed)).isCloseTo(75.0, org.assertj.core.data.Offset.offset(1e-3));
 		assertThat((double) placed.minZ()).isCloseTo(0.0, org.assertj.core.data.Offset.offset(1e-3));
 		assertThat((double) placed.width()).isEqualTo(40.0);
+	}
+
+	/** An OBJ with one box per entry, spaced like {@link #boxesStl}, each preceded by that entry's directives. */
+	private Path boxesObj(Path dir, String... directives) throws IOException
+	{
+		StringBuilder obj = new StringBuilder();
+		for (int i = 0; i < directives.length; i++)
+		{
+			obj.append(directives[i]).append('\n');
+			float[] vertices = box(i * 30f, 10f);
+			for (int v = 0; v < vertices.length; v += 3)
+				obj.append("v ").append(vertices[v]).append(' ').append(vertices[v + 1]).append(' ').append(vertices[v + 2]).append('\n');
+			for (int f = 0; f < vertices.length / 9; f++)
+				obj.append("f -").append(vertices.length / 3 - f * 3).append(" -").append(vertices.length / 3 - f * 3 - 1)
+						.append(" -").append(vertices.length / 3 - f * 3 - 2).append('\n');
+		}
+		return Files.writeString(dir.resolve("part.obj"), obj);
+	}
+
+	private void fitHead(String typeCode)
+	{
+		when(printerState.getHead()).thenReturn(new HeadState(EEPROMState.PROGRAMMED, typeCode, "uid", true,
+				new PrintHeadLibraryManager(null).findById(typeCode).orElseThrow()));
+	}
+
+	private void fitSecondReel()
+	{
+		ReelState reel1 = mock(ReelState.class);
+		when(reel1.getEepromState()).thenReturn(EEPROMState.PROGRAMMED);
+		when(printerState.getReel1()).thenReturn(reel1);
+	}
+
+	@Test
+	void anObjOfTwoObjectsAndMaterialsBecomesNamedPartsOnBothExtruders(@TempDir Path dir) throws IOException
+	{
+		fitSecondReel();
+		fitHead("RBX01-DM");
+
+		coordinator.addModelFromFile(boxesObj(dir, "o Base\nusemtl red", "o Lid\nusemtl blue"), "Box");
+
+		IProjectModel group = top(0);
+		assertThat(group.getModelName()).isEqualTo("Box");
+		assertThat(group.getChildren()).extracting(IProjectModel::getModelName).containsExactly("Base", "Lid");
+		assertThat(group.getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 1);
+		assertThat(group.getChildren()).allSatisfy(part -> assertThat(isIdentity(part.getTransform())).isTrue());
+		MeshBounds placed = world(group);
+		assertThat(centreX(placed)).isCloseTo(105.0, org.assertj.core.data.Offset.offset(1e-3));
+		assertThat((double) placed.minZ()).isCloseTo(0.0, org.assertj.core.data.Offset.offset(1e-3));
+		assertThat((double) placed.width()).isEqualTo(40.0);
+	}
+
+	@Test
+	void anObjOfTwoMaterialsStaysOnOneExtruderWhenOnlyOneIsFitted(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesObj(dir, "o Base\nusemtl red", "o Lid\nusemtl blue"), "Box");
+
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 0);
+	}
+
+	@Test
+	void anObjOfTwoMaterialsStaysOnOneExtruderWithASingleMaterialHead(@TempDir Path dir) throws IOException
+	{
+		fitSecondReel();
+		fitHead("RBX01-SM");
+
+		coordinator.addModelFromFile(boxesObj(dir, "o Base\nusemtl red", "o Lid\nusemtl blue"), "Box");
+
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 0);
+	}
+
+	@Test
+	void anObjThatPaintsOneSolidInTwoMaterialsStaysOneSolid(@TempDir Path dir) throws IOException
+	{
+		Path file = boxesObj(dir, "o Box\nusemtl red");
+		List<String> lines = new ArrayList<>(Files.readAllLines(file));
+		lines.add(lines.size() - 6, "usemtl blue"); // the last half of the box's faces
+		Files.write(file, lines);
+
+		coordinator.addModelFromFile(file, "Box");
+
+		assertThat(top(0).getChildren()).isEmpty();
+		try (InputStream in = top(0).openContent())
+		{
+			assertThat(org.rbxslicer.mesh.ObjMeshReader.read(in).triangleCount()).isEqualTo(12);
+		}
+	}
+
+	@Test
+	void anObjOfThreeMaterialsIsNotRoutedByMaterial(@TempDir Path dir) throws IOException
+	{
+		fitSecondReel();
+		fitHead("RBX01-DM");
+
+		coordinator.addModelFromFile(boxesObj(dir, "usemtl red", "usemtl blue", "usemtl green"), "Box");
+
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getModelName).containsExactly("red", "blue", "green");
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getExtruder).containsExactly(0, 0, 0);
+	}
+
+	@Test
+	void anObjectSpanningTwoMaterialsNamesEachPartForItsMaterial(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesObj(dir, "o Sign\nusemtl white", "usemtl black"), "Sign file");
+
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getModelName)
+				.containsExactly("Sign (white)", "Sign (black)");
+	}
+
+	@Test
+	void anObjNamingOneObjectIsStillSplitIntoItsSeparatePieces(@TempDir Path dir) throws IOException
+	{
+		coordinator.addModelFromFile(boxesObj(dir, "o Only", ""), "Pair");
+
+		assertThat(top(0).getChildren()).extracting(IProjectModel::getModelName).containsExactly("Pair 1", "Pair 2");
 	}
 
 	@Test

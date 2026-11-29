@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -201,5 +202,109 @@ class ObjMeshReaderTest
 		assertThatThrownBy(() -> ObjMeshReader.read(ObjFixtures.malformedFaceIndexToken()))
 				.isInstanceOf(MeshFormatException.class)
 				.hasMessageContaining("Malformed OBJ face line");
+	}
+
+	/** Four one-vertex-apart triangles' worth of vertices; face {@code n} below is {@code f 1 2 n+2}. */
+	private static final String VERTICES = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 2 0\nv 0 3 0\nv 0 4 0\n";
+
+	private static float[] face(int n)
+	{
+		return new float[] { 0, 0, 0, 1, 0, 0, 0, n, 0 };
+	}
+
+	private static List<ObjPart> parts(String body) throws Exception
+	{
+		return ObjMeshReader.readParts(ObjFixtures.obj(VERTICES + body));
+	}
+
+	@Test
+	void splitsByObjectName() throws Exception
+	{
+		List<ObjPart> parts = parts("o top\nf 1 2 3\no bottom part\nf 1 2 4\n");
+
+		assertThat(parts).extracting(ObjPart::objectName).containsExactly("top", "bottom part");
+		assertThat(parts).extracting(ObjPart::materialName).containsOnlyNulls();
+		assertThat(parts.get(0).mesh().vertices()).containsExactly(face(1));
+		assertThat(parts.get(1).mesh().vertices()).containsExactly(face(2));
+	}
+
+	@Test
+	void splitsByGroupNameToo() throws Exception
+	{
+		assertThat(parts("g a\nf 1 2 3\ng b\nf 1 2 4\n")).extracting(ObjPart::objectName).containsExactly("a", "b");
+	}
+
+	@Test
+	void aMaterialChangeWithinAnObjectStartsAnotherPart() throws Exception
+	{
+		List<ObjPart> parts = parts("o x\nusemtl red\nf 1 2 3\nusemtl blue\nf 1 2 4\n");
+
+		assertThat(parts).extracting(ObjPart::objectName).containsExactly("x", "x");
+		assertThat(parts).extracting(ObjPart::materialName).containsExactly("red", "blue");
+	}
+
+	@Test
+	void aMaterialStaysInForceAcrossObjects() throws Exception
+	{
+		assertThat(parts("usemtl red\no a\nf 1 2 3\no b\nf 1 2 4\n"))
+				.extracting(ObjPart::materialName).containsExactly("red", "red");
+	}
+
+	@Test
+	void aRevisitedPartCollectsItsFacesInOneOrderedByFirstAppearance() throws Exception
+	{
+		List<ObjPart> parts = parts("o a\nf 1 2 3\no b\nf 1 2 4\no a\nf 1 2 5\n");
+
+		assertThat(parts).extracting(ObjPart::objectName).containsExactly("a", "b");
+		assertThat(parts.get(0).mesh().triangleCount()).isEqualTo(2);
+		assertThat(parts.get(0).mesh().vertices()).startsWith(face(1)).endsWith(face(3));
+	}
+
+	@Test
+	void aNameWithNoFacesIsNotAPart() throws Exception
+	{
+		assertThat(parts("o empty\no full\nf 1 2 3\n")).extracting(ObjPart::objectName).containsExactly("full");
+	}
+
+	@Test
+	void aFileNamingNothingIsOnePartEqualToTheMergedMesh() throws Exception
+	{
+		List<ObjPart> parts = ObjMeshReader.readParts(ObjFixtures.quad());
+
+		assertThat(parts).hasSize(1);
+		assertThat(parts.get(0).objectName()).isNull();
+		assertThat(parts.get(0).materialName()).isNull();
+		assertThat(parts.get(0).mesh().vertices()).containsExactly(ObjMeshReader.read(ObjFixtures.quad()).vertices());
+	}
+
+	@Test
+	void everyTriangleLandsInExactlyOnePartAcrossManyFaces() throws Exception
+	{
+		// 150 quads (300 triangles) alternating between two materials — past the reader's initial buffers
+		StringBuilder body = new StringBuilder();
+		for (int i = 0; i < 150; i++)
+			body.append("usemtl m").append(i % 2).append("\nf 1 2 3 4\n");
+
+		List<ObjPart> parts = parts(body.toString());
+
+		assertThat(parts).extracting(p -> p.mesh().triangleCount()).containsExactly(150, 150);
+		assertThat(ObjMeshReader.read(ObjFixtures.obj(VERTICES + body)).triangleCount()).isEqualTo(300);
+	}
+
+	@Test
+	void faceIndicesStayFileGlobalAcrossParts() throws Exception
+	{
+		List<ObjPart> parts = ObjMeshReader.readParts(ObjFixtures.obj("o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no b\nf -3 -2 -1\n"));
+
+		assertThat(parts.get(1).mesh().vertices()).containsExactly(TRIANGLE);
+	}
+
+	@SuppressWarnings("null")
+	@Test
+	void readPartsRejectsWhatReadRejects()
+	{
+		assertThatThrownBy(() -> ObjMeshReader.readParts(ObjFixtures.noFaces()))
+				.isInstanceOf(MeshFormatException.class)
+				.hasMessageContaining("no faces");
 	}
 }
