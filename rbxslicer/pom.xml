@@ -24,7 +24,7 @@
 	    Linux    rbxslicer/  + .deb  (needs fakeroot; dpkg-deb)
 
 	  This is also the build entry point for the whole product. It aggregates rbxslicer-build (all
-	  eleven libraries + rbxslicer-ui), rbxslicer-curaengine and rbxslicer-jvm, so one
+	  eleven libraries + rbxslicer-ui), rbxslicer-curaengine, rbxslicer-occt and rbxslicer-jvm, so one
 	    cd rbxslicer && mvn clean install
 	  builds everything in dependency order — which also removes the "stale rbxslicer-curaengine
 	  install" trap (see root CLAUDE.md). rbxslicer-curaengine drives a Conan/C++ build and
@@ -37,6 +37,7 @@
 	<modules>
 		<module>../rbxslicer-build</module>
 		<module>../rbxslicer-curaengine</module>
+		<module>../rbxslicer-occt</module>
 		<module>../rbxslicer-jvm</module>
 	</modules>
 
@@ -80,6 +81,16 @@
 			<artifactId>rbxslicer-curaengine</artifactId>
 			<version>${rbxslicer-curaengine.version}</version>
 			<classifier>natives-${curaengine.classifier}</classifier>
+			<scope>runtime</scope>
+		</dependency>
+
+		<!-- step2mesh, the STEP tessellator rbxslicer-mesh runs; classpath resource like the above.
+		     Host-arch only: rbxslicer-occt has no universal build. -->
+		<dependency>
+			<groupId>org.rbxslicer</groupId>
+			<artifactId>rbxslicer-occt</artifactId>
+			<version>${rbxslicer-occt.version}</version>
+			<classifier>natives-${os.detected.name}-${os.detected.arch}</classifier>
 			<scope>runtime</scope>
 		</dependency>
 

@@ -39,6 +39,8 @@
 		     these properties, since a classifier/type dependency isn't matched by dependencyManagement. -->
 		<rbxslicer-curaengine.version>5.13.0</rbxslicer-curaengine.version>
 		<rbxslicer-jvm.version>25.0.3-b496.62</rbxslicer-jvm.version>
+		<!-- rbxslicer-occt = the OpenCASCADE release its step2mesh helper is built against. -->
+		<rbxslicer-occt.version>7.9.1</rbxslicer-occt.version>
 		<jackson.version>2.21.2</jackson.version>
 		<log4j.version>2.25.4</log4j.version>
 		<junit.version>5.11.3</junit.version>
@@ -123,6 +125,12 @@
 				<groupId>org.rbxslicer</groupId>
 				<artifactId>rbxslicer-curaengine</artifactId>
 				<version>${rbxslicer-curaengine.version}</version>
+			</dependency>
+			<!-- Same arrangement as rbxslicer-curaengine: a native build, installed standalone. -->
+			<dependency>
+				<groupId>org.rbxslicer</groupId>
+				<artifactId>rbxslicer-occt</artifactId>
+				<version>${rbxslicer-occt.version}</version>
 			</dependency>
 
 			<dependency>

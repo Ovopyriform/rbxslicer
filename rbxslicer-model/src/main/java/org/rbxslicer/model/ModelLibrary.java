@@ -103,7 +103,7 @@ public final class ModelLibrary
 	}
 
 	/** File formats {@link #addModel} accepts, lower-case without the leading dot. */
-	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj");
+	private static final Set<String> SUPPORTED_FORMATS = Set.of("stl", "obj", "step", "stp");
 
 	private static final String MTL_EXTENSION = "mtl";
 
@@ -306,17 +306,17 @@ public final class ModelLibrary
 	/**
 	 * Import {@code sourceFile} into this library: the file's bytes are stored verbatim
 	 * (opaque — no mesh parsing), keyed by a freshly minted id, with its original file name
-	 * preserved and {@code displayName} defaulted from it. Only {@code .stl} and {@code .obj}
-	 * files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
+	 * preserved and {@code displayName} defaulted from it. Only {@code .stl}, {@code .obj},
+	 * {@code .step} and {@code .stp} files are accepted. For an {@code .obj}, a sibling {@code .mtl} file with the same base name
 	 * in the same directory, if present, is imported alongside it.
 	 *
-	 * @param sourceFile the {@code .stl} or {@code .obj} file to import
+	 * @param sourceFile the {@code .stl}, {@code .obj}, {@code .step} or {@code .stp} file to import
 	 * @param description the new model's description, or {@code null}
 	 * @param categories the new model's categories, or {@code null} for none
 	 * @return the newly imported model's catalog metadata
 	 * @throws IllegalStateException if this library is read-only
 	 * @throws IllegalArgumentException if {@code sourceFile} is not an existing regular file, or
-	 *                                   its format is not {@code stl} or {@code obj}
+	 *                                   its format is not {@code stl}, {@code obj}, {@code step} or {@code stp}
 	 */
 	public RbxModel addModel(Path sourceFile, String description, List<String> categories) throws IOException
 	{
@@ -327,7 +327,7 @@ public final class ModelLibrary
 		String originalFileName = sourceFile.getFileName().toString();
 		String format = extensionOf(originalFileName);
 		if (!SUPPORTED_FORMATS.contains(format))
-			throw new IllegalArgumentException("Unsupported model format '" + format + "' — only stl and obj are supported");
+			throw new IllegalArgumentException("Unsupported model format '" + format + "' — only stl, obj, step and stp are supported");
 
 		Path companion = format.equals("obj") ? findCompanionMtl(sourceFile) : null;
 		String modelId = generateUniqueId();

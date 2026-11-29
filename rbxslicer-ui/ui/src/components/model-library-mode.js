@@ -58,7 +58,7 @@ const SORTS = ['Name', 'Date added', 'Size', 'Library'];
  * it's targeted directly; with more than one, `<add-model-library-modal>` asks which one first
  * (a plain `<select>`, not a ported `Select` component — the same documented value≠label
  * exception `new-material-modal.js`'s copy-from picker uses). Either way, a native file chooser
- * restricted to `.stl`/`.obj` (`AppBridge#handleAddModel`, `ModelLibrary#addModel`'s own
+ * restricted to `.stl`/`.obj`/`.step`/`.stp` (`AppBridge#handleAddModel`, `ModelLibrary#addModel`'s own
  * supported-format guard as defense in depth) picks the file, imported with a blank description —
  * editable afterward via the existing detail-dialog save flow, matching
  * `ModelLibraryTestApp`'s own "Add to selected…" debug action. A cancelled dialog, for either
@@ -880,7 +880,7 @@ class ModelLibraryMode extends LitElement {
   }
 
   /**
-   * Pops a native file chooser restricted to `.stl`/`.obj` files (`AppBridge#handleAddModel`) and,
+   * Pops a native file chooser restricted to `.stl`/`.obj`/`.step`/`.stp` files (`AppBridge#handleAddModel`) and,
    * on a selection, imports it into `libraryId`. A cancelled dialog rejects with message
    * 'cancelled' — treated as a silent no-op, same as `#openLibrary`.
    */

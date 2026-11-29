@@ -103,12 +103,13 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-project` | Project-file library: ZIP-container `.rbxproj` format (identity, printer/profile references, this project's own print profiles, a nested model/group bed-placement tree, model manifest, one cached gcode slice) |
 | `rbxslicer-postprocessor` | GCode post processor library: rewrites sliced Cura output into Robox-executable GCode (valved-nozzle open/close, time estimation, output verification). Port complete (M1-M5, golden rungs A/B/C all byte-diff green) — see `rbxslicer-postprocessor/GCODE_POSTPROCESSING.md` |
 | `rbxslicer-macro` | GCode macro library: read-only bundled set of the legacy `.gcode` macro catalog (printer/head/nozzle/safety variant resolution via a deterministic ladder, recursive `Macro:` directive expansion), and the first production `IMacroSource` implementation for `rbxslicer-postprocessor`. Port complete — see `rbxslicer-macro/CLAUDE.md` and `rbxslicer-macro/PORTING_LEDGER.md` |
-| `rbxslicer-mesh` | Mesh library: binary/ASCII STL and Wavefront OBJ readers producing a flat triangle-soup `TriangleMesh` (OBJ can also be read split by object/group and material, `ObjMeshReader#readParts`), a binary `StlMeshWriter`, `MeshSeparator` (splits a mesh into its connected pieces — how a multi-part import becomes a group), a `ModelTransformData` bed-placement applier, `BedArranger` (`org.rbxslicer.mesh.arrange` — packs models onto the bed by their real rasterised shadow, behind Prepare's Arrange), and `ProjectMeshLoader` (loads geometry for an `rbxslicer-project` `IProject`'s leaf models via each model's own `IProjectModel#openContent()` — never opens a `.rbxproj` archive itself) — see `rbxslicer-mesh/CLAUDE.md` |
+| `rbxslicer-mesh` | Mesh library: binary/ASCII STL, Wavefront OBJ and STEP (`StepMeshReader`, via `rbxslicer-occt`'s native helper) readers producing a flat triangle-soup `TriangleMesh` (OBJ can also be read split by object/group and material, `ObjMeshReader#readParts`), a binary `StlMeshWriter`, `MeshSeparator` (splits a mesh into its connected pieces — how a multi-part import becomes a group), a `ModelTransformData` bed-placement applier, `BedArranger` (`org.rbxslicer.mesh.arrange` — packs models onto the bed by their real rasterised shadow, behind Prepare's Arrange), and `ProjectMeshLoader` (loads geometry for an `rbxslicer-project` `IProject`'s leaf models via each model's own `IProjectModel#openContent()` — never opens a `.rbxproj` archive itself) — see `rbxslicer-mesh/CLAUDE.md` |
 | `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API + an Arcus protocol client (`ArcusClient`/`SliceRequest`/`SliceResult`). Opt-in macOS universal (arm64+x86_64) build via `-Dcuraengine.universal=true` (classifier `osx-universal`); all macOS builds pin `os.version=13.0`, the minimum for CuraEngine 5. Not in `rbxslicer-build`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
+| `rbxslicer-occt` | Builds `step2mesh`, the native STEP tessellator (statically linked OpenCASCADE, Conan 2 + CMake), packaged as a `natives-<classifier>` jar that `rbxslicer-mesh` finds on the classpath — no Java API and no compile-time dependency. Not in `rbxslicer-build`'s `<modules>`; only macOS aarch64 built — see `rbxslicer-occt/CLAUDE.md` |
 | `rbxslicer-workflow` | Slice-pipeline orchestrator: wires `rbxslicer-mesh`/`rbxslicer-project`/`rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead`/`rbxslicer-macro`/`rbxslicer-postprocessor`/`rbxslicer-curaengine`/`rbxslicer-printer` together into `project + materials + profile -> CuraEngine (Arcus) -> post processor -> gcode written back into the .rbxproj`, replacing the legacy `GCodeGeneratorTask`/`SlicerTask`/`PostProcessorTask` chain. Port complete (M1-M5, including a real-CuraEngine integration test) — see `rbxslicer-workflow/CLAUDE.md`, `SLICE_WORKFLOW.md`, `PORTING_LEDGER.md` |
 | `rbxslicer-jvm` | Bundled Java runtime: downloads standard JetBrains Runtime `jbr_jcef` builds (no JVM compilation). Default on every OS: the host's JBR repackaged as is. Opt-in macOS universal build via `-Djvm.universal=true` (classifier `osx-universal`): `lipo`-merges the aarch64 + x64 builds into one runtime with two `java.home` views (`lib/modules` is arch-specific). Bundling-time only; not in `rbxslicer-build`'s `<modules>` — see `rbxslicer-jvm/CLAUDE.md` |
 | `rbxslicer-ui` | Swing/AWT shell + embedded JCEF browser rendering the Lit.js web UI |
-| `rbxslicer` | The distributable: aggregates `rbxslicer-build`, `rbxslicer-curaengine` and `rbxslicer-jvm` (one `mvn install` builds the whole product in order) and packages `rbxslicer-ui` + the CuraEngine natives + the bundled JBR into a host-OS installer with `jpackage` — `.app`/`.dmg`, `.msi`, `.deb` — associating `.rbxproj`/`.rbxmlib`/`.rbxmaterial`/`.rbxprinthead`/`.rbxprintprofile`/`.rbxprinter` with the design's icons. macOS aarch64 only has been run; unsigned (ad hoc); no universal build yet — see `rbxslicer/CLAUDE.md` |
+| `rbxslicer` | The distributable: aggregates `rbxslicer-build`, `rbxslicer-curaengine`, `rbxslicer-occt` and `rbxslicer-jvm` (one `mvn install` builds the whole product in order) and packages `rbxslicer-ui` + the CuraEngine natives + the bundled JBR into a host-OS installer with `jpackage` — `.app`/`.dmg`, `.msi`, `.deb` — associating `.rbxproj`/`.rbxmlib`/`.rbxmaterial`/`.rbxprinthead`/`.rbxprintprofile`/`.rbxprinter` with the design's icons. macOS aarch64 only has been run; unsigned (ad hoc); no universal build yet — see `rbxslicer/CLAUDE.md` |
 
 ### Build Commands
 
@@ -174,6 +175,12 @@ cd rbxslicer-curaengine
 mvn clean install
 mvn verify -Pnative                         # + run the smoke IT against the packaged natives jar
 
+# native STEP tessellator (not in rbxslicer-build's <modules> — standalone or from rbxslicer/;
+# needs Conan 2, CMake, Ninja, a C++17 toolchain). Only needed to run or package STEP import.
+cd rbxslicer-occt
+mvn clean install
+cd ../rbxslicer-mesh && mvn verify -Pnative   # StepMeshReaderIT against it
+
 # bundled JBR runtime (not in rbxslicer-build's <modules> — always standalone;
 # downloads the host tarball, ~250MB; see rbxslicer-jvm/CLAUDE.md)
 cd rbxslicer-jvm
@@ -201,8 +208,8 @@ mvn -pl . clean install                   # package only, against what is alread
 cd rbxslicer-ui
 mvn clean install         # runs npm install + vite build, then Java build
 mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
-mvn -Pnative exec:exec      # same, with the locally-built CuraEngine natives jar so Slice works
-                           # (cd rbxslicer-curaengine && mvn install first)
+mvn -Pnative exec:exec      # same, with the locally-built CuraEngine + step2mesh natives jars so Slice and STEP import work
+                           # (cd rbxslicer-curaengine && mvn install, cd ../rbxslicer-occt && mvn install, first)
 # web dev loop:
 cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http://localhost:5173
 ```

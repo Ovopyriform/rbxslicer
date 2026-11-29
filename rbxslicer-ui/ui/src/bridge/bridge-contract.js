@@ -231,7 +231,7 @@ export const CMD_OPEN_LIBRARY = 'openLibrary';
 export const CMD_CREATE_LIBRARY = 'createLibrary';
 
 /**
- * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it
+ * Opens a native file chooser restricted to `.stl`/`.obj`/`.step`/`.stp` files and, on a selection, imports it
  * into the library named by the required `libraryId` payload field. The caller resolves which
  * library to target before sending this: directly if exactly one writable library is open, or via
  * a picker otherwise. Rejects with message 'cancelled' when the dialog is dismissed, matching
@@ -490,7 +490,7 @@ export const CMD_SET_PRINT_PROFILE = 'setPrintProfile';
 export const CMD_SET_PRINT_SETTINGS = 'setPrintSettings';
 
 /**
- * Opens a native file chooser restricted to `.stl`/`.obj` files and adds the selection to the
+ * Opens a native file chooser restricted to `.stl`/`.obj`/`.step`/`.stp` files and adds the selection to the
  * *active* printer's active project, centred on the print volume — the "From file" branch of the
  * Prepare view's "Add model" action. No payload. Fails with 404 if no printer or active project,
  * 409 if the project has never been saved, 400 if the file isn't a readable mesh, and 0 with

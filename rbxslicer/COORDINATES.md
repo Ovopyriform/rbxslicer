@@ -58,13 +58,16 @@ in turn, nearest ancestor first, to the child's already-placed vertices (see
 
 ## Readers never remap axes
 
-`StlMeshReader` and `ObjMeshReader` (`rbxslicer-mesh`) read vertices completely verbatim — file
+`StlMeshReader`, `ObjMeshReader` and `StepMeshReader` (`rbxslicer-mesh`) read vertices completely verbatim — file
 `X`/`Y`/`Z` become mesh `X`/`Y`/`Z` with no reorientation. STL is conventionally authored Z-up in
 the wild and needs no correction; a de-facto-Y-up OBJ imports lying on its side and needs
 `lean = 90°` (or `-90°`) applied as an ordinary placement, the same way a user would fix any other
 badly-oriented import. This is deliberate: a wrong-but-uniform orientation is one rotation away
 from correct, whereas a reader-level remap baked in for one format's common case is not recoverable
 for a file that doesn't follow it.
+
+STEP declares its length unit, so `StepMeshReader` converts to millimetres. That is a unit
+conversion, not an axis remap: STEP axes are taken as the file gives them.
 
 ## No quaternion or matrix type
 

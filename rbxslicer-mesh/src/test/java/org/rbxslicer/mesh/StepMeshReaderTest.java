@@ -1,0 +1,102 @@
+package org.rbxslicer.mesh;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class StepMeshReaderTest
+{
+	private static final String TWO_PARTS = "part lid 0\npart - 5\n";
+
+	@TempDir
+	Path tempDir;
+
+	@BeforeEach
+	void fakeTheHelper() throws IOException
+	{
+		FakeStep2Mesh.install(tempDir);
+	}
+
+	@AfterEach
+	void restoreTheHelper()
+	{
+		FakeStep2Mesh.uninstall();
+	}
+
+	@Test
+	void readPartsKeepsTheHelpersOrderAndNames() throws IOException
+	{
+		List<StepPart> parts = StepMeshReader.readParts(step(TWO_PARTS));
+
+		assertThat(parts).extracting(StepPart::name).containsExactly("lid", null);
+		assertThat(parts.get(1).mesh().bounds().minX()).isEqualTo(5f);
+	}
+
+	@Test
+	void readMergesEveryPartIntoOneMesh() throws IOException
+	{
+		assertThat(StepMeshReader.read(step(TWO_PARTS)).triangleCount()).isEqualTo(2);
+	}
+
+	@Test
+	void readsFromBytesAndStreamsToo() throws IOException
+	{
+		byte[] bytes = TWO_PARTS.getBytes(StandardCharsets.UTF_8);
+
+		assertThat(StepMeshReader.read(bytes).triangleCount()).isEqualTo(2);
+		assertThat(StepMeshReader.read(new ByteArrayInputStream(bytes)).triangleCount()).isEqualTo(2);
+	}
+
+	@Test
+	void rejectsAFileTheHelperRejectsWithItsReason() throws IOException
+	{
+		Path source = step("fail not a readable STEP file\n");
+
+		assertThatThrownBy(() -> StepMeshReader.read(source))
+				.isInstanceOf(MeshFormatException.class)
+				.hasMessageContaining("not a readable STEP file")
+				.hasMessageNotContaining("chatter");
+	}
+
+	@Test
+	void saysSoWhenStepSupportIsNotInstalled()
+	{
+		assertThatThrownBy(() -> StepHelper.extract("no-such-platform", getClass().getClassLoader(), tempDir))
+				.isInstanceOf(MeshFormatException.class)
+				.hasMessageContaining("not installed");
+	}
+
+	@Test
+	void extractsTheBundledHelperFromTheClasspath() throws IOException
+	{
+		Path natives = tempDir.resolve("natives/occt/linux-x86_64");
+		Files.createDirectories(natives);
+		Files.writeString(natives.resolve("manifest.properties"), "version=7.9.1\n");
+		Files.writeString(natives.resolve("step2mesh"), "helper");
+
+		try (var loader = new java.net.URLClassLoader(
+				new java.net.URL[] { tempDir.resolve("natives").toUri().toURL() }, null))
+		{
+			Path executable = StepHelper.extract("linux-x86_64", loader, tempDir.resolve("cache"));
+
+			assertThat(executable).hasContent("helper").isExecutable();
+			assertThat(executable.getParent().getFileName()).hasToString("7.9.1-linux-x86_64");
+		}
+	}
+
+	private Path step(String script) throws IOException
+	{
+		return Files.writeString(tempDir.resolve("part.step"), script);
+	}
+}

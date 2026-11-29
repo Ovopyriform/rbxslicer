@@ -81,4 +81,17 @@ public interface IProjectModel {
 	 * @throws IOException if this is a group (no content), or no content is reachable by either route
 	 */
 	InputStream openContent() throws IOException;
+
+	/** The file this leaf's content was derived from, or {@code null} when the content is the model's own file. */
+	ModelOriginal getOriginal();
+
+	void setOriginal(ModelOriginal original);
+
+	/**
+	 * Opens {@link #getOriginal()}'s content, resolved the same way as {@link #openContent()}.
+	 *
+	 * @return a stream of the original file; caller must close it
+	 * @throws IOException if this model has no original, or it is not reachable by either route
+	 */
+	InputStream openOriginal() throws IOException;
 }

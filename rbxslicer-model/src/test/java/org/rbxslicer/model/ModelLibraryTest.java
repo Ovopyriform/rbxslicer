@@ -344,6 +344,20 @@ class ModelLibraryTest
 	}
 
 	@Test
+	void addModelAcceptsStepUnderEitherExtensionAndKeepsItAsTheFormat(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		// The library never parses geometry, so a header is all a fixture needs.
+		Path step = Files.writeString(tempDir.resolve("part.step"), "ISO-10303-21;");
+		Path stp = Files.writeString(tempDir.resolve("PART.STP"), "ISO-10303-21;");
+
+		assertThat(library.addModel(step, "", List.of()).getFormat()).isEqualTo("step");
+		assertThat(library.addModel(stp, "", List.of()).getFormat()).isEqualTo("stp");
+	}
+
+	@Test
 	void addModelRejectsUnsupportedFormat(@TempDir Path tempDir) throws Exception
 	{
 		Path libraryFile = userLibraryFile(tempDir);

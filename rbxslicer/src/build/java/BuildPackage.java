@@ -354,6 +354,9 @@ public class BuildPackage
 		if (findFiles(cfg.image(), p -> p.getFileName().toString().matches("rbxslicer-curaengine-.*-natives-.*\\.jar")).isEmpty())
 			failures.add("the CuraEngine natives jar is not in the application (Slice would report \"CuraEngine is not available\")");
 
+		if (findFiles(cfg.image(), p -> p.getFileName().toString().matches("rbxslicer-occt-.*-natives-.*\\.jar")).isEmpty())
+			failures.add("the STEP tessellator natives jar is not in the application (STEP import would fail)");
+
 		List<Path> javas = findFiles(cfg.image(), p -> p.toString().replace('\\', '/').matches(".*/runtime/.*bin/java(\\.exe)?$"));
 		if (javas.isEmpty())
 		{

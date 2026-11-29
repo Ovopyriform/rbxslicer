@@ -278,7 +278,7 @@ public class ModelLibraryTestApp
 		}
 
 		JFileChooser chooser = new JFileChooser();
-		chooser.setDialogTitle("Select a model file (.stl or .obj)");
+		chooser.setDialogTitle("Select a model file (.stl, .obj, .step or .stp)");
 		if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION)
 			return;
 

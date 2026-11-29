@@ -5,12 +5,23 @@ Guidance for Claude Code when working in `rbxslicer-mesh`.
 ## What This Is
 
 Standalone mesh library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads binary/ASCII STL and Wavefront
-OBJ files into a flat interleaved triangle-soup `TriangleMesh`, applies a `ModelTransformData` bed
+`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads binary/ASCII STL, Wavefront
+OBJ and STEP files into a flat interleaved triangle-soup `TriangleMesh`, applies a `ModelTransformData` bed
 placement to one, and — via `ProjectMeshLoader` — loads geometry for every leaf model in an
 `rbxslicer-project` `IProject`. Not part of the `openautomaker-parent` reactor. Inherits
 version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and
 still builds standalone from this directory, Java 25.
+
+**STEP is read through a native helper.** STEP holds exact surfaces, so `StepMeshReader`
+(`read`/`readParts`, the same shape as `ObjMeshReader`; `StepPart(name, mesh)` per solid) runs
+`step2mesh` from `rbxslicer-occt` as a subprocess. Package-private `StepHelper` finds it (system
+property `rbxslicer.step2mesh.executable`, else the `occt/<classifier>/` classpath resource,
+extracted to `~/.rbxslicer/occt/<version>-<classifier>/` — keyed by version, so after rebuilding the
+helper at the same version delete that directory) and `StepMeshStream` decodes its output. There is
+**no Maven dependency** on `rbxslicer-occt` outside the `native` profile, so the default build needs
+no native toolchain; without the helper, STEP reads fail with `MeshFormatException` and everything
+else works. Units become mm (a conversion, not a remap); colours are not read; tolerances are
+0.02 mm / 0.2 rad. The extraction/classifier logic repeats `CuraEngineDistribution`'s.
 
 **3MF is not supported** — deferred; not part of this module's scope yet. It is the format that
 would carry objects, materials and printer settings together, which OBJ cannot.
@@ -54,6 +65,7 @@ cd rbxslicer-mesh
 mvn clean install
 mvn test
 mvn -Dtest=SomeTest test          # single test class
+mvn verify -Pnative               # + StepMeshReaderIT against the real step2mesh (rbxslicer-occt installed)
 ```
 
 No debug app — not requested when this module was created.
@@ -118,8 +130,14 @@ archive directly: `RbxprojWriter.write` then `RbxprojReader.read` (both from `rb
 using its own `RbxProjectFactory`) produces a loaded leaf whose `sourcePath` is `null`, and
 `ProjectMeshLoader.loadAll` still resolves its vertices correctly purely via `openContent()` for
 both STL and OBJ leaves in the same project; other cases confirm an unsupported format (e.g.
-`.step`) is skipped without failing the whole load, and that malformed content in an otherwise
+`.3mf`) is skipped without failing the whole load, and that malformed content in an otherwise
 supported format is caught and skipped the same way.
+
+STEP: `StepMeshStreamTest` builds the helper's output by hand; `StepMeshReaderTest` runs a real child
+process (`FakeStep2MeshMain`, launched by `FakeStep2Mesh`) and covers extraction from a synthetic
+classpath; `StepMeshReaderIT` (`native` profile) runs the real helper over
+`src/test/resources/step/*.step` (written by OpenCASCADE's own writers): closed outward-wound solid,
+inch units, curve tolerance, a named and placed assembly, a surface model, non-STEP content.
 
 ## Style
 

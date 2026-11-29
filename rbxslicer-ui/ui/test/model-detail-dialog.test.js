@@ -55,6 +55,13 @@ describe('model-detail-dialog', () => {
     expect(el.shadowRoot.textContent).to.include('2 KB');
   });
 
+  it('badges a STEP model with its format', async () => {
+    const model = { ...USER_MODEL, originalFileName: 'bracket.step', format: 'step' };
+    const el = await fixture(html`<model-detail-dialog .model=${model}></model-detail-dialog>`);
+
+    expect(el.shadowRoot.textContent).to.include('STEP');
+  });
+
   it('Edit is disabled for a read-only (bundled) model, enabled for a mutable one', async () => {
     const bundled = await fixture(html`<model-detail-dialog .model=${BUNDLED_MODEL}></model-detail-dialog>`);
     expect(findButton(bundled, 'Edit').hasAttribute('disabled')).to.be.true;

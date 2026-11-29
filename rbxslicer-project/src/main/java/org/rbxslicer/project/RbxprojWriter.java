@@ -30,6 +30,7 @@ import org.rbxslicer.printprofile.RbxPrintProfile;
 import org.rbxslicer.printprofile.RbxPrintProfileCodec;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.ModelOriginal;
 import org.rbxslicer.project.api.IProjectWriter;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.GroupOrigin;
@@ -162,6 +163,11 @@ public class RbxprojWriter implements IProjectWriter {
 			Map<String, String> hashToZipPath = new HashMap<>();
 			loadExistingManifest(zip, entriesByPath, hashToZipPath);
 
+			// Before the content's early returns: deduplicated content can still bring a new original.
+			Files.createDirectories(zip.getPath(RbxprojFile.MODELS_DIR));
+			if (storeOriginal(model, zip, entriesByPath, hashToZipPath))
+				writeJson(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, new ModelsManifest(new ArrayList<>(entriesByPath.values())));
+
 			String hash = model.getRbxprojContentHash();
 			if (hash != null && !hash.isBlank()) {
 				String existingZipPath = hashToZipPath.get(hash);
@@ -185,16 +191,9 @@ public class RbxprojWriter implements IProjectWriter {
 				return entriesByPath.get(existingZipPath);
 			}
 
-			String originalName = sourceFile.getFileName().toString();
-			String zipEntryPath = RbxprojFile.MODELS_DIR
-					+ UUID.randomUUID().toString().replace("-", "").substring(0, 8)
-					+ "-" + originalName;
-
-			Files.createDirectories(zip.getPath(RbxprojFile.MODELS_DIR));
-			Files.copy(sourceFile, zip.getPath(zipEntryPath));
-
-			ModelFileEntry entry = new ModelFileEntry(zipEntryPath, originalName, hash);
-			entriesByPath.put(zipEntryPath, entry);
+			ModelFileEntry entry = copyIn(sourceFile, hash, zip, entriesByPath, hashToZipPath);
+			String originalName = entry.originalName;
+			String zipEntryPath = entry.filePath;
 			writeJson(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, new ModelsManifest(new ArrayList<>(entriesByPath.values())));
 
 			model.setRbxprojEntryPath(zipEntryPath);
@@ -238,6 +237,13 @@ public class RbxprojWriter implements IProjectWriter {
 			Map<String, String> hashToZipPath = new HashMap<>();
 			loadExistingManifest(zip, entriesByPath, hashToZipPath);
 			entriesByPath.remove(zipEntryPath);
+
+			// Its original goes with it, unless another placement (a sibling solid) still uses it.
+			ModelOriginal original = model.getOriginal();
+			if (original != null && original.entryPath() != null && !isReferencedByPlacement(zip, original.entryPath())) {
+				Files.deleteIfExists(zip.getPath(original.entryPath()));
+				entriesByPath.remove(original.entryPath());
+			}
 			writeJson(zip, RbxprojFile.MODELS_MANIFEST_ENTRY, new ModelsManifest(new ArrayList<>(entriesByPath.values())));
 
 			model.setRbxprojEntryPath(null);
@@ -266,7 +272,7 @@ public class RbxprojWriter implements IProjectWriter {
 
 	private boolean referencesPath(PlacementNode node, String zipEntryPath) {
 		if (node instanceof ModelPlacementNode model)
-			return zipEntryPath.equals(model.modelFile);
+			return zipEntryPath.equals(model.modelFile) || zipEntryPath.equals(model.originalFile);
 		if (node instanceof GroupPlacementNode group)
 			return group.children.stream().anyMatch(child -> referencesPath(child, zipEntryPath));
 		return false;
@@ -316,6 +322,8 @@ public class RbxprojWriter implements IProjectWriter {
 
 		for (IProjectModel model : project.getTopLevelModels()) {
 			for (IProjectModel leaf : model.getLeafModels()) {
+				storeOriginal(leaf, targetZip, entriesByPath, hashToZipPath);
+
 				String hash = leaf.getRbxprojContentHash();
 
 				if (hash != null && !hash.isBlank()) {
@@ -349,22 +357,61 @@ public class RbxprojWriter implements IProjectWriter {
 				}
 
 				// New model file — copy into archive and record in manifest
-				String originalName = sourceFile.getFileName().toString();
-				String zipEntryPath = RbxprojFile.MODELS_DIR
-						+ UUID.randomUUID().toString().replace("-", "").substring(0, 8)
-						+ "-" + originalName;
-
-				Files.copy(sourceFile, targetZip.getPath(zipEntryPath));
-
-				ModelFileEntry entry = new ModelFileEntry(zipEntryPath, originalName, hash);
-				entriesByPath.put(zipEntryPath, entry);
-				hashToZipPath.put(hash, zipEntryPath);
+				String zipEntryPath = copyIn(sourceFile, hash, targetZip, entriesByPath, hashToZipPath).filePath;
 				modelToZipPath.put(leaf, zipEntryPath);
 				remember(leaf, zipEntryPath, hash);
 			}
 		}
 
 		return new ModelsManifest(new ArrayList<>(entriesByPath.values()));
+	}
+
+	/** Copies a file into {@code models/} under a unique name and records it in the manifest maps. */
+	private ModelFileEntry copyIn(Path sourceFile, String hash, FileSystem zip,
+			Map<String, ModelFileEntry> entriesByPath, Map<String, String> hashToZipPath) throws IOException {
+		String originalName = sourceFile.getFileName().toString();
+		String zipEntryPath = RbxprojFile.MODELS_DIR
+				+ UUID.randomUUID().toString().replace("-", "").substring(0, 8)
+				+ "-" + originalName;
+
+		Files.copy(sourceFile, zip.getPath(zipEntryPath));
+
+		ModelFileEntry entry = new ModelFileEntry(zipEntryPath, originalName, hash);
+		entriesByPath.put(zipEntryPath, entry);
+		hashToZipPath.put(hash, zipEntryPath);
+		return entry;
+	}
+
+	/**
+	 * Stores the leaf's original file (see {@link ModelOriginal}), deduplicated by hash like any
+	 * model file, and records where it went back onto the leaf.
+	 *
+	 * @return whether a file was added to the archive
+	 */
+	private boolean storeOriginal(IProjectModel leaf, FileSystem zip,
+			Map<String, ModelFileEntry> entriesByPath, Map<String, String> hashToZipPath) throws IOException {
+		ModelOriginal original = leaf.getOriginal();
+		if (original == null)
+			return false;
+
+		String hash = original.contentHash();
+		String zipEntryPath = hash != null ? hashToZipPath.get(hash) : null;
+		boolean added = false;
+		if (zipEntryPath == null) {
+			Path sourceFile = original.sourcePath();
+			if (sourceFile == null || !Files.exists(sourceFile)) {
+				LOGGER.warn("Original file of model {} is not accessible — not stored", leaf.getModelName());
+				return false;
+			}
+			hash = sha256(sourceFile);
+			zipEntryPath = hashToZipPath.get(hash);
+			if (zipEntryPath == null) {
+				zipEntryPath = copyIn(sourceFile, hash, zip, entriesByPath, hashToZipPath).filePath;
+				added = true;
+			}
+		}
+		leaf.setOriginal(new ModelOriginal(original.sourcePath(), zipEntryPath, hash, original.part()));
+		return added;
 	}
 
 	/**
@@ -516,7 +563,11 @@ public class RbxprojWriter implements IProjectWriter {
 			String zipPath = modelToZipPath.get(node);
 			if (zipPath == null)
 				return null;
-			return new ModelPlacementNode(zipPath, node.getModelName(), node.getExtruder(), node.getTransform());
+			ModelOriginal original = node.getOriginal();
+			// An original that could not be stored is left out: a path to nothing helps no reader.
+			boolean stored = original != null && original.entryPath() != null;
+			return new ModelPlacementNode(zipPath, node.getModelName(), node.getExtruder(), node.getTransform(),
+					stored ? original.entryPath() : null, stored ? original.part() : null);
 		}
 
 		List<PlacementNode> childNodes = new ArrayList<>();

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.ModelOriginal;
 import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 
@@ -34,6 +35,7 @@ public final class RbxProjectModel implements IProjectModel
 	private RbxProject owner;
 	private String rbxprojEntryPath;
 	private String rbxprojContentHash;
+	private ModelOriginal original;
 	private String modelName;
 	private int extruder;
 	private boolean locked;
@@ -190,19 +192,44 @@ public final class RbxProjectModel implements IProjectModel
 	@Override
 	public InputStream openContent() throws IOException
 	{
-		if (sourcePath != null && Files.exists(sourcePath))
-			return Files.newInputStream(sourcePath);
+		return open(sourcePath, rbxprojEntryPath, "content");
+	}
+
+	@Override
+	public ModelOriginal getOriginal()
+	{
+		return original;
+	}
+
+	@Override
+	public void setOriginal(ModelOriginal original)
+	{
+		this.original = original;
+	}
+
+	@Override
+	public InputStream openOriginal() throws IOException
+	{
+		if (original == null)
+			throw new IOException("Model '" + modelName + "' has no original file");
+		return open(original.sourcePath(), original.entryPath(), "original file");
+	}
+
+	private InputStream open(Path source, String entryPath, String what) throws IOException
+	{
+		if (source != null && Files.exists(source))
+			return Files.newInputStream(source);
 
 		Path projectPath = owner != null ? owner.getProjectPath() : null;
-		if (projectPath != null && rbxprojEntryPath != null)
+		if (projectPath != null && entryPath != null)
 		{
-			byte[] bytes = new RbxprojReader().readModelContent(projectPath, rbxprojEntryPath)
+			byte[] bytes = new RbxprojReader().readModelContent(projectPath, entryPath)
 					.orElseThrow(() -> new IOException(
-							"Model '" + modelName + "' entry '" + rbxprojEntryPath + "' not found in " + projectPath));
+							"Model '" + modelName + "' entry '" + entryPath + "' not found in " + projectPath));
 			return new ByteArrayInputStream(bytes);
 		}
 
-		throw new IOException("Model '" + modelName + "' has no readable content");
+		throw new IOException("Model '" + modelName + "' has no readable " + what);
 	}
 
 	@Override

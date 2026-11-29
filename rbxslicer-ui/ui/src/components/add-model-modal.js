@@ -202,7 +202,7 @@ class AddModelModal extends LitElement {
                 @click=${() => { this._mode = 'file'; }}
               >
                 <span class="choice-title"><rbx-icon name="folder" size="12"></rbx-icon> From file</span>
-                <span class="choice-desc">Load an .stl or .obj file from disk.</span>
+                <span class="choice-desc">Load an .stl, .obj or .step file from disk.</span>
               </button>
             </div>
           </div>

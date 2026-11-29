@@ -375,6 +375,15 @@
 					<classifier>natives-${curaengine.classifier}</classifier>
 					<scope>runtime</scope>
 				</dependency>
+				<!-- step2mesh, for STEP import. rbxslicer-occt builds host-arch only, so this
+				     deliberately does not follow curaengine.classifier (which may be osx-universal). -->
+				<dependency>
+					<groupId>org.rbxslicer</groupId>
+					<artifactId>rbxslicer-occt</artifactId>
+					<version>${rbxslicer-occt.version}</version>
+					<classifier>natives-${os.detected.name}-${os.detected.arch}</classifier>
+					<scope>runtime</scope>
+				</dependency>
 			</dependencies>
 		</profile>
 	</profiles>

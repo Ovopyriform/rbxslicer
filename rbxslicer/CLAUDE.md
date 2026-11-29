@@ -4,7 +4,7 @@ Guidance for Claude Code when working in `rbxslicer`.
 
 ## What This Is
 
-The distributable. Packages `rbxslicer-ui`, the `rbxslicer-curaengine` natives and the
+The distributable. Packages `rbxslicer-ui`, the `rbxslicer-curaengine` and `rbxslicer-occt` natives and the
 `rbxslicer-jvm` runtime (JetBrains Runtime, JCEF built in) into an installable application for the
 **host OS** with `jpackage`, and associates rbxslicer's file types with it, with the design's icons.
 Each OS's installer is produced on that OS.
@@ -16,7 +16,7 @@ Each OS's installer is produced on that OS.
 | Linux | `rbxslicer/` | `.deb` (needs `fakeroot`; `rpm` possible) |
 
 It is also the **build entry point for the whole product**: it aggregates `rbxslicer-build` (all
-eleven libraries + `rbxslicer-ui`), `rbxslicer-curaengine` and `rbxslicer-jvm`, so the reactor
+eleven libraries + `rbxslicer-ui`), `rbxslicer-curaengine`, `rbxslicer-occt` and `rbxslicer-jvm`, so the reactor
 orders everything (`curaengine` before `workflow`, `jvm` and this module last). That replaces the
 "build `rbxslicer-curaengine` standalone first" step and its stale-install trap (root `CLAUDE.md`).
 Not in `rbxslicer-build`'s `<modules>` — it would be its own aggregator's child.
@@ -26,6 +26,7 @@ Not in `rbxslicer-build`'s `<modules>` — it would be its own aggregator's chil
 ```bash
 cd rbxslicer
 mvn install -Dcuraengine.skipBuild=true  # whole product, reusing an existing CuraEngine build
+mvn install -Dcuraengine.skipBuild=true -Docct.skipBuild=true  # ...and an existing step2mesh build
 mvn clean install                        # whole product from scratch — see the warning below
 mvn -pl . clean install                  # package only, against what is already in ~/.m2 (~30 s)
 mvn -pl . install -Dpackage.type=pkg     # a different installer type
@@ -60,11 +61,11 @@ sets the next `-SNAPSHOT` and commits `Prepare rbxslicer <next>`. If anything fa
 commit, the POMs are restored and nothing is committed or tagged.
 
 - Release versions must be 1-3 numeric parts (`BuildPackage.appVersion()` hands them to jpackage).
-- `rbxslicer-curaengine` and `rbxslicer-jvm` keep their pinned upstream versions; only their `<parent>`
+- `rbxslicer-curaengine`, `rbxslicer-occt` and `rbxslicer-jvm` keep their pinned upstream versions; only their `<parent>`
   moves. The script fails if either pinned version changes.
 - The gate is the library reactor only. It does **not** build the installer: after tagging, run
   `mvn install -Dcuraengine.skipBuild=true` from here (checkout of the tag) to produce it.
-- Needs `rbxslicer-curaengine` already installed, the JBR toolchain and npm (as for `rbxslicer-ui`).
+- Needs `rbxslicer-curaengine` already installed (`rbxslicer-occt` only for `-Pnative` runs and packaging), the JBR toolchain and npm (as for `rbxslicer-ui`).
 - `rbxslicer-ui/ui/src/components/settings-mode.js` hardcodes `APP_VERSION`; it is not updated by the
   script (the About dialog reads the real version from `BuildInfo`).
 
@@ -75,14 +76,14 @@ commit, the POMs are restored and nothing is committed or tagged.
 `exec-maven-plugin`:
 
 1. **`prepare-package`** (maven-dependency-plugin): `rbxslicer-ui` + its whole runtime classpath +
-   the CuraEngine natives jar → `target/package/input/`; the JBR tarball → `target/package/jbr.tar.gz`.
+   the CuraEngine and step2mesh natives jars → `target/package/input/`; the JBR tarball → `target/package/jbr.tar.gz`.
 2. **`app-image`**: system `tar` unpacks the JBR; one `--file-associations` properties file is
    generated per type; `jpackage --type app-image --runtime-image <jbr> --main-jar
    rbxslicer-ui-<ver>.jar --main-class org.rbxslicer.App` (classpath mode, the way `rbxslicer-ui`
    runs; same JVM flags as its `exec:exec`).
 3. **macOS fix-up** (see below), then re-sign.
 4. **`installer`**: `jpackage --type <type> --app-image …`.
-5. **`verify`** (fails loud): the CuraEngine natives jar is in the app; the runtime reports a JBR
+5. **`verify`** (fails loud): the CuraEngine and step2mesh natives jars are in the app; the runtime reports a JBR
    version; on macOS JCEF is present, `codesign --verify --deep --strict` passes, and `Info.plist`
    associates all six types and each has its icon.
 
@@ -119,7 +120,7 @@ Generated into `jpackage --file-associations` from `BuildPackage.FILE_TYPES` (on
 | `.rbxprinter` | rbxslicer printer definition | Viewer | a notice: not importable yet |
 
 All six are `LSHandlerRank=Owner`; jpackage derives the UTIs `org.rbxslicer.<ext>` and exports them
-with `UTTypeConformsTo public.data` and the icon. `.stl`/`.obj`/`.gcode` are deliberately **not**
+with `UTTypeConformsTo public.data` and the icon. `.stl`/`.obj`/`.step`/`.stp`/`.gcode` are deliberately **not**
 associated — generic formats the app does not own.
 
 How the app receives a file is in `rbxslicer-ui/CLAUDE.md` ("Files the OS asks the app to open"):

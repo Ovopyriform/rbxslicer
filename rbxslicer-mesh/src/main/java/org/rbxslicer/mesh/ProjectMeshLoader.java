@@ -71,7 +71,7 @@ public final class ProjectMeshLoader
 	{
 		return switch (extension)
 		{
-			case "stl", "obj" -> true;
+			case "stl", "obj", "step", "stp" -> true;
 			default -> false;
 		};
 	}
@@ -82,6 +82,7 @@ public final class ProjectMeshLoader
 		{
 			case "stl" -> StlMeshReader.read(in);
 			case "obj" -> ObjMeshReader.read(in);
+			case "step", "stp" -> StepMeshReader.read(in);
 			default -> throw new MeshFormatException("No mesh reader for format '" + extension + "'");
 		};
 	}

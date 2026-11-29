@@ -354,7 +354,7 @@ export const bridge = {
   createLibrary: () => call(CMD_CREATE_LIBRARY),
 
   /**
-   * Opens a native file chooser restricted to `.stl`/`.obj` files and, on a selection, imports it
+   * Opens a native file chooser restricted to `.stl`/`.obj`/`.step`/`.stp` files and, on a selection, imports it
    * into the library named by `libraryId`. Rejects with message 'cancelled' when the user
    * dismisses the dialog.
    *

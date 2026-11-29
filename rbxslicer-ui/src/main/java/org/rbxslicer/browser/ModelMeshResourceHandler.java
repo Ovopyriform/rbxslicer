@@ -22,6 +22,7 @@ import org.cef.network.CefRequest;
 import org.cef.network.CefResponse;
 
 import org.rbxslicer.mesh.ObjMeshReader;
+import org.rbxslicer.mesh.StepMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.model.ModelLibrary;
@@ -160,7 +161,7 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 	}
 
 	/** Dispatches to the matching {@code rbxslicer-mesh} reader by the model's own recorded format —
-	 *  {@code rbxslicer-model} only ever accepts {@code stl}/{@code obj} (see {@code ModelLibrary}). */
+	 *  {@code rbxslicer-model} only ever accepts {@code stl}/{@code obj}/{@code step}/{@code stp} (see {@code ModelLibrary}). */
 	private static TriangleMesh readTriangleMesh(ModelLibrary library, RbxModel model) throws IOException
 	{
 		try (InputStream in = library.openModelData(model.getId()))
@@ -169,6 +170,7 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 			{
 				case "stl" -> StlMeshReader.read(in);
 				case "obj" -> ObjMeshReader.read(in);
+				case "step", "stp" -> StepMeshReader.read(in);
 				default -> throw new IOException("Unsupported model format: " + model.getFormat());
 			};
 		}

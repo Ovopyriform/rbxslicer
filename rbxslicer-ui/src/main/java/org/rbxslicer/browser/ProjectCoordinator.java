@@ -17,6 +17,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -48,6 +50,8 @@ import org.rbxslicer.mesh.ObjMeshReader;
 import org.rbxslicer.mesh.ObjPart;
 import org.rbxslicer.mesh.ObjPartJoiner;
 import org.rbxslicer.mesh.StlMeshReader;
+import org.rbxslicer.mesh.StepMeshReader;
+import org.rbxslicer.mesh.StepPart;
 import org.rbxslicer.mesh.StlMeshWriter;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.mesh.arrange.ArrangeItem;
@@ -74,6 +78,7 @@ import org.rbxslicer.project.ProjectProfileCatalog;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
+import org.rbxslicer.project.api.ModelOriginal;
 import org.rbxslicer.project.api.IProjectReader;
 import org.rbxslicer.project.data.ProjectMetadata;
 import org.rbxslicer.project.data.GcodeMaterialRecord;
@@ -581,17 +586,20 @@ public class ProjectCoordinator extends APushCoordinator
 
 	/**
 	 * A copied model or group, independent of any project: a leaf carries its mesh {@code content}
-	 * (file bytes, in a file named with {@code extension}), a group its {@code origin}, {@code locked}
-	 * flag and {@code children}.
+	 * (file bytes, in a file named with {@code extension}) and the {@code original} file they were
+	 * derived from, if any, a group its {@code origin}, {@code locked} flag and {@code children}.
 	 */
 	private record ClipNode(String name, int extruder, ModelTransformData transform, GroupOrigin origin, boolean locked,
-			String extension, byte[] content, List<ClipNode> children)
+			String extension, byte[] content, ClipOriginal original, int originalPart, List<ClipNode> children)
 	{
 		ClipNode withTransform(ModelTransformData placed)
 		{
-			return new ClipNode(name, extruder, placed, origin, locked, extension, content, children);
+			return new ClipNode(name, extruder, placed, origin, locked, extension, content, original, originalPart, children);
 		}
 	}
+
+	/** A copied {@link ModelOriginal}'s file; one instance is shared by every leaf derived from that file. */
+	private record ClipOriginal(String fileName, byte[] content) {}
 
 	/** What {@link #copyModel} last copied, for {@link #pasteModel}; app-wide, so it can go to another project. */
 	private volatile ClipNode clipboard;
@@ -609,19 +617,23 @@ public class ProjectCoordinator extends APushCoordinator
 		clipboard = session.<ClipNode>call(project -> {
 			IProjectModel model = topLevelModel(project, index);
 			requireStored(model, "copied");
-			return clipOf(model);
+			return clipOf(model, new HashMap<>());
 		});
 	}
 
-	private static ClipNode clipOf(IProjectModel node)
+	/** @param originals the original files read so far, so siblings of one file share its bytes */
+	private static ClipNode clipOf(IProjectModel node, Map<Object, ClipOriginal> originals)
 	{
 		if (!node.getChildren().isEmpty())
 			return new ClipNode(node.getModelName(), node.getExtruder(), node.getTransform(), node.getGroupOrigin(),
-					node.isLocked(), null, null, node.getChildren().stream().map(ProjectCoordinator::clipOf).toList());
+					node.isLocked(), null, null, null, 0,
+					node.getChildren().stream().map(child -> clipOf(child, originals)).toList());
 		try (InputStream in = node.openContent())
 		{
+			ModelOriginal original = node.getOriginal();
 			return new ClipNode(node.getModelName(), node.getExtruder(), node.getTransform(), null, false,
-					meshExtension(node), in.readAllBytes(), List.of());
+					meshExtension(node), in.readAllBytes(), clipOriginal(node, originals),
+					original == null ? 0 : original.part(), List.of());
 		}
 		catch (IOException e)
 		{
@@ -629,13 +641,38 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 	}
 
-	/** The mesh file extension of a stored leaf ({@code stl} or {@code obj}), which the archive's reader goes by. */
+	private static ClipOriginal clipOriginal(IProjectModel leaf, Map<Object, ClipOriginal> originals)
+	{
+		ModelOriginal original = leaf.getOriginal();
+		if (original == null)
+			return null;
+		Object key = original.entryPath() != null ? original.entryPath() : original.sourcePath();
+		ClipOriginal known = originals.get(key);
+		if (known != null)
+			return known;
+		try (InputStream in = leaf.openOriginal())
+		{
+			String entry = original.entryPath();
+			String fileName = original.sourcePath() != null ? original.sourcePath().getFileName().toString()
+					: entry.substring(entry.lastIndexOf('/') + 1).replaceFirst("^[0-9a-f]{8}-", "");
+			ClipOriginal read = new ClipOriginal(fileName, in.readAllBytes());
+			originals.put(key, read);
+			return read;
+		}
+		catch (IOException e)
+		{
+			LOGGER.warn("Could not read the original file of '{}' — copying its mesh without it", leaf.getModelName(), e);
+			return null;
+		}
+	}
+
+	/** The mesh file extension of a stored leaf, which the archive's reader goes by. */
 	private static String meshExtension(IProjectModel leaf)
 	{
 		String name = leaf.getSourcePath() != null ? leaf.getSourcePath().getFileName().toString() : leaf.getRbxprojEntryPath();
 		int dot = name == null ? -1 : name.lastIndexOf('.');
 		String extension = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
-		return extension.equals("obj") ? "obj" : "stl";
+		return extension.equals("obj") || extension.equals("step") || extension.equals("stp") ? extension : "stl";
 	}
 
 	/**
@@ -709,6 +746,9 @@ public class ProjectCoordinator extends APushCoordinator
 			IProjectModel leaf = projectFactory.createModel(file, clip.name());
 			leaf.setExtruder(clip.extruder());
 			leaf.applyTransform(clip.transform());
+			if (clip.original() != null)
+				leaf.setOriginal(new ModelOriginal(writeOriginal(clip.original(), directory), null, null,
+						clip.originalPart()));
 			return leaf;
 		}
 		List<IProjectModel> children = new ArrayList<>(clip.children().size());
@@ -719,6 +759,19 @@ public class ProjectCoordinator extends APushCoordinator
 		if (clip.locked())
 			group.setLocked(true);
 		return group;
+	}
+
+	/** Writes a copied original under its own name, once per paste, however many leaves share it. */
+	private static Path writeOriginal(ClipOriginal original, Path directory) throws IOException
+	{
+		Path folder = directory.resolve("original-" + System.identityHashCode(original));
+		Path file = folder.resolve(original.fileName());
+		if (!Files.exists(file))
+		{
+			Files.createDirectories(folder);
+			Files.write(file, original.content());
+		}
+		return file;
 	}
 
 	/** The node {@code path} leads to below {@code top} — {@code top} itself for a {@code null} or empty path. */
@@ -2233,11 +2286,16 @@ public class ProjectCoordinator extends APushCoordinator
 	 * {@link MeshSeparator}). More than {@link #MAX_GROUP_PARTS} OBJ parts falls back to that split,
 	 * and more than that many pieces stays one model.
 	 *
+	 * <p>A STEP file is tessellated once, here: each solid becomes a leaf stored as binary STL (so the
+	 * project, its preview and slicing never need to tessellate again), named after the solid, and the
+	 * STEP file itself is stored too as each leaf's {@link ModelOriginal}. One solid is one model; more
+	 * than {@link #MAX_GROUP_PARTS} are merged into one.
+	 *
 	 * @return the new model's top-level index
 	 * @throws NoSuchElementException   if no printer is active, or it has no active project
 	 * @throws IllegalStateException    if the project has never been saved
-	 * @throws IllegalArgumentException if the file isn't a readable {@code .stl}/{@code .obj}; the
-	 *         project is left unchanged
+	 * @throws IllegalArgumentException if the file isn't a readable {@code .stl}/{@code .obj}/{@code .step}/
+	 *         {@code .stp}; the project is left unchanged
 	 */
 	public int addModelFromFile(Path source, String displayName)
 	{
@@ -2250,29 +2308,40 @@ public class ProjectCoordinator extends APushCoordinator
 			if (project.getProjectPath() == null)
 				throw new IllegalStateException("Save the project before adding models");
 
-			TriangleMesh mesh = readMesh(source);
+			boolean step = isStep(source.getFileName().toString());
+			List<StepPart> stepParts = step ? readStepParts(source) : List.of();
+			TriangleMesh mesh = step ? merge(stepParts) : readMesh(source);
 			MeshBounds bounds = mesh.bounds();
 			double cx = (bounds.minX() + bounds.maxX()) / 2.0;
 			double cy = (bounds.minY() + bounds.maxY()) / 2.0;
 			ModelTransformData centred = new ModelTransformData(volumeX / 2.0 - cx, volumeY / 2.0 - cy, -bounds.minZ(),
 					1, 1, 1, 0, 0, 0);
 			int extruder = firstPresentReel(printer.getState());
-			List<PartSpec> parts = partsOf(source, mesh, displayName, extruder, canPrintFromBothExtruders(printer.getState()));
+			List<PartSpec> parts = step
+					? stepPartSpecs(stepParts, mesh, displayName, extruder)
+					: partsOf(source, mesh, displayName, extruder, canPrintFromBothExtruders(printer.getState()));
+			Path original = step ? source : null;
 
 			Path partsDirectory = null;
 			try
 			{
 				IProjectModel model;
-				if (parts.size() < 2)
+				if (parts.size() > 1)
 				{
-					model = projectFactory.createModel(source, displayName);
-					model.setExtruder(extruder);
+					partsDirectory = Files.createTempDirectory("rbxslicer-parts");
+					model = createGroupOfParts(parts, partsDirectory, displayName, centred, original);
+				}
+				else if (original != null)
+				{
+					partsDirectory = Files.createTempDirectory("rbxslicer-parts");
+					model = createPart(parts.get(0), partsDirectory.resolve(fileStem(displayName) + ".stl"), original);
 					model.applyTransform(centred);
 				}
 				else
 				{
-					partsDirectory = Files.createTempDirectory("rbxslicer-parts");
-					model = createGroupOfParts(parts, partsDirectory, displayName, centred);
+					model = projectFactory.createModel(source, displayName);
+					model.setExtruder(extruder);
+					model.applyTransform(centred);
 				}
 				project.addModel(model);
 				projectManager.saveProject(session); // records each part's archive entry, so the temp files can go
@@ -2291,8 +2360,81 @@ public class ProjectCoordinator extends APushCoordinator
 		return index;
 	}
 
-	/** One leaf of an imported group. */
-	private record PartSpec(String name, int extruder, TriangleMesh mesh) {}
+	/**
+	 * One leaf of an imported model.
+	 *
+	 * @param originalPart which part of the original file this is ({@link ModelOriginal#part}), when there is one
+	 */
+	private record PartSpec(String name, int extruder, TriangleMesh mesh, int originalPart)
+	{
+		PartSpec(String name, int extruder, TriangleMesh mesh)
+		{
+			this(name, extruder, mesh, 0);
+		}
+	}
+
+	/**
+	 * One spec per solid of a STEP file — never fewer than one, as even a single solid is stored as
+	 * its tessellation. Solids sharing a name are numbered apart.
+	 */
+	private static List<PartSpec> stepPartSpecs(List<StepPart> stepParts, TriangleMesh merged, String displayName,
+			int extruder)
+	{
+		if (stepParts.size() == 1)
+			return List.of(new PartSpec(displayName, extruder, merged, 0));
+		if (stepParts.size() > MAX_GROUP_PARTS)
+		{
+			LOGGER.warn("'{}' has {} solids (more than {}) — importing it as one model", displayName,
+					stepParts.size(), MAX_GROUP_PARTS);
+			return List.of(new PartSpec(displayName, extruder, merged, ModelOriginal.WHOLE_FILE));
+		}
+
+		List<String> names = stepParts.stream().map(part -> part.name() != null ? part.name() : displayName).toList();
+		Map<String, Integer> numbered = new HashMap<>();
+		List<PartSpec> specs = new ArrayList<>(stepParts.size());
+		for (int i = 0; i < stepParts.size(); i++)
+		{
+			String name = names.get(i);
+			if (stepParts.get(i).name() == null || Collections.frequency(names, name) > 1)
+				name = name + " " + numbered.merge(name, 1, Integer::sum);
+			specs.add(new PartSpec(name, extruder, stepParts.get(i).mesh(), i));
+		}
+		return specs;
+	}
+
+	private static boolean isStep(String fileName)
+	{
+		String lower = fileName.toLowerCase(Locale.ROOT);
+		return lower.endsWith(".step") || lower.endsWith(".stp");
+	}
+
+	private static List<StepPart> readStepParts(Path source)
+	{
+		try
+		{
+			return StepMeshReader.readParts(source);
+		}
+		catch (IOException e)
+		{
+			throw new IllegalArgumentException("Cannot read " + source.getFileName() + ": " + e.getMessage(), e);
+		}
+	}
+
+	private static TriangleMesh merge(List<StepPart> parts)
+	{
+		int length = 0;
+		for (StepPart part : parts)
+			length += part.mesh().vertices().length;
+		float[] merged = new float[length];
+		int at = 0;
+		for (StepPart part : parts)
+		{
+			float[] vertices = part.mesh().vertices();
+			System.arraycopy(vertices, 0, merged, at, vertices.length);
+			at += vertices.length;
+		}
+		return new TriangleMesh(merged);
+	}
 
 	/** The parts {@code mesh} (read from {@code source}) imports as; fewer than two means one model. */
 	private static List<PartSpec> partsOf(Path source, TriangleMesh mesh, String displayName, int extruder,
@@ -2367,24 +2509,34 @@ public class ProjectCoordinator extends APushCoordinator
 	 * its vertices exactly as they were in the source mesh and given an identity transform; the group
 	 * carries {@code placement}. So the group sits exactly where the unsplit model would have, and
 	 * nothing can move one part relative to another.
+	 *
+	 * @param original the file the parts were derived from, or {@code null}
 	 */
 	private IProjectModel createGroupOfParts(List<PartSpec> specs, Path directory, String displayName,
-			ModelTransformData placement) throws IOException
+			ModelTransformData placement, Path original) throws IOException
 	{
-		String fileStem = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
+		String fileStem = fileStem(displayName);
 		List<IProjectModel> parts = new ArrayList<>(specs.size());
 		for (int i = 0; i < specs.size(); i++)
-		{
-			PartSpec spec = specs.get(i);
-			Path file = directory.resolve(fileStem + " " + (i + 1) + ".stl");
-			StlMeshWriter.writeBinary(spec.mesh(), file);
-			IProjectModel part = projectFactory.createModel(file, spec.name());
-			part.setExtruder(spec.extruder());
-			parts.add(part);
-		}
+			parts.add(createPart(specs.get(i), directory.resolve(fileStem + " " + (i + 1) + ".stl"), original));
 		IProjectModel group = projectFactory.createGroup(parts, placement, GroupOrigin.SPLIT);
 		group.setModelName(displayName);
 		return group;
+	}
+
+	private IProjectModel createPart(PartSpec spec, Path file, Path original) throws IOException
+	{
+		StlMeshWriter.writeBinary(spec.mesh(), file);
+		IProjectModel part = projectFactory.createModel(file, spec.name());
+		part.setExtruder(spec.extruder());
+		if (original != null)
+			part.setOriginal(new ModelOriginal(original, null, null, spec.originalPart()));
+		return part;
+	}
+
+	private static String fileStem(String displayName)
+	{
+		return displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
 	}
 
 	private static void deleteDirectoryQuietly(Path directory)
@@ -2562,6 +2714,8 @@ public class ProjectCoordinator extends APushCoordinator
 				return StlMeshReader.read(in);
 			if (lower.endsWith(".obj"))
 				return ObjMeshReader.read(in);
+			if (isStep(fileName))
+				return StepMeshReader.read(in);
 		}
 		catch (IOException e)
 		{

@@ -54,8 +54,8 @@ class ProjectMeshLoaderTest
 	@Test
 	void skipsLeavesInAnUnsupportedFormat(@TempDir Path tempDir) throws Exception
 	{
-		Path source = tempDir.resolve("part.step");
-		Files.writeString(source, "ISO-10303-21;");
+		Path source = tempDir.resolve("part.3mf");
+		Files.writeString(source, "PK");
 
 		RbxProjectFactory factory = new RbxProjectFactory();
 		IProject project = factory.create();
@@ -114,5 +114,27 @@ class ProjectMeshLoaderTest
 
 		assertThat(meshes).hasSize(2);
 		assertThat(meshes.values()).allSatisfy(mesh -> assertThat(mesh.vertices()).containsExactly(TRIANGLE));
+	}
+
+	@Test
+	void loadsAStepLeafUnderEitherExtension(@TempDir Path tempDir) throws Exception
+	{
+		RbxProjectFactory factory = new RbxProjectFactory();
+		IProject project = factory.create();
+		for (String name : new String[] { "a.step", "b.stp" })
+			project.addModel(factory.createModel(Files.writeString(tempDir.resolve(name), "part - 0\n"), name));
+
+		FakeStep2Mesh.install(tempDir);
+		try
+		{
+			Map<IProjectModel, TriangleMesh> meshes = ProjectMeshLoader.loadAll(project);
+
+			assertThat(meshes).hasSize(2);
+			assertThat(meshes.values()).allSatisfy(mesh -> assertThat(mesh.vertices()).containsExactly(TRIANGLE));
+		}
+		finally
+		{
+			FakeStep2Mesh.uninstall();
+		}
 	}
 }

@@ -12,7 +12,7 @@
 # Defaults: release = current version minus -SNAPSHOT; next = release with its last numeric part
 # incremented, plus -SNAPSHOT (1.0-SNAPSHOT -> 1.0 -> 1.1-SNAPSHOT).
 #
-# Does NOT push. rbxslicer-curaengine and rbxslicer-jvm keep their pinned upstream versions
+# Does NOT push. rbxslicer-curaengine, rbxslicer-occt and rbxslicer-jvm keep their pinned upstream versions
 # (CuraEngine release / JBR build); only their <parent> reference moves.
 #
 # If anything fails before the release commit, the POMs are restored and nothing is committed.
@@ -65,7 +65,7 @@ set_version() {
 		-DoldVersion="$from" -DnewVersion="$to" \
 		-DprocessAllModules=true -DgenerateBackupPoms=false
 
-	# The modules outside its <modules> (rbxslicer, curaengine, jvm): repoint the parent only.
+	# The modules outside its <modules> (rbxslicer, curaengine, occt, jvm): repoint the parent only.
 	# skipResolution because the new version is not in any repository yet.
 	local pom
 	for pom in rbxslicer*/pom.xml; do
@@ -84,6 +84,8 @@ set_version() {
 
 	[[ "$(own_version rbxslicer-curaengine/pom.xml)" == "$curaengine_version" ]] \
 		|| die "rbxslicer-curaengine's pinned version changed"
+	[[ "$(own_version rbxslicer-occt/pom.xml)" == "$occt_version" ]] \
+		|| die "rbxslicer-occt's pinned version changed"
 	[[ "$(own_version rbxslicer-jvm/pom.xml)" == "$jvm_version" ]] \
 		|| die "rbxslicer-jvm's pinned version changed"
 }
@@ -116,6 +118,7 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "tag $tag already e
 branch="$(git rev-parse --abbrev-ref HEAD)"
 
 curaengine_version="$(own_version rbxslicer-curaengine/pom.xml)"
+occt_version="$(own_version rbxslicer-occt/pom.xml)"
 jvm_version="$(own_version rbxslicer-jvm/pom.xml)"
 
 echo "release: branch $branch, releasing $release (tag $tag), then $next"

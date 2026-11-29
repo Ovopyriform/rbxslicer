@@ -249,6 +249,8 @@ Carries no `version` of its own — written atomically alongside `project.json` 
 | `modelName` | string | Display name shown in the UI |
 | `extruder` | int | Extruder assignment: `0` or `1` |
 | `transform` | object | See transform fields below |
+| `originalFile` | string | Optional. Path within the ZIP of the file `modelFile` was derived from — a STEP file, where `modelFile` is one solid's tessellation as binary STL. Omitted otherwise. Additive and optional, so the format stays at version 2 |
+| `originalPart` | int | Optional; present exactly when `originalFile` is. Which part of that file this model is (for STEP, the solid's index in `StepMeshReader.readParts`), or `-1` when it holds the whole file |
 
 ### Group node fields (`"type": "group"`)
 
@@ -297,6 +299,14 @@ transform)` on the read side.
 Each model file referenced in `placements.json` is stored verbatim in the `models/` directory of
 the ZIP. The original file format is preserved — whatever format it was imported as, it stays
 that format. Unchanged from version 1 — this part of the format was already correct.
+
+The one derivation: a format that has to be tessellated (STEP) is stored twice — `modelFile` is the
+tessellated STL, which every read and slice uses, and the untouched source is stored beside it as
+`originalFile`, so the geometry can always be re-read from it. Originals live in `models/`, are listed
+in the manifest and are deduplicated like any model file, so the solids of one assembly share one.
+They are not part of the geometry hash (the STL is what gets sliced). A build that predates
+`originalFile` cannot open a project that uses it (its reader rejects unknown properties), as was
+already true of a group's `origin`/`locked`.
 
 Filenames follow the pattern `<8-char-hex>-<original-filename>` where the hex prefix is derived
 from a random UUID, ensuring uniqueness even when multiple models share the same original filename.

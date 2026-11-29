@@ -1,0 +1,141 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.rbxslicer</groupId>
+		<artifactId>rbxslicer-build</artifactId>
+		<version>1.0-SNAPSHOT</version>
+		<relativePath>../rbxslicer-build/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>rbxslicer-occt</artifactId>
+	<!-- This version IS the OpenCASCADE release that gets built (conancenter's opencascade/<version>).
+	     Bumping OpenCASCADE = changing this and rbxslicer-build's rbxslicer-occt.version. -->
+	<version>7.9.1</version>
+	<packaging>jar</packaging>
+	<name>rbxslicer-occt</name>
+
+	<!--
+	  Builds step2mesh, the native STEP tessellation helper rbxslicer-mesh's StepMeshReader runs as a
+	  subprocess, statically linked against OpenCASCADE, and packages it as a natives-<classifier>
+	  jar. No Java sources: rbxslicer-mesh locates the helper on the classpath itself.
+
+	  NOT listed in rbxslicer-build's <modules> — a native/Conan build must not sit in the default
+	  `mvn clean install` of the Java reactor. Build standalone:
+	    cd rbxslicer-occt && mvn clean install
+	  See CLAUDE.md for prerequisites.
+	-->
+
+	<properties>
+		<!-- Reuse an existing target/dist instead of re-running conan/cmake -->
+		<occt.skipBuild>false</occt.skipBuild>
+		<occt.classifier>${os.detected.name}-${os.detected.arch}</occt.classifier>
+
+		<maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
+	</properties>
+
+	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for the dist classifier -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+		<plugins>
+
+			<!-- src/build/java/BuildOcct.java, a Java 25 single-file source program (JEP 330) -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<configuration>
+					<executable>java</executable>
+				</configuration>
+				<executions>
+					<execution>
+						<id>occt-build</id>
+						<phase>compile</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildOcct.java</argument>
+								<argument>build</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${project.version}</argument>
+								<argument>${occt.classifier}</argument>
+								<argument>${occt.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>occt-package</id>
+						<phase>process-classes</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildOcct.java</argument>
+								<argument>package</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${project.version}</argument>
+								<argument>${occt.classifier}</argument>
+								<argument>${occt.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>occt-verify</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildOcct.java</argument>
+								<argument>verify</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${project.version}</argument>
+								<argument>${occt.classifier}</argument>
+								<argument>${occt.skipBuild}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Attaches step2mesh[.exe] + manifest.properties + licenses/ as a natives jar -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>${maven-jar-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>natives-jar</id>
+						<phase>package</phase>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>natives-${occt.classifier}</classifier>
+							<classesDirectory>${project.build.directory}/dist</classesDirectory>
+							<includes>
+								<include>occt/${occt.classifier}/**</include>
+							</includes>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+		</plugins>
+	</build>
+
+</project>

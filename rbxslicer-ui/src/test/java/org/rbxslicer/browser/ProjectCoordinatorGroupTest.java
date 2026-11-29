@@ -2,6 +2,7 @@ package org.rbxslicer.browser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,6 +19,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +50,7 @@ import org.rbxslicer.project.RbxprojWriter;
 import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.ModelTransformData;
 import org.rbxslicer.project.manager.ProjectManager;
 import org.rbxslicer.project.manager.ProjectSession;
@@ -890,4 +894,93 @@ class ProjectCoordinatorGroupTest
 		assertThat(reopened.getTopLevelModels()).extracting(IProjectModel::getModelName).containsExactly("A", "B");
 		assertThat(reopened.getTopLevelModels()).allSatisfy(m -> assertThat(m.getChildren()).isEmpty());
 	}
+
+	// ── STEP ────────────────────────────────────────────────────────────────
+
+	@AfterEach
+	void restoreTheStepHelper()
+	{
+		FakeStep2MeshMain.uninstall();
+	}
+
+	private Path step(Path dir, String name, String script) throws Exception
+	{
+		FakeStep2MeshMain.install(dir);
+		return Files.writeString(dir.resolve(name), script);
+	}
+
+	private static String originalOf(IProjectModel leaf) throws IOException
+	{
+		try (InputStream in = leaf.openOriginal())
+		{
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
+	}
+
+	@Test
+	void aSingleSolidStepIsStoredAsItsTessellationWithTheStepFileKept(@TempDir Path dir) throws Exception
+	{
+		Path source = step(dir, "bracket.step", "part Body 0\n");
+
+		coordinator.addModelFromFile(source, "bracket");
+		Files.delete(source);
+
+		IProjectModel model = project.getTopLevelModels().get(0);
+		assertThat(model.getChildren()).isEmpty();
+		assertThat(model.getModelName()).isEqualTo("bracket");
+		assertThat(model.getRbxprojEntryPath()).endsWith(".stl");
+		assertThat(mesh(model).triangleCount()).isEqualTo(12);
+		assertThat(originalOf(model)).isEqualTo("part Body 0\n");
+		assertThat(model.getOriginal().part()).isZero();
+		assertThat(centreX(world(model))).isCloseTo(105, within(0.001));
+	}
+
+	@Test
+	void aStepAssemblyBecomesAGroupOfNamedSolidsSharingTheStoredStepFile(@TempDir Path dir) throws Exception
+	{
+		Path source = step(dir, "box.STP", "part lid 0\npart peg 30\npart peg 60\n");
+
+		coordinator.addModelFromFile(source, "box");
+
+		IProjectModel group = project.getTopLevelModels().get(0);
+		assertThat(group.getGroupOrigin()).isEqualTo(GroupOrigin.SPLIT);
+		assertThat(group.getChildren()).extracting(IProjectModel::getModelName).containsExactly("lid", "peg 1", "peg 2");
+		assertThat(group.getChildren()).extracting(part -> part.getOriginal().part()).containsExactly(0, 1, 2);
+		assertThat(group.getChildren()).extracting(part -> part.getOriginal().entryPath()).containsOnly(
+				group.getChildren().get(0).getOriginal().entryPath());
+
+		IProject reloaded = new RbxprojReader(factory, dir).read(projectPath);
+		assertThat(originalOf(reloaded.getTopLevelModels().get(0).getChildren().get(2)))
+				.isEqualTo("part lid 0\npart peg 30\npart peg 60\n");
+	}
+
+	@Test
+	void anUnreadableStepFileLeavesTheProjectAlone(@TempDir Path dir) throws Exception
+	{
+		Path source = step(dir, "broken.step", "fail not a readable STEP file\n");
+
+		assertThatThrownBy(() -> coordinator.addModelFromFile(source, "broken"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("not a readable STEP file");
+		assertThat(project.getTopLevelModels()).isEmpty();
+	}
+
+	@Test
+	void aPastedStepModelKeepsItsStepFileUnderItsOwnName(@TempDir Path dir) throws Exception
+	{
+		Path source = step(dir, "box.step", "part lid 0\npart peg 30\n");
+		coordinator.addModelFromFile(source, "box");
+		Files.delete(source);
+
+		coordinator.copyModel(0);
+		int index = coordinator.pasteModel();
+
+		IProjectModel pasted = project.getTopLevelModels().get(index);
+		assertThat(pasted.getChildren()).extracting(part -> part.getOriginal().part()).containsExactly(0, 1);
+		assertThat(originalOf(pasted.getChildren().get(1))).isEqualTo("part lid 0\npart peg 30\n");
+		assertThat(pasted.getChildren().get(1).getOriginal().entryPath())
+				.isEqualTo(project.getTopLevelModels().get(0).getChildren().get(1).getOriginal().entryPath())
+				.endsWith("-box.step");
+	}
 }
+

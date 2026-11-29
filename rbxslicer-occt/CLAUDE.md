@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in `rbxslicer-occt`.
+
+## What This Is
+
+Builds `step2mesh`, the native helper `rbxslicer-mesh`'s `StepMeshReader` runs to tessellate STEP
+files, statically linked against OpenCASCADE (OCCT, LGPL-2.1 with exception), and packages it as a
+`natives-<classifier>` jar (`occt/<classifier>/{step2mesh,manifest.properties,licenses/}`). No Java
+sources or API: the consumer finds the helper on the classpath itself, so nothing depends on this
+module at compile or unit-test time. Not in `rbxslicer-build`'s `<modules>` (native build); it is in
+the `rbxslicer/` aggregator.
+
+## Prerequisites
+
+Conan 2, CMake, Ninja (macOS/Linux), a C++17 toolchain, JDK 25; macOS also `codesign`/`strip`.
+
+## Build Commands
+
+```bash
+cd rbxslicer-occt
+mvn clean install                    # conan + cmake -> stage -> natives jar -> verify
+mvn install -Docct.skipBuild=true    # repackage/re-verify an existing target/dist
+```
+
+The first build compiles OCCT and its dependencies from source (conancenter has no binaries); a few
+minutes on a fast machine, then cached in `~/.conan2`.
+
+The module `<version>` is the OCCT release (`opencascade/<version>`), passed to `conanfile.py` as the
+`user.rbxslicer:occt_version` conf. Bumping it also means `rbxslicer-build`'s
+`rbxslicer-occt.version`.
+
+## Layout
+
+- `src/main/cpp/step2mesh.cpp` — the helper. `step2mesh <in.step> <out.mesh> <linear mm> <angular rad>`
+  or `--version`. Output format is documented at the top of the file and decoded by `rbxslicer-mesh`'s
+  `StepMeshStream`; change both together (and the two test fakes). It writes a file rather than stdout
+  because OCCT prints to stdout. One part per solid, then per shell outside a solid, then the loose
+  faces; assembly placements applied; names from the product, else the instance. Unnamed products
+  written by OCCT-based CAD may carry its generic "Open CASCADE STEP translator ..." name.
+- `src/build/java/BuildOcct.java` — `build | package | verify`, single-file Java like
+  `BuildCuraEngine` (whose `run`/minos helpers it repeats — duplication to clean up if a third
+  native module appears).
+- `src/test/resources/cube.step` — `verify`'s input.
+
+`verify`: only system libraries linked (macOS, Linux; not checked on Windows), `minos 13.0` on macOS,
+`--version` from a scrubbed environment, and a cube tessellates to 12 triangles. Behaviour is tested
+in `rbxslicer-mesh` (`mvn verify -Pnative`).
+
+## Limits
+
+- Only macOS aarch64 has been built and run. Linux/Windows paths are written, unverified.
+- No universal macOS build.
+- On Windows the helper takes ANSI `argv`, so a non-ASCII temp or model path will probably fail.

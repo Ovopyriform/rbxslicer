@@ -707,7 +707,7 @@ class WorkspaceMode extends LitElement {
     }
   }
 
-  /** Pops a native `.stl`/`.obj` chooser and adds the selection to the active project
+  /** Pops a native `.stl`/`.obj`/`.step`/`.stp` chooser and adds the selection to the active project
    *  (`AppBridge#handleAddProjectModelFromFile`); the model itself arrives via the `projectModels`
    *  push. Cancelled is a silent no-op. Afterwards, if any open library is writable, asks whether
    *  to import the file there too (`<add-model-library-modal>`, reused with its own copy). */

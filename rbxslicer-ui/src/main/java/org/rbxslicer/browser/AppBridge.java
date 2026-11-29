@@ -1175,7 +1175,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/**
-	 * Opens a native file dialog restricted to {@code .stl}/{@code .obj} files and, on a
+	 * Opens a native file dialog restricted to {@code .stl}/{@code .obj}/{@code .step}/{@code .stp} files and, on a
 	 * selection, imports it into the library named by {@code libraryId}. See
 	 * {@link BridgeContract#CMD_ADD_MODEL}. Same two-phase shape as {@link #handleOpenLibrary}:
 	 * the dialog runs on the EDT (Rule B-4), the actual {@link ModelLibrary#addModel} call is
@@ -1188,10 +1188,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		String libraryId = msg.path("libraryId").asText(null);
 		SwingUtilities.invokeLater(() -> {
 			FileDialog dialog = new FileDialog(ownerFrame, "Add model", FileDialog.LOAD);
-			dialog.setFilenameFilter((dir, name) -> {
-				String lower = name.toLowerCase(java.util.Locale.ROOT);
-				return lower.endsWith(".stl") || lower.endsWith(".obj");
-			});
+			dialog.setFilenameFilter((dir, name) -> isImportableModel(name));
 			dialog.setVisible(true);
 			String fileName = dialog.getFile();
 			if (fileName == null)
@@ -1230,19 +1227,23 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 	}
 
+	/** What the "Add model" choosers offer: the formats a library and a project both import. */
+	private static boolean isImportableModel(String fileName)
+	{
+		String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+		return lower.endsWith(".stl") || lower.endsWith(".obj") || lower.endsWith(".step") || lower.endsWith(".stp");
+	}
+
 	/**
-	 * Opens a native {@code .stl}/{@code .obj} chooser and adds the selection to the active
-	 * project. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}. Same two-phase shape as
+	 * Opens a native {@code .stl}/{@code .obj}/{@code .step}/{@code .stp} chooser and adds the
+	 * selection to the active project. See {@link BridgeContract#CMD_ADD_PROJECT_MODEL_FROM_FILE}. Same two-phase shape as
 	 * {@link #handleCreateProject}: the dialog on the EDT (Rule B-4), the project work on printer-io.
 	 */
 	public void handleAddProjectModelFromFile(CefQueryCallback callback)
 	{
 		SwingUtilities.invokeLater(() -> {
 			FileDialog dialog = new FileDialog(ownerFrame, "Add model", FileDialog.LOAD);
-			dialog.setFilenameFilter((dir, name) -> {
-				String lower = name.toLowerCase(java.util.Locale.ROOT);
-				return lower.endsWith(".stl") || lower.endsWith(".obj");
-			});
+			dialog.setFilenameFilter((dir, name) -> isImportableModel(name));
 			dialog.setVisible(true);
 			String fileName = dialog.getFile();
 			if (fileName == null)

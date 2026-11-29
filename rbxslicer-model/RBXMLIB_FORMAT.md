@@ -93,7 +93,7 @@ a 2-arg constructor that silently dropped `name`/`description`; that bug is fixe
 | `displayName` | string | User-facing name. Defaults to `originalFileName` without its extension at import time; editable afterwards via `ModelLibrary#updateMetadata` — this is the **per-model** name, distinct from the manifest's own library-level `name` (see "Library-level vs. per-model metadata" below). |
 | `description` | string, nullable | User-facing description. Bundled models all carry the literal `"Bundled sample model."`. This is the **per-model** description — again distinct from the manifest's library-level `description`. |
 | `categories` | array of strings | User-assigned tags. `null` on read normalises to `List.of()`. Bundled models carry exactly `["Sample"]` (`ModelLibraryManager.BUNDLED_CATEGORY`). |
-| `format` | string | Lower-case file extension without the leading dot, e.g. `"stl"`, `"obj"` — the only two values `ModelLibrary#addModel` accepts on import, though nothing enforces that constraint on read (a hand-edited manifest could claim any string). |
+| `format` | string | Lower-case file extension without the leading dot, e.g. `"stl"` — `ModelLibrary#addModel` accepts only `"stl"`, `"obj"`, `"step"` and `"stp"` on import (the last two are both STEP, kept as the file spelled it, so a consumer must handle both), though nothing enforces that constraint on read (a hand-edited manifest could claim any string). |
 | `fileSizeBytes` | integer (long) | Byte size of the stored model file, captured via `Files.size(sourceFile)` at import — not re-verified against the actual ZIP entry length on read. |
 | `dateAdded` | string | ISO-8601 instant (`Instant.toString()`), e.g. `"2026-07-19T22:12:22.403619Z"`. For a bundled model this is a seed-build-time stamp, not a meaningful user action — see "The bundled set" below. |
 | `thumbnailPath` | string, nullable | Archive-relative path to a thumbnail entry (e.g. `"models/<id>/thumbnail.png"`), or `null` if none has been generated yet — see "Thumbnails" below. |
@@ -162,7 +162,7 @@ readers, or `rbxslicer-ui`), not here.
 
 ## Companion files
 
-`ModelLibrary#addModel` accepts only `.stl` and `.obj` (`IllegalArgumentException` otherwise). For
+`ModelLibrary#addModel` accepts only `.stl`, `.obj`, `.step` and `.stp` (`IllegalArgumentException` otherwise). For
 an `.obj`, it looks — case-insensitively, existence only, the `.obj`'s own content is never parsed
 — for a sibling `<baseName>.mtl` next to the source file at import time. If found, its bytes are
 stored alongside the model's own at `models/<id>/<companionFileName>` and recorded on
@@ -338,7 +338,7 @@ the reactor) — this library isn't wired into `rbxslicer-ui`, `rbxslicer-projec
 - **`version` only gates the `libraryId` backfill, nothing else.** A manifest whose `version` is
   newer than `RbxmlibArchive.FORMAT_VERSION` only gets a log warning on read, not a rejection or a
   migration path — it is otherwise parsed exactly like any other manifest.
-- **`format` is not validated on read.** `addModel` only ever writes `"stl"`/`"obj"`, but a
+- **`format` is not validated on read.** `addModel` only ever writes `"stl"`/`"obj"`/`"step"`/`"stp"`, but a
   hand-edited or foreign-tool-written manifest could claim any string; nothing downstream checks it
   against the actual stored file's extension or content.
 - **`fileSizeBytes` is not re-verified.** Captured once at import via `Files.size`, never compared

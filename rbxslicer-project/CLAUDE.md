@@ -86,6 +86,14 @@ that needs the model's actual bytes (e.g. `rbxslicer-mesh`'s geometry parser) ca
 module is the only place that ever opens the archive's ZIP filesystem.
 `RbxprojWriter#write` records each leaf's stored `rbxprojEntryPath`/`rbxprojContentHash` back onto it (as the incremental `addModel` always did), so a model added from a since-deleted temp file — e.g. a library model copied out to import it — still resolves through `openContent()` once the project has saved.
 
+**A leaf may keep the file it was derived from.** `IProjectModel#getOriginal`/`setOriginal`
+(`api.ModelOriginal`: source path or archive entry, hash, part index, `WHOLE_FILE`) and
+`openOriginal()` — a STEP import stores each solid's tessellation as the leaf's STL content and the
+STEP file as its original. `RbxprojWriter` stores originals in `models/` with the same hash dedup,
+writes `originalFile`/`originalPart` on the placement, and `removeModel` keeps (and counts) an
+original still referenced; `RbxprojReader` restores it. Not part of `GeometryHasher`.
+`ModelOriginalRoundTripTest` covers it.
+
 Two things were deliberately dropped in the original port and remain dropped:
 
 - **Mesh importers were not ported.** `StlImporter`/`ObjImporter`/`SvgImporter`/`RawMeshData`/

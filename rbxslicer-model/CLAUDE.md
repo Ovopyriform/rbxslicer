@@ -320,7 +320,7 @@ JUnit 5 + AssertJ.
   serialized as JSON outside the archive, so none is needed), and pins
   `RbxmlibManifest#withModels`' carry-every-other-field-over contract.
 
-`src/test/resources`: `cube.stl` (ASCII STL), `cube.obj`+`cube.mtl` (matching pair), `lonely.obj`
+`src/test/resources`: `cube.stl` (ASCII STL), `cube.obj`+`cube.mtl` (matching pair; STEP cases write a header-only file in the test itself, as the library never parses geometry), `lonely.obj`
 (no companion), `not-a-model.txt` (unsupported format). If the bundled sample count changes
 (re-running `SeedArchiveBuilder`), update the expected count in `ModelLibraryTest.loadsBundledSampleSet`.
 

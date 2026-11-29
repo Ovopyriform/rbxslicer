@@ -23,6 +23,7 @@ import org.rbxslicer.project.api.IProject;
 import org.rbxslicer.project.api.IProjectFactory;
 import org.rbxslicer.project.api.IProjectModel;
 import org.rbxslicer.project.api.IProjectReader;
+import org.rbxslicer.project.api.ModelOriginal;
 import org.rbxslicer.project.data.GcodeSettingsData;
 import org.rbxslicer.project.data.GroupOrigin;
 import org.rbxslicer.project.data.GroupPlacementNode;
@@ -356,6 +357,17 @@ public class RbxprojReader implements IProjectReader {
 		model.setRbxprojEntryPath(placement.modelFile);
 		if (manifestEntry != null) {
 			model.setRbxprojContentHash(manifestEntry.contentHash);
+		}
+		if (placement.originalFile != null) {
+			if (Files.exists(zip.getPath(placement.originalFile))) {
+				ModelFileEntry originalEntry = manifest.get(placement.originalFile);
+				model.setOriginal(new ModelOriginal(null, placement.originalFile,
+						originalEntry != null ? originalEntry.contentHash : null,
+						placement.originalPart != null ? placement.originalPart : 0));
+			}
+			else {
+				LOGGER.warn("Original file not found in archive: {}", placement.originalFile);
+			}
 		}
 		return model;
 	}

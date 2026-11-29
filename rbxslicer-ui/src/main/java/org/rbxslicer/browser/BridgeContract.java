@@ -226,7 +226,7 @@ public final class BridgeContract
 	public static final String CMD_CREATE_LIBRARY = "createLibrary";
 
 	/**
-	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and, on a
+	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj}/{@code .step}/{@code .stp} files and, on a
 	 * selection, imports it into the library named by the required {@code libraryId} payload
 	 * field — the "Add model" sidebar footer action in {@code model-library-mode.js}. The caller
 	 * resolves which library to target before sending this: directly, if exactly one writable
@@ -490,7 +490,7 @@ public final class BridgeContract
 	public static final String CMD_SET_PRINT_SETTINGS = "setPrintSettings";
 
 	/**
-	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj} files and adds the
+	 * Opens a native file chooser restricted to {@code .stl}/{@code .obj}/{@code .step}/{@code .stp} files and adds the
 	 * selection to the *active* printer's active project, centred on the print volume — the "From
 	 * file" branch of the Prepare view's "Add model" action. No payload. Fails with 404 if no
 	 * printer or active project, 409 if the project has never been saved, 400 if the file isn't a

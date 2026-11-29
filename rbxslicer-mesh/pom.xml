@@ -17,7 +17,7 @@
 	<!--
 	  Standalone build, independent of openautomaker-parent.
 	  Modular (see src/main/java/module-info.java) — Java 25.
-	  Mesh library: binary/ASCII STL and Wavefront OBJ readers producing a flat interleaved
+	  Mesh library: binary/ASCII STL, Wavefront OBJ and STEP (via the step2mesh helper) readers producing a flat interleaved
 	  triangle-soup TriangleMesh, a ModelTransformData -> TriangleMesh applier, and ProjectMeshLoader, which
 	  loads geometry for an rbxslicer-project IProject's leaf models via each model's own
 	  IProjectModel#openContent() — this module never opens a .rbxproj archive itself.
@@ -59,6 +59,14 @@
 	</dependencies>
 
 	<build>
+		<extensions>
+			<!-- Supplies ${os.detected.name} / ${os.detected.arch} for the native profile's classifier -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
 		<plugins>
 
 			<plugin>
@@ -73,5 +81,39 @@
 
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- mvn verify -Pnative — StepMeshReaderIT against the real step2mesh helper. Needs
+		     rbxslicer-occt installed (cd ../rbxslicer-occt && mvn install). -->
+		<profile>
+			<id>native</id>
+			<dependencies>
+				<dependency>
+					<groupId>org.rbxslicer</groupId>
+					<artifactId>rbxslicer-occt</artifactId>
+					<version>${rbxslicer-occt.version}</version>
+					<classifier>natives-${os.detected.name}-${os.detected.arch}</classifier>
+					<scope>test</scope>
+				</dependency>
+			</dependencies>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<version>3.5.5</version>
+						<executions>
+							<execution>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>
