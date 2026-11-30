@@ -344,6 +344,46 @@ class ModelLibraryTest
 	}
 
 	@Test
+	void aStepModelKeepsAPreviewBesideItsOwnFile(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		RbxModel added = library.addModel(Files.writeString(tempDir.resolve("part.step"), "ISO-10303-21;"), "", List.of());
+		assertThat(library.openPreview(added.getId())).isEmpty();
+
+		library.savePreview(added.getId(), new byte[] {1, 2, 3});
+
+		ModelLibrary reopened = ModelLibrary.openUser(libraryFile);
+		try (var preview = reopened.openPreview(added.getId()).orElseThrow();
+				var original = reopened.openModelData(added.getId()))
+		{
+			assertThat(preview.readAllBytes()).containsExactly(1, 2, 3);
+			assertThat(original.readAllBytes()).asString().isEqualTo("ISO-10303-21;");
+		}
+		reopened.removeModel(added.getId());
+		assertThat(RbxmlibArchive.readPreview(libraryFile, added.getId())).isEmpty();
+	}
+
+	@Test
+	void onlyAStepModelTakesAPreviewSoNoModelFileCanBeOverwritten(@TempDir Path tempDir) throws Exception
+	{
+		Path libraryFile = userLibraryFile(tempDir);
+		RbxmlibArchive.create(libraryFile);
+		ModelLibrary library = ModelLibrary.openUser(libraryFile);
+		// An STL that happens to be named like the preview entry.
+		RbxModel added = library.addModel(Files.writeString(tempDir.resolve("preview.stl"), "solid x"), "", List.of());
+
+		assertThatThrownBy(() -> library.savePreview(added.getId(), new byte[] {1}))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(library.openPreview(added.getId())).isEmpty();
+		try (var in = library.openModelData(added.getId()))
+		{
+			assertThat(in.readAllBytes()).asString().isEqualTo("solid x");
+		}
+	}
+
+	@Test
 	void addModelAcceptsStepUnderEitherExtensionAndKeepsItAsTheFormat(@TempDir Path tempDir) throws Exception
 	{
 		Path libraryFile = userLibraryFile(tempDir);

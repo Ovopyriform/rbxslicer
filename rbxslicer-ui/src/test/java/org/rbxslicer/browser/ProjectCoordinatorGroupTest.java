@@ -1,5 +1,6 @@
 package org.rbxslicer.browser;
 
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -13,6 +14,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -963,6 +966,58 @@ class ProjectCoordinatorGroupTest
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("not a readable STEP file");
 		assertThat(project.getTopLevelModels()).isEmpty();
+	}
+
+	/** Tessellating is slow, so it must need neither the project's thread nor whatever is active by then. */
+	@Test
+	void anImportGoesToTheProjectItWasAskedForEvenIfTheUserMovesOnWhileItIsRead(@TempDir Path dir) throws Exception
+	{
+		Path source = step(dir, "bracket.step", "part Body 0\n");
+		ProjectCoordinator.ImportTarget target = coordinator.importTarget();
+		CountDownLatch release = new CountDownLatch(1);
+		sessionOf(project).execute(p -> awaitQuietly(release));
+		ProjectCoordinator.LoadedModel loaded;
+		try
+		{
+			loaded = assertTimeoutPreemptively(Duration.ofSeconds(30), () -> coordinator.loadModelFile(source));
+		}
+		finally
+		{
+			release.countDown();
+		}
+		IProject other = factory.create();
+		activate(other);
+		assertThat(coordinator.isActive(target)).isFalse();
+
+		coordinator.addLoadedModel(target, loaded, "bracket");
+
+		assertThat(project.getTopLevelModels()).hasSize(1);
+		assertThat(other.getTopLevelModels()).isEmpty();
+	}
+
+	@Test
+	void anImportIsRefusedBeforeReadingAnythingWhenTheProjectCannotTakeIt()
+	{
+		sessionOf(project).beginSlice();
+		assertThatThrownBy(coordinator::importTarget).isInstanceOf(IllegalStateException.class);
+		sessionOf(project).endSlice();
+
+		project.setProjectPath(null);
+		assertThatThrownBy(coordinator::importTarget)
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Save the project");
+	}
+
+	private static void awaitQuietly(CountDownLatch latch)
+	{
+		try
+		{
+			latch.await();
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Test

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 59;
+	public static final int VERSION = 60;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -496,7 +496,9 @@ public final class BridgeContract
 	 * printer or active project, 409 if the project has never been saved, 400 if the file isn't a
 	 * readable mesh, and status 0 with message {@code "cancelled"} if the dialog is dismissed.
 	 * Responds with {@code {index, fileName}}; the model itself reaches the viewport via
-	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels} field.
+	 * {@code PUSH_STATE_UPDATE}'s {@code projectModels} field. Reading the file does not hold up other
+	 * commands, so the user may have moved to another project by the time it is added (to the one that
+	 * was active when asked): {@code index} is then left out.
 	 */
 	public static final String CMD_ADD_PROJECT_MODEL_FROM_FILE = "addProjectModelFromFile";
 

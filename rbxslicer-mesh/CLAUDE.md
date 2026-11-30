@@ -14,10 +14,11 @@ still builds standalone from this directory, Java 25.
 
 **STEP is read through a native helper.** STEP holds exact surfaces, so `StepMeshReader`
 (`read`/`readParts`, the same shape as `ObjMeshReader`; `StepPart(name, mesh)` per solid) runs
-`step2mesh` from `rbxslicer-occt` as a subprocess. Package-private `StepHelper` finds it (system
+`step2mesh` from `rbxslicer-occt` as a subprocess, over pipes (STEP on stdin, mesh on stdout; no file
+path is passed and no temp file written, so multi-file STEP external references are not followed).
+Package-private `StepHelper` finds it (system
 property `rbxslicer.step2mesh.executable`, else the `occt/<classifier>/` classpath resource,
-extracted to `~/.rbxslicer/occt/<version>-<classifier>/` — keyed by version, so after rebuilding the
-helper at the same version delete that directory) and `StepMeshStream` decodes its output. There is
+extracted to `~/.rbxslicer/occt/<version>-<classifier>-<hash>/`, the hash from the jar's manifest) and `StepMeshStream` decodes its output. There is
 **no Maven dependency** on `rbxslicer-occt` outside the `native` profile, so the default build needs
 no native toolchain; without the helper, STEP reads fail with `MeshFormatException` and everything
 else works. Units become mm (a conversion, not a remap); colours are not read; tolerances are
@@ -135,7 +136,8 @@ supported format is caught and skipped the same way.
 
 STEP: `StepMeshStreamTest` builds the helper's output by hand; `StepMeshReaderTest` runs a real child
 process (`FakeStep2MeshMain`, launched by `FakeStep2Mesh`) and covers extraction from a synthetic
-classpath; `StepMeshReaderIT` (`native` profile) runs the real helper over
+classpath, pipe traffic larger than a pipe buffer, and a helper that exits without reading its input;
+`StepMeshReaderIT` (`native` profile) runs the real helper over
 `src/test/resources/step/*.step` (written by OpenCASCADE's own writers): closed outward-wound solid,
 inch units, curve tolerance, a named and placed assembly, a surface model, non-STEP content.
 

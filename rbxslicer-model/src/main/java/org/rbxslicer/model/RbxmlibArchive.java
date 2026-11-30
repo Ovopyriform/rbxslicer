@@ -26,8 +26,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  * Reads and writes a {@code .rbxmlib} archive: a ZIP container holding one {@code manifest.json}
  * (see {@link RbxmlibManifest}) plus each model's bytes at {@code models/<id>/<originalFileName>},
  * optionally an {@code .obj} model's companion {@code .mtl} at
- * {@code models/<id>/<companionFileName>}, and optionally {@code models/<id>/thumbnail.png} (see
- * {@link #writeThumbnail}).
+ * {@code models/<id>/<companionFileName>}, optionally {@code models/<id>/thumbnail.png} (see
+ * {@link #writeThumbnail}), and for a STEP model optionally {@code models/<id>/preview.stl} (see
+ * {@link #writePreview}).
  *
  * <p>Stateless static utility operating on a real filesystem {@link Path} via the JDK's NIO ZIP
  * FileSystem provider ({@code jdk.zipfs}), the same mechanism {@code RbxprojWriter} in
@@ -43,6 +44,7 @@ public final class RbxmlibArchive
 	private static final String MANIFEST_ENTRY = "manifest.json";
 	private static final String MODELS_DIR = "models/";
 	private static final String THUMBNAIL_FILENAME = "thumbnail.png";
+	private static final String PREVIEW_FILENAME = "preview.stl";
 	private static final int FORMAT_VERSION = 2;
 
 	private static final ObjectMapper MAPPER = newObjectMapper()
@@ -380,6 +382,42 @@ public final class RbxmlibArchive
 					.map(m -> m.getId().equals(id) ? m.withThumbnail(thumbnailPath, thumbnailUpdatedAt) : m)
 					.toList();
 			writeManifest(zip, manifest.withModels(updated));
+			return true;
+		}
+	}
+
+	/** Read the preview mesh for {@code id}, if one has been stored. */
+	public static Optional<byte[]> readPreview(Path archivePath, String id) throws IOException
+	{
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			Path preview = zip.getPath(MODELS_DIR + id + "/" + PREVIEW_FILENAME);
+			if (!Files.exists(preview))
+				return Optional.empty();
+			return Optional.of(Files.readAllBytes(preview));
+		}
+	}
+
+	/**
+	 * Write (or replace) {@code id}'s preview mesh as {@code models/<id>/preview.stl}, stored
+	 * verbatim. The manifest is unchanged: the entry's presence is the whole record.
+	 *
+	 * @return {@code true} if a model with that id was present and the preview written,
+	 *         {@code false} if the archive doesn't exist or has no such entry
+	 */
+	public static boolean writePreview(Path archivePath, String id, byte[] stlBytes) throws IOException
+	{
+		if (!Files.exists(archivePath))
+			return false;
+
+		try (FileSystem zip = FileSystems.newFileSystem(archivePath, Map.of()))
+		{
+			if (readManifest(zip).getModels().stream().noneMatch(m -> m.getId().equals(id)))
+				return false;
+
+			Path modelDir = zip.getPath(MODELS_DIR + id);
+			Files.createDirectories(modelDir);
+			Files.write(modelDir.resolve(PREVIEW_FILENAME), stlBytes);
 			return true;
 		}
 	}

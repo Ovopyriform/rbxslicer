@@ -480,7 +480,8 @@ public class BrowserPanel extends JPanel
 						// else is a classpath UI asset as before.
 						String host = URI.create(url).getHost();
 						if ("model-mesh".equals(host))
-							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url);
+							return new ModelMeshResourceHandler(modelLibraryManager, appBridge, url,
+								appBridge.libraryPreviews());
 						if ("project-mesh".equals(host))
 							return new ProjectMeshResourceHandler(projectCoordinator, url);
 						if (SlicePreviewResourceHandler.HOST.equals(host))

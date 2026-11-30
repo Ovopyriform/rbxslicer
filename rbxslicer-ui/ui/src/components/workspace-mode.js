@@ -722,6 +722,8 @@ class WorkspaceMode extends LitElement {
       this._actionError = err.message;
       return;
     }
+    // No index: the user moved to another project while the file was being read.
+    if (added.index === undefined) return;
     try {
       const state = await bridge.getModelLibraries();
       const libraries = (state.libraries ?? []).filter((l) => l.writable);

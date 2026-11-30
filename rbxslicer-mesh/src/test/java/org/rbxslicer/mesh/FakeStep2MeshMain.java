@@ -1,18 +1,18 @@
 package org.rbxslicer.mesh;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Stands in for the native {@code step2mesh}: same arguments, same output stream, run as a real
- * child process. The "STEP" input is a script, one directive per line: {@code part <name|-> <x>}
- * emits a one-triangle part whose first vertex is at {@code x}; {@code fail <message>} reports it
- * and exits non-zero. Anything else is ignored.
+ * Stands in for the native {@code step2mesh}: STEP on stdin, the same output stream on stdout, run as
+ * a real child process. The "STEP" input is a script, one directive per line: {@code part <name|-> <x>}
+ * emits a one-triangle part whose first vertex is at {@code x}; {@code fail <message>} reports it and
+ * exits non-zero at once, without reading the rest. Anything else is ignored.
  */
 public final class FakeStep2MeshMain
 {
@@ -23,7 +23,8 @@ public final class FakeStep2MeshMain
 	public static void main(String[] args) throws Exception
 	{
 		List<String[]> parts = new ArrayList<>();
-		for (String line : Files.readAllLines(Path.of(args[0])))
+		BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+		for (String line = input.readLine(); line != null; line = input.readLine())
 		{
 			if (line.startsWith("fail "))
 			{
@@ -35,7 +36,7 @@ public final class FakeStep2MeshMain
 				parts.add(line.split(" "));
 		}
 
-		ByteBuffer out = ByteBuffer.allocate(1 << 16).order(ByteOrder.LITTLE_ENDIAN);
+		ByteBuffer out = ByteBuffer.allocate(1 << 20).order(ByteOrder.LITTLE_ENDIAN);
 		out.put("RBXM".getBytes(StandardCharsets.US_ASCII)).putInt(1).putInt(parts.size());
 		for (String[] part : parts)
 		{
@@ -47,6 +48,7 @@ public final class FakeStep2MeshMain
 		}
 		byte[] bytes = new byte[out.position()];
 		out.flip().get(bytes);
-		Files.write(Path.of(args[1]), bytes);
+		System.out.write(bytes);
+		System.out.flush();
 	}
 }

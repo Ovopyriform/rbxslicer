@@ -435,6 +435,47 @@ public final class ModelLibrary
 	}
 
 	/**
+	 * Open {@code modelId}'s preview mesh, a binary STL tessellated from a STEP model, if one has
+	 * been stored — empty otherwise.
+	 */
+	public Optional<InputStream> openPreview(String modelId) throws IOException
+	{
+		RbxModel model = modelsById.get(modelId);
+		if (model == null || !isTessellated(model))
+			return Optional.empty();
+
+		return RbxmlibArchive.readPreview(path, modelId).map(ByteArrayInputStream::new);
+	}
+
+	/**
+	 * Store (or replace) the preview mesh of a STEP model, so showing it needs no tessellation. The
+	 * bytes are stored as given — this library parses no geometry. The preview is for display only:
+	 * the STEP file stays the model.
+	 *
+	 * @param stlBytes a binary STL
+	 * @throws IllegalStateException if this library is read-only
+	 * @throws IllegalArgumentException if {@code modelId} is not a STEP model in this library
+	 */
+	public void savePreview(String modelId, byte[] stlBytes) throws IOException
+	{
+		requireWritable();
+
+		RbxModel model = modelsById.get(modelId);
+		// Only STEP: another format's own file could be the very entry a preview is written to.
+		if (model == null || !isTessellated(model))
+			throw new IllegalArgumentException("No STEP model with id '" + modelId + "' in library '" + displayName + "'");
+
+		if (!RbxmlibArchive.writePreview(path, modelId, stlBytes))
+			throw new IllegalStateException("Model '" + modelId + "' is no longer present in the underlying archive — library state is stale: " + path);
+	}
+
+	/** Whether {@code model} has to be tessellated to be seen, so can carry a preview mesh. */
+	public static boolean isTessellated(RbxModel model)
+	{
+		return model.getFormat().equals("step") || model.getFormat().equals("stp");
+	}
+
+	/**
 	 * Re-read the archive from disk, picking up any external changes. A read failure on the very
 	 * first load (from the constructor) degrades to an empty library, since there is no previous
 	 * state to fall back on; a failure on a later reload instead keeps whatever was last

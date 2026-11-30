@@ -22,7 +22,6 @@ import org.cef.network.CefRequest;
 import org.cef.network.CefResponse;
 
 import org.rbxslicer.mesh.ObjMeshReader;
-import org.rbxslicer.mesh.StepMeshReader;
 import org.rbxslicer.mesh.StlMeshReader;
 import org.rbxslicer.mesh.TriangleMesh;
 import org.rbxslicer.model.ModelLibrary;
@@ -37,7 +36,9 @@ import org.rbxslicer.model.RbxModel;
  * <p>Response body is a raw little-endian {@code Float32} buffer ({@link MeshBuffer}) — three
  * floats per vertex, three vertices per triangle, exactly {@code rbxslicer-mesh}'s
  * {@code TriangleMesh.vertices()} layout — so the UI hands the bytes straight to a three.js
- * {@code BufferAttribute} with no reshaping. Served as bare {@code application/octet-stream},
+ * {@code BufferAttribute} with no reshaping. A STEP model is served from the preview STL its
+ * library keeps ({@link LibraryPreviews}), never tessellated here: while that is still being made
+ * the answer is {@code 202} with no body, and the page asks again. Served as bare {@code application/octet-stream},
  * matching {@link ClasspathResourceHandler}'s bare-MIME-type discipline (Rule J-4's confirmed
  * charset-suffix gotcha).
  *
@@ -74,13 +75,17 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 	private final ModelLibraryManager modelLibraryManager;
 	private final AppBridge appBridge;
 	private final String requestUrl;
+	private final LibraryPreviews previews;
 
+	private volatile boolean pending;
 	private volatile byte[] data;
 	private volatile int dataOffset;
 	private volatile boolean exists;
 
-	ModelMeshResourceHandler(ModelLibraryManager modelLibraryManager, AppBridge appBridge, String requestUrl)
+	ModelMeshResourceHandler(ModelLibraryManager modelLibraryManager, AppBridge appBridge, String requestUrl,
+		LibraryPreviews previews)
 	{
+		this.previews = previews;
 		this.modelLibraryManager = modelLibraryManager;
 		this.appBridge = appBridge;
 		this.requestUrl = requestUrl;
@@ -156,12 +161,37 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 			return null;
 		}
 
+		if (ModelLibrary.isTessellated(model.get()))
+			return readPreview(library.get(), model.get());
+
 		TriangleMesh mesh = readTriangleMesh(library.get(), model.get());
 		return MeshBuffer.toLittleEndianFloat32(mesh.vertices());
 	}
 
+	/** The stored preview, or {@code null} — with {@link #isPending()} set if one is on its way. */
+	private byte[] readPreview(ModelLibrary library, RbxModel model) throws IOException
+	{
+		Optional<InputStream> preview = library.openPreview(model.getId());
+		if (preview.isEmpty())
+		{
+			pending = previews.request(library.getId(), model.getId());
+			return null;
+		}
+		try (InputStream in = preview.get())
+		{
+			return MeshBuffer.toLittleEndianFloat32(StlMeshReader.read(in).vertices());
+		}
+	}
+
+	/** Whether the last {@link #readMesh} found a preview still being made. */
+	boolean isPending()
+	{
+		return pending;
+	}
+
 	/** Dispatches to the matching {@code rbxslicer-mesh} reader by the model's own recorded format —
-	 *  {@code rbxslicer-model} only ever accepts {@code stl}/{@code obj}/{@code step}/{@code stp} (see {@code ModelLibrary}). */
+	 *  {@code rbxslicer-model} only ever accepts {@code stl}/{@code obj}/{@code step}/{@code stp} (see
+	 *  {@code ModelLibrary}), and STEP is served by {@link #readPreview}. */
 	private static TriangleMesh readTriangleMesh(ModelLibrary library, RbxModel model) throws IOException
 	{
 		try (InputStream in = library.openModelData(model.getId()))
@@ -170,7 +200,6 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 			{
 				case "stl" -> StlMeshReader.read(in);
 				case "obj" -> ObjMeshReader.read(in);
-				case "step", "stp" -> StepMeshReader.read(in);
 				default -> throw new IOException("Unsupported model format: " + model.getFormat());
 			};
 		}
@@ -202,6 +231,14 @@ class ModelMeshResourceHandler extends CefResourceHandlerAdapter
 	{
 		response.setHeaderByName("Access-Control-Allow-Origin", ALLOWED_ORIGIN, true);
 
+		if (pending)
+		{
+			response.setStatus(202);
+			response.setStatusText("Accepted");
+			response.setMimeType("text/plain");
+			responseLength.set(0);
+			return;
+		}
 		if (!exists)
 		{
 			response.setStatus(404);

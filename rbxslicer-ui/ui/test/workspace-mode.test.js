@@ -16,6 +16,7 @@ let calls = [];
 
 /** The libraries `getModelLibraries` reports; tests reassign it. */
 let modelLibraries = [];
+let addFromFileResult;
 
 /** What `sliceProject` answers with — a `{status, message}` object, or a function returning a
  *  promise of one when a test needs the slice to stay pending. */
@@ -62,7 +63,7 @@ function installMock(failure) {
         onSuccess(JSON.stringify({ printers: [] }));
         return;
       case 'addProjectModelFromFile':
-        onSuccess(JSON.stringify({ index: 0, fileName: 'part.stl' }));
+        onSuccess(JSON.stringify(addFromFileResult));
         return;
       case 'sliceProject':
         Promise.resolve(typeof sliceResult === 'function' ? sliceResult() : sliceResult)
@@ -173,6 +174,7 @@ function collapse(el) {
 describe('workspace-mode', () => {
 
   beforeEach(() => {
+    addFromFileResult = { index: 0, fileName: 'part.stl' };
     calls = [];
     resetAppState();
     installMock();
@@ -644,6 +646,21 @@ describe('workspace-mode', () => {
 
     it('"From file" adds to the project and, with no writable library, asks nothing more', async () => {
       modelLibraries = [{ id: 'bundled', name: 'Samples', writable: false }];
+      const el = await withProject();
+      addModelButton(el).click();
+      await el.updateComplete;
+
+      choose(el, 'file');
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+
+      expect(calls.map((c) => c.command)).to.include('addProjectModelFromFile');
+      expect(el.shadowRoot.querySelector('add-model-library-modal').open).to.equal(false);
+    });
+
+    it('"From file" asks nothing if the user had moved to another project by the time it was added', async () => {
+      modelLibraries = [{ id: 'mine', name: 'My Models', writable: true }];
+      addFromFileResult = { fileName: 'part.step' };
       const el = await withProject();
       addModelButton(el).click();
       await el.updateComplete;

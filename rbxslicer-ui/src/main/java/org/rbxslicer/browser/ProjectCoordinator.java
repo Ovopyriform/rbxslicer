@@ -2299,18 +2299,82 @@ public class ProjectCoordinator extends APushCoordinator
 	 */
 	public int addModelFromFile(Path source, String displayName)
 	{
+		ImportTarget target = importTarget();
+		return addLoadedModel(target, loadModelFile(source), displayName);
+	}
+
+	/** Which printer and project an import is for, fixed when it is asked for. */
+	public record ImportTarget(RegisteredPrinter printer, ProjectSession session) {}
+
+	/**
+	 * A model file read into triangles, not yet in any project.
+	 *
+	 * @param stepParts the solids of a STEP file; empty for any other format
+	 */
+	public record LoadedModel(Path source, List<StepPart> stepParts, TriangleMesh mesh) {}
+
+	/*
+	 * addModelFromFile in three steps, so a caller can run the slow middle one (tessellating a STEP
+	 * file can take minutes) off its command thread and away from the project's own thread.
+	 */
+
+	/**
+	 * The first step: the active printer's active project, checked as able to take a model.
+	 *
+	 * @throws NoSuchElementException if no printer is active, or it has no active project
+	 * @throws IllegalStateException  if the project has never been saved, or is being sliced
+	 */
+	public ImportTarget importTarget()
+	{
 		RegisteredPrinter printer = panelCoordinator.activePrinter()
 				.orElseThrow(() -> new NoSuchElementException("No printer selected"));
-		double volumeX = printer.getDefinition().map(RbxPrinter::getPrintVolumeWidthMm).orElse(0).doubleValue();
-		double volumeY = printer.getDefinition().map(RbxPrinter::getPrintVolumeDepthMm).orElse(0).doubleValue();
 		ProjectSession session = requireActiveSession(printer);
-		int index = this.<Integer>recordedEdit(session, project -> {
+		session.runEdit(project -> {
 			if (project.getProjectPath() == null)
 				throw new IllegalStateException("Save the project before adding models");
+		});
+		return new ImportTarget(printer, session);
+	}
 
-			boolean step = isStep(source.getFileName().toString());
-			List<StepPart> stepParts = step ? readStepParts(source) : List.of();
-			TriangleMesh mesh = step ? merge(stepParts) : readMesh(source);
+	/**
+	 * The second step: reads (and for STEP, tessellates) the file. Touches no project or printer, so it
+	 * is safe on any thread, several at once.
+	 *
+	 * @throws IllegalArgumentException if the file isn't readable
+	 */
+	public LoadedModel loadModelFile(Path source)
+	{
+		boolean step = isStep(source.getFileName().toString());
+		List<StepPart> stepParts = step ? readStepParts(source) : List.of();
+		return new LoadedModel(source, stepParts, step ? merge(stepParts) : readMesh(source));
+	}
+
+	/** @return whether {@code target} is still the active printer's active project */
+	public boolean isActive(ImportTarget target)
+	{
+		return panelCoordinator.activePrinter()
+				.map(printer -> projectManager.getActiveSession(printer) == target.session())
+				.orElse(false);
+	}
+
+	/**
+	 * The last step: adds the model to the target project, which need no longer be the active one.
+	 * {@code loaded}'s source file must still exist.
+	 *
+	 * @return the new model's top-level index
+	 * @throws IllegalStateException if the project has since been closed, or is being sliced
+	 */
+	public int addLoadedModel(ImportTarget target, LoadedModel loaded, String displayName)
+	{
+		RegisteredPrinter printer = target.printer();
+		Path source = loaded.source();
+		List<StepPart> stepParts = loaded.stepParts();
+		TriangleMesh mesh = loaded.mesh();
+		double volumeX = printer.getDefinition().map(RbxPrinter::getPrintVolumeWidthMm).orElse(0).doubleValue();
+		double volumeY = printer.getDefinition().map(RbxPrinter::getPrintVolumeDepthMm).orElse(0).doubleValue();
+		ProjectSession session = target.session();
+		int index = this.<Integer>recordedEdit(session, project -> {
+			boolean step = !stepParts.isEmpty();
 			MeshBounds bounds = mesh.bounds();
 			double cx = (bounds.minX() + bounds.maxX()) / 2.0;
 			double cy = (bounds.minY() + bounds.maxY()) / 2.0;

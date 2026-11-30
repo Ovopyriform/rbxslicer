@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Stands in for the native {@code step2mesh} (see {@code rbxslicer-mesh}'s {@code StepHelper}), run
- * as a real child process. The "STEP" input is a script: each {@code part <name|-> <x>} line emits a
+ * as a real child process: STEP on stdin, mesh on stdout. The "STEP" input is a script: each {@code part <name|-> <x>} line emits a
  * closed 10 mm box at {@code x}; {@code fail <message>} reports it and exits non-zero.
  */
 public final class FakeStep2MeshMain
@@ -40,7 +40,7 @@ public final class FakeStep2MeshMain
 
 	public static void main(String[] args) throws Exception
 	{
-		List<String> lines = Files.readAllLines(Path.of(args[0]));
+		List<String> lines = new String(System.in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
 		for (String line : lines)
 			if (line.startsWith("fail "))
 			{
@@ -67,6 +67,7 @@ public final class FakeStep2MeshMain
 		}
 		byte[] bytes = new byte[out.position()];
 		out.flip().get(bytes);
-		Files.write(Path.of(args[1]), bytes);
+		System.out.write(bytes);
+		System.out.flush();
 	}
 }

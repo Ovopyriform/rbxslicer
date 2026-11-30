@@ -171,9 +171,21 @@ on the classpath only under `mvn -Pnative exec:exec` or in the packaged app — 
 `cd rbxslicer-occt && mvn install`; without it a STEP add fails with "STEP support is not
 installed"). `ProjectCoordinator#addModelFromFile` tessellates once: one solid → one leaf stored as
 binary STL, several → a `SPLIT` group named after the solids (more than `MAX_GROUP_PARTS` merge into
-one leaf), each leaf keeping the STEP file as its `ModelOriginal`; copy/paste carries it. Every
+one leaf), each leaf keeping the STEP file as its `ModelOriginal`; copy/paste carries it. Reading the file is off the command thread: `AppBridge`
+fixes the target project on `printer-io` (`ProjectCoordinator#importTarget`), reads on a
+`model-import` thread of its own (`#loadModelFile`, one per import), then adds on `printer-io` again
+(`#addLoadedModel`), so printer commands and the project stay usable meanwhile (a slice started in
+that window makes the add fail with 409, and nothing shows a progress indicator). The model goes to
+the project that was active when asked; if the user has since moved on, the from-file reply has no
+`index` (bridge v60) and the "add to library too?" prompt is skipped. Every
 solid goes to the default extruder (STEP colours are not read). A library stores the STEP file
-itself, so its preview (`ModelMeshResourceHandler`) tessellates on every request. Nothing yet
+itself, plus a `preview.stl` beside it that is all its preview is drawn from. `LibraryPreviews` makes
+that STL after an import: bookkeeping and archive access on `model-io`, tessellation on a
+`model-import` thread. `ModelMeshResourceHandler` never tessellates; while a preview is being made it
+answers `202` and `<model-preview>` shows "Preparing preview…" and asks again every second. A missing
+preview (imported before this, app quit mid-run, earlier failure) is started by the first look at it;
+a read-only library can't gain one. Adding a library STEP model to a project tessellates the original
+again, never the preview. Nothing yet
 re-tessellates from the original, and "add project model to library" still exports STL. The tests
 fake the helper with `FakeStep2MeshMain`.
 

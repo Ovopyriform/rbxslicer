@@ -73,7 +73,8 @@ per model): `manifest.json` (an `RbxmlibManifest` — format version, the librar
 `description`, and every model's `RbxModel` catalog metadata) plus each model's bytes, stored
 opaquely (no geometry parsing) at `models/<id>/<originalFileName>`, an `.obj`'s companion `.mtl`
 alongside it if one was found at import, and a generated `models/<id>/thumbnail.png` preview image
-if one has been saved (`ModelLibrary#saveThumbnail`). Field names are a stable wire contract. See
+if one has been saved (`ModelLibrary#saveThumbnail`), and for a STEP model a `models/<id>/preview.stl`
+display mesh (`ModelLibrary#savePreview`/`openPreview`; no manifest field). Field names are a stable wire contract. See
 `RBXMLIB_FORMAT.md` for the full field reference, the bundled sample set, and known limits.
 
 ## Multiple Libraries

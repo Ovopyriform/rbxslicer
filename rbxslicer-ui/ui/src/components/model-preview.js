@@ -9,6 +9,9 @@ import { meshUrl, computeBounds, computeVolume } from './mesh-geometry.js';
  * parsed client-side into a `BufferGeometry`. Slots into `model-detail-dialog.js`'s `.preview`
  * container in place of the static `modelCube` glyph.
  *
+ * A STEP model's mesh is the preview STL its library keeps; while Java is still making it the fetch
+ * answers 202, and this shows "Preparing preview…" and asks again.
+ *
  * `three` is a genuine runtime npm dependency (`ui/package.json`), not a design-system port —
  * Rule L-9's "no icon library / no invented tokens" is about visual vocabulary, and this
  * component's visual vocabulary *does* come from the design: the faceted-solid material colour is
@@ -52,11 +55,25 @@ import { meshUrl, computeBounds, computeVolume } from './mesh-geometry.js';
  * `model-detail-dialog.js` — which makes no bridge calls of its own — can render the Dimensions/
  * Volume rows. Makes no bridge call itself, consistent with that dialog's own contract.
  */
+/** How long to wait before asking again for a preview that is still being made. */
+export const PREVIEW_POLL_MS = 1000;
+
+/** Resolves after `ms`, or rejects as soon as `signal` aborts. */
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+}
+
 class ModelPreview extends LitElement {
   static properties = {
     libraryId: { type: String, attribute: 'library-id' },
     modelId: { type: String, attribute: 'model-id' },
-    _state: { state: true }, // 'empty' | 'loading' | 'ready' | 'error'
+    _state: { state: true }, // 'empty' | 'loading' | 'preparing' | 'ready' | 'error'
     _errorMessage: { state: true },
   };
 
@@ -80,6 +97,11 @@ class ModelPreview extends LitElement {
       align-items: center;
       justify-content: center;
       color: var(--text-4);
+    }
+    .preparing {
+      flex-direction: column;
+      gap: 8px;
+      font-size: var(--fs-11);
     }
     .error {
       width: 100%;
@@ -136,11 +158,17 @@ class ModelPreview extends LitElement {
     const { signal } = this.#abortController;
 
     try {
-      const [THREE, { TrackballControls }, response] = await Promise.all([
+      const url = meshUrl(this.libraryId, this.modelId);
+      let [THREE, { TrackballControls }, response] = await Promise.all([
         import('three'),
         import('three/addons/controls/TrackballControls.js'),
-        fetch(meshUrl(this.libraryId, this.modelId), { signal }),
+        fetch(url, { signal }),
       ]);
+      while (response.status === 202) {
+        this._state = 'preparing';
+        await pause(PREVIEW_POLL_MS, signal);
+        response = await fetch(url, { signal });
+      }
       if (!response.ok) throw new Error(`Mesh fetch failed (HTTP ${response.status})`);
 
       const buffer = await response.arrayBuffer();
@@ -326,6 +354,12 @@ class ModelPreview extends LitElement {
       <canvas ?hidden=${this._state !== 'ready'} role="img" aria-label=${label}></canvas>
       ${this._state === 'loading' || this._state === 'empty' ? html`
         <div class="fallback"><rbx-icon name="modelCube" size="48"></rbx-icon></div>
+      ` : ''}
+      ${this._state === 'preparing' ? html`
+        <div class="fallback preparing" role="status">
+          <rbx-icon name="modelCube" size="48"></rbx-icon>
+          <span>Preparing preview…</span>
+        </div>
       ` : ''}
       ${this._state === 'error' ? html`<div class="error">${this._errorMessage}</div>` : ''}
     `;

@@ -36,7 +36,7 @@ class ModelMeshResourceHandlerTest
 
 	private static ModelMeshResourceHandler handlerFor(ModelLibraryManager manager, String url)
 	{
-		return new ModelMeshResourceHandler(manager, null, url);
+		return new ModelMeshResourceHandler(manager, null, url, new LibraryPreviews(manager, Runnable::run, Runnable::run));
 	}
 
 	// ── success ─────────────────────────────────────────────────────────────
@@ -77,33 +77,6 @@ class ModelMeshResourceHandlerTest
 			.readMesh();
 
 		assertThat(bytes).isNotNull().isNotEmpty();
-	}
-
-	@Test
-	void readsAStepModelUnderEitherExtension(@TempDir Path tempDir) throws Exception
-	{
-		ModelLibraryManager manager = new ModelLibraryManager(null, null);
-		Path libraryFile = tempDir.resolve("user.rbxmlib");
-		RbxmlibArchive.create(libraryFile);
-		ModelLibrary library = manager.openLibrary(libraryFile);
-
-		FakeStep2MeshMain.install(tempDir);
-		try
-		{
-			for (String name : List.of("box.step", "box.stp"))
-			{
-				RbxModel model = library.addModel(Files.writeString(tempDir.resolve(name), "part - 0\n"), "", List.of());
-
-				byte[] bytes = handlerFor(manager, "app://model-mesh/" + library.getId() + "/" + model.getId())
-					.readMesh();
-
-				assertThat(bytes).as(name).hasSize(12 * 9 * Float.BYTES);
-			}
-		}
-		finally
-		{
-			FakeStep2MeshMain.uninstall();
-		}
 	}
 
 	// ── 404-shaped failures — all return null, none throw ──────────────────

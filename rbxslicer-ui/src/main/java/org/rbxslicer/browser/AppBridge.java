@@ -128,6 +128,17 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		});
 
 	/**
+	 * One thread per model import, so tessellating a STEP file holds up neither {@link #printerIo} —
+	 * printer commands queue there — nor other imports. Only the reading runs here: the project is
+	 * still changed from {@link #printerIo}.
+	 */
+	private final ExecutorService modelImport =
+		Executors.newThreadPerTaskExecutor(Thread.ofPlatform().daemon().name("model-import-", 1).factory());
+
+	/** Preview meshes of STEP library models, tessellated on {@link #modelImport}. */
+	private final LibraryPreviews libraryPreviews;
+
+	/**
 	 * Set once {@link org.rbxslicer.shell.MainWindow} builds the menu (Rule M-3). One
 	 * {@link Action} per command id, shared between mac's real {@code JMenuItem}s (which stay in
 	 * sync with an {@code Action}'s enabled state automatically) and win/linux's accelerator-only
@@ -151,6 +162,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.materialLibraryManager = materialLibraryManager;
 		this.printHeadLibraryManager = printHeadLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
+		this.libraryPreviews = new LibraryPreviews(modelLibraryManager, modelIo, modelImport);
 		this.modelLibraryRegistryStore = modelLibraryRegistryStore;
 		this.printerPanelCoordinator = printerPanelCoordinator;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
@@ -161,19 +173,26 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.settingsStore = settingsStore;
 	}
 
-	/** Shuts down the material-io, model-io and printer-io threads. Call on shell close (Rule J-5),
+	/** Shuts down the material-io, model-io, printer-io and model-import threads. Call on shell close (Rule J-5),
 	 *  alongside the browser panel and CEF app disposal in {@code MainWindow.onClose()}. */
 	public void dispose()
 	{
 		materialIo.shutdown();
 		modelIo.shutdown();
 		printerIo.shutdown();
+		modelImport.shutdownNow(); // interrupts a running tessellation, which kills its helper
 	}
 
 	/** Wires the built menu items so {@link #handleSetMenuState} can enable/disable them. */
 	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		this.menuItems = menuItems;
+	}
+
+	/** For {@link ModelMeshResourceHandler}; used on the {@code model-io} thread only. */
+	LibraryPreviews libraryPreviews()
+	{
+		return libraryPreviews;
 	}
 
 	/**
@@ -1203,7 +1222,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				{
 					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
 						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
-					library.addModel(sourceFile, "", List.of());
+					RbxModel added = library.addModel(sourceFile, "", List.of());
+					libraryPreviews.generate(libraryId, added.getId());
 					callback.success(modelLibraryStateJson());
 				}
 				catch (NoSuchElementException e)
@@ -1254,10 +1274,20 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 
 			Path sourceFile = Path.of(dialog.getDirectory(), fileName);
 			String displayName = fileName.contains(".") ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
-			submitPrinterIo(callback, "addProjectModelFromFile for '" + sourceFile + "'", () ->
+			Future<ProjectCoordinator.ImportTarget> target = printerIo.submit(projectCoordinator::importTarget);
+			submitModelImport(callback, "addProjectModelFromFile for '" + sourceFile + "'", () ->
 			{
-				int index = projectCoordinator.addModelFromFile(sourceFile, displayName);
-				return MAPPER.createObjectNode().put("index", index).put("fileName", fileName).toString();
+				ProjectCoordinator.ImportTarget into = result(target);
+				ProjectCoordinator.LoadedModel model = projectCoordinator.loadModelFile(sourceFile);
+				return result(printerIo.submit(() ->
+				{
+					int index = projectCoordinator.addLoadedModel(into, model, displayName);
+					ObjectNode reply = MAPPER.createObjectNode().put("fileName", fileName);
+					// The index means nothing to the page once the user has moved to another project.
+					if (projectCoordinator.isActive(into))
+						reply.put("index", index);
+					return reply.toString();
+				}));
 			});
 		});
 	}
@@ -1272,33 +1302,31 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		String libraryId = msg.path("libraryId").asText(null);
 		String modelId = msg.path("modelId").asText(null);
-		submitPrinterIo(callback, "addLibraryModelToProject for '" + libraryId + "/" + modelId + "'", () ->
+		Future<ProjectCoordinator.ImportTarget> target = printerIo.submit(projectCoordinator::importTarget);
+		submitModelImport(callback, "addLibraryModelToProject for '" + libraryId + "/" + modelId + "'", () ->
 		{
+			ProjectCoordinator.ImportTarget into = result(target);
 			Path dir = Files.createTempDirectory("rbxslicer-import");
 			Path file = null;
 			try
 			{
-				RbxModel model = submitModelRead(() -> {
+				RbxModel model = result(submitModelRead(() -> {
 					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
 						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
 					RbxModel found = library.findById(modelId)
 						.orElseThrow(() -> new NoSuchElementException("Unknown model: " + modelId));
-					Path target = dir.resolve(Path.of(found.getOriginalFileName()).getFileName().toString());
+					Path copy = dir.resolve(Path.of(found.getOriginalFileName()).getFileName().toString());
 					try (java.io.InputStream in = library.openModelData(modelId))
 					{
-						Files.copy(in, target);
+						Files.copy(in, copy);
 					}
 					return found;
-				}).get();
+				}));
 				file = dir.resolve(Path.of(model.getOriginalFileName()).getFileName().toString());
-				projectCoordinator.addModelFromFile(file, model.getDisplayName());
+				ProjectCoordinator.LoadedModel loaded = projectCoordinator.loadModelFile(file);
+				result(printerIo.submit(() ->
+						projectCoordinator.addLoadedModel(into, loaded, model.getDisplayName())));
 				return "{}";
-			}
-			catch (java.util.concurrent.ExecutionException e)
-			{
-				if (e.getCause() instanceof RuntimeException re)
-					throw re;
-				throw e;
 			}
 			finally
 			{
@@ -1325,7 +1353,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				return submitModelRead(() -> {
 					ModelLibrary library = modelLibraryManager.findLibrary(libraryId)
 						.orElseThrow(() -> new NoSuchElementException("Unknown model library: " + libraryId));
-					library.addModel(source.path(), "", List.of());
+					RbxModel added = library.addModel(source.path(), "", List.of());
+					libraryPreviews.generate(libraryId, added.getId());
 					return modelLibraryStateJson();
 				}).get();
 			}
@@ -2681,6 +2710,36 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * task never throws one of the mapped types simply never hits that branch — safe to share
 	 * across handlers with different exception vocabularies.
 	 */
+	private void submitModelImport(CefQueryCallback callback, String opLabel, PrinterIoTask task)
+	{
+		modelImport.submit(() ->
+		{
+			try
+			{
+				callback.success(task.run());
+			}
+			catch (Exception e)
+			{
+				failFromException(callback, opLabel, e);
+			}
+		});
+	}
+
+	/** Waits for work handed to another thread, rethrowing its own exception so failures map as usual. */
+	private static <T> T result(Future<T> future) throws Exception
+	{
+		try
+		{
+			return future.get();
+		}
+		catch (java.util.concurrent.ExecutionException e)
+		{
+			if (e.getCause() instanceof Exception cause)
+				throw cause;
+			throw e;
+		}
+	}
+
 	private void submitPrinterIo(CefQueryCallback callback, String opLabel, PrinterIoTask task)
 	{
 		printerIo.submit(() ->

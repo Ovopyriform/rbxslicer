@@ -20,6 +20,9 @@ import java.util.List;
  * not an axis remap: like {@link StlMeshReader} and {@link ObjMeshReader}, no axes are remapped
  * (see {@code rbxslicer/COORDINATES.md}). Colours and materials are not read.
  *
+ * <p>A STEP assembly split across several files (external references) is not followed: only the one
+ * file's bytes reach the helper.
+ *
  * <p>Reading is slow compared with STL (a process is started and surfaces are meshed), so a caller
  * that needs the geometry repeatedly should keep the result.
  */
@@ -60,7 +63,7 @@ public final class StepMeshReader
 	{
 		if (!Files.isRegularFile(path))
 			throw new IOException("No such file: " + path);
-		return StepMeshStream.parse(StepHelper.tessellate(path, LINEAR_DEFLECTION_MM, ANGULAR_DEFLECTION_RAD));
+		return tessellate(Files.readAllBytes(path), String.valueOf(path.getFileName()));
 	}
 
 	/** @param in content stream — not closed by this method */
@@ -71,17 +74,13 @@ public final class StepMeshReader
 
 	public static List<StepPart> readParts(byte[] bytes) throws IOException
 	{
-		// The helper reads files, not streams.
-		Path temp = Files.createTempFile("rbxslicer-", ".step");
-		try
-		{
-			Files.write(temp, bytes);
-			return readParts(temp);
-		}
-		finally
-		{
-			Files.deleteIfExists(temp);
-		}
+		return tessellate(bytes, "a STEP stream");
+	}
+
+	private static List<StepPart> tessellate(byte[] bytes, String label) throws IOException
+	{
+		return StepMeshStream.parse(
+				StepHelper.tessellate(bytes, label, LINEAR_DEFLECTION_MM, ANGULAR_DEFLECTION_RAD));
 	}
 
 	private static TriangleMesh merge(List<StepPart> parts)

@@ -1,15 +1,18 @@
 // step2mesh — tessellates a STEP (ISO 10303-21) file into triangle soups, one per solid.
 //
-//   step2mesh <in.step> <out.mesh> <linear deflection mm> <angular deflection rad>
+//   step2mesh <linear deflection mm> <angular deflection rad>    STEP on stdin, mesh on stdout
 //   step2mesh --version
 //
-// Output, all little-endian:
+// No file path is ever passed in, so no platform's argument encoding or quoting applies to the user's
+// file names. Output, all little-endian:
 //   "RBXM" | u32 version (1) | u32 part count
 //   per part: u32 name length | UTF-8 name | u32 triangle count | float32[9 * triangle count]
 //
 // Coordinates are millimetres, in the file's own axes: units are converted, axes are never remapped
 // (see rbxslicer/COORDINATES.md). Exit code 0 on success; otherwise the last line on stderr says why.
-// OpenCASCADE writes its own chatter to stdout, which is why the result goes to a file instead.
+// OpenCASCADE writes its own chatter to stdout, so stdout is pointed at stderr for the whole run and
+// the mesh goes to a private duplicate of the original stdout.
+// A STEP file split across several files (external references) cannot be followed from a stream.
 
 #include <cstdint>
 #include <cstdio>
@@ -17,10 +20,18 @@
 #include <cstring>
 #include <exception>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
@@ -157,7 +168,7 @@ namespace
 		addShape(shape.Moved(location), name.empty() ? instanceName : name, linear, angular, parts, unmeshedFaces);
 	}
 
-	std::vector<Part> tessellate(const char* input, double linear, double angular, int& unmeshedFaces)
+	std::vector<Part> tessellate(std::istream& input, double linear, double angular, int& unmeshedFaces)
 	{
 		Handle(TDocStd_Document) document = new TDocStd_Document("BinXCAF");
 		XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Millimeter);
@@ -166,7 +177,7 @@ namespace
 		reader.SetNameMode(true);
 		Interface_Static::SetCVal("xstep.cascade.unit", "MM");
 
-		if (reader.ReadFile(input) != IFSelect_RetDone)
+		if (reader.ReadStream("stdin.step", input) != IFSelect_RetDone)
 			throw std::runtime_error("not a readable STEP file");
 		if (!reader.Transfer(document))
 			throw std::runtime_error("STEP file holds no transferable geometry");
@@ -184,10 +195,51 @@ namespace
 		return parts;
 	}
 
+	/** @return a binary stream on the original stdout, after which anything printed to stdout goes to stderr */
+	FILE* claimStdout()
+	{
+#ifdef _WIN32
+		_setmode(0, _O_BINARY);
+		const int result = _dup(1);
+		if (result < 0 || _dup2(2, 1) < 0)
+			throw std::runtime_error("could not redirect stdout");
+		_setmode(result, _O_BINARY);
+		FILE* out = _fdopen(result, "wb");
+#else
+		const int result = dup(1);
+		if (result < 0 || dup2(2, 1) < 0)
+			throw std::runtime_error("could not redirect stdout");
+		FILE* out = fdopen(result, "wb");
+#endif
+		if (out == nullptr)
+			throw std::runtime_error("could not open stdout");
+		return out;
+	}
+
+	/** Reads all of stdin: the parser gets a seekable stream, and the writer on the other end never stalls. */
+	std::stringstream readStdin()
+	{
+		std::stringstream input(std::ios::in | std::ios::out | std::ios::binary);
+		char buffer[1 << 16];
+		size_t length;
+		while ((length = std::fread(buffer, 1, sizeof buffer, stdin)) > 0)
+			input.write(buffer, static_cast<std::streamsize>(length));
+		if (std::ferror(stdin))
+			throw std::runtime_error("could not read the input");
+		return input;
+	}
+
+	/** The caller reads the last line of stderr as the reason, so OpenCASCADE's buffered chatter goes first. */
+	void flushChatter()
+	{
+		std::cout.flush();
+		std::fflush(stdout);
+	}
+
 	void writeBytes(FILE* out, const void* data, size_t length)
 	{
 		if (length > 0 && std::fwrite(data, 1, length, out) != length)
-			throw std::runtime_error("could not write the output file");
+			throw std::runtime_error("could not write the output");
 	}
 
 	void writeU32(FILE* out, uint32_t value)
@@ -199,12 +251,8 @@ namespace
 	}
 
 	// Every supported target (x86_64, arm64) is little-endian, so the floats are written as they sit.
-	void write(const char* output, const std::vector<Part>& parts)
+	void write(FILE* out, const std::vector<Part>& parts)
 	{
-		FILE* out = std::fopen(output, "wb");
-		if (out == nullptr)
-			throw std::runtime_error("could not open the output file");
-
 		writeBytes(out, "RBXM", 4);
 		writeU32(out, 1);
 		writeU32(out, static_cast<uint32_t>(parts.size()));
@@ -217,7 +265,7 @@ namespace
 		}
 
 		if (std::fclose(out) != 0)
-			throw std::runtime_error("could not write the output file");
+			throw std::runtime_error("could not write the output");
 	}
 }
 
@@ -228,14 +276,14 @@ int main(int argc, char** argv)
 		std::cout << "step2mesh (OpenCASCADE " << OCC_VERSION_COMPLETE << ")" << std::endl;
 		return 0;
 	}
-	if (argc != 5)
+	if (argc != 3)
 	{
-		std::cerr << "usage: step2mesh <in.step> <out.mesh> <linear deflection mm> <angular deflection rad>" << std::endl;
+		std::cerr << "usage: step2mesh <linear deflection mm> <angular deflection rad> < in.step > out.mesh" << std::endl;
 		return 2;
 	}
 
-	const double linear = std::atof(argv[3]);
-	const double angular = std::atof(argv[4]);
+	const double linear = std::atof(argv[1]);
+	const double angular = std::atof(argv[2]);
 	if (!(linear > 0) || !(angular > 0))
 	{
 		std::cerr << "deflections must be positive" << std::endl;
@@ -244,19 +292,24 @@ int main(int argc, char** argv)
 
 	try
 	{
+		FILE* out = claimStdout();
+		std::stringstream input = readStdin();
 		int unmeshedFaces = 0;
-		const std::vector<Part> parts = tessellate(argv[1], linear, angular, unmeshedFaces);
-		write(argv[2], parts);
+		const std::vector<Part> parts = tessellate(input, linear, angular, unmeshedFaces);
+		write(out, parts);
+		flushChatter();
 		if (unmeshedFaces > 0)
 			std::cerr << "warning: " << unmeshedFaces << " face(s) could not be tessellated" << std::endl;
 		return 0;
 	}
 	catch (const Standard_Failure& failure)
 	{
+		flushChatter();
 		std::cerr << "OpenCASCADE error: " << failure.GetMessageString() << std::endl;
 	}
 	catch (const std::exception& failure)
 	{
+		flushChatter();
 		std::cerr << failure.what() << std::endl;
 	}
 	return 1;

@@ -9,9 +9,11 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -143,6 +145,8 @@ public class BuildOcct
 		copyTree(buildDir.resolve("licenses"), distDir.resolve("licenses"));
 		Files.writeString(distDir.resolve("manifest.properties"),
 				"version=" + version + "\n"
+						// Names the extraction directory, so a rebuilt helper is never shadowed by a cached one.
+						+ "sha256=" + sha256(exe) + "\n"
 						+ "classifier=" + classifier + "\n"
 						+ "built=" + LocalDate.now() + "\n",
 				StandardCharsets.UTF_8);
@@ -183,8 +187,12 @@ public class BuildOcct
 		}
 
 		// A real tessellation: a cube is two triangles on each of six faces.
+		if (!Files.readString(distDir.resolve("manifest.properties")).contains("sha256=" + sha256(exe)))
+		{
+			throw new IllegalStateException("manifest.properties does not match the helper");
+		}
 		Path output = targetDir.resolve("verify-cube.mesh");
-		runCleanEnv(exe.toString(), basedir.resolve("src/test/resources/cube.step").toString(), output.toString(), "0.02", "0.2");
+		tessellate(exe, basedir.resolve("src/test/resources/cube.step"), output);
 		ByteBuffer mesh = ByteBuffer.wrap(Files.readAllBytes(output)).order(ByteOrder.LITTLE_ENDIAN);
 		byte[] magic = new byte[4];
 		mesh.get(magic);
@@ -199,6 +207,27 @@ public class BuildOcct
 					+ " triangles=" + triangles);
 		}
 		log("verify ok: " + reported + ", cube -> 1 part, 12 triangles");
+	}
+
+	/** STEP on stdin, mesh on stdout, from a scrubbed environment — the way rbxslicer-mesh runs it. */
+	private static void tessellate(Path exe, Path input, Path output) throws Exception
+	{
+		Path errors = output.resolveSibling(output.getFileName() + ".log");
+		ProcessBuilder pb = new ProcessBuilder(exe.toString(), "0.02", "0.2")
+				.redirectInput(input.toFile())
+				.redirectOutput(output.toFile())
+				.redirectError(errors.toFile());
+		pb.environment().clear();
+		int exit = pb.start().waitFor();
+		if (exit != 0)
+		{
+			throw new IllegalStateException("tessellation failed (exit=" + exit + "):\n" + Files.readString(errors));
+		}
+	}
+
+	private static String sha256(Path file) throws Exception
+	{
+		return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
 	}
 
 	private static void checkMacSystemLibsOnly(Path exe) throws Exception

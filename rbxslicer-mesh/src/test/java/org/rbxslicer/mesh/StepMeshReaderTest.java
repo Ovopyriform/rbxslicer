@@ -69,6 +69,51 @@ class StepMeshReaderTest
 				.hasMessageNotContaining("chatter");
 	}
 
+	/** Far more than a pipe holds in both directions, which deadlocks unless every pipe is serviced. */
+	@Test
+	void pipesInputAndOutputLargerThanAPipeHolds() throws IOException
+	{
+		String script = "part lid 0\n".repeat(5_000) + "# padding\n".repeat(100_000);
+
+		assertThat(StepMeshReader.readParts(script.getBytes(StandardCharsets.UTF_8))).hasSize(5_000);
+	}
+
+	@Test
+	void keepsTheReasonWhenTheHelperStopsReadingEarly() throws IOException
+	{
+		String script = "fail unsupported schema\n" + "# padding\n".repeat(500_000);
+
+		assertThatThrownBy(() -> StepMeshReader.read(script.getBytes(StandardCharsets.UTF_8)))
+				.isInstanceOf(MeshFormatException.class)
+				.hasMessageContaining("unsupported schema");
+	}
+
+	@Test
+	void readsAFileWhoseNameNoCommandLineCouldCarryAsIs() throws IOException
+	{
+		Path source = Files.writeString(tempDir.resolve("Gehäuse \"1\" 部品.step"), TWO_PARTS);
+
+		assertThat(StepMeshReader.readParts(source)).hasSize(2);
+	}
+
+	@Test
+	void aRebuiltHelperIsNotShadowedByTheCachedOne() throws IOException
+	{
+		Path natives = tempDir.resolve("natives/occt/linux-x86_64");
+		Files.createDirectories(natives);
+		try (var loader = new java.net.URLClassLoader(
+				new java.net.URL[] { tempDir.resolve("natives").toUri().toURL() }, null))
+		{
+			Files.writeString(natives.resolve("manifest.properties"), "version=7.9.1\nsha256=aaaaaaaaaaaaaaaa\n");
+			Files.writeString(natives.resolve("step2mesh"), "old");
+			StepHelper.extract("linux-x86_64", loader, tempDir.resolve("cache"));
+			Files.writeString(natives.resolve("manifest.properties"), "version=7.9.1\nsha256=bbbbbbbbbbbbbbbb\n");
+			Files.writeString(natives.resolve("step2mesh"), "new");
+
+			assertThat(StepHelper.extract("linux-x86_64", loader, tempDir.resolve("cache"))).hasContent("new");
+		}
+	}
+
 	@Test
 	void saysSoWhenStepSupportIsNotInstalled()
 	{

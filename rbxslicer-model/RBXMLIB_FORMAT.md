@@ -28,6 +28,7 @@ manifest.json                      — RbxmlibManifest: version, libraryId, name
 models/<id>/<originalFileName>     — the model's bytes, verbatim, original file name preserved
 models/<id>/<companionFileName>    — an .obj's companion .mtl, if one was found alongside it at import
 models/<id>/thumbnail.png          — a generated preview image, if one exists (see "Thumbnails" below)
+models/<id>/preview.stl            — a STEP model's tessellated preview mesh, once made (see "STEP previews" below)
 ```
 
 `manifest.json` from the real bundled archive (`src/main/resources/models/models.rbxmlib`),
@@ -190,6 +191,16 @@ archive, rendered through the same `<model-preview>` the model dialog opens with
 background) by `rbxslicer-ui`'s `ui/scripts/render-bundled-thumbnails.mjs` and written in by
 `seed.BundledThumbnailWriter`. A user model's `thumbnailPath`/`thumbnailUpdatedAt` are both `null`
 until its first snapshot is saved.
+
+## STEP previews
+
+A STEP model can't be drawn without tessellating it, so `ModelLibrary#savePreview(modelId, stlBytes)`
+keeps a binary STL as `models/<id>/preview.stl` and `ModelLibrary#openPreview` reads it back.
+`rbxslicer-ui` makes it in the background after an import (or on first view, if missing). It is for
+display only — the STEP file remains the model, and adding it to a project tessellates it again.
+There is no manifest field: the entry existing is the record, so the manifest and `version` are
+unchanged. Only STEP models can have one (another format's own file could be named `preview.stl`),
+and removing a model removes it. A read-only library can't gain one at runtime.
 
 ## Creating and mutating an archive
 
