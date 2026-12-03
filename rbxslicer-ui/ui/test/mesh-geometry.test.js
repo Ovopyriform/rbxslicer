@@ -39,8 +39,8 @@ describe('mesh-geometry', () => {
     });
 
     it('URL-encodes a libraryId that is a filesystem path (slashes, spaces)', () => {
-      const url = meshUrl('/Users/chris/Model Library.rbxmlib', 'M001');
-      expect(url).to.equal('app://model-mesh/%2FUsers%2Fchris%2FModel%20Library.rbxmlib/M001');
+      const url = meshUrl('/Users/someone/Model Library.rbxmlib', 'M001');
+      expect(url).to.equal('app://model-mesh/%2FUsers%2Fsomeone%2FModel%20Library.rbxmlib/M001');
     });
   });
 

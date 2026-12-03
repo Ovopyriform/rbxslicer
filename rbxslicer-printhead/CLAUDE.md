@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-printhead`.
 ## What This Is
 
 Standalone print head library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
+`../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxhead` format, defines a new JSON `.rbxprinthead` format, and ships a bundled default
 set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
 version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and

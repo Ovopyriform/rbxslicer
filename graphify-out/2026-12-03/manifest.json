@@ -7950,8 +7950,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/app-root.js": {
-    "mtime": 1796322341.5486712,
-    "ast_hash": "93d7ac11634c3b505872a25bd607f300",
+    "mtime": 1796322934.8584733,
+    "ast_hash": "1e20daf796ca7f9448052ae4bd08879e",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/main.js": {
@@ -13955,8 +13955,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/window-chrome.js": {
-    "mtime": 1795880972.8197653,
-    "ast_hash": "31249525a64eccbd43191373d614910d",
+    "mtime": 1796322934.8587058,
+    "ast_hash": "1edfcbdf43b81f64258a4cb16ea0aae2",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/design-system/colour-field.js": {
@@ -15957,6 +15957,11 @@
   "rbxslicer-ui/ui/test/chrome-colour.test.js": {
     "mtime": 1796322341.552494,
     "ast_hash": "19cc8e420a39f728a432945f639f5e90",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/ui/test/title-bar-insets.test.js": {
+    "mtime": 1796322934.8633654,
+    "ast_hash": "9e9eff063f35cb7bb443ed534658c884",
     "semantic_hash": ""
   }
 }

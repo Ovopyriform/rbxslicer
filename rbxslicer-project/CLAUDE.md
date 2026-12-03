@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-project`.
 ## What This Is
 
 Standalone project-file library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Defines the ZIP-container
+`../CLAUDE.md`). Defines the ZIP-container
 `.rbxproj` project file format — project identity, printer/profile references, this project's own
 print profiles, print-bed placements (a nested model/group tree), a model manifest for
 content-hash deduplication, and one cached GCode slice per project. Not part of the

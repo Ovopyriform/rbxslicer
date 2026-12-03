@@ -4,7 +4,7 @@ Guidance for Claude Code when working in `rbxslicer-printer`.
 
 ## What This Is
 
-Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
+Standalone Robox printer discovery + comms library. Part of the `rbxslicer-*` reimplementation (see root `../CLAUDE.md`), consumed by `rbxslicer-ui` over the CEF Java↔JS bridge. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.printer`) is committed
 and live — the real Maven build compiles under it, not just the classpath; the surefire `argLine`

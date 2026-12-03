@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-macro`.
 ## What This Is
 
 Standalone GCode macro library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Loads the legacy `.gcode` macro
+`../CLAUDE.md`). Loads the legacy `.gcode` macro
 catalog (`before_print`, `after_print`, `Short_Purge`, etc.), resolves printer/head/nozzle/safety
 variants, recursively expands `Macro:` directives, and implements `rbxslicer-postprocessor`'s
 `IMacroSource` seam — the first production implementation of that interface. Not part of the

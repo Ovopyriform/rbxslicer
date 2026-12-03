@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-model`.
 ## What This Is
 
 Standalone 3D model library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Defines a ZIP-container `.rbxmlib`
+`../CLAUDE.md`). Defines a ZIP-container `.rbxmlib`
 archive format that holds a catalog of model files (mesh bytes stored opaquely — this module
 never parses geometry) plus catalog metadata, and ships a bundled sample set in that same
 format. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from

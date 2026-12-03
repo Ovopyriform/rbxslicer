@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-workflow`.
 ## What This Is
 
 Standalone slice-pipeline orchestrator. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Wires together every pipeline-stage
+`../CLAUDE.md`). Wires together every pipeline-stage
 library that already existed as an island — `rbxslicer-mesh` (geometry), `rbxslicer-project` (the
 `.rbxproj` format), `rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead` (slice-time
 settings inputs), `rbxslicer-macro` (`before_print`/`after_print` expansion),

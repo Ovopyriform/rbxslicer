@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-material`.
 ## What This Is
 
 Standalone material (filament) library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
+`../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxfilament` format, defines a new JSON `.rbxmaterial` format, and ships a bundled default
 set migrated from the legacy catalog. Also tracks a per-user set of favourited material ids,
 persisted via `java.util.prefs` — see "Favourites" below. Not part of the `openautomaker-parent`

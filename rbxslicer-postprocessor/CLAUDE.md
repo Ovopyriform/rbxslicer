@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-postprocessor`.
 ## What This Is
 
 Standalone GCode post-processing library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Rewrites sliced Cura output into
+`../CLAUDE.md`). Rewrites sliced Cura output into
 Robox-executable GCode — the stage that turns generic slicer retract/unretract into valved-nozzle
 open/close manoeuvres (the `B` parameter), estimates print time and filament volume, manages
 nozzle-heater timeouts, and verifies invariants on the output. Not part of the

@@ -9,7 +9,7 @@ builds it via Conan 2, relocates the resulting binary + shared libs so it carrie
 machine-local paths, and packages the result as a `natives-<classifier>` jar (classpath
 resources) / `dist-<classifier>` zip (installer consumption), plus a small Java extraction API
 (`org.rbxslicer.curaengine.CuraEngineDistribution`). Part of the `rbxslicer-*` reimplementation
-(see root `/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Inherits version/plugin
+(see root `../CLAUDE.md`). Inherits version/plugin
 management from `rbxslicer-build` but is **not listed in its `<modules>`** — a native/Conan build
 must not sit in the default `mvn clean install` of the Java reactor. Build standalone.
 

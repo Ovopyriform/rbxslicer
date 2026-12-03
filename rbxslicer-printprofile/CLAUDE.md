@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-printprofile`.
 ## What This Is
 
 Standalone print profile library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads the legacy AutoMaker
+`../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxprofile` catalog, defines a new JSON `.rbxprintprofile` format storing settings under
 Cura's own setting ids (not the legacy Robox key vocabulary), and ships a bundled default set —
 one profile per (head type, quality) — migrated once from the legacy Cura 5 catalog. Depends on

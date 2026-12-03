@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-mesh`.
 ## What This Is
 
 Standalone mesh library. Part of the `rbxslicer-*` reimplementation (see root
-`/Users/chris.henson/Workspaces/openautomaker/CLAUDE.md`). Reads binary/ASCII STL, Wavefront
+`../CLAUDE.md`). Reads binary/ASCII STL, Wavefront
 OBJ and STEP files into a flat interleaved triangle-soup `TriangleMesh`, applies a `ModelTransformData` bed
 placement to one, and — via `ProjectMeshLoader` — loads geometry for every leaf model in an
 `rbxslicer-project` `IProject`. Not part of the `openautomaker-parent` reactor. Inherits
