@@ -7935,8 +7935,8 @@
     "semantic_hash": "81426e92c48420149bd297d0340c5913"
   },
   "rbxslicer-ui/ui/package.json": {
-    "mtime": 1788818025.7420506,
-    "ast_hash": "95a1f73f32fafb5d4625008a1a7b7d70",
+    "mtime": 1796336264.0908802,
+    "ast_hash": "fe4185be2c173a362fdcc51f8d39bde4",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/bridge/bridge-contract.js": {
@@ -14065,8 +14065,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/CLAUDE.md": {
-    "mtime": 1796335035.289976,
-    "ast_hash": "7a15ac92b2f205d80887793a3c55b90e",
+    "mtime": 1796336545.6572208,
+    "ast_hash": "375cf04109d58834d844a89b49bfad7c",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/direct/JavaDoesUsbEventSource.java": {
@@ -15640,8 +15640,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-build/pom.xml": {
-    "mtime": 1795990265.8820925,
-    "ast_hash": "94e52f95dffd5388536253254bff2e67",
+    "mtime": 1796336201.8208325,
+    "ast_hash": "52df1dfa9f837a78e00c2518ca8b4e83",
     "semantic_hash": ""
   },
   "rbxslicer-build/CLAUDE.md": {
