@@ -118,6 +118,7 @@ public class App
 	 * queued until a handler is installed — not as an argument. Elsewhere this is unsupported and a
 	 * no-op ({@link #filesFrom} covers it).
 	 */
+	@SuppressWarnings("null")
 	private static void installOpenFileHandler(OpenFileQueue openFiles)
 	{
 		if (!Desktop.isDesktopSupported())
