@@ -10,7 +10,7 @@ import './menu-bar.js';
 import './app-shell.js';
 import './material-notice-dialog.js';
 import './file-notice-dialog.js';
-import { applyTheme } from '../state/theme.js';
+import { applyTheme, watchChromeColour } from '../state/theme.js';
 
 /**
  * Root application component.
@@ -82,14 +82,13 @@ class AppRoot extends LitElement {
 
     /*
      * Full-bleed custom title bar strip (Rule J-1 / MainWindow.java's CustomTitleBar).
-     * Padded by the traffic-light insets so nothing sits under them; hidden entirely when
-     * Java reports the system title bar is in use (--titlebar-height: 0px, off JBR).
+     * window-chrome spans the whole strip, so its background reaches under the traffic lights, and
+     * pads itself by their insets. Hidden entirely when Java reports the system title bar is in use
+     * (--titlebar-height: 0px, off JBR).
      */
     .titlebar {
       flex: 0 0 var(--titlebar-height);
       height: var(--titlebar-height);
-      padding-left: var(--titlebar-inset-left);
-      padding-right: var(--titlebar-inset-right);
       display: flex;
       align-items: center;
       -webkit-user-select: none;
@@ -176,6 +175,11 @@ class AppRoot extends LitElement {
     }
 
     this._runHandshake();
+  }
+
+  disconnectedCallback() {
+    this._stopChromeWatch?.();
+    super.disconnectedCallback();
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -319,6 +323,10 @@ class AppRoot extends LitElement {
 
       this._platform = platform;
       applyTheme(theme);
+      this._stopChromeWatch?.();
+      this._stopChromeWatch = watchChromeColour((colour) => {
+        bridge.setWindowBackground(colour).catch((e) => console.warn('Window background not set', e));
+      });
       this._bridgeStatus = 'ok';
       // Edit menu enable/disable follows text-field focus (Rule M-3); runs on every platform
       // because macOS's native screen-menu items are driven by it.

@@ -1,5 +1,6 @@
 package org.rbxslicer;
 
+import java.awt.Color;
 import java.awt.Desktop;
 import java.awt.Toolkit;
 import java.io.File;
@@ -87,7 +88,7 @@ public class App
 		// thread CEF's UI-thread was pinned to at startup.
 		SwingUtilities.invokeLater(() ->
 		{
-			CefApp cefApp = buildCefApp();
+			CefApp cefApp = buildCefApp(Color.decode(beanScope.get(SettingsStore.class).getWindowBackground()));
 			window.set(createWindow(cefApp, loadUrl, beanScope, openFiles));
 		});
 	}
@@ -206,12 +207,15 @@ public class App
 		}, "shutdown-printer-subsystem"));
 	}
 
-	private static CefApp buildCefApp()
+	private static CefApp buildCefApp(Color background)
 	{
 		LOGGER.info("Building CefApp");
 		JCefAppConfig config = JCefAppConfig.getInstance();
 		CefSettings settings = config.getCefSettings();
 		settings.windowless_rendering_enabled = false;
+		// What the browser paints before the page does.
+		settings.background_color = settings.new ColorType(255, background.getRed(), background.getGreen(),
+			background.getBlue());
 
 		// Unlike jcefmaven's CefAppBuilder, JCefAppConfig.getInstance() leaves cache_path
 		// unset, which surfaces as a native "customize CefSettings.root_cache_path" warning

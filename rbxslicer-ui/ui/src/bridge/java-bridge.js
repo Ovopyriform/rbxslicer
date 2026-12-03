@@ -21,6 +21,7 @@ import {
   CMD_EDIT,
   CMD_GET_TITLE_BAR,
   CMD_SET_TITLE_BAR_HOTSPOTS,
+  CMD_SET_WINDOW_BACKGROUND,
   CMD_GET_MATERIALS,
   CMD_GET_PRINT_HEADS,
   CMD_SAVE_MATERIAL,
@@ -209,6 +210,9 @@ export const bridge = {
    * @param {{id: string, x: number, y: number, width: number, height: number}[]} hotspots CSS px
    */
   setTitleBarHotspots: (hotspots) => call(CMD_SET_TITLE_BAR_HOTSPOTS, { hotspots }),
+
+  /** @param {string} colour the page's chrome colour, `#RRGGBB` */
+  setWindowBackground: (colour) => call(CMD_SET_WINDOW_BACKGROUND, { colour }),
 
   /**
    * Requests the full effective material library — bundled defaults plus any user

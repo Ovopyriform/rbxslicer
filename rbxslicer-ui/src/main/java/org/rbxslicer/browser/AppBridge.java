@@ -1,5 +1,6 @@
 package org.rbxslicer.browser;
 
+import java.awt.Color;
 import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
@@ -231,6 +232,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_EDIT -> handleEdit(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
 				case BridgeContract.CMD_SET_TITLE_BAR_HOTSPOTS -> handleSetTitleBarHotspots(msg, callback);
+				case BridgeContract.CMD_SET_WINDOW_BACKGROUND -> handleSetWindowBackground(msg, callback);
 				case BridgeContract.CMD_GET_PRINT_HEADS -> handleGetPrintHeads(msg, callback);
 				case BridgeContract.CMD_GET_MATERIALS -> handleGetMaterials(msg, callback);
 				case BridgeContract.CMD_SAVE_MATERIAL -> handleSaveMaterial(msg, callback);
@@ -513,6 +515,22 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void handleGetTitleBar(JsonNode msg, CefQueryCallback callback)
 	{
 		callback.success(titleBarStateJson());
+	}
+
+	/** Matches the native window to the page's chrome. See {@link BridgeContract#CMD_SET_WINDOW_BACKGROUND}. */
+	public void handleSetWindowBackground(JsonNode msg, CefQueryCallback callback)
+	{
+		try
+		{
+			settingsStore.setWindowBackground(msg.path("colour").asText());
+		}
+		catch (IllegalArgumentException e)
+		{
+			callback.failure(400, e.getMessage());
+			return;
+		}
+		browserPanel.setWindowBackground(Color.decode(settingsStore.getWindowBackground()));
+		callback.success("{}");
 	}
 
 	/** Records where the page's clickable parts in the title bar strip are. See {@link BridgeContract#CMD_SET_TITLE_BAR_HOTSPOTS}. */

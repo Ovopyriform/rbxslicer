@@ -1,5 +1,6 @@
 package org.rbxslicer.shell;
 
+import java.awt.Color;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.Frame;
@@ -106,7 +107,7 @@ public class MainWindow
 
 		// Loading overlay shown until the browser fires onLoadEnd (Rule J-9). Heavyweight —
 		// a lightweight overlay would be painted behind the heavyweight windowed browser.
-		LoadingOverlay loadingOverlay = new LoadingOverlay(frame);
+		LoadingOverlay loadingOverlay = new LoadingOverlay(frame, Color.decode(settingsStore.getWindowBackground()));
 
 		// App-lifetime: USB monitoring, the Root heartbeat, and persisted-set restore all start
 		// here, before the browser exists — BrowserPanel wires the push sink once it's ready
@@ -261,7 +262,7 @@ public class MainWindow
 	{
 		private static final long TIMEOUT_MS = 15_000;
 
-		LoadingOverlay(JFrame owner)
+		LoadingOverlay(JFrame owner, Color background)
 		{
 			super(owner);
 			javax.swing.JLabel label = new javax.swing.JLabel(Messages.get("loading.message"));
@@ -274,6 +275,13 @@ public class MainWindow
 			content.add(javax.swing.Box.createVerticalStrut(8));
 			content.add(label);
 			content.setBorder(javax.swing.BorderFactory.createEmptyBorder(24, 24, 24, 24));
+
+			// Chrome colour, with text that stays readable on either theme's.
+			getContentPane().setBackground(background);
+			content.setOpaque(false);
+			spinner.setOpaque(false);
+			boolean dark = background.getRed() + background.getGreen() + background.getBlue() < 384;
+			label.setForeground(dark ? Color.WHITE : Color.BLACK);
 
 			getContentPane().add(content);
 			setSize(280, 100);

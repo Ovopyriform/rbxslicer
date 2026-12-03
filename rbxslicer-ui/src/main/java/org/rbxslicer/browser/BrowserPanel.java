@@ -2,6 +2,7 @@ package org.rbxslicer.browser;
 
 import java.awt.AWTEvent;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Frame;
 import java.awt.IllegalComponentStateException;
@@ -16,6 +17,7 @@ import java.util.Map;
 
 import javax.swing.Action;
 import javax.swing.JPanel;
+import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 
 import org.apache.logging.log4j.LogManager;
@@ -192,6 +194,7 @@ public class BrowserPanel extends JPanel
 		notificationCoordinator.setStateSink(this::pushStateUpdate);
 
 		add(browser.getUIComponent(), BorderLayout.CENTER);
+		applyWindowBackground(Color.decode(settingsStore.getWindowBackground()));
 
 		if (titleBarHotspots != null)
 			Toolkit.getDefaultToolkit().addAWTEventListener(titleBarMouseListener,
@@ -237,6 +240,24 @@ public class BrowserPanel extends JPanel
 			case "selectAll" -> frame.selectAll();
 			default -> LOGGER.warn("Unknown edit op: {}", op);
 		}
+	}
+
+	/**
+	 * Colours the frame, this panel and the browser's AWT component, which show wherever the page has
+	 * not painted. Safe to call from any thread.
+	 */
+	public void setWindowBackground(Color colour)
+	{
+		SwingUtilities.invokeLater(() -> applyWindowBackground(colour));
+	}
+
+	private void applyWindowBackground(Color colour)
+	{
+		if (ownerFrame instanceof RootPaneContainer window)
+			window.getContentPane().setBackground(colour);
+		ownerFrame.setBackground(colour);
+		setBackground(colour);
+		browser.getUIComponent().setBackground(colour);
 	}
 
 	/**

@@ -2,6 +2,7 @@ package org.rbxslicer.settings;
 
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import java.util.regex.Pattern;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,6 +33,7 @@ public class SettingsStore
 	private static final String KEY_SCHEMA = "schema";
 	private static final String KEY_THEME = "theme";
 	private static final String KEY_LOCALE = "locale";
+	private static final String KEY_WINDOW_BACKGROUND = "windowBackground";
 	//TODO: Check if this is still needed, or if we can just use the printer identity and active printerdirectly
 	private static final String KEY_ACTIVE_PRINTER_ID = "activePrinterId";
 
@@ -39,6 +41,10 @@ public class SettingsStore
 	public static final String THEME_SYSTEM = "system";
 	public static final String THEME_LIGHT = "light";
 	public static final String THEME_DARK = "dark";
+
+	/** {@code --surface-3} of the light theme in {@code app-theme.css}: what a first run shows. */
+	private static final String DEFAULT_WINDOW_BACKGROUND = "#ECEAE2";
+	private static final Pattern COLOUR = Pattern.compile("#[0-9a-fA-F]{6}");
 
 	private final Preferences prefs;
 
@@ -84,6 +90,28 @@ public class SettingsStore
 	private static boolean isTheme(String theme)
 	{
 		return THEME_SYSTEM.equals(theme) || THEME_LIGHT.equals(theme) || THEME_DARK.equals(theme);
+	}
+
+	/**
+	 * @return the page's chrome colour as last reported, {@code #RRGGBB}
+	 */
+	public String getWindowBackground()
+	{
+		String stored = prefs.get(KEY_WINDOW_BACKGROUND, DEFAULT_WINDOW_BACKGROUND);
+		return COLOUR.matcher(stored).matches() ? stored : DEFAULT_WINDOW_BACKGROUND;
+	}
+
+	/**
+	 * Persists the page's chrome colour, so the next launch's window starts out matching it.
+	 *
+	 * @throws IllegalArgumentException if {@code colour} is not {@code #RRGGBB}
+	 */
+	public void setWindowBackground(String colour)
+	{
+		if (colour == null || !COLOUR.matcher(colour).matches())
+			throw new IllegalArgumentException("'colour' must be #RRGGBB");
+		prefs.put(KEY_WINDOW_BACKGROUND, colour);
+		flush();
 	}
 
 	/**

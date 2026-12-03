@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 60;
+export const BRIDGE_VERSION = 61;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -74,6 +74,14 @@ export const CMD_GET_TITLE_BAR = 'getTitleBar';
  * @type {string}
  */
 export const CMD_SET_TITLE_BAR_HOTSPOTS = 'setTitleBarHotspots';
+
+/**
+ * Tells the shell the page's current chrome colour, so the native window behind the browser matches
+ * it. Payload `{ colour }` as `#RRGGBB` (400 otherwise). Responds `{}`.
+ *
+ * @type {string}
+ */
+export const CMD_SET_WINDOW_BACKGROUND = 'setWindowBackground';
 
 /**
  * Returns the print head library as a flat array of {@link PrintHeadSummary}. Read-only — head

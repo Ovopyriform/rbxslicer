@@ -46,7 +46,8 @@ class WindowChrome extends LitElement {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 0 14px;
+      /* The insets keep content clear of the traffic lights while the background runs under them. */
+      padding: 0 calc(14px + var(--titlebar-inset-right, 0px)) 0 calc(14px + var(--titlebar-inset-left, 0px));
       width: 100%;
       height: 100%;
       background: var(--surface-3);
