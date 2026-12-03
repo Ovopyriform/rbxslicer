@@ -241,7 +241,10 @@ mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
 cd ui && npm run dev      # vite dev server on :5173
 # then run the app with -Ddev.ui.url=http://localhost:5173 to load from it instead of the JAR
 cd ui && npm test         # web-test-runner (Playwright)
+cd ui && npm test -- --concurrency 1   # serial; the parallel run has load-sensitive failures
 ```
+
+The web toolchain needs Node 22.12 or later (`@web/test-runner` 1.x).
 
 Requires **JetBrains Runtime** (`jbr_jcef`) for JDK 25, not stock OpenJDK — a
 `maven-toolchains-plugin` execution enforces a `jetbrains`/`25` toolchain resolved from
