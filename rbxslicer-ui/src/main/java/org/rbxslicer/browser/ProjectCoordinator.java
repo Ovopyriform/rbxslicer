@@ -452,13 +452,17 @@ public class ProjectCoordinator extends APushCoordinator
 	 *
 	 * @throws NoSuchElementException   if no printer/project is active, or {@code index}/{@code path}
 	 *                                  is not a model/node
-	 * @throws IllegalArgumentException if {@code extruder} is not 0 or 1
+	 * @throws IllegalArgumentException if {@code extruder} is not 0 or 1, or is 1 while the fitted
+	 *                                  head has a single nozzle heater
 	 */
 	public void setModelExtruder(int index, List<Integer> path, int extruder)
 	{
 		if (extruder != 0 && extruder != 1)
 			throw new IllegalArgumentException("extruder must be 0 or 1");
-		ProjectSession session = requireActiveSession(panelCoordinator.activePrinter());
+		Optional<RegisteredPrinter> printer = panelCoordinator.activePrinter();
+		if (extruder == 1 && printer.map(p -> hasSingleHeaterHead(p.getState())).orElse(false))
+			throw new IllegalArgumentException("The fitted head has one nozzle heater - only reel 1 can be used");
+		ProjectSession session = requireActiveSession(printer);
 		recordedRunEdit(session, project -> {
 			IProjectModel node = nodeAt(topLevelModel(project, index), path);
 			if (node.getChildren().isEmpty())
@@ -2617,13 +2621,23 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 	}
 
+	/** Whether the fitted head is known and has a single nozzle heater, so only reel 0 feeds it. */
+	private static boolean hasSingleHeaterHead(PrinterState state)
+	{
+		HeadState head = state == null ? null : state.getHead();
+		return head != null && head.getHead()
+				.map(h -> h.getNozzleHeaters().size() == 1)
+				.orElse(false);
+	}
+
 	/**
 	 * The extruder a new model defaults to: the first reel physically present (reel 0, else reel 1),
-	 * or 0 when there is none, so the viewport keeps its default colour.
+	 * or 0 when there is none, so the viewport keeps its default colour. Always 0 on a single-heater
+	 * head.
 	 */
 	private static int firstPresentReel(PrinterState state)
 	{
-		if (state == null)
+		if (state == null || hasSingleHeaterHead(state))
 			return 0;
 		if (isPresent(state.getReel0()))
 			return 0;

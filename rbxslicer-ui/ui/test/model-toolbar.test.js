@@ -64,6 +64,31 @@ describe('model-toolbar', () => {
     expect(trigger(el).textContent).to.contain('Reel 2 · empty');
   });
 
+  it('offers only Reel 1 on a single-heater head, and shows every model printing from it', async () => {
+    const printer = { ...DUAL, head: { present: true, typeCode: 'RBX01-SM', heaterCount: 1 } };
+    for (const extruder of [1, null]) {
+      const el = await fixture(html`<model-toolbar .model=${MODEL({ extruder })} .printer=${printer}></model-toolbar>`);
+      expect(trigger(el).textContent).to.contain('Atomic Grey');
+      const events = listen(el, 'extruder-change');
+      trigger(el).click();
+      await el.updateComplete;
+      const options = el.shadowRoot.querySelectorAll('[role="option"]');
+      expect(options).to.have.length(1);
+      expect(options[0].getAttribute('aria-selected')).to.equal('true');
+      expect(el.shadowRoot.querySelector('.note').textContent).to.contain('only Reel 1 can be used');
+      options[0].click();
+      expect(events).to.deep.equal([]);
+    }
+  });
+
+  it('offers both reels on a two-heater head', async () => {
+    const printer = { ...DUAL, head: { present: true, typeCode: 'RBX01-DM', heaterCount: 2 } };
+    const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${printer}></model-toolbar>`);
+    trigger(el).click();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelectorAll('[role="option"]')).to.have.length(2);
+  });
+
   it('lists only the present reels, up to the printer\'s slot count', async () => {
     const el = await fixture(html`<model-toolbar .model=${MODEL()} .printer=${SINGLE}></model-toolbar>`);
     trigger(el).click();

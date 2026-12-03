@@ -52,6 +52,19 @@ export function nozzleHeaterCount(head) {
   return head?.present && typeof head.heaterCount === 'number' ? head.heaterCount : null;
 }
 
+/**
+ * The extruder a model assigned to `extruder` really prints from on `printer`: a single-heater head
+ * is fed by the first reel only, so everything prints from extruder 0. The stored assignment is left
+ * alone, so it comes back when a dual head is fitted again.
+ *
+ * @param {?PrinterSummary} printer
+ * @param {number} extruder
+ * @returns {number}
+ */
+export function effectiveExtruder(printer, extruder) {
+  return nozzleHeaterCount(printer?.head) === 1 ? 0 : extruder;
+}
+
 /** @param {?HeadStateSummary} head @param {number} index the heater (0 = `nozzle0`)
  *  @returns {?number} that nozzle heater's maximum target in °C; `null` when no head is attached
  *  or its type code doesn't resolve against the print head library. */

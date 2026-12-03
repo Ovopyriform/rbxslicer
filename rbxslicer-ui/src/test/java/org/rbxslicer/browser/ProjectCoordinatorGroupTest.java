@@ -315,6 +315,24 @@ class ProjectCoordinatorGroupTest
 	}
 
 	@Test
+	void aSingleMaterialHeadOnlyEverUsesTheFirstReel(@TempDir Path dir) throws IOException
+	{
+		fitSecondReel(); // the first bay is empty, so a dual head would default to the second
+		fitHead("RBX01-SM");
+
+		coordinator.addModelFromFile(boxesObj(dir, "o Only", ""), "Pair");
+
+		assertThat(top(0).getLeafModels()).extracting(IProjectModel::getExtruder).containsOnly(0);
+		assertThatThrownBy(() -> coordinator.setModelExtruder(0, 1)).isInstanceOf(IllegalArgumentException.class);
+		assertThat(top(0).getLeafModels()).extracting(IProjectModel::getExtruder).containsOnly(0);
+
+		fitHead("RBX01-DM");
+		coordinator.setModelExtruder(0, 1);
+
+		assertThat(top(0).getLeafModels()).extracting(IProjectModel::getExtruder).containsOnly(1);
+	}
+
+	@Test
 	void anObjThatPaintsOneSolidInTwoMaterialsStaysOneSolid(@TempDir Path dir) throws IOException
 	{
 		Path file = boxesObj(dir, "o Box\nusemtl red");

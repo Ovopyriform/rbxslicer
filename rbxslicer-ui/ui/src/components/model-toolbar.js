@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
 import '../design-system/rbx-icon.js';
-import { reelSlotCount } from './printer-hardware.js';
+import { effectiveExtruder, nozzleHeaterCount, reelSlotCount } from './printer-hardware.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrinterSummary} PrinterSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ProjectModel} ProjectModel */
@@ -31,7 +31,9 @@ const clampPercent = (value) => Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math
  * `model.locked` (closed when locked) and fires `lock-change` `{locked}` — the value it would
  * become; Arrange packs a locked group as one block even when grouped models are otherwise packed
  * separately. A `model.extruder` of `null` means the model's parts
- * use different reels: the picker reads "Mixed", ticks nothing, and any pick is a change.
+ * use different reels: the picker reads "Mixed", ticks nothing, and any pick is a change. On a
+ * single-heater head only Reel 1 is offered, and any model reads as printing from it
+ * (`effectiveExtruder`).
  *
  * Deltas from the design source: reel meta reads "PLA · Reel 1 · 62% remaining" rather than grams
  * (the bridge carries `remainingPct`, not weight), the trigger's caret is the `chevronDown` glyph
@@ -344,9 +346,14 @@ class ModelToolbar extends LitElement {
     return Math.round((this.model?.transform?.xScale ?? 1) * 1000) / 10;
   }
 
-  /** Present reels among the printer's real slots, as `{slot, reel}`. */
+  /** Whether the fitted head has one nozzle heater, so only the first reel can print. */
+  get #singleHeater() {
+    return nozzleHeaterCount(this.printer?.head) === 1;
+  }
+
+  /** Present reels among the slots that can print, as `{slot, reel}`. */
   get #reels() {
-    const slots = reelSlotCount(this.printer);
+    const slots = this.#singleHeater ? 1 : reelSlotCount(this.printer);
     const list = [];
     for (let slot = 0; slot < slots; slot++) {
       const reel = this.printer?.reels?.find((r) => r.reel === slot);
@@ -362,7 +369,8 @@ class ModelToolbar extends LitElement {
   #pickReel(slot) {
     this._menuOpen = false;
     const current = this.model?.extruder;
-    if (current === null || slot !== (current ?? 0)) this.#emit('extruder-change', { extruder: slot });
+    const shown = this.#singleHeater ? 0 : current === null ? null : (current ?? 0);
+    if (slot !== shown) this.#emit('extruder-change', { extruder: slot });
   }
 
   #setPercent(value) {
@@ -415,8 +423,8 @@ class ModelToolbar extends LitElement {
 
   #renderPicker(disabled) {
     const reels = this.#reels;
-    const mixed = this.model?.extruder === null;
-    const extruder = mixed ? null : (this.model?.extruder ?? 0);
+    const mixed = this.model?.extruder === null && !this.#singleHeater;
+    const extruder = mixed ? null : effectiveExtruder(this.printer, this.model?.extruder ?? 0);
     const current = reels.find((r) => r.slot === extruder)?.reel;
     return html`
       <div class="picker" @keydown=${this.#onMenuKey}>
@@ -443,7 +451,9 @@ class ModelToolbar extends LitElement {
                 <rbx-icon class="check" name="check" size="14"
                   style=${slot === extruder ? '' : 'opacity:0'}></rbx-icon>
               </div>`)}
-            <div class="note">Only reels loaded in the printer are listed. Load another reel to print this model in it.</div>
+            <div class="note">${this.#singleHeater
+              ? `${this.printer.head.typeCode} has one nozzle heater — only Reel 1 can be used.`
+              : 'Only reels loaded in the printer are listed. Load another reel to print this model in it.'}</div>
           </div>` : nothing}
       </div>`;
   }

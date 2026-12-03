@@ -3,6 +3,7 @@ import {
   bedVariant, childSelectables, drillPath, groupSelection, isMacPlatform, isMultiSelectKey, leafExtruders, leafUrls, modelKey,
   modelPlacement, nextGroupName, nodeAt, nodeSelection, sameSelection, selectables,
 } from './bed-scene.js';
+import { effectiveExtruder, nozzleHeaterCount } from './printer-hardware.js';
 import { bedFocus, bedKey, buildBed, createStage, disposeObject, focusCamera, frameBed, loadBedAssets, tintBed } from './bed-stage.js';
 import '../design-system/icon-button.js';
 import './model-toolbar.js';
@@ -614,14 +615,16 @@ class BedViewport extends LitElement {
     this.#render();
   }
 
-  /** Present reels' colours, in slot order — changes only when a reel is swapped or removed. */
+  /** Heater count and present reels' colours — changes only when the head or a reel is swapped or removed. */
   #reelSigFor(printer) {
-    return (printer?.reels ?? []).map((r) => `${r.reel}:${r.present ? r.colourHex ?? '' : ''}`).join('|');
+    const reels = (printer?.reels ?? []).map((r) => `${r.reel}:${r.present ? r.colourHex ?? '' : ''}`);
+    return [nozzleHeaterCount(printer?.head), ...reels].join('|');
   }
 
-  /** The material for a model on `extruder`: its reel's colour, else the `--info` fallback. */
+  /** The material for a model on `extruder`: the colour of the reel it prints from, else the `--info` fallback. */
   #materialFor(extruder) {
-    const reel = this.printer?.reels?.find((r) => r.reel === extruder);
+    const slot = effectiveExtruder(this.printer, extruder);
+    const reel = this.printer?.reels?.find((r) => r.reel === slot);
     if (!reel?.present || !reel.colourHex) return this.#modelMaterial;
     const colour = `#${reel.colourHex}`;
     let material = this.#reelMaterials.get(colour);
