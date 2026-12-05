@@ -225,7 +225,6 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			{
 				case BridgeContract.CMD_HANDSHAKE -> handleHandshake(msg, callback);
 				case BridgeContract.CMD_GET_APP_STATE -> handleGetAppState(msg, callback);
-				case BridgeContract.CMD_OPEN_FILE -> handleOpenFile(msg, callback);
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
 				case BridgeContract.CMD_REQUEST_QUIT -> handleRequestQuit(msg, callback);
 				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
@@ -424,30 +423,6 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			LOGGER.error("getAppState failed", e);
 			callback.failure(500, String.valueOf(e.getMessage()));
 		}
-	}
-
-	/**
-	 * Opens a native file dialog and returns the selected path (Rule B-4).
-	 * Must run on the EDT to show the native dialog.
-	 */
-	public void handleOpenFile(JsonNode msg, CefQueryCallback callback)
-	{
-		SwingUtilities.invokeLater(() -> {
-			FileDialog dialog = new FileDialog(ownerFrame, "Open file", FileDialog.LOAD);
-			dialog.setVisible(true);
-			String fileName = dialog.getFile();
-			if (fileName != null)
-			{
-				java.io.File file = new java.io.File(dialog.getDirectory(), fileName);
-				ObjectNode response = MAPPER.createObjectNode()
-					.put("path", file.getAbsolutePath());
-				callback.success(response.toString());
-			}
-			else
-			{
-				callback.failure(0, "cancelled");
-			}
-		});
 	}
 
 	/**
@@ -1082,8 +1057,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * Opens a native file dialog restricted to {@code .rbxmlib} files and, on a selection, opens it
 	 * as a user model library — the "Open existing library" branch of the "Add library" sidebar
 	 * footer action (see {@link #handleCreateLibrary} for its sibling "Create new library" branch).
-	 * See {@link BridgeContract#CMD_OPEN_LIBRARY}. The dialog itself must run on the EDT (Rule B-4,
-	 * same as {@link #handleOpenFile}); the actual {@link ModelLibraryManager#openLibrary} call is
+	 * See {@link BridgeContract#CMD_OPEN_LIBRARY}. The dialog itself must run on the EDT (Rule B-4); the actual {@link ModelLibraryManager#openLibrary} call is
 	 * then dispatched onto the model-io thread, same as every other model-library mutator (see
 	 * class Javadoc). The response is stamped with the opened library's own id (see
 	 * {@link #modelLibraryStateJson(String)}) so the UI can select it.

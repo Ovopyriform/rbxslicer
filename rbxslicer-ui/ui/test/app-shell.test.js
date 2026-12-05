@@ -1,6 +1,6 @@
 /**
  * app-shell unit tests (Rule TE-1) — focused on `openLibrary()`/`openProject()`, the entry
- * points the File menu's "New library…"/"Open library…"/"New project"/"Open project…" items
+ * points the File menu's "New Library…"/"Open Library…"/"New Project…"/"Open Project…" items
  * reach through (app-root.js#_handleMenuAction).
  *
  * The bridge is mocked via window.javaCall (Rule TE-2). model-library-mode.js's own

@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 61;
+	public static final int VERSION = 62;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -35,9 +35,6 @@ public final class BridgeContract
 	 * nothing polls).
 	 */
 	public static final String CMD_GET_APP_STATE = "getAppState";
-
-	/** Opens the native file chooser and returns the chosen path. */
-	public static final String CMD_OPEN_FILE = "openFile";
 
 	/** Enables/disables menu items from JS state changes (Rule M-3). */
 	public static final String CMD_SET_MENU_STATE = "setMenuState";
@@ -199,8 +196,7 @@ public final class BridgeContract
 	 * library" branch of the "Add library" sidebar footer action in {@code model-library-mode.js}
 	 * (see {@link #CMD_CREATE_LIBRARY} for its sibling "Create new library" branch). Re-opening an
 	 * already-open path is idempotent, matching {@code openLibrary}'s own contract. Fails with
-	 * status 0 and message {@code "cancelled"} if the dialog is dismissed, matching
-	 * {@link #CMD_OPEN_FILE}. Responds with the full refreshed {@code ModelLibraryState} plus a
+	 * status 0 and message {@code "cancelled"} if the dialog is dismissed. Responds with the full refreshed {@code ModelLibraryState} plus a
 	 * {@code libraryId} field naming the opened library, so the UI can select it in the sidebar —
 	 * both the in-mode "Add library" chooser and the File menu's "Open library…" item (which
 	 * navigates to Library mode only after this call succeeds, not before) rely on that field.

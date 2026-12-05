@@ -4,6 +4,7 @@ import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import { installEditMenuSync, isEditableFocus } from '../state/edit-focus.js';
 import { undoTarget } from '../state/project-undo.js';
+import { workspaceCommand, WORKSPACE_COMMAND_IDS } from '../state/workspace-commands.js';
 import { installBrowserDefaultsGuard } from '../state/browser-defaults-guard.js';
 import './window-chrome.js';
 import './menu-bar.js';
@@ -390,14 +391,6 @@ class AppRoot extends LitElement {
       case 'file.openProject':
         this.renderRoot.getElementById('shell')?.openProject('open');
         break;
-      case 'file.openFile':
-        bridge.openFile().then(({ path }) => {
-          console.info('File selected:', path);
-          // TODO: load into active project
-        }).catch(err => {
-          if (err.message !== 'cancelled') console.error('openFile error:', err);
-        });
-        break;
       case 'file.newLibrary':
         this.renderRoot.getElementById('shell')?.openLibrary('create');
         break;
@@ -449,8 +442,35 @@ class AppRoot extends LitElement {
         // Only reachable from menu-bar.js (win/linux) — macOS's Edit items call Java directly.
         bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
         break;
-      default:
-        console.warn('Unhandled menu action:', action);
+      case 'edit.delete':
+        if (!isEditableFocus() && undoTarget()?.canDelete) undoTarget().delete();
+        break;
+      case 'model.group':
+        if (undoTarget()?.canGroup) undoTarget().group();
+        break;
+      case 'model.ungroup':
+        if (undoTarget()?.canUngroup) undoTarget().ungroup();
+        break;
+      case 'app.settings':
+        this.renderRoot.getElementById('shell')?.openSettings();
+        break;
+      case 'view.workspace':
+      case 'view.library':
+      case 'view.materials':
+      case 'view.heads':
+        this.renderRoot.getElementById('shell')?.showMode(action.slice('view.'.length));
+        break;
+      case 'printer.add':
+        this.renderRoot.getElementById('shell')?.addPrinter();
+        break;
+      default: {
+        if (!WORKSPACE_COMMAND_IDS.includes(action)) {
+          console.warn('Unhandled menu action:', action);
+          break;
+        }
+        const command = workspaceCommand(action);
+        if (command?.enabled) command.run();
+      }
     }
   }
 }

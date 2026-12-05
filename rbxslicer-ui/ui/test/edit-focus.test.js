@@ -1,5 +1,5 @@
 /**
- * edit-focus behavioral tests: the Edit menu only offers Cut/Paste/Undo/Redo/Select all when a
+ * edit-focus behavioral tests: the Edit menu only offers Cut/Paste/Undo/Redo/Select All when a
  * writable text field is focused; read-only values stay copy-only.
  *
  * Run: cd ui && npm test
@@ -8,6 +8,7 @@
 import { html, fixture, expect } from '@open-wc/testing';
 import { isEditableFocus, installEditMenuSync } from '../src/state/edit-focus.js';
 import { setUndoTarget } from '../src/state/project-undo.js';
+import { setWorkspaceCommands } from '../src/state/workspace-commands.js';
 import '../src/design-system/text-input.js';
 
 describe('isEditableFocus', () => {
@@ -98,7 +99,7 @@ describe('installEditMenuSync', () => {
       document.activeElement?.blur();
     });
 
-    it('enables Undo/Redo from the target alone, leaving Cut/Paste/Select all off', async () => {
+    it('enables Undo/Redo from the target alone, leaving Cut/Paste/Select All off', async () => {
       const calls = [];
       const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
       setUndoTarget({ canUndo: true, canRedo: false, undo() {}, redo() {} });
@@ -151,5 +152,20 @@ describe('installEditMenuSync', () => {
         uninstall();
       }
     });
+  });
+
+  it('follows Workspace commands, and disables them again when they are withdrawn', async () => {
+    const calls = [];
+    const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
+    const uninstall = installEditMenuSync(api);
+    try {
+      expect(calls.at(-1)['model.slice']).to.equal(false);
+      setWorkspaceCommands({ 'model.slice': { enabled: true, run() {} } });
+      expect(calls.at(-1)['model.slice']).to.equal(true);
+      setWorkspaceCommands(null);
+      expect(calls.at(-1)['model.slice']).to.equal(false);
+    } finally {
+      uninstall();
+    }
   });
 });

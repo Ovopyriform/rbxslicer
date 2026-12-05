@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 61;
+export const BRIDGE_VERSION = 62;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -29,9 +29,6 @@ export const CMD_HANDSHAKE = 'handshake';
  * @type {string}
  */
 export const CMD_GET_APP_STATE = 'getAppState';
-
-/** @type {string} */
-export const CMD_OPEN_FILE = 'openFile';
 
 /** @type {string} */
 export const CMD_SET_MENU_STATE = 'setMenuState';
@@ -214,7 +211,7 @@ export const CMD_REVEAL_LIBRARY = 'revealLibrary';
  * Opens a native file chooser restricted to `.rbxmlib` files and, on a selection, opens it as a
  * user model library — the "Open existing library" branch of the "Add library" sidebar footer
  * action (see {@link CMD_CREATE_LIBRARY} for its sibling "Create new library" branch). Rejects
- * with message 'cancelled' when the dialog is dismissed, matching {@link CMD_OPEN_FILE}. Responds
+ * with message 'cancelled' when the dialog is dismissed. Responds
  * with the full refreshed {@link ModelLibraryState} plus a `libraryId` field naming the opened
  * library, so the UI can select it in the sidebar — both the in-mode "Add library" chooser and
  * the File menu's "Open library…" item (which navigates to Library mode only after this call
@@ -1194,11 +1191,6 @@ export const CMD_MARK_NOTIFICATIONS_SEEN = 'markNotificationsSeen';
  *   means the screen menu bar already carries File/Help (menu-bar.js renders nothing);
  *   'windows'/'linux' means app-root renders menu-bar.js itself, below the title bar strip
  *   (see MenuBarFactory.java, jcef-lit-architecture.md Rule M-1)
- */
-
-/**
- * @typedef {Object} OpenFileResponse
- * @property {string} path — absolute path chosen by the user
  */
 
 /**

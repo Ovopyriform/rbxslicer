@@ -8,11 +8,13 @@
 import { html, fixture, expect } from '@open-wc/testing';
 import '../src/components/menu-bar.js';
 import { setUndoTarget } from '../src/state/project-undo.js';
+import { setWorkspaceCommands } from '../src/state/workspace-commands.js';
 
-const openEdit = (el) => {
-  const trigger = [...el.shadowRoot.querySelectorAll('.trigger')].find((t) => t.textContent.trim().startsWith('Edit'));
+const openMenu = (el, name) => {
+  const trigger = [...el.shadowRoot.querySelectorAll('.trigger')].find((t) => t.textContent.trim().startsWith(name));
   trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
 };
+const openEdit = (el) => openMenu(el, 'Edit');
 const item = (el, label) =>
   [...el.shadowRoot.querySelectorAll('.item')].find((i) => i.querySelector('span').textContent === label);
 
@@ -23,7 +25,7 @@ describe('menu-bar Edit menu', () => {
     const el = await fixture(html`<menu-bar></menu-bar>`);
     openEdit(el);
     await el.updateComplete;
-    for (const l of ['Undo', 'Redo', 'Cut', 'Paste', 'Select all'])
+    for (const l of ['Undo', 'Redo', 'Cut', 'Paste', 'Delete', 'Select All'])
       expect(item(el, l).classList.contains('disabled'), l).to.equal(true);
     expect(item(el, 'Copy').classList.contains('disabled')).to.equal(false);
   });
@@ -92,5 +94,36 @@ describe('menu-bar Edit menu', () => {
       item(el, 'Undo').click();
       expect(action).to.equal('edit.undo');
     });
+  });
+});
+
+describe('menu-bar Model menu', () => {
+  afterEach(() => setWorkspaceCommands(null));
+
+  it('offers Slice only while a Workspace command can run it', async () => {
+    const el = await fixture(html`<menu-bar></menu-bar>`);
+    let action = null;
+    el.addEventListener('menu-action', (e) => { action = e.detail; });
+
+    openMenu(el, 'Model');
+    await el.updateComplete;
+    expect(item(el, 'Slice').classList.contains('disabled')).to.equal(true);
+    item(el, 'Slice').click();
+    expect(action).to.equal(null);
+
+    openMenu(el, 'Model'); // close
+    setWorkspaceCommands({ 'model.slice': { enabled: true, run() {} } });
+    openMenu(el, 'Model');
+    await el.updateComplete;
+    item(el, 'Slice').click();
+    expect(action).to.equal('model.slice');
+  });
+
+  it('leaves navigation available with nothing registered', async () => {
+    const el = await fixture(html`<menu-bar></menu-bar>`);
+    openMenu(el, 'View');
+    await el.updateComplete;
+    expect(item(el, 'Print Heads').classList.contains('disabled')).to.equal(false);
+    expect(item(el, 'Prepare').classList.contains('disabled')).to.equal(true);
   });
 });

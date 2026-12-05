@@ -50,7 +50,7 @@ import { setUndoTarget, undoTarget } from '../state/project-undo.js';
  * unavailable there.
  *
  * **Copy and paste.** The same target carries Edit > Copy/Paste and Cmd/Ctrl+C / +V. Copy needs
- * exactly one top-level model or group selected (`bed-viewport`'s `selection-change` `{copyIndex}`;
+ * exactly one top-level model or group selected (`bed-viewport`'s `selection-change` `{copyIndex, canDelete, canGroup, canUngroup}`;
  * nothing, several picks, or a node inside a group is `null`) and makes the `CMD_COPY_PROJECT_MODEL`
  * round trip; Paste (enabled once anything was copied this session) makes `CMD_PASTE_PROJECT_MODEL`
  * under the same lock — one undo step — and has the viewport select the new model when it arrives.
@@ -97,6 +97,8 @@ class PrepareView extends LitElement {
     _error: { state: true },
     /** The top-level index of the one model or group selected on the stage (what Copy would take), or `null`. */
     _copyIndex: { state: true },
+    /** @private bed-viewport's last `selection-change` detail */
+    _selection: { state: true },
     /** A model has been copied (see {@link clipboardFilled}). */
     _clipped: { state: true },
     /** The settings scroller's overflow: `over` = content taller than the region, `atEnd` = scrolled to the bottom. */
@@ -257,6 +259,7 @@ class PrepareView extends LitElement {
     this._busy = false;
     this._error = '';
     this._copyIndex = null;
+    this._selection = {};
     this._clipped = clipboardFilled;
     this._scroll = { over: false, atEnd: false };
   }
@@ -292,10 +295,16 @@ class PrepareView extends LitElement {
       canRedo: editable && !!this.projectUndo?.canRedo,
       canCopy: editable && this._copyIndex !== null,
       canPaste: editable && this._clipped,
+      canDelete: editable && !!this._selection.canDelete,
+      canGroup: editable && !!this._selection.canGroup,
+      canUngroup: editable && !!this._selection.canUngroup,
       undo: () => this.#editModel('undoProject', () => bridge.undoProject()),
       redo: () => this.#editModel('redoProject', () => bridge.redoProject()),
       copy: () => this.#copySelection(),
       paste: () => this.#paste(),
+      delete: () => this.renderRoot.querySelector('bed-viewport')?.deleteSelected(),
+      group: () => this.renderRoot.querySelector('bed-viewport')?.groupPicked(),
+      ungroup: () => this.renderRoot.querySelector('bed-viewport')?.ungroupSelected(),
     };
     setUndoTarget(this.#undoTarget);
   }
@@ -343,6 +352,7 @@ class PrepareView extends LitElement {
 
   #onSelectionChange(e) {
     this._copyIndex = e.detail.copyIndex;
+    this._selection = e.detail;
   }
 
   /** Copies the selected top-level model or group; the project is untouched, so there is nothing to wait for on the stage. */

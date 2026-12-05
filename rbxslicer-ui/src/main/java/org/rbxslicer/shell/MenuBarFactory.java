@@ -40,7 +40,7 @@ import org.rbxslicer.i18n.Messages;
  * </ul>
  *
  * <p>Either way, menu item handlers push actions to the JS layer via the bridge (Rule M-1); they
- * do not directly invoke business logic. There are three exceptions, all shell lifecycle/native
+ * do not directly invoke business logic. There are four exceptions, all shell lifecycle/native
  * window concerns rather than JS state:
  * <ul>
  * <li><b>Quit/Exit</b> — its {@code Action} calls {@link MainWindow#requestClose} directly, and
@@ -55,7 +55,11 @@ import org.rbxslicer.i18n.Messages;
  *     its {@code Action} calls {@link MainWindow#showAbout} directly, and on win/linux the Lit menu
  *     bar's "About rbxslicer" click reaches the same dialog through
  *     {@link org.rbxslicer.browser.BridgeContract#CMD_SHOW_ABOUT} instead.
+ * <li><b>Window</b> (macOS only) — Minimize and Zoom act on the frame directly.
  * </ul>
+ *
+ * <p>Actions whose availability depends on what the page shows start disabled (see
+ * {@code statefulAction}) and follow the page's {@code setMenuState} calls.
  */
 public final class MenuBarFactory
 {
@@ -78,9 +82,8 @@ public final class MenuBarFactory
 		items.put("file.newProject", pushAction("file.newProject",
 			Messages.get("menu.file.newProject"), KeyEvent.VK_N, browserPanel));
 		items.put("file.openProject", pushAction("file.openProject",
-			Messages.get("menu.file.openProject"), null, browserPanel));
-		items.put("file.openFile", pushAction("file.openFile",
-			Messages.get("menu.file.openFile"), KeyEvent.VK_O, browserPanel));
+			Messages.get("menu.file.openProject"), KeyEvent.VK_O, browserPanel));
+		items.put("file.closeProject", statefulAction("file.closeProject", KeyEvent.VK_W, false, browserPanel));
 		items.put("file.newLibrary", pushAction("file.newLibrary",
 			Messages.get("menu.file.newLibrary"), null, browserPanel));
 		items.put("file.openLibrary", pushAction("file.openLibrary",
@@ -91,13 +94,46 @@ public final class MenuBarFactory
 		items.put("edit.cut", editAction("cut", "menu.edit.cut", KeyEvent.VK_X, false, browserPanel));
 		items.put("edit.copy", pushedEditAction("edit.copy", "menu.edit.copy", KeyEvent.VK_C, browserPanel));
 		items.put("edit.paste", pushedEditAction("edit.paste", "menu.edit.paste", KeyEvent.VK_V, browserPanel));
+		// No accelerator: the Prepare canvas already takes Delete/Backspace, and a window-wide binding
+		// would take them from text fields.
+		items.put("edit.delete", statefulAction("edit.delete", null, false, browserPanel));
 		items.put("edit.selectAll", editAction("selectAll", "menu.edit.selectAll", KeyEvent.VK_A, false,
 			browserPanel));
 
-		// On macOS, Quit/About live in the screen menu bar's application menu (java.awt.Desktop
-		// quit/about handlers, wired in MainWindow) — a second entry here would duplicate them.
+		items.put("view.workspace", pushAction("view.workspace",
+			Messages.get("menu.view.workspace"), KeyEvent.VK_1, browserPanel));
+		items.put("view.library", pushAction("view.library",
+			Messages.get("menu.view.library"), KeyEvent.VK_2, browserPanel));
+		items.put("view.materials", pushAction("view.materials",
+			Messages.get("menu.view.materials"), KeyEvent.VK_3, browserPanel));
+		items.put("view.heads", pushAction("view.heads",
+			Messages.get("menu.view.heads"), KeyEvent.VK_4, browserPanel));
+		items.put("view.prepare", statefulAction("view.prepare", null, false, browserPanel));
+		items.put("view.preview", statefulAction("view.preview", null, false, browserPanel));
+		items.put("view.monitor", statefulAction("view.monitor", null, false, browserPanel));
+		items.put("view.togglePrinters", statefulAction("view.togglePrinters", null, false, browserPanel));
+
+		items.put("model.addFromFile", statefulAction("model.addFromFile", KeyEvent.VK_I, false, browserPanel));
+		items.put("model.addFromLibrary", statefulAction("model.addFromLibrary", null, false, browserPanel));
+		items.put("model.group", statefulAction("model.group", KeyEvent.VK_G, false, browserPanel));
+		items.put("model.ungroup", statefulAction("model.ungroup", KeyEvent.VK_G, true, browserPanel));
+		items.put("model.arrange", statefulAction("model.arrange", null, false, browserPanel));
+		items.put("model.slice", statefulAction("model.slice", KeyEvent.VK_R, false, browserPanel));
+
+		items.put("printer.add", pushAction("printer.add",
+			Messages.get("menu.printer.add"), null, browserPanel));
+		items.put("printer.send", statefulAction("printer.send", null, false, browserPanel));
+		items.put("printer.pause", statefulAction("printer.pause", null, false, browserPanel));
+		items.put("printer.resume", statefulAction("printer.resume", null, false, browserPanel));
+		items.put("printer.cancel", statefulAction("printer.cancel", null, false, browserPanel));
+
+		// On macOS, Settings/Quit/About live in the screen menu bar's application menu (java.awt.Desktop
+		// preferences/quit/about handlers, wired in MainWindow) — a second entry here would duplicate them.
 		if (!mac)
 		{
+			items.put("app.settings", pushAction("app.settings",
+				Messages.get("menu.file.settings"), KeyEvent.VK_COMMA, browserPanel));
+
 			AbstractAction quit = new AbstractAction(Messages.get("menu.file.quit"))
 			{
 				@Override
@@ -127,15 +163,17 @@ public final class MenuBarFactory
 
 		JMenuBar bar = new JMenuBar();
 		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openProject",
-			"file.openFile", null, "file.newLibrary", "file.openLibrary"));
+			"file.closeProject", null, "file.newLibrary", "file.openLibrary"));
 		bar.add(buildMenu(Messages.get("menu.edit"), items, "edit.undo", "edit.redo", null, "edit.cut",
-			"edit.copy", "edit.paste", null, "edit.selectAll"));
-
-		// help.about is only ever in `items` on win/linux (see above) — on mac Help would always
-		// be empty, so it's never added at all, matching the old buildHelpMenu's item-count guard.
-		JMenu helpMenu = buildMenu(Messages.get("menu.help"), items);
-		if (helpMenu.getItemCount() > 0)
-			bar.add(helpMenu);
+			"edit.copy", "edit.paste", "edit.delete", null, "edit.selectAll"));
+		bar.add(buildMenu(Messages.get("menu.view"), items, "view.workspace", "view.library",
+			"view.materials", "view.heads", null, "view.prepare", "view.preview", "view.monitor", null,
+			"view.togglePrinters"));
+		bar.add(buildMenu(Messages.get("menu.model"), items, "model.addFromFile", "model.addFromLibrary",
+			null, "model.group", "model.ungroup", "model.arrange", null, "model.slice"));
+		bar.add(buildMenu(Messages.get("menu.printer"), items, "printer.add", null, "printer.send",
+			"printer.pause", "printer.resume", "printer.cancel"));
+		bar.add(buildWindowMenu(frame));
 
 		return new AppMenus(bar, items);
 	}
@@ -178,6 +216,41 @@ public final class MenuBarFactory
 		if (keyEvent != null)
 			action.putValue(Action.ACCELERATOR_KEY, shortcut(keyEvent));
 		return action;
+	}
+
+	/**
+	 * A pushed {@link Action} whose availability depends on what the page shows: it starts disabled,
+	 * and the page enables it through {@link org.rbxslicer.browser.BridgeContract#CMD_SET_MENU_STATE}
+	 * (Rule M-3). Its label is the {@code menu.<commandId>} message.
+	 */
+	private static AbstractAction statefulAction(String commandId, Integer keyEvent, boolean shift,
+		BrowserPanel browserPanel)
+	{
+		AbstractAction action = pushAction(commandId, Messages.get("menu." + commandId), null, browserPanel);
+		if (keyEvent != null)
+		{
+			int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | (shift ? InputEvent.SHIFT_DOWN_MASK : 0);
+			action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(keyEvent, mask));
+		}
+		action.setEnabled(false);
+		return action;
+	}
+
+	/** macOS's Window menu. Both items are native window operations, so they never reach the page. */
+	private static JMenu buildWindowMenu(MainWindow frame)
+	{
+		JMenu menu = new JMenu(Messages.get("menu.window"));
+
+		JMenuItem minimize = new JMenuItem(Messages.get("menu.window.minimize"));
+		minimize.setAccelerator(shortcut(KeyEvent.VK_M));
+		minimize.addActionListener(e -> frame.minimize());
+		menu.add(minimize);
+
+		JMenuItem zoom = new JMenuItem(Messages.get("menu.window.zoom"));
+		zoom.addActionListener(e -> frame.toggleZoom());
+		menu.add(zoom);
+
+		return menu;
 	}
 
 	/** An {@link Action} that runs a native editing command on the browser (see class Javadoc). */

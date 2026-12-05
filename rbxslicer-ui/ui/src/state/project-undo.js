@@ -1,6 +1,6 @@
 /**
- * The one place the Edit menu's Undo/Redo and Copy/Paste find out whether the Prepare view's project
- * can take them right now.
+ * The one place the menus' Undo/Redo, Copy/Paste, Delete and Group/Ungroup find out whether the
+ * Prepare view's project can take them right now.
  *
  * Project undo, and copying and pasting models, are only meaningful while the Prepare view shows an
  * active project, so the mounted `<prepare-view>` registers itself here as the *undo target* and
@@ -13,11 +13,19 @@
  * @property {boolean} canRedo
  * @property {boolean} canCopy — a single top-level model or group is selected
  * @property {boolean} canPaste — a model has been copied
+ * @property {boolean} canDelete — one model, group or node inside a group is selected
+ * @property {boolean} canGroup — two or more models are picked
+ * @property {boolean} canUngroup — a group the user made is selected
  * @property {() => Promise<unknown>} undo
  * @property {() => Promise<unknown>} redo
  * @property {() => Promise<unknown>} copy
  * @property {() => Promise<unknown>} paste
+ * @property {() => void} delete
+ * @property {() => void} group
+ * @property {() => void} ungroup
  */
+
+const SYNCED_FLAGS = ['canUndo', 'canRedo', 'canPaste', 'canDelete', 'canGroup', 'canUngroup'];
 
 /** @type {?UndoTarget} */
 let target = null;
@@ -32,20 +40,18 @@ export function undoTarget() {
 
 /**
  * Registers (or, with `null`, withdraws) the undo target. Listeners are told only when
- * Undo/Redo/Paste availability changed, so a re-register with the same flags is silent.
+ * availability (all but Copy, which is always on) changed, so a re-register with the same flags is silent.
  *
  * @param {?UndoTarget} next
  */
 export function setUndoTarget(next) {
-  const changed = (target?.canUndo ?? false) !== (next?.canUndo ?? false)
-    || (target?.canRedo ?? false) !== (next?.canRedo ?? false)
-    || (target?.canPaste ?? false) !== (next?.canPaste ?? false);
+  const changed = SYNCED_FLAGS.some((flag) => (target?.[flag] ?? false) !== (next?.[flag] ?? false));
   target = next;
   if (changed) for (const listener of listeners) listener();
 }
 
 /**
- * @param {() => void} listener called when Undo/Redo availability changes
+ * @param {() => void} listener called when availability changes
  * @returns {() => void} unsubscribe
  */
 export function onUndoTargetChange(listener) {

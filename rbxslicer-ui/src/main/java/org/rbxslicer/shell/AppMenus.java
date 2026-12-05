@@ -17,6 +17,6 @@ import javax.swing.JMenuBar;
  * sync with its enabled state automatically.
  *
  * @param bar   the macOS screen menu bar to install on the frame; {@code null} on win/linux
- * @param items menu actions keyed by command id, e.g. {@code "file.openFile"}
+ * @param items menu actions keyed by command id, e.g. {@code "file.openProject"}
  */
 public record AppMenus(JMenuBar bar, Map<String, Action> items) {}

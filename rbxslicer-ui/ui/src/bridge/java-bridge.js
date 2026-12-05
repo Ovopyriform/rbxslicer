@@ -14,7 +14,6 @@ import {
   BRIDGE_VERSION,
   CMD_HANDSHAKE,
   CMD_GET_APP_STATE,
-  CMD_OPEN_FILE,
   CMD_SET_MENU_STATE,
   CMD_REQUEST_QUIT,
   CMD_SHOW_ABOUT,
@@ -153,14 +152,6 @@ export const bridge = {
    * @returns {Promise<import('./bridge-contract.js').AppState>}
    */
   getAppState: () => call(CMD_GET_APP_STATE),
-
-  /**
-   * Opens the native file chooser and returns the chosen path.
-   * Rejects with message 'cancelled' when the user dismisses the dialog.
-   *
-   * @returns {Promise<import('./bridge-contract.js').OpenFileResponse>}
-   */
-  openFile: () => call(CMD_OPEN_FILE),
 
   /**
    * Updates menu item states from JS (Rule M-3).

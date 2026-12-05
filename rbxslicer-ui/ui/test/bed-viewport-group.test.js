@@ -368,6 +368,65 @@ describe('bed-viewport groups', function () {
     press('ArrowLeft');
     expect(el._selected).to.deep.equal(partSel(1));
   });
+
+  // Edit > Delete and Model > Group/Ungroup act through these, and must match the floating toolbars.
+  describe('menu commands on the selection', () => {
+    const heard = (el, name) => {
+      const details = [];
+      el.addEventListener(name, (e) => details.push(e.detail));
+      return details;
+    };
+
+    it('deletes the selection, and nothing while a write is in flight', async () => {
+      const { el } = await mounted();
+      const deletes = heard(el, 'model-delete');
+      el.deleteSelected();
+      el._selected = GROUP_SEL;
+      await el.updateComplete;
+      el.busy = true;
+      el.deleteSelected();
+      expect(deletes).to.have.length(0);
+      el.busy = false;
+      el.deleteSelected();
+      expect(deletes).to.deep.equal([{ index: 0, path: [] }]);
+    });
+
+    it('ungroups only a group the user made, and says when it can', async () => {
+      const { el } = await mounted();
+      const ungroups = heard(el, 'model-ungroup');
+      const selections = heard(el, 'selection-change');
+      el._selected = GROUP_SEL;
+      await el.updateComplete;
+      el.ungroupSelected();
+      expect(ungroups).to.have.length(0);
+      expect(selections.at(-1).canUngroup).to.equal(false);
+
+      el.models = [{ ...GROUP, origin: 'USER' }];
+      await el.updateComplete;
+      expect(selections.at(-1).canUngroup).to.equal(true);
+      el.ungroupSelected();
+      expect(ungroups).to.deep.equal([{ index: 0, path: [] }]);
+    });
+
+    it('groups the picked models under the name in the group toolbar', async () => {
+      const second = { index: 1, name: 'Cube', meshUrl: LEAF, extruder: 0, transform: { ...IDENTITY, x: 30, y: 30, z: 20 } };
+      const { el } = await mounted([GROUP, second]);
+      const groups = heard(el, 'model-group');
+      const selections = heard(el, 'selection-change');
+      el._picked = [GROUP_SEL, { index: 1, meshUrl: LEAF }];
+      await el.updateComplete;
+      expect(selections.at(-1).canGroup).to.equal(true);
+
+      const toolbar = el.shadowRoot.querySelector('group-toolbar');
+      await toolbar.updateComplete;
+      const input = toolbar.shadowRoot.querySelector('input');
+      input.value = 'Brackets';
+      input.dispatchEvent(new Event('input'));
+      el.groupPicked();
+      expect(groups).to.deep.equal([{ indices: [0, 1], name: 'Brackets' }]);
+    });
+  });
+
 });
 
 describe('placing a group', () => {

@@ -245,8 +245,8 @@ class BedViewport extends LitElement {
   #pendingGroup = null;
   /** The top-level index `selectModel` asked for, selected once it arrives in `.models`. */
   #pendingSelect = null;
-  /** The last `copyIndex` announced in `selection-change`. */
-  #announcedCopyIndex = null;
+  /** The last detail announced in `selection-change`, as JSON. */
+  #announced = JSON.stringify({ copyIndex: null, canDelete: false, canGroup: false, canUngroup: false });
   #onModifierKey = (e) => { this._modifier = isMultiSelectKey(e, this.#mac); };
   #onWindowBlur = () => { this._modifier = false; };
   /** Transform handles (overlay scene), built with the stage; `#hover` is the handle id under the pointer. */
@@ -332,7 +332,7 @@ class BedViewport extends LitElement {
 
   updated(changed) {
     if (changed.has('models')) this.#syncModels();
-    if (changed.has('_selected') || changed.has('_picked')) this.#announceSelection();
+    if (changed.has('models') || changed.has('_selected') || changed.has('_picked')) this.#announceSelection();
     // A write just ended: put every mesh back to its pushed placement (undoes a failed write's preview).
     if (changed.has('busy') && changed.get('busy') && !this.busy) this.#restorePlacements();
     const signature = this.#reelSigFor(this.printer);
@@ -777,12 +777,38 @@ class BedViewport extends LitElement {
     return true;
   }
 
-  /** Tells the host which top-level model or group Copy would take (`null`: none, several, or a node inside a group). */
+  /**
+   * Tells the host what the selection can take: the top-level model or group Copy would take
+   * (`copyIndex`; `null`: none, several, or a node inside a group), and whether Delete, Group and
+   * Ungroup apply.
+   */
   #announceSelection() {
-    const copyIndex = this._selected && !this._selected.path?.length ? this._selected.index : null;
-    if (copyIndex === this.#announcedCopyIndex) return;
-    this.#announcedCopyIndex = copyIndex;
-    this.dispatchEvent(new CustomEvent('selection-change', { detail: { copyIndex }, bubbles: true, composed: true }));
+    const selected = this._selected;
+    const detail = {
+      copyIndex: selected && !selected.path?.length ? selected.index : null,
+      canDelete: !!selected,
+      canGroup: this._picked.length >= 2,
+      canUngroup: !!selected && this.#isUserGroup(selected),
+    };
+    const key = JSON.stringify(detail);
+    if (key === this.#announced) return;
+    this.#announced = key;
+    this.dispatchEvent(new CustomEvent('selection-change', { detail, bubbles: true, composed: true }));
+  }
+
+  /** Asks the host to delete the selection, as the toolbar's trash button does. */
+  deleteSelected() {
+    if (this._selected && !this.busy) this.#emitForSelection('model-delete');
+  }
+
+  /** Asks the host to ungroup the selected user group. */
+  ungroupSelected() {
+    if (this._selected && !this.busy && this.#isUserGroup(this._selected)) this.#emitForSelection('model-ungroup');
+  }
+
+  /** Groups the picked models under the name in the group toolbar. */
+  groupPicked() {
+    this.shadowRoot.querySelector('group-toolbar')?.create();
   }
 
   /** Builds the composer + outline pass on first use. */
@@ -1257,9 +1283,12 @@ class BedViewport extends LitElement {
   /** Re-emits a toolbar event for the selected model, with its `index`. */
   #forward(e, name) {
     e.stopPropagation();
-    if (!this._selected) return;
+    if (this._selected) this.#emitForSelection(name, e.detail);
+  }
+
+  #emitForSelection(name, extra) {
     this.dispatchEvent(new CustomEvent(name, {
-      detail: { index: this._selected.index, path: this._selected.path ?? [], ...e.detail }, bubbles: true, composed: true,
+      detail: { index: this._selected.index, path: this._selected.path ?? [], ...extra }, bubbles: true, composed: true,
     }));
   }
 

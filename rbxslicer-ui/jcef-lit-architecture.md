@@ -488,7 +488,7 @@ public boolean onQuery(CefBrowser browser, CefFrame frame, long queryId,
         JsonObject msg = JsonParser.parseString(request).getAsJsonObject();
         String command = msg.get("command").getAsString();
         switch (command) {
-            case "openFile"      -> handleOpenFile(msg, callback);
+            case "openProject"   -> handleOpenProject(msg, callback);
             case "saveData"      -> handleSaveData(msg, callback);
             case "getAppState"   -> handleGetAppState(msg, callback);
             default              -> callback.failure(404, "Unknown command: " + command);
@@ -503,9 +503,9 @@ public boolean onQuery(CefBrowser browser, CefFrame frame, long queryId,
 ### Rule B-4: Always Marshal to the EDT for UI Operations
 
 ```java
-private void handleOpenFile(JsonObject msg, CefQueryCallback callback) {
+private void handleOpenProject(JsonObject msg, CefQueryCallback callback) {
     SwingUtilities.invokeLater(() -> {
-        FileDialog dialog = new FileDialog(ownerFrame, "Open file", FileDialog.LOAD);
+        FileDialog dialog = new FileDialog(ownerFrame, "Open project", FileDialog.LOAD);
         dialog.setVisible(true);
         String fileName = dialog.getFile();
         if (fileName != null) {
@@ -787,7 +787,7 @@ inline rather than discarding the user's edit.
 not.** macOS gets a real AppKit screen menu bar (`apple.laf.useScreenMenuBar=true`). Windows and
 Linux get no `JMenuBar` at all — the visible menu is the Lit UI's own `menu-bar.js`, rendered
 below the title bar strip whenever the bridge handshake reports `platform !== 'mac'`. Every
-platform still funnels through the same command-id vocabulary (`file.newProject`, `file.openFile`,
+platform still funnels through the same command-id vocabulary (`file.newProject`, `file.openProject`,
 `file.quit`, `help.about`, …) and the same `AppBridge`/`MenuBarFactory` — see
 `MenuBarFactory.java`'s class Javadoc for the concrete split. This only exists because Rule M-2's
 JS-`keydown` prohibition still holds even where the menu itself moved into JS: a *visible* menu row
@@ -804,7 +804,7 @@ dispatch table directly, with no bridge round-trip needed (it's already in JS) �
 
 ```java
 // MenuBarFactory.java — the Action every platform shares
-Action openAction = pushAction("file.openFile", label, KeyEvent.VK_O, browserPanel);
+Action openAction = pushAction("file.openProject", label, KeyEvent.VK_O, browserPanel);
 // mac: new JMenuItem(openAction) added to a real JMenuBar
 // win/linux: openAction's accelerator bound via installAccelerators() below; no JMenuItem at all
 ```
@@ -813,13 +813,21 @@ Action openAction = pushAction("file.openFile", label, KeyEvent.VK_O, browserPan
 // JS receives and handles — reached by a mac accelerator/click (pushMenuAction) or a win/linux
 // menu-bar.js click (menu-action event) identically
 window.__appBridge.onMenuAction = (action) => {
-  if (action === 'file.openFile') {
-    bridge.openFile().then(({ path }) => appState.loadFile(path));
+  if (action === 'file.openProject') {
+    shell.openProject('open');
   }
 };
 ```
 
-There are three exceptions, all shell lifecycle/native-window concerns rather than JS state:
+Menu text is title case (`rbxslicer` stays lowercase). An item whose availability depends on what
+the page shows (close project, delete, group, slice, print control, …) starts disabled in
+`MenuBarFactory#statefulAction` and is enabled by the page: the Prepare view and Workspace mode
+register what they can do (`state/project-undo.js`, `state/workspace-commands.js`), and
+`edit-focus.js` mirrors that into `setMenuState` (Rule M-3). A new such command needs its id in
+both `MenuBarFactory` and one of those registries, plus a row in `menu-bar.js`.
+
+There are four exceptions, all shell lifecycle/native-window concerns rather than JS state
+(macOS's **Window** > Minimize/Zoom, which act on the frame directly, and these three):
 
 - **Quit/Exit** — its mac `Action` calls `MainWindow.requestClose()` directly; win/linux's
   `menu-bar.js` click instead calls `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which

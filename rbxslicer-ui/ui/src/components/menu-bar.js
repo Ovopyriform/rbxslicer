@@ -1,22 +1,127 @@
 import { LitElement, html, css } from 'lit';
 import { isEditableFocus } from '../state/edit-focus.js';
 import { undoTarget } from '../state/project-undo.js';
+import { workspaceCommand, WORKSPACE_COMMAND_IDS } from '../state/workspace-commands.js';
+
+const SEP = null;
+
+/** The menus in bar order. Items are `[command id, label, accelerator hint]`; `SEP` is a separator.
+ *  Keep in step with `MenuBarFactory.java` and `messages.properties`. */
+const MENUS = [
+  {
+    id: 'file',
+    label: 'File',
+    items: [
+      ['file.newProject', 'New Project…', 'Ctrl+N'],
+      ['file.openProject', 'Open Project…', 'Ctrl+O'],
+      ['file.closeProject', 'Close Project', 'Ctrl+W'],
+      SEP,
+      ['file.newLibrary', 'New Library…'],
+      ['file.openLibrary', 'Open Library…'],
+      SEP,
+      ['app.settings', 'Settings…', 'Ctrl+,'],
+      ['file.quit', 'Quit', 'Ctrl+Q'],
+    ],
+  },
+  {
+    id: 'edit',
+    label: 'Edit',
+    items: [
+      ['edit.undo', 'Undo', 'Ctrl+Z'],
+      ['edit.redo', 'Redo', 'Ctrl+Shift+Z'],
+      SEP,
+      ['edit.cut', 'Cut', 'Ctrl+X'],
+      ['edit.copy', 'Copy', 'Ctrl+C'],
+      ['edit.paste', 'Paste', 'Ctrl+V'],
+      ['edit.delete', 'Delete'],
+      SEP,
+      ['edit.selectAll', 'Select All', 'Ctrl+A'],
+    ],
+  },
+  {
+    id: 'view',
+    label: 'View',
+    items: [
+      ['view.workspace', 'Workspace', 'Ctrl+1'],
+      ['view.library', 'Library', 'Ctrl+2'],
+      ['view.materials', 'Materials', 'Ctrl+3'],
+      ['view.heads', 'Print Heads', 'Ctrl+4'],
+      SEP,
+      ['view.prepare', 'Prepare'],
+      ['view.preview', 'Preview'],
+      ['view.monitor', 'Monitor'],
+      SEP,
+      ['view.togglePrinters', 'Toggle Printers Panel'],
+    ],
+  },
+  {
+    id: 'model',
+    label: 'Model',
+    items: [
+      ['model.addFromFile', 'Add Model from File…', 'Ctrl+I'],
+      ['model.addFromLibrary', 'Add Model from Library'],
+      SEP,
+      ['model.group', 'Group', 'Ctrl+G'],
+      ['model.ungroup', 'Ungroup', 'Ctrl+Shift+G'],
+      ['model.arrange', 'Arrange'],
+      SEP,
+      ['model.slice', 'Slice', 'Ctrl+R'],
+    ],
+  },
+  {
+    id: 'printer',
+    label: 'Printer',
+    items: [
+      ['printer.add', 'Add Printer…'],
+      SEP,
+      ['printer.send', 'Send to Printer'],
+      ['printer.pause', 'Pause Print'],
+      ['printer.resume', 'Resume Print'],
+      ['printer.cancel', 'Cancel Print'],
+    ],
+  },
+  {
+    id: 'help',
+    label: 'Help',
+    items: [['help.about', 'About rbxslicer']],
+  },
+];
 
 /**
- * Win/linux menu bar — File/Edit/Help, rendered below the title bar strip in place of a native
- * `JMenuBar` (see `MenuBarFactory.java`'s class Javadoc, `jcef-lit-architecture.md` Rule M-1).
- * macOS never renders this component; its menu is the real AppKit screen menu bar instead.
+ * Whether the menu item `id` can be chosen right now. Anything not listed is always available.
+ *
+ * @param {string} id
+ * @returns {boolean}
+ */
+function isEnabled(id) {
+  const editable = isEditableFocus();
+  const target = undoTarget();
+  switch (id) {
+    case 'edit.undo': return editable || !!target?.canUndo;
+    case 'edit.redo': return editable || !!target?.canRedo;
+    case 'edit.paste': return editable || !!target?.canPaste;
+    case 'edit.cut':
+    case 'edit.selectAll': return editable;
+    case 'edit.delete': return !editable && !!target?.canDelete;
+    case 'model.group': return !!target?.canGroup;
+    case 'model.ungroup': return !!target?.canUngroup;
+    default: return !WORKSPACE_COMMAND_IDS.includes(id) || !!workspaceCommand(id)?.enabled;
+  }
+}
+
+/**
+ * Win/linux menu bar — File/Edit/View/Model/Printer/Help, rendered below the title bar strip in
+ * place of a native `JMenuBar` (see `MenuBarFactory.java`'s class Javadoc,
+ * `jcef-lit-architecture.md` Rule M-1). macOS never renders this component; its menu is the real
+ * AppKit screen menu bar instead.
  *
  * Net-new — no design-source component (same footing as `CMD_OPEN_EXTERNAL_URL`'s row in
- * rbxslicer-ui/CLAUDE.md's component map); built from tokens only, following the design's
- * sentence-case / hairline-border conventions used elsewhere (see window-chrome.js).
+ * rbxslicer-ui/CLAUDE.md's component map); built from tokens only. Menu text is **title case**
+ * (`rbxslicer` stays lowercase) as desktop menus are, unlike the design's sentence case elsewhere.
  *
  * Every click fires a composed, bubbling `menu-action` CustomEvent carrying the same command id
- * Java's menu actions use (`file.newProject`, `file.openProject`, `file.openFile`,
- * `file.newLibrary`, `file.openLibrary`, `file.quit`, `edit.undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`,
- * `help.about`) — a click here and a
- * Java-side accelerator both end up in app-root's one `_handleMenuAction` dispatch table
- * (Rule L-7).
+ * Java's menu actions use (see `MENUS`) — a click here and a Java-side accelerator both end up in
+ * app-root's one `_handleMenuAction` dispatch table (Rule L-7).
  *
  * The accelerator hints shown next to each item (e.g. "Ctrl+N") are display-only text — the real
  * keyboard binding lives entirely in Java (`MenuBarFactory#installAccelerators`), never a JS
@@ -26,10 +131,8 @@ class MenuBar extends LitElement {
   static properties = {
     /** @private which top-level menu is open, if any */
     _open: { state: true },
-    /** @private whether a text field was focused when the Edit menu opened (gates Cut/Paste/…) */
-    _editable: { state: true },
-    /** @private the Prepare view's undo/paste availability when the Edit menu opened (also gates Undo/Redo/Paste) */
-    _undo: { state: true },
+    /** @private ids that were unavailable when the open menu was opened */
+    _disabled: { state: true },
   };
 
   static styles = css`
@@ -116,8 +219,7 @@ class MenuBar extends LitElement {
   constructor() {
     super();
     this._open = null;
-    this._editable = false;
-    this._undo = { canUndo: false, canRedo: false, canPaste: false };
+    this._disabled = new Set();
     this._onDocPointerDown = this._onDocPointerDown.bind(this);
     this._onDocKeyDown = this._onDocKeyDown.bind(this);
   }
@@ -138,60 +240,23 @@ class MenuBar extends LitElement {
   }
 
   render() {
-    return html`
-      <div class="trigger ${this._open === 'file' ? 'open' : ''}"
-           @pointerdown=${(e) => this._toggle(e, 'file')}>
-        File
-        ${this._open === 'file' ? this._renderFileMenu() : ''}
+    return MENUS.map((menu) => html`
+      <div class="trigger ${this._open === menu.id ? 'open' : ''}"
+           @pointerdown=${(e) => this._toggle(e, menu)}>
+        ${menu.label}
+        ${this._open === menu.id ? this._renderMenu(menu) : ''}
       </div>
-      <div class="trigger ${this._open === 'edit' ? 'open' : ''}"
-           @pointerdown=${(e) => this._toggle(e, 'edit')}>
-        Edit
-        ${this._open === 'edit' ? this._renderEditMenu() : ''}
-      </div>
-      <div class="trigger ${this._open === 'help' ? 'open' : ''}"
-           @pointerdown=${(e) => this._toggle(e, 'help')}>
-        Help
-        ${this._open === 'help' ? this._renderHelpMenu() : ''}
-      </div>
-    `;
+    `);
   }
 
-  _renderFileMenu() {
+  _renderMenu(menu) {
     return html`
       <div class="panel" @pointerdown=${(e) => e.stopPropagation()}>
-        ${this._renderItem('file.newProject', 'New project', 'Ctrl+N')}
-        ${this._renderItem('file.openProject', 'Open project…')}
-        ${this._renderItem('file.openFile', 'Open file…', 'Ctrl+O')}
-        <div class="sep"></div>
-        ${this._renderItem('file.newLibrary', 'New library…')}
-        ${this._renderItem('file.openLibrary', 'Open library…')}
-        <div class="sep"></div>
-        ${this._renderItem('file.quit', 'Quit', 'Ctrl+Q')}
-      </div>
-    `;
-  }
-
-  _renderEditMenu() {
-    const e = this._editable;
-    return html`
-      <div class="panel" @pointerdown=${(ev) => ev.stopPropagation()}>
-        ${this._renderItem('edit.undo', 'Undo', 'Ctrl+Z', !e && !this._undo.canUndo)}
-        ${this._renderItem('edit.redo', 'Redo', 'Ctrl+Shift+Z', !e && !this._undo.canRedo)}
-        <div class="sep"></div>
-        ${this._renderItem('edit.cut', 'Cut', 'Ctrl+X', !e)}
-        ${this._renderItem('edit.copy', 'Copy', 'Ctrl+C')}
-        ${this._renderItem('edit.paste', 'Paste', 'Ctrl+V', !e && !this._undo.canPaste)}
-        <div class="sep"></div>
-        ${this._renderItem('edit.selectAll', 'Select all', 'Ctrl+A', !e)}
-      </div>
-    `;
-  }
-
-  _renderHelpMenu() {
-    return html`
-      <div class="panel" @pointerdown=${(e) => e.stopPropagation()}>
-        ${this._renderItem('help.about', 'About rbxslicer')}
+        ${menu.items.map((item) => {
+          if (item === SEP) return html`<div class="sep"></div>`;
+          const [id, label, hint] = item;
+          return this._renderItem(id, label, hint, this._disabled.has(id));
+        })}
       </div>
     `;
   }
@@ -209,12 +274,8 @@ class MenuBar extends LitElement {
   _toggle(e, menu) {
     e.stopPropagation();
     // Sampled before opening: the menu must not steal focus (see the host's mousedown handler).
-    if (menu === 'edit') {
-      this._editable = isEditableFocus();
-      const target = undoTarget();
-      this._undo = { canUndo: !!target?.canUndo, canRedo: !!target?.canRedo, canPaste: !!target?.canPaste };
-    }
-    this._open = this._open === menu ? null : menu;
+    this._disabled = new Set(menu.items.filter((item) => item && !isEnabled(item[0])).map(([id]) => id));
+    this._open = this._open === menu.id ? null : menu.id;
   }
 
   _select(action) {

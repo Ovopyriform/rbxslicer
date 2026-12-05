@@ -208,6 +208,18 @@ public class MainWindow
 		frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));
 	}
 
+	/** Minimises the frame — macOS's Window > Minimize. */
+	void minimize()
+	{
+		frame.setExtendedState(frame.getExtendedState() | Frame.ICONIFIED);
+	}
+
+	/** Toggles between maximised and the previous bounds — macOS's Window > Zoom. */
+	void toggleZoom()
+	{
+		frame.setExtendedState(frame.getExtendedState() ^ Frame.MAXIMIZED_BOTH);
+	}
+
 	/** Shows the native About dialog (Rule M-1's second carve-out — see {@link MenuBarFactory}). */
 	public void showAbout()
 	{
@@ -243,6 +255,8 @@ public class MainWindow
 		Desktop desktop = Desktop.getDesktop();
 		if (desktop.isSupported(Desktop.Action.APP_ABOUT))
 			desktop.setAboutHandler(e -> showAbout());
+		if (desktop.isSupported(Desktop.Action.APP_PREFERENCES))
+			desktop.setPreferencesHandler(e -> browserPanel.pushMenuAction("app.settings"));
 		if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER))
 			desktop.setQuitHandler((e, response) -> {
 				onClose();

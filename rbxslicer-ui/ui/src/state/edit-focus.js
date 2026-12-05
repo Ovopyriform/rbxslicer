@@ -1,5 +1,6 @@
 import { bridge } from '../bridge/java-bridge.js';
 import { undoTarget, onUndoTargetChange } from './project-undo.js';
+import { WORKSPACE_COMMAND_IDS, workspaceCommand, onWorkspaceCommandsChange } from './workspace-commands.js';
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
 
@@ -35,7 +36,8 @@ export function isEditableFocus() {
 }
 
 /**
- * Mirrors the page's editing context into the native Edit menu's enabled state (Rule M-3).
+ * Mirrors the page's context into the native menus' enabled state (Rule M-3): the Edit menu from the
+ * focused element and the Prepare view, and every Workspace command from `workspace-commands.js`.
  * Cut/Paste/Select all follow "is a text field focused?"; Undo/Redo are enabled by that too (text
  * undo) or by the Prepare view's project having something to undo/redo, and Paste by the Prepare
  * view having a copied model (`project-undo.js`). Calls
@@ -53,11 +55,16 @@ export function installEditMenuSync(api = bridge) {
     const undo = editable || !!target?.canUndo;
     const redo = editable || !!target?.canRedo;
     const paste = editable || !!target?.canPaste;
-    const key = `${editable}|${undo}|${redo}|${paste}`;
-    if (key === last) return;
-    last = key;
     const state = { 'edit.copy': true, 'edit.undo': undo, 'edit.redo': redo, 'edit.paste': paste };
     for (const id of EDIT_ONLY_IDS) state[id] = editable;
+    // Delete is the selected model's; a focused text field keeps the key for itself.
+    state['edit.delete'] = !editable && !!target?.canDelete;
+    state['model.group'] = !!target?.canGroup;
+    state['model.ungroup'] = !!target?.canUngroup;
+    for (const id of WORKSPACE_COMMAND_IDS) state[id] = !!workspaceCommand(id)?.enabled;
+    const key = JSON.stringify(state);
+    if (key === last) return;
+    last = key;
     api.setMenuState(state).catch((err) => console.warn('setMenuState failed:', err.message));
   };
   // focusout fires while activeElement is momentarily <body>, before focus lands on the next
@@ -67,10 +74,12 @@ export function installEditMenuSync(api = bridge) {
   document.addEventListener('focusin', sync, true);
   document.addEventListener('focusout', syncSoon, true);
   const stopWatching = onUndoTargetChange(sync);
+  const stopWatchingCommands = onWorkspaceCommandsChange(sync);
   sync();
   return () => {
     document.removeEventListener('focusin', sync, true);
     document.removeEventListener('focusout', syncSoon, true);
     stopWatching();
+    stopWatchingCommands();
   };
 }

@@ -143,7 +143,8 @@ class GroupToolbar extends LitElement {
     return this._draft ?? this.defaultName ?? '';
   }
 
-  #create() {
+  /** Creates the group under the field's current name — also the Group menu item's path in. */
+  create() {
     const name = this.#name;
     if (this.busy || !name.trim()) return;
     this.dispatchEvent(new CustomEvent('create-group', { detail: { name }, bubbles: true, composed: true }));
@@ -152,7 +153,7 @@ class GroupToolbar extends LitElement {
   #onKey(e) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    this.#create();
+    this.create();
   }
 
   render() {
@@ -170,7 +171,7 @@ class GroupToolbar extends LitElement {
             @keydown=${this.#onKey}>
         </label>
         <button type="button" aria-label=${`Create group of ${this.count} models`} ?disabled=${this.busy || blank}
-          @click=${() => this.#create()}>Create group</button>
+          @click=${() => this.create()}>Create group</button>
       </div>
       <div class="caret"></div>
     `;

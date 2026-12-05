@@ -21,7 +21,6 @@ import { html, fixture, expect } from '@open-wc/testing';
 const mockBridge = {
   handshake: async () => ({ ok: true, javaVersion: 1 }),
   getAppState: async () => ({ status: 'idle', version: 1 }),
-  openFile: async () => ({ path: '/tmp/test.stl' }),
   setMenuState: async () => ({}),
 };
 
@@ -160,6 +159,74 @@ describe('app-root', () => {
     window.__appBridge.onMenuAction('file.openLibrary');
 
     expect(calls).to.deep.equal(['open']);
+  });
+
+  // Menu commands that act on the Workspace must obey the same gates as its buttons.
+  describe('workspace menu commands', () => {
+    let commands;
+    let originalJavaCall;
+
+    beforeEach(() => {
+      commands = [];
+      originalJavaCall = window.javaCall;
+      window.javaCall = ({ request, onSuccess }) => {
+        const msg = JSON.parse(request);
+        commands.push(msg.command);
+        if (msg.command === 'sliceProject') onSuccess(JSON.stringify({ status: 'SUCCEEDED' }));
+        else if (msg.command === 'getPrintHeads') onSuccess('[]');
+        else if (msg.command === 'handshake') onSuccess(JSON.stringify({ ok: true, javaVersion: 1 }));
+        else onSuccess('{}');
+      };
+    });
+
+    afterEach(() => { window.javaCall = originalJavaCall; });
+
+    const state = (reels) => ({
+      printers: [{ identity: 'p1', name: 'Robox', status: 'idle', connectionType: 'USB', reels }],
+      activePrinterId: 'p1',
+      projects: [{ id: 'j1', path: '/tmp/a.rbxproj', projectName: 'a', state: 'saved', active: true }],
+      projectModels: [{ index: 0, name: 'part', meshUrl: 'app://missing', extruder: 0 }],
+    });
+
+    const mount = async (appState) => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await el.updateComplete;
+      const shell = el.shadowRoot.getElementById('shell');
+      window.__appBridge.onStateUpdate(appState);
+      await shell.updateComplete;
+      await shell.shadowRoot.querySelector('workspace-mode').updateComplete;
+      return { el, shell };
+    };
+
+    it('slices the active project from Model > Slice', async () => {
+      await mount(state([{ present: true }]));
+      window.__appBridge.onMenuAction('model.slice');
+      expect(commands).to.include('sliceProject');
+    });
+
+    it('does not slice while the Slice button would be disabled', async () => {
+      await mount(state([]));
+      window.__appBridge.onMenuAction('model.slice');
+      expect(commands).not.to.include('sliceProject');
+    });
+
+    it('does nothing for a Workspace command once another screen is showing', async () => {
+      const { shell } = await mount(state([{ present: true }]));
+      window.__appBridge.onMenuAction('view.materials');
+      await shell.updateComplete;
+      window.__appBridge.onMenuAction('model.slice');
+      expect(commands).not.to.include('sliceProject');
+    });
+
+    it('opens Add Printer from another screen', async () => {
+      const { shell } = await mount(state([]));
+      window.__appBridge.onMenuAction('view.materials');
+      await shell.updateComplete;
+      window.__appBridge.onMenuAction('printer.add');
+      await new Promise((r) => setTimeout(r, 50));
+      const workspace = shell.shadowRoot.querySelector('workspace-mode');
+      expect(workspace.shadowRoot.querySelector('add-printer-modal').hasAttribute('open')).to.equal(true);
+    });
   });
 
   // Edit > Undo/Redo (the mac accelerators now arrive here too): the focused text field's own

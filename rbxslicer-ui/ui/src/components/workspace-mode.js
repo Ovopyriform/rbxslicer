@@ -9,6 +9,7 @@ import '../design-system/rbx-button.js';
 import '../design-system/icon-button.js';
 import '../design-system/status-dot.js';
 import { STATUS_LABEL } from './printer-card.js';
+import { setWorkspaceCommands, workspaceCommand } from '../state/workspace-commands.js';
 import { formatStarted, isLivePrint, jobProgress, printControls, sendBlockedReason } from './print-job.js';
 import './project-list.js';
 import './add-printer-modal.js';
@@ -358,11 +359,88 @@ class WorkspaceMode extends LitElement {
     }
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    if (this.hasUpdated) this.#registerCommands(); // re-attached without a render: register again
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    // Withdraw only what this element registered.
+    if (this.#commands && workspaceCommand('view.togglePrinters') === this.#commands['view.togglePrinters'])
+      setWorkspaceCommands(null);
+  }
+
+  updated() {
+    this.#registerCommands();
+  }
+
+  /** The commands this element last registered. */
+  #commands = null;
+
+  /** Offers the menus what this view can do right now, under the same gates as its own buttons. */
+  #registerCommands() {
+    const state = this.appState.state;
+    const printer = (state.printers || []).find((p) => p.identity === state.activePrinterId) ?? null;
+    const project = (state.projects || []).find((p) => p.active) ?? null;
+    const slicing = !!state.slices?.[project?.id];
+    const hasTabs = !this.#noProjects();
+    const canAdd = project?.state === 'saved' && !slicing;
+    const controls = printControls(printer);
+    const canControl = (action) => controls?.action === action && !controls.actionDisabled && !this._printBusy;
+    const command = (enabled, run) => ({ enabled: !!enabled, run });
+
+    this.#commands = {
+      'file.closeProject': command(project, () => this.#onProjectClose({ detail: { path: project.path } })),
+      'view.prepare': command(hasTabs, () => this.#showView('prepare')),
+      'view.preview': command(hasTabs, () => this.#showView('preview')),
+      'view.monitor': command(printer, () => { this._monitorOpen = true; }),
+      'view.togglePrinters': command(true, () => this.#toggleCollapsed()),
+      'model.addFromFile': command(canAdd, () => {
+        this.#showView('prepare');
+        return this.#addModelFromFile();
+      }),
+      'model.addFromLibrary': command(canAdd, () => this.#onModelSourceChosen({ detail: { mode: 'library' } })),
+      'model.arrange': command(!this.#arrangeBlockedReason(project) && !this._arrangeBusy, () => {
+        this.#showView('prepare');
+        return this.#onArrangeClick();
+      }),
+      'model.slice': command(!this.#sliceBlockedReason(project) && !this._slicesPending.has(project?.id), () => {
+        this._monitorOpen = false; // the progress modal only shows outside Monitor
+        return this.#onSliceClick(project);
+      }),
+      'printer.send': command(!sendBlockedReason({
+        project,
+        printer,
+        sliceStatus: state.sliceStatus,
+        printJob: this.#printJobOf(printer),
+        sending: this._printBusy,
+        slicing,
+      }), () => this.#onSendClick(project)),
+      'printer.pause': command(canControl('pause'),
+        () => this.#runPrintCommand('pausePrint', () => bridge.pausePrint())),
+      'printer.resume': command(canControl('resume'),
+        () => this.#runPrintCommand('resumePrint', () => bridge.resumePrint())),
+      'printer.cancel': command(controls && !controls.cancelDisabled && !this._printBusy,
+        () => this.#runPrintCommand('cancelPrint', () => bridge.cancelPrint())),
+    };
+    setWorkspaceCommands(this.#commands);
+  }
+
+  /** Closes Monitor and shows Prepare or Preview, remembered against the active project. */
+  #showView(view) {
+    this._monitorOpen = false;
+    this._view = view;
+    const project = (this.appState.state.projects || []).find((p) => p.active);
+    if (project) this.#viewByProject.set(project.path, view);
+  }
+
   #toggleCollapsed() {
     this._collapsed = !this._collapsed;
   }
 
-  async #openAddPrinter() {
+  /** Opens `<add-printer-modal>` and starts discovery — also called by `app-shell.js#addPrinter`. */
+  async openAddPrinter() {
     this._addPrinterOpen = true;
     this._addPrinterError = '';
     // Best-effort: only the virtual sub-view's head dropdown needs it, and it stays empty (so
@@ -1067,7 +1145,7 @@ class WorkspaceMode extends LitElement {
             @click=${this.#onAddProjectClick}>
             <rbx-icon name="folder" size="12"></rbx-icon> Add project
           </rbx-button>
-          <rbx-button variant="outlined" @click=${this.#openAddPrinter}>
+          <rbx-button variant="outlined" @click=${this.openAddPrinter}>
             <rbx-icon name="printer" size="12"></rbx-icon> Add printer
           </rbx-button>
         </div>
@@ -1096,7 +1174,7 @@ class WorkspaceMode extends LitElement {
             label=${activePrinterId ? 'Add project' : 'Select a printer first — projects belong to a printer'}
             ?disabled=${!activePrinterId}
             @click=${this.#onAddProjectClick}></icon-button>
-          <icon-button variant="sidebar" icon="printer" label="Add printer" @click=${this.#openAddPrinter}></icon-button>
+          <icon-button variant="sidebar" icon="printer" label="Add printer" @click=${this.openAddPrinter}></icon-button>
         </div>
       </div>
     `;
