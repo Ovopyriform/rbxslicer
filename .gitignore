@@ -42,6 +42,7 @@ out/
 # Eclipse
 .project
 .classpath
+.factorypath
 .settings/
 *.launch
 bin/
