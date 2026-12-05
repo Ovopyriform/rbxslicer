@@ -55,17 +55,17 @@ const MENUS = [
     ],
   },
   {
-    id: 'model',
-    label: 'Model',
+    id: 'project',
+    label: 'Project',
     items: [
-      ['model.addFromFile', 'Add Model from File…', 'Ctrl+I'],
-      ['model.addFromLibrary', 'Add Model from Library'],
+      ['project.addFromFile', 'Add Model from File…', 'Ctrl+I'],
+      ['project.addFromLibrary', 'Add Model from Library'],
       SEP,
-      ['model.group', 'Group', 'Ctrl+G'],
-      ['model.ungroup', 'Ungroup', 'Ctrl+Shift+G'],
-      ['model.arrange', 'Arrange'],
+      ['project.group', 'Group', 'Ctrl+G'],
+      ['project.ungroup', 'Ungroup', 'Ctrl+Shift+G'],
+      ['project.arrange', 'Arrange'],
       SEP,
-      ['model.slice', 'Slice', 'Ctrl+R'],
+      ['project.slice', 'Slice', 'Ctrl+R'],
     ],
   },
   {
@@ -103,14 +103,14 @@ function isEnabled(id) {
     case 'edit.cut':
     case 'edit.selectAll': return editable;
     case 'edit.delete': return !editable && !!target?.canDelete;
-    case 'model.group': return !!target?.canGroup;
-    case 'model.ungroup': return !!target?.canUngroup;
+    case 'project.group': return !!target?.canGroup;
+    case 'project.ungroup': return !!target?.canUngroup;
     default: return !WORKSPACE_COMMAND_IDS.includes(id) || !!workspaceCommand(id)?.enabled;
   }
 }
 
 /**
- * Win/linux menu bar — File/Edit/View/Model/Printer/Help, rendered below the title bar strip in
+ * Win/linux menu bar — File/Edit/View/Project/Printer/Help, rendered below the title bar strip in
  * place of a native `JMenuBar` (see `MenuBarFactory.java`'s class Javadoc,
  * `jcef-lit-architecture.md` Rule M-1). macOS never renders this component; its menu is the real
  * AppKit screen menu bar instead.

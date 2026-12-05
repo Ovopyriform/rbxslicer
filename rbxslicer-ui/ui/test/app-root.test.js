@@ -42,6 +42,7 @@ window.javaCall = ({ request, onSuccess }) => {
 
 // ── Import component after mock is installed ──────────────────────────────
 import '../src/components/app-root.js';
+import { workspaceCommand } from '../src/state/workspace-commands.js';
 import { setUndoTarget } from '../src/state/project-undo.js';
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -198,23 +199,69 @@ describe('app-root', () => {
       return { el, shell };
     };
 
-    it('slices the active project from Model > Slice', async () => {
+    it('slices the active project from Project > Slice', async () => {
       await mount(state([{ present: true }]));
-      window.__appBridge.onMenuAction('model.slice');
+      window.__appBridge.onMenuAction('project.slice');
       expect(commands).to.include('sliceProject');
     });
 
     it('does not slice while the Slice button would be disabled', async () => {
       await mount(state([]));
-      window.__appBridge.onMenuAction('model.slice');
+      window.__appBridge.onMenuAction('project.slice');
       expect(commands).not.to.include('sliceProject');
+    });
+
+    const PROJECT_COMMANDS = ['project.addFromFile', 'project.addFromLibrary', 'project.arrange', 'project.slice'];
+    const enabled = () => PROJECT_COMMANDS.filter((id) => workspaceCommand(id)?.enabled);
+
+    const show = async (shell, view) => {
+      window.__appBridge.onMenuAction(`view.${view}`);
+      await shell.shadowRoot.querySelector('workspace-mode').updateComplete;
+    };
+
+    const sliced = (stale) => ({ ...state([{ present: true }]), sliceStatus: { slicedAt: '2026-01-01T00:00:00Z', stale } });
+
+    it('offers the Project commands in Prepare with an active project', async () => {
+      await mount(state([{ present: true }]));
+      expect(enabled()).to.deep.equal(PROJECT_COMMANDS);
+    });
+
+    it('offers no Project commands without an active project', async () => {
+      await mount({ ...state([{ present: true }]), projects: [], projectModels: [] });
+      expect(enabled()).to.deep.equal([]);
+    });
+
+    it('offers only Slice in Preview while the gcode is stale', async () => {
+      const { shell } = await mount(sliced(true));
+      await show(shell, 'preview');
+      expect(enabled()).to.deep.equal(['project.slice']);
+    });
+
+    it('offers only Slice in Preview before the project has ever been sliced', async () => {
+      const { shell } = await mount(state([{ present: true }]));
+      await show(shell, 'preview');
+      expect(enabled()).to.deep.equal(['project.slice']);
+    });
+
+    it('offers no Project commands in Preview while the gcode is up to date', async () => {
+      const { shell } = await mount(sliced(false));
+      await show(shell, 'preview');
+      expect(enabled()).to.deep.equal([]);
+      window.__appBridge.onMenuAction('project.slice');
+      expect(commands).not.to.include('sliceProject');
+    });
+
+    it('offers no Project commands while Monitor is showing', async () => {
+      const { shell } = await mount(sliced(true));
+      await show(shell, 'monitor');
+      expect(enabled()).to.deep.equal([]);
     });
 
     it('does nothing for a Workspace command once another screen is showing', async () => {
       const { shell } = await mount(state([{ present: true }]));
       window.__appBridge.onMenuAction('view.materials');
       await shell.updateComplete;
-      window.__appBridge.onMenuAction('model.slice');
+      window.__appBridge.onMenuAction('project.slice');
       expect(commands).not.to.include('sliceProject');
     });
 

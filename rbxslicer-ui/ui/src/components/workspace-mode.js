@@ -385,7 +385,14 @@ class WorkspaceMode extends LitElement {
     const project = (state.projects || []).find((p) => p.active) ?? null;
     const slicing = !!state.slices?.[project?.id];
     const hasTabs = !this.#noProjects();
-    const canAdd = project?.state === 'saved' && !slicing;
+    // The Project menu works on what Prepare shows; Preview offers only Slice, and only when its
+    // gcode is out of date or there is none yet.
+    const monitorActive = this._monitorOpen && !!printer;
+    const inPrepare = !monitorActive && this._view === 'prepare';
+    const inPreview = !monitorActive && this._view === 'preview';
+    const canAdd = inPrepare && project?.state === 'saved' && !slicing;
+    const canSlice = (inPrepare || (inPreview && (state.sliceStatus?.stale ?? true)))
+      && !this.#sliceBlockedReason(project) && !this._slicesPending.has(project?.id);
     const controls = printControls(printer);
     const canControl = (action) => controls?.action === action && !controls.actionDisabled && !this._printBusy;
     const command = (enabled, run) => ({ enabled: !!enabled, run });
@@ -396,19 +403,11 @@ class WorkspaceMode extends LitElement {
       'view.preview': command(hasTabs, () => this.#showView('preview')),
       'view.monitor': command(printer, () => { this._monitorOpen = true; }),
       'view.togglePrinters': command(true, () => this.#toggleCollapsed()),
-      'model.addFromFile': command(canAdd, () => {
-        this.#showView('prepare');
-        return this.#addModelFromFile();
-      }),
-      'model.addFromLibrary': command(canAdd, () => this.#onModelSourceChosen({ detail: { mode: 'library' } })),
-      'model.arrange': command(!this.#arrangeBlockedReason(project) && !this._arrangeBusy, () => {
-        this.#showView('prepare');
-        return this.#onArrangeClick();
-      }),
-      'model.slice': command(!this.#sliceBlockedReason(project) && !this._slicesPending.has(project?.id), () => {
-        this._monitorOpen = false; // the progress modal only shows outside Monitor
-        return this.#onSliceClick(project);
-      }),
+      'project.addFromFile': command(canAdd, () => this.#addModelFromFile()),
+      'project.addFromLibrary': command(canAdd, () => this.#onModelSourceChosen({ detail: { mode: 'library' } })),
+      'project.arrange': command(inPrepare && !this.#arrangeBlockedReason(project) && !this._arrangeBusy,
+        () => this.#onArrangeClick()),
+      'project.slice': command(canSlice, () => this.#onSliceClick(project)),
       'printer.send': command(!sendBlockedReason({
         project,
         printer,

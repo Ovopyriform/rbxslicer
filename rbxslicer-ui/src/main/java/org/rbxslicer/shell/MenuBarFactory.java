@@ -113,12 +113,12 @@ public final class MenuBarFactory
 		items.put("view.monitor", statefulAction("view.monitor", null, false, browserPanel));
 		items.put("view.togglePrinters", statefulAction("view.togglePrinters", null, false, browserPanel));
 
-		items.put("model.addFromFile", statefulAction("model.addFromFile", KeyEvent.VK_I, false, browserPanel));
-		items.put("model.addFromLibrary", statefulAction("model.addFromLibrary", null, false, browserPanel));
-		items.put("model.group", statefulAction("model.group", KeyEvent.VK_G, false, browserPanel));
-		items.put("model.ungroup", statefulAction("model.ungroup", KeyEvent.VK_G, true, browserPanel));
-		items.put("model.arrange", statefulAction("model.arrange", null, false, browserPanel));
-		items.put("model.slice", statefulAction("model.slice", KeyEvent.VK_R, false, browserPanel));
+		items.put("project.addFromFile", statefulAction("project.addFromFile", KeyEvent.VK_I, false, browserPanel));
+		items.put("project.addFromLibrary", statefulAction("project.addFromLibrary", null, false, browserPanel));
+		items.put("project.group", statefulAction("project.group", KeyEvent.VK_G, false, browserPanel));
+		items.put("project.ungroup", statefulAction("project.ungroup", KeyEvent.VK_G, true, browserPanel));
+		items.put("project.arrange", statefulAction("project.arrange", null, false, browserPanel));
+		items.put("project.slice", statefulAction("project.slice", KeyEvent.VK_R, false, browserPanel));
 
 		items.put("printer.add", pushAction("printer.add",
 			Messages.get("menu.printer.add"), null, browserPanel));
@@ -169,8 +169,8 @@ public final class MenuBarFactory
 		bar.add(buildMenu(Messages.get("menu.view"), items, "view.workspace", "view.library",
 			"view.materials", "view.heads", null, "view.prepare", "view.preview", "view.monitor", null,
 			"view.togglePrinters"));
-		bar.add(buildMenu(Messages.get("menu.model"), items, "model.addFromFile", "model.addFromLibrary",
-			null, "model.group", "model.ungroup", "model.arrange", null, "model.slice"));
+		bar.add(buildMenu(Messages.get("menu.project"), items, "project.addFromFile", "project.addFromLibrary",
+			null, "project.group", "project.ungroup", "project.arrange", null, "project.slice"));
 		bar.add(buildMenu(Messages.get("menu.printer"), items, "printer.add", null, "printer.send",
 			"printer.pause", "printer.resume", "printer.cancel"));
 		bar.add(buildWindowMenu(frame));

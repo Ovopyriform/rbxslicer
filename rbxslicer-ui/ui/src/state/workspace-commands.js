@@ -15,7 +15,7 @@
 export const WORKSPACE_COMMAND_IDS = Object.freeze([
   'file.closeProject',
   'view.prepare', 'view.preview', 'view.monitor', 'view.togglePrinters',
-  'model.addFromFile', 'model.addFromLibrary', 'model.arrange', 'model.slice',
+  'project.addFromFile', 'project.addFromLibrary', 'project.arrange', 'project.slice',
   'printer.send', 'printer.pause', 'printer.resume', 'printer.cancel',
 ]);
 

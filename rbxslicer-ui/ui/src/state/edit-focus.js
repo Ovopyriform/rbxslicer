@@ -59,8 +59,8 @@ export function installEditMenuSync(api = bridge) {
     for (const id of EDIT_ONLY_IDS) state[id] = editable;
     // Delete is the selected model's; a focused text field keeps the key for itself.
     state['edit.delete'] = !editable && !!target?.canDelete;
-    state['model.group'] = !!target?.canGroup;
-    state['model.ungroup'] = !!target?.canUngroup;
+    state['project.group'] = !!target?.canGroup;
+    state['project.ungroup'] = !!target?.canUngroup;
     for (const id of WORKSPACE_COMMAND_IDS) state[id] = !!workspaceCommand(id)?.enabled;
     const key = JSON.stringify(state);
     if (key === last) return;

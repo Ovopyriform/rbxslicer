@@ -159,11 +159,11 @@ describe('installEditMenuSync', () => {
     const api = { setMenuState: async (s) => { calls.push(s); return {}; } };
     const uninstall = installEditMenuSync(api);
     try {
-      expect(calls.at(-1)['model.slice']).to.equal(false);
-      setWorkspaceCommands({ 'model.slice': { enabled: true, run() {} } });
-      expect(calls.at(-1)['model.slice']).to.equal(true);
+      expect(calls.at(-1)['project.slice']).to.equal(false);
+      setWorkspaceCommands({ 'project.slice': { enabled: true, run() {} } });
+      expect(calls.at(-1)['project.slice']).to.equal(true);
       setWorkspaceCommands(null);
-      expect(calls.at(-1)['model.slice']).to.equal(false);
+      expect(calls.at(-1)['project.slice']).to.equal(false);
     } finally {
       uninstall();
     }

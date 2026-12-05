@@ -445,10 +445,10 @@ class AppRoot extends LitElement {
       case 'edit.delete':
         if (!isEditableFocus() && undoTarget()?.canDelete) undoTarget().delete();
         break;
-      case 'model.group':
+      case 'project.group':
         if (undoTarget()?.canGroup) undoTarget().group();
         break;
-      case 'model.ungroup':
+      case 'project.ungroup':
         if (undoTarget()?.canUngroup) undoTarget().ungroup();
         break;
       case 'app.settings':

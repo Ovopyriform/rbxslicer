@@ -97,7 +97,7 @@ describe('menu-bar Edit menu', () => {
   });
 });
 
-describe('menu-bar Model menu', () => {
+describe('menu-bar Project menu', () => {
   afterEach(() => setWorkspaceCommands(null));
 
   it('offers Slice only while a Workspace command can run it', async () => {
@@ -105,18 +105,18 @@ describe('menu-bar Model menu', () => {
     let action = null;
     el.addEventListener('menu-action', (e) => { action = e.detail; });
 
-    openMenu(el, 'Model');
+    openMenu(el, 'Project');
     await el.updateComplete;
     expect(item(el, 'Slice').classList.contains('disabled')).to.equal(true);
     item(el, 'Slice').click();
     expect(action).to.equal(null);
 
-    openMenu(el, 'Model'); // close
-    setWorkspaceCommands({ 'model.slice': { enabled: true, run() {} } });
-    openMenu(el, 'Model');
+    openMenu(el, 'Project'); // close
+    setWorkspaceCommands({ 'project.slice': { enabled: true, run() {} } });
+    openMenu(el, 'Project');
     await el.updateComplete;
     item(el, 'Slice').click();
-    expect(action).to.equal('model.slice');
+    expect(action).to.equal('project.slice');
   });
 
   it('leaves navigation available with nothing registered', async () => {
