@@ -37,7 +37,7 @@
 
 	<properties>
 		<jbr.flavour>jbr_jcef</jbr.flavour>
-		<!-- A JBR bump also means: jbr-checksums.properties, rbxslicer-ui's jbr.home, ~/.m2/toolchains.xml -->
+		<!-- A JBR bump also means: jbr-checksums.properties, ~/.m2/toolchains.xml -->
 		<jbr.version>25.0.3</jbr.version>
 		<jbr.build>b496.62</jbr.build>
 		<!-- Outside target/ so `mvn clean` doesn't re-download; checksums are re-verified on every use -->

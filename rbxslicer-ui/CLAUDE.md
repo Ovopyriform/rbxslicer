@@ -249,7 +249,7 @@ The web toolchain needs Node 22.12 or later (`@web/test-runner` 1.x).
 
 Requires **JetBrains Runtime** (`jbr_jcef`) for JDK 25, not stock OpenJDK — a
 `maven-toolchains-plugin` execution enforces a `jetbrains`/`25` toolchain resolved from
-`~/.m2/toolchains.xml`; `pom.xml`'s `jbr.home` property must point at the same install. See
+`~/.m2/toolchains.xml`. `mvn exec:exec` runs the JDK the last build recorded in `target/jbr.home`. See
 `jcef-lit-architecture.md`'s "JCEF, not CEFFX" stack note for why.
 
 ## Layout

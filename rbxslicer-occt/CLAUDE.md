@@ -14,6 +14,8 @@ the `rbxslicer/` aggregator.
 ## Prerequisites
 
 Conan 2, CMake, Ninja (macOS/Linux), a C++17 toolchain, JDK 25; macOS also `codesign`/`strip`.
+The `python3` first on `PATH` must be 3.10 or newer: building freetype from source runs Meson with
+it.
 
 ## Build Commands
 
@@ -54,7 +56,7 @@ in `rbxslicer-mesh` (`mvn verify -Pnative`).
 
 ## Limits
 
-- Only macOS aarch64 has been built and run. Linux/Windows paths are written, unverified.
+- Only macOS (aarch64, x86_64) has been built and run. Linux/Windows paths are written, unverified.
 - No universal macOS build.
 - A STEP assembly split across several files (external references) is not followed: the helper sees
   one stream, with no directory to look in.

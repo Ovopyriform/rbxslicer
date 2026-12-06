@@ -57,10 +57,10 @@ The macOS thin profiles (`classifier-osx-aarch64` / `classifier-osx-x64`) key on
 
 ## Bumping the JBR version
 
-Four places must agree: `jbr.version`/`jbr.build` in this `pom.xml`, the new tarballs' sha512 in
+Three places must agree: `jbr.version`/`jbr.build` in this `pom.xml`, the new tarballs' sha512 in
 `src/build/resources/jbr-checksums.properties` (from the `.checksum` files JetBrains publishes next
-to each download), **and** `rbxslicer-ui/pom.xml`'s `jbr.home` + `~/.m2/toolchains.xml`, which
-hardcode the same JBR independently. A missing checksum fails the build; there is no fallback to
+to each download), **and** the developer's `~/.m2/toolchains.xml`, which names its own JBR
+install independently. A missing checksum fails the build; there is no fallback to
 the remote `.checksum` (it comes from the same host as the tarball, so it can't vouch for it).
 
 ## The universal macOS layout (opt-in: `-Djvm.universal=true`)

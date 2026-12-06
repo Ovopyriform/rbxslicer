@@ -89,9 +89,7 @@ public class BuildOcct
 				"-pr:a", "default",
 				"-s", "build_type=Release",
 				"-s:h", "compiler.cppstd=17",
-				"-c", "user.rbxslicer:occt_version=" + version,
-				// Empty: otherwise conan writes a CMakeUserPresets.json into the source tree.
-				"-c", "tools.cmake.cmaketoolchain:user_presets="));
+				"-c", "user.rbxslicer:occt_version=" + version));
 		if (classifier.startsWith("osx"))
 		{
 			install.addAll(List.of("-s:h", "os.version=" + MAC_MIN_OS));

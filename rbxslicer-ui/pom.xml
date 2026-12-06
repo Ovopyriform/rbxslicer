@@ -29,11 +29,6 @@
 
 	<properties>
 		<jbr-api.version>1.5.0</jbr-api.version>
-		<!-- exec-maven-plugin's own toolchain support does not resolve a literal
-		     <executable>java</executable> to the active toolchain's bin/java (confirmed:
-		     mvn exec:exec -X shows the bare command "java" on PATH, not the toolchain JDK) —
-		     so exec below points at this explicitly. Keep in sync with ~/.m2/toolchains.xml. -->
-		<jbr.home>/Library/Java/JavaVirtualMachines/jbr_jcef-25.0.3-osx-aarch64-b496.62/Contents/Home</jbr.home>
 		<!-- Blanks rbxslicer-build's maven.compiler.release=25 — maven-compiler-plugin's
 		     "release" parameter defaults to this property even when no <release> element is
 		     configured here, and release/source+target are mutually exclusive (see the plugin
@@ -220,9 +215,9 @@
 
 			<!--
 			  Enforces the "jetbrains"/25 JDK toolchain at build time — see ~/.m2/toolchains.xml
-			  (documented in ../CLAUDE.md). Runs at validate, before the compiler plugin, and both
-			  maven-compiler-plugin and exec-maven-plugin's bare "java" executable pick the
-			  selected toolchain up automatically once this has run.
+			  (documented in ../CLAUDE.md). Runs at validate, before the compiler plugin, so the
+			  compiler, surefire and the bare "java" of the record-jbr-home execution below all use
+			  the selected toolchain.
 			-->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -295,27 +290,31 @@
 			</plugin>
 
 			<!--
-			  exec-maven-plugin serves two purposes:
+			  exec-maven-plugin serves three purposes:
 			   1. npm-install/npm-build executions (bound to generate-resources) run the
 			      frontend build (Rule D-1): npm install then vite build, into src/main/resources/ui/.
 			      Dev: cd ui && npm run dev, then -Ddev.ui.url=http://localhost:5173 (Rule D-2).
-			   2. The plugin-level <configuration> below is the `mvn exec:exec` run goal,
+			   2. The record-jbr-home execution notes the toolchain JDK's home in target/ during the
+			      build, for the run goal below (src/build/java/JbrJava.java).
+			   3. The plugin-level <configuration> below is the `mvn exec:exec` run goal,
 			      not bound to any lifecycle phase, so it only fires on direct invocation.
 			      Launches App in a forked JVM (exec:exec, not exec:java; exec:java runs in
 			      the Maven JVM itself, where JVM flags cannot be applied). Under stock OpenJDK
 			      + jcefmaven, org.cef.browser.mac.CefBrowserWindowMac's reflective reach into
 			      sun.awt/sun.lwawt/sun.lwawt.macosx needed explicit add-opens flags; JBR's "jcef"
 			      module has that access as a built-in qualified export, so none is needed here.
-			      <executable> below points directly at the jbr.home toolchain JDK's own java —
-			      a bare "java" runs whatever is first on PATH, not the toolchain (see jbr.home
-			      property comment).
+			      A direct `mvn exec:exec` has no toolchain selected, so Maven's own java runs
+			      JbrJava.java, which launches the JDK recorded by the last build.
 			-->
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>exec-maven-plugin</artifactId>
 				<configuration>
-					<executable>${jbr.home}/bin/java</executable>
+					<executable>${java.home}/bin/java</executable>
 					<arguments>
+						<argument>${project.basedir}/src/build/java/JbrJava.java</argument>
+						<argument>run</argument>
+						<argument>${project.build.directory}/jbr.home</argument>
 						<argument>--enable-native-access=ALL-UNNAMED</argument>
 						<argument>-Dapple.laf.useScreenMenuBar=true</argument>
 						<argument>-Dapple.awt.application.name=${project.name}</argument>
@@ -326,6 +325,19 @@
 					</arguments>
 				</configuration>
 				<executions>
+					<execution>
+						<id>record-jbr-home</id>
+						<phase>generate-resources</phase>
+						<goals><goal>exec</goal></goals>
+						<configuration combine.self="override">
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/JbrJava.java</argument>
+								<argument>record</argument>
+								<argument>${project.build.directory}/jbr.home</argument>
+							</arguments>
+						</configuration>
+					</execution>
 					<execution>
 						<id>npm-install</id>
 						<phase>generate-resources</phase>
