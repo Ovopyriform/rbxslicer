@@ -1,0 +1,34 @@
+# Line endings: the repository stores text as LF, and the working tree keeps LF on
+# every OS regardless of core.autocrlf. Many tests compare resource files byte for
+# byte (rbxslicer-postprocessor golden .gcode/.statistics fixtures, macro .gcode,
+# legacy .robox* catalogs, ASCII STL/OBJ/STEP meshes); a CRLF checkout breaks them.
+* text=auto eol=lf
+
+# Windows batch scripts need CRLF to run reliably under cmd.exe.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary: never convert, never diff as text.
+*.png binary
+*.PNG binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.dll binary
+*.exe binary
+*.so binary
+*.dylib binary
+*.bin binary
+*.jar binary
+*.zip binary
+*.bsdesign binary
+*.rbxmlib binary
+*.rbxproj binary
+# STL may be ASCII or binary; mesh readers must see the exact bytes either way.
+*.stl binary
+CuraEngine binary
