@@ -349,6 +349,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		else
 			LOGGER.info("Bridge handshake OK (version={})", BridgeContract.VERSION);
 
+		logGpu(msg.path("gpu"));
+
 		ObjectNode response = MAPPER.createObjectNode()
 			.put("ok", ok)
 			.put("javaVersion", BridgeContract.VERSION)
@@ -359,6 +361,28 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		// PUSH_OPEN_FILES has a receiver now; deliver any files the OS handed us before the page was up
 		if (ok)
 			browserPanel.bridgeReady();
+	}
+
+	/**
+	 * Logs the WebGL renderer the page reported in its handshake, which tells you whether CEF is
+	 * GPU accelerated. Chromium falls back to software rendering (SwiftShader, llvmpipe) without
+	 * any error, for example after the GPU process crashes, so that case is logged as a warning.
+	 */
+	private static void logGpu(JsonNode gpu)
+	{
+		if (!gpu.isObject())
+		{
+			LOGGER.warn("GPU: WebGL unavailable, 3D views will not render");
+			return;
+		}
+
+		String renderer = gpu.path("renderer").asText("");
+		String vendor = gpu.path("vendor").asText("");
+		String lower = renderer.toLowerCase(java.util.Locale.ROOT);
+		if (lower.contains("swiftshader") || lower.contains("llvmpipe") || lower.contains("software"))
+			LOGGER.warn("GPU: software rendering, renderer={} vendor={}", renderer, vendor);
+		else
+			LOGGER.info("GPU: renderer={} vendor={}", renderer, vendor);
 	}
 
 	/**

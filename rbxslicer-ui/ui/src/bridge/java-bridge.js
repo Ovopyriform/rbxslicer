@@ -135,6 +135,30 @@ function call(command, payload = {}) {
   });
 }
 
+/**
+ * The WebGL renderer Chromium gave this page, so Java can log whether the 3D views are
+ * hardware accelerated. A software fallback (SwiftShader, llvmpipe) is otherwise silent.
+ * Prefers the unmasked strings; falls back to the masked ones when that extension is missing.
+ *
+ * @returns {import('./bridge-contract.js').GpuInfo|null} null when WebGL is unavailable
+ */
+function describeGpu() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2')
+      ?? document.createElement('canvas').getContext('webgl');
+    if (!gl) return null;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const info = {
+      vendor: gl.getParameter(ext ? ext.UNMASKED_VENDOR_WEBGL : gl.VENDOR),
+      renderer: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+    };
+    gl.getExtension('WEBGL_lose_context')?.loseContext(); // free the probe context now, not at GC
+    return info;
+  } catch {
+    return null;
+  }
+}
+
 // ── Public bridge API ─────────────────────────────────────────────────────
 
 export const bridge = {
@@ -144,7 +168,7 @@ export const bridge = {
    *
    * @returns {Promise<import('./bridge-contract.js').HandshakeResponse>}
    */
-  handshake: () => call(CMD_HANDSHAKE, { version: BRIDGE_VERSION }),
+  handshake: () => call(CMD_HANDSHAKE, { version: BRIDGE_VERSION, gpu: describeGpu() }),
 
   /**
    * Requests the current application state from Java.

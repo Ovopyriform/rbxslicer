@@ -1181,6 +1181,15 @@ export const CMD_MARK_NOTIFICATIONS_SEEN = 'markNotificationsSeen';
  * @typedef {Object} HandshakeRequest
  * @property {string} command — always 'handshake'
  * @property {number} version — BRIDGE_VERSION
+ * @property {GpuInfo|null} gpu — the page's WebGL renderer, logged by Java at startup;
+ *   null when WebGL is unavailable
+ */
+
+/**
+ * @typedef {Object} GpuInfo
+ * @property {string} vendor   — WebGL vendor (unmasked when WEBGL_debug_renderer_info exists)
+ * @property {string} renderer — WebGL renderer, e.g. 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, …)';
+ *   a software fallback reads 'SwiftShader' or 'llvmpipe'
  */
 
 /**
