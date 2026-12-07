@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
@@ -166,27 +167,42 @@ final class StepHelper
 		String hash = manifest.getProperty("sha256", "");
 		Path directory = cacheRoot.resolve(manifest.getProperty("version") + "-" + classifier
 				+ (hash.length() < 12 ? "" : "-" + hash.substring(0, 12)));
+		// Shared libraries shipped beside the helper (Windows: the VC++ runtime DLLs). Windows looks in
+		// the executable's own directory first, so they must land next to it.
+		List<String> libraries = Arrays.stream(manifest.getProperty("libraries", "").split(","))
+				.map(String::strip)
+				.filter(library -> !library.isEmpty())
+				.toList();
 		Path executable = directory.resolve(name);
-		if (Files.isExecutable(executable))
+		if (Files.isExecutable(executable) && libraries.stream().allMatch(library -> Files.isRegularFile(directory.resolve(library))))
 			return executable;
 
 		Files.createDirectories(directory);
-		Path partial = Files.createTempFile(directory, name, ".partial");
-		try (InputStream in = loader.getResourceAsStream(root + name))
+		for (String library : libraries)
+			copy(loader, root + library, directory.resolve(library));
+		// The helper goes last: its presence is what marks the extraction complete.
+		copy(loader, root + name, executable);
+		executable.toFile().setExecutable(true);
+		LOGGER.info("Extracted STEP tessellator to {}", executable);
+		return executable;
+	}
+
+	/** Moved into place whole, so a run that dies mid-copy never leaves a truncated file behind. */
+	private static void copy(ClassLoader loader, String resource, Path target) throws IOException
+	{
+		Path partial = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".partial");
+		try (InputStream in = loader.getResourceAsStream(resource))
 		{
 			if (in == null)
-				throw new MeshFormatException("STEP support is not installed (" + root + name + " is missing)");
+				throw new MeshFormatException("STEP support is not installed (" + resource + " is missing)");
 			Files.copy(in, partial, StandardCopyOption.REPLACE_EXISTING);
 			partial.toFile().setExecutable(true);
-			// Moved into place whole, so a run that dies mid-copy never leaves a truncated helper behind.
-			Files.move(partial, executable, StandardCopyOption.ATOMIC_MOVE);
+			Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
 		}
 		finally
 		{
 			Files.deleteIfExists(partial);
 		}
-		LOGGER.info("Extracted STEP tessellator to {}", executable);
-		return executable;
 	}
 
 	private static String classifier()

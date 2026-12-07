@@ -75,7 +75,7 @@ class CuraSettingSchemaTest
 		try (Stream<Path> files = Files.walk(resourcesDir))
 		{
 			return files.filter(p -> p.toString().endsWith(".rbxprintprofile"))
-					.map(p -> resourcesDir.relativize(p).toString())
+					.map(p -> resourcesDir.relativize(p).toString().replace(java.io.File.separatorChar, '/'))
 					.toList();
 		}
 	}

@@ -91,7 +91,11 @@ class StepMeshReaderTest
 	@Test
 	void readsAFileWhoseNameNoCommandLineCouldCarryAsIs() throws IOException
 	{
-		Path source = Files.writeString(tempDir.resolve("Gehäuse \"1\" 部品.step"), TWO_PARTS);
+		// Windows forbids '"' in a file name; its own command-line hazards (& % ^ ') stand in there.
+		String name = System.getProperty("os.name").startsWith("Windows")
+				? "Gehäuse '1' & 50% ^ 部品.step"
+				: "Gehäuse \"1\" 部品.step";
+		Path source = Files.writeString(tempDir.resolve(name), TWO_PARTS);
 
 		assertThat(StepMeshReader.readParts(source)).hasSize(2);
 	}
@@ -137,6 +141,50 @@ class StepMeshReaderTest
 
 			assertThat(executable).hasContent("helper").isExecutable();
 			assertThat(executable.getParent().getFileName()).hasToString("7.9.1-linux-x86_64");
+		}
+	}
+
+	@Test
+	void extractsTheLibrariesTheManifestListsBesideTheHelper() throws IOException
+	{
+		Path natives = tempDir.resolve("natives/occt/windows-x86_64");
+		Files.createDirectories(natives);
+		Files.writeString(natives.resolve("manifest.properties"),
+				"version=7.9.1\nlibraries=msvcp140.dll, vcruntime140.dll\n");
+		Files.writeString(natives.resolve("step2mesh.exe"), "helper");
+		Files.writeString(natives.resolve("msvcp140.dll"), "msvcp");
+		Files.writeString(natives.resolve("vcruntime140.dll"), "vcruntime");
+
+		try (var loader = new java.net.URLClassLoader(
+				new java.net.URL[] { tempDir.resolve("natives").toUri().toURL() }, null))
+		{
+			Path executable = StepHelper.extract("windows-x86_64", loader, tempDir.resolve("cache"));
+
+			assertThat(executable).hasContent("helper");
+			assertThat(executable.resolveSibling("msvcp140.dll")).hasContent("msvcp");
+			assertThat(executable.resolveSibling("vcruntime140.dll")).hasContent("vcruntime");
+
+			// A library lost from an existing extraction is restored, not silently missing.
+			Files.delete(executable.resolveSibling("vcruntime140.dll"));
+			StepHelper.extract("windows-x86_64", loader, tempDir.resolve("cache"));
+			assertThat(executable.resolveSibling("vcruntime140.dll")).hasContent("vcruntime");
+		}
+	}
+
+	@Test
+	void saysSoWhenAListedLibraryIsMissing() throws IOException
+	{
+		Path natives = tempDir.resolve("natives/occt/windows-x86_64");
+		Files.createDirectories(natives);
+		Files.writeString(natives.resolve("manifest.properties"), "version=7.9.1\nlibraries=msvcp140.dll\n");
+		Files.writeString(natives.resolve("step2mesh.exe"), "helper");
+
+		try (var loader = new java.net.URLClassLoader(
+				new java.net.URL[] { tempDir.resolve("natives").toUri().toURL() }, null))
+		{
+			assertThatThrownBy(() -> StepHelper.extract("windows-x86_64", loader, tempDir.resolve("cache")))
+					.isInstanceOf(MeshFormatException.class)
+					.hasMessageContaining("msvcp140.dll is missing");
 		}
 	}
 

@@ -15,9 +15,46 @@ must not sit in the default `mvn clean install` of the Java reactor. Build stand
 
 ## Prerequisites
 
-Conan 2.7+, CMake, Ninja (macOS/Linux — Windows uses the VS generator), a C++20 toolchain, git,
-JDK 25. macOS also needs `codesign` (Xcode CLT); Linux needs `patchelf`. First run installs the
-Ultimaker Conan config (`cura.jinja` profile) automatically if not already present.
+Conan 2.7+, CMake, Ninja, a C++20 toolchain, git, JDK 25. macOS also needs `codesign` (Xcode
+CLT); Linux needs `patchelf`. First run installs the Ultimaker Conan config (`cura.jinja` profile)
+automatically if not already present — into `$CONAN_HOME` if set, else `~/.conan2`.
+
+### Windows specifics
+
+Confirmed by a real local build (Windows 10, Visual Studio Community 2026, x86_64), including
+`mvn verify -Pnative`:
+
+- **Conan 2.35+ for Visual Studio 2026.** VS 2026's compiler is `msvc` 195; Conan 2.7.1 does not
+  know that version and fails `conan profile detect`/settings validation. 2.35.0 works.
+- **`CONAN_HOME` must not contain a space.** With the default `~/.conan2` under a user folder like
+  `C:\Users\First Last`, every meson-built dependency (pkgconf) fails: conancenter's meson recipe
+  writes an unquoted `python %~dp0/meson.py` wrapper. Set a user-level `CONAN_HOME` (e.g.
+  `C:\conan2`); `BuildCuraEngine.ensureConanConfig()` honours it. A shell without it silently
+  falls back to `~/.conan2` — an empty cache, so a full cold rebuild (or the meson failure).
+- **CMake need not be on `PATH`.** Conan's `conanvcvars.bat` activates the VS developer environment,
+  which puts VS's bundled CMake (the "C++ CMake tools for Windows" component) on `PATH` for the
+  build. The generator is Ninja (`tools.cmake.cmaketoolchain:generator=Ninja`), same as
+  macOS/Linux; Conan builds its own `ninja` as a tool requirement.
+- **Disk:** a cold build fills the Conan cache to ~2 GB, plus temporary build folders. A full
+  drive fails mid-`conan` with `OSError: [WinError 112] There is not enough space on the disk`.
+- **Time:** ~13 minutes cold on the confirming machine (far faster than the macOS estimate below).
+- **Output:** `CuraEngine.exe` + `Arcus.dll`, `polyclipping.dll`, `tbb12.dll`, `tbbbind_2_5.dll`,
+  `tbbmalloc.dll`, `tbbmalloc_proxy.dll` (see "Relocation" for how the DLLs are picked), plus the
+  VC++ runtime they import: `msvcp140.dll`, `msvcp140_atomic_wait.dll`, `vcruntime140.dll`,
+  `vcruntime140_1.dll`.
+- **The VC++ runtime ships in the dist.** Every binary above links the VC++ runtime dynamically
+  (`compiler.runtime=dynamic`). The runtime belongs to the VC++ Redistributable, not to Windows, so
+  without it in the dist CuraEngine does not start on a machine lacking the redistributable.
+  `relocate` copies every runtime DLL the dist's binaries import, transitively (`dumpbin
+  /dependents`). The source is the redistributable of the Visual Studio that built them
+  (`VC\Redist\MSVC\<default redist version>\x64\Microsoft.VC145.CRT`, found with `vswhere`). The
+  executable's own directory is searched before System32, so an older runtime installed on a user's
+  machine cannot shadow it. Same code as `rbxslicer-occt`'s `BuildOcct` ("Windows: VC++ runtime").
+- **Extraction cache:** `CuraEngineDistribution` reuses `~/.rbxslicer/curaengine/<version>-<classifier>/`
+  once its `.extracted` marker exists. An extraction made before the runtime was bundled never
+  gains the DLLs; delete that directory once.
+- **`mvn verify` reruns the build.** Like `install`, it runs clone/`conan build`/relocate; pass
+  `-Dcuraengine.skipBuild=true` to only run the smoke IT against an existing `target/dist`.
 
 ## Build Commands
 
@@ -86,8 +123,13 @@ implementation for all three OSes, no separate compile step) fixes this per OS:
   `patchelf --set-rpath '$ORIGIN/lib'` (exe) / `'$ORIGIN'` (libs).
 - **Windows**: no dependency-walking tool available without extra tooling — bundles every `.dll`
   found anywhere in the Conan deploy tree next to the executable. Over-inclusive but safe: Windows
-  resolves DLLs from the executable's own directory first. Not yet run for real (no Windows CI run
-  yet — see `.github/workflows/curaengine.yml`); the macOS/Linux paths have.
+  resolves DLLs from the executable's own directory first. The VC++ runtime DLLs, which are not in
+  the deploy tree, are then added from Visual Studio's redistributable (see "Windows specifics").
+  Confirmed by a local Windows build: the relocated `CuraEngine.exe` runs and passes
+  `CuraEngineSmokeIT` (`mvn verify -Pnative`). On Windows `verify` also requires every DLL a binary
+  in the dist imports to be bundled or part of Windows, with a VC++ runtime DLL always counted as
+  missing unless bundled. The smoke test alone cannot show that: the build machine has the runtime
+  in System32.
 
 **What `verify` actually checks, and what it deliberately does not.** The `verify` phase asserts
 no `.conan2` string appears in any *load-command* path (`LC_RPATH`/`LC_LOAD_DYLIB` on macOS,
@@ -324,4 +366,6 @@ bare `mvn clean` wipes both; re-populate with `mvn exec:exec@curaengine-clone
 manual dispatch (`curaengine_ref` input) or `curaengine-v*` tag push. Not run on every push (build
 cost). Conan cache keyed on classifier + ref. Only the macOS leg has actually been run/verified as
 of module creation — treat the Linux/Windows legs as implemented-but-unverified until a real CI run
-confirms them (`patchelf` availability, Windows DLL-bundling approach).
+confirms them (`patchelf` availability, Windows DLL-bundling approach). **Note:** that workflow
+file does not currently exist in the repo — this section describes intent, not a live pipeline.
+Windows has been built and verified locally only (see "Windows specifics" above).

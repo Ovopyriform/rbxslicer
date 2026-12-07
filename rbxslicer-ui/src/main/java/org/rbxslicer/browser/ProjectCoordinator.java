@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -2914,7 +2915,17 @@ public class ProjectCoordinator extends APushCoordinator
 	{
 		if (summary.getPath() == null)
 			return path == null;
-		return summary.getPath().toString().equals(path);
+		if (path == null)
+			return false;
+		// Compare as paths, not strings — the page may send either separator on Windows.
+		try
+		{
+			return summary.getPath().equals(Path.of(path));
+		}
+		catch (InvalidPathException e)
+		{
+			return false;
+		}
 	}
 
 	/** Fires whenever the active printer changes (selection, or an ejected selection's fallback —

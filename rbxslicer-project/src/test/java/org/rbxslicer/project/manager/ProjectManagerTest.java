@@ -6,12 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -400,7 +402,7 @@ class ProjectManagerTest {
 		when(projectReader.read(path)).thenReturn(project);
 		manager.registerExistingProject(path, printerA);
 		ProjectSession onA = manager.setActiveProject(printerA, manager.getProjectsForPrinter(printerA).get(0));
-		Path link = Files.createSymbolicLink(tempDir.resolve("link.rbxproj"), path);
+		Path link = createSymbolicLinkOrAbort(tempDir.resolve("link.rbxproj"), path);
 
 		manager.registerExistingProject(link, printerB);
 
@@ -424,6 +426,18 @@ class ProjectManagerTest {
 
 		assertThat(restored.getAllProjects()).extracting(ProjectSummary::getPrinterId).containsExactly("printer-b");
 		assertThat(activeProject(restored, printerB)).isSameAs(project);
+	}
+
+	/**
+	 * Creates a symbolic link, aborting (skipping) the test where the OS refuses — Windows needs
+	 * Developer Mode or an elevated process to create one.
+	 */
+	private static Path createSymbolicLinkOrAbort(Path link, Path target) throws Exception {
+		try {
+			return Files.createSymbolicLink(link, target);
+		} catch (FileSystemException | UnsupportedOperationException e) {
+			return Assumptions.abort("Symbolic links unavailable here: " + e.getMessage());
+		}
 	}
 
 	/** Records every {@link #save} call, and seeds {@link #load()} from the most recent one. */

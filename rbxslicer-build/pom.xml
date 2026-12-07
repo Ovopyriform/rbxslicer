@@ -47,7 +47,7 @@
 		<mockito.version>5.14.2</mockito.version>
 		<assertj.version>3.27.7</assertj.version>
 		<commons-lang3.version>3.20.0</commons-lang3.version>
-		<jserialcomm.version>2.10.4</jserialcomm.version>
+		<jserialcomm.version>2.11.4</jserialcomm.version>
 		<jsch.version>2.27.2</jsch.version>
 		<java-does-usb.version>1.3.0</java-does-usb.version>
 		<protobuf.version>4.35.0</protobuf.version>

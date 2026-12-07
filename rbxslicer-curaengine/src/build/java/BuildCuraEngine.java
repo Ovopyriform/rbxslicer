@@ -16,8 +16,12 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -234,7 +238,14 @@ public class BuildCuraEngine
 
 	private static void ensureConanConfig() throws Exception
 	{
-		Path profile = Path.of(System.getProperty("user.home"), ".conan2", "profiles", "cura.jinja");
+		// Honour CONAN_HOME the same way conan itself does. On Windows it must be set to a path
+		// without spaces whenever the user profile has one: conancenter's meson recipe writes an
+		// unquoted `python %~dp0/meson.py` wrapper, so every meson-built dependency (pkgconf) fails.
+		String conanHome = System.getenv("CONAN_HOME");
+		Path home = conanHome != null && !conanHome.isBlank()
+				? Path.of(conanHome)
+				: Path.of(System.getProperty("user.home"), ".conan2");
+		Path profile = home.resolve("profiles").resolve("cura.jinja");
 		if (Files.exists(profile))
 		{
 			log("conan cura.jinja profile already installed, skipping conan config install");
@@ -280,6 +291,7 @@ public class BuildCuraEngine
 		else
 		{
 			relocateWindows(deployDir, distDir);
+			bundleVcRuntime(distDir, classifier);
 		}
 
 		String curaResourcesVersion = copyDefinitions(deployDir, distDir);
@@ -834,7 +846,9 @@ public class BuildCuraEngine
 			// dynamic linker actually looks.
 			if (windows)
 			{
-				log("no rpath/loader-path concept on Windows — relying on the smoke test above");
+				// No rpath/loader-path concept on Windows. The smoke test alone cannot prove portability:
+				// the build machine has the VC++ runtime in System32, so a missing one would go unnoticed.
+				checkWindowsDependencies(distDir);
 			}
 			else if (classifier.startsWith("osx"))
 			{
@@ -1153,6 +1167,151 @@ public class BuildCuraEngine
 		}
 	}
 
+	// ------------------------------------------------------------------ Windows: VC++ runtime
+	//
+	// The binaries link the VC++ runtime dynamically (the profile's compiler.runtime=dynamic). Those DLLs
+	// belong to the VC++ Redistributable, not to Windows, so they ship beside the binaries, copied from the
+	// redistributable of the Visual Studio that built them. Windows loads a DLL from the executable's own
+	// directory before System32, so an older runtime installed on the user's machine cannot shadow them.
+	// Repeated in BuildCuraEngine and BuildOcct: each orchestrator has to stay a single file.
+
+	/** VC++ runtime DLL names: never part of Windows, so every one a binary imports must be bundled. */
+	private static final Pattern VC_RUNTIME_DLL = Pattern.compile("(?i)(msvcp|vcruntime|concrt|vccorlib|vcomp|msvcr)\\d.*\\.dll");
+
+	/**
+	 * Copies into {@code distDir} every VC++ runtime DLL its {@code .exe}/{@code .dll} files import,
+	 * transitively (the runtime DLLs import one another).
+	 *
+	 * @return the file names bundled, sorted
+	 */
+	private static List<String> bundleVcRuntime(Path distDir, String classifier) throws Exception
+	{
+		Path vs = visualStudio();
+		Path crtDir = vcRuntimeDir(vs, classifier);
+		Map<String, Path> redistributable = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		try (Stream<Path> files = Files.list(crtDir))
+		{
+			files.forEach(file -> redistributable.put(file.getFileName().toString(), file));
+		}
+
+		Set<String> bundled = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+		Deque<Path> pending = new ArrayDeque<>(windowsBinaries(distDir));
+		while (!pending.isEmpty())
+		{
+			for (String dependency : dllDependencies(vs, pending.pop()))
+			{
+				Path source = redistributable.get(dependency);
+				if (source == null || !bundled.add(source.getFileName().toString()))
+					continue;
+				Path target = distDir.resolve(source.getFileName().toString());
+				Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+				pending.add(target);
+			}
+		}
+		log("bundled VC++ runtime from " + crtDir + ": " + bundled);
+		return List.copyOf(bundled);
+	}
+
+	/**
+	 * Fails unless every DLL a binary in {@code distDir} imports is bundled beside it or is part of
+	 * Windows. A VC++ runtime DLL counts as missing even when the build machine has one in System32.
+	 */
+	private static void checkWindowsDependencies(Path distDir) throws Exception
+	{
+		Path vs = visualStudio();
+		Set<String> present = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+		try (Stream<Path> files = Files.list(distDir))
+		{
+			files.forEach(file -> present.add(file.getFileName().toString()));
+		}
+		Path system32 = Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"), "System32");
+
+		List<String> problems = new ArrayList<>();
+		for (Path binary : windowsBinaries(distDir))
+		{
+			for (String dependency : dllDependencies(vs, binary))
+			{
+				if (present.contains(dependency))
+					continue;
+				String lower = dependency.toLowerCase(Locale.ROOT);
+				boolean windows = lower.startsWith("api-ms-win-") || lower.startsWith("ext-ms-")
+						|| Files.isRegularFile(system32.resolve(dependency));
+				if (VC_RUNTIME_DLL.matcher(dependency).matches() || !windows)
+				{
+					problems.add(binary.getFileName() + " -> " + dependency);
+				}
+			}
+		}
+		if (!problems.isEmpty())
+		{
+			throw new IllegalStateException("DLLs neither bundled nor part of Windows:\n  " + String.join("\n  ", problems));
+		}
+		log("Windows dependencies ok: every imported DLL is bundled or part of Windows");
+	}
+
+	private static List<Path> windowsBinaries(Path dir) throws IOException
+	{
+		try (Stream<Path> files = Files.list(dir))
+		{
+			return files.filter(Files::isRegularFile)
+					.filter(file ->
+					{
+						String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+						return name.endsWith(".exe") || name.endsWith(".dll");
+					})
+					.sorted()
+					.toList();
+		}
+	}
+
+	/** Every DLL a PE file imports, delay-loaded ones included, read with {@code dumpbin /dependents}. */
+	private static List<String> dllDependencies(Path vs, Path binary) throws Exception
+	{
+		Path dumpbin = vs.resolve("VC/Tools/MSVC").resolve(vsDefaultVersion(vs, "Microsoft.VCToolsVersion.default.txt"))
+				.resolve("bin/Hostx64/x64/dumpbin.exe");
+		return runQuiet(dumpbin.toString(), "/nologo", "/dependents", binary.toString()).stream()
+				.map(String::strip)
+				// the dependency lines are bare file names; "Dump of file <path>" and the rest have spaces
+				.filter(line -> line.toLowerCase(Locale.ROOT).endsWith(".dll") && !line.contains(" "))
+				.toList();
+	}
+
+	/** The newest Visual Studio with the C++ x64 tools, found with vswhere at its fixed location. */
+	private static Path visualStudio() throws Exception
+	{
+		Path vswhere = Path.of(System.getenv().getOrDefault("ProgramFiles(x86)", "C:\\Program Files (x86)"),
+				"Microsoft Visual Studio", "Installer", "vswhere.exe");
+		if (!Files.isRegularFile(vswhere))
+		{
+			throw new IllegalStateException("no vswhere at " + vswhere + " — is Visual Studio installed?");
+		}
+		List<String> found = runQuiet(vswhere.toString(), "-latest", "-products", "*",
+				"-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath");
+		if (found.isEmpty() || found.get(0).isBlank())
+		{
+			throw new IllegalStateException("vswhere found no Visual Studio with the C++ x64 tools");
+		}
+		return Path.of(found.get(0).strip());
+	}
+
+	private static String vsDefaultVersion(Path vs, String file) throws IOException
+	{
+		return Files.readString(vs.resolve("VC/Auxiliary/Build").resolve(file)).strip();
+	}
+
+	/** {@code VC/Redist/MSVC/<default redist version>/<x64|arm64>/Microsoft.VC<toolset>.CRT}. */
+	private static Path vcRuntimeDir(Path vs, String classifier) throws IOException
+	{
+		Path archDir = vs.resolve("VC/Redist/MSVC").resolve(vsDefaultVersion(vs, "Microsoft.VCRedistVersion.default.txt"))
+				.resolve(classifier.endsWith("aarch_64") ? "arm64" : "x64");
+		try (Stream<Path> dirs = Files.list(archDir))
+		{
+			return dirs.filter(dir -> dir.getFileName().toString().matches("Microsoft\\.VC\\d+\\.CRT"))
+					.findFirst()
+					.orElseThrow(() -> new IllegalStateException("no Microsoft.VC*.CRT under " + archDir));
+		}
+	}
+
 	// ------------------------------------------------------------------ shell / fs helpers
 
 	private static List<String> run(Path cwd, String... command) throws Exception
@@ -1185,6 +1344,11 @@ public class BuildCuraEngine
 			throw new IllegalStateException("command failed (exit=" + exit + "): " + String.join(" ", command));
 		}
 		return lines;
+	}
+
+	private static List<String> runQuiet(String... command) throws Exception
+	{
+		return run(null, false, command);
 	}
 
 	private static void runAllowFailure(Path cwd, String... command) throws Exception
