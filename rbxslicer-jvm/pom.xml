@@ -37,7 +37,8 @@
 
 	<properties>
 		<jbr.flavour>jbr_jcef</jbr.flavour>
-		<!-- A JBR bump also means: jbr-checksums.properties, ~/.m2/toolchains.xml -->
+		<!-- A JBR bump also means: jbr-checksums.properties (both flavours), and each developer
+		     re-running mvn exec:exec@jbrsdk to install the matching SDK -->
 		<jbr.version>25.0.3</jbr.version>
 		<jbr.build>b496.62</jbr.build>
 		<!-- Outside target/ so `mvn clean` doesn't re-download; checksums are re-verified on every use -->
@@ -46,6 +47,15 @@
 		     -Djvm.universal=true (the "universal" profile below keys off the user property, so it has
 		     to be given on the command line, not edited here). Ignored off macOS. -->
 		<jvm.universal>false</jvm.universal>
+
+		<!-- mvn exec:exec@jbrsdk (not part of the build): the developer JDK behind rbxslicer-ui's
+		     jetbrains/25 toolchain. Same version as the runtime, SDK flavour (has javac). Override
+		     with -Djbrsdk.installDir=... / -Djbrsdk.toolchainsFile=...; -Djbrsdk.writeToolchain=true
+		     creates or updates the toolchain entry instead of only printing it. -->
+		<jbrsdk.flavour>jbrsdk_jcef</jbrsdk.flavour>
+		<jbrsdk.installDir>${user.home}/.rbxslicer/jdks</jbrsdk.installDir>
+		<jbrsdk.toolchainsFile>${user.home}/.m2/toolchains.xml</jbrsdk.toolchainsFile>
+		<jbrsdk.writeToolchain>false</jbrsdk.writeToolchain>
 
 		<build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
 	</properties>
@@ -163,6 +173,39 @@
 								<argument>${jvm.universal}</argument>
 								<argument>${project.artifactId}-${project.version}</argument>
 								<argument>${jvm.classifier}</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<!--
+					  Developer JDK setup, bound to no phase so `mvn install` never runs it:
+					    mvn exec:exec@jbrsdk [-Djbrsdk.writeToolchain=true]
+					  Downloads + sha512-checks the host's jbrsdk_jcef (same cache and checksum file as
+					  the runtime), installs it under ${jbrsdk.installDir}, verifies it, and prints (or
+					  writes) the ~/.m2/toolchains.xml entry rbxslicer-ui needs. See README.md.
+					-->
+					<execution>
+						<id>jbrsdk</id>
+						<phase>none</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>java</executable>
+							<arguments>
+								<argument>${project.basedir}/src/build/java/BuildJvm.java</argument>
+								<argument>sdk</argument>
+								<argument>${project.basedir}</argument>
+								<argument>${project.build.directory}</argument>
+								<argument>${jbrsdk.flavour}</argument>
+								<argument>${jbr.version}</argument>
+								<argument>${jbr.build}</argument>
+								<argument>${jbr.downloadDir}</argument>
+								<argument>${os.detected.name}</argument>
+								<argument>${os.detected.arch}</argument>
+								<argument>false</argument>
+								<argument>${jbrsdk.installDir}</argument>
+								<argument>${jbrsdk.toolchainsFile}</argument>
+								<argument>${jbrsdk.writeToolchain}</argument>
 							</arguments>
 						</configuration>
 					</execution>

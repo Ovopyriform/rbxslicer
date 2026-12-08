@@ -24,7 +24,8 @@
 	  jcefmaven download), and com.jetbrains:jbr-api gives access to JBR-only
 	  features (WindowDecorations custom title bar — see MainWindow.java). A
 	  maven-toolchains-plugin execution below enforces the jetbrains/25 toolchain
-	  at build time; see ../CLAUDE.md for the ~/.m2/toolchains.xml entry it needs.
+	  at build time; install it with `cd ../rbxslicer-jvm && mvn exec:exec@jbrsdk
+	  -Djbrsdk.writeToolchain=true` (see rbxslicer-jvm/README.md).
 	-->
 
 	<properties>
@@ -214,8 +215,8 @@
 		<plugins>
 
 			<!--
-			  Enforces the "jetbrains"/25 JDK toolchain at build time — see ~/.m2/toolchains.xml
-			  (documented in ../CLAUDE.md). Runs at validate, before the compiler plugin, so the
+			  Enforces the "jetbrains"/25 JDK toolchain at build time — see ~/.m2/toolchains.xml,
+			  set up by rbxslicer-jvm's `mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true`. Runs at validate, before the compiler plugin, so the
 			  compiler, surefire and the bare "java" of the record-jbr-home execution below all use
 			  the selected toolchain.
 			-->

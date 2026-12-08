@@ -107,7 +107,7 @@ Migrating to JPMS module-by-module (`module-info.java` per module, real module n
 | `rbxslicer-curaengine` | Builds a redistributable CuraEngine: clones `Ultimaker/CuraEngine` at a pinned ref, builds via Conan 2, relocates the binary/shared libs to be machine-independent, packages as a `natives-<classifier>` jar / `dist-<classifier>` zip + a Java extraction API + an Arcus protocol client (`ArcusClient`/`SliceRequest`/`SliceResult`). Opt-in macOS universal (arm64+x86_64) build via `-Dcuraengine.universal=true` (classifier `osx-universal`); all macOS builds pin `os.version=13.0`, the minimum for CuraEngine 5. Not in `rbxslicer-build`'s `<modules>` — see `rbxslicer-curaengine/CLAUDE.md` |
 | `rbxslicer-occt` | Builds `step2mesh`, the native STEP tessellator (statically linked OpenCASCADE, Conan 2 + CMake), packaged as a `natives-<classifier>` jar that `rbxslicer-mesh` finds on the classpath — no Java API and no compile-time dependency. Not in `rbxslicer-build`'s `<modules>`; built on macOS (aarch64, x86_64) and Windows x86_64 (VC++ runtime DLLs bundled beside the helper) — see `rbxslicer-occt/CLAUDE.md` |
 | `rbxslicer-workflow` | Slice-pipeline orchestrator: wires `rbxslicer-mesh`/`rbxslicer-project`/`rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead`/`rbxslicer-macro`/`rbxslicer-postprocessor`/`rbxslicer-curaengine`/`rbxslicer-printer` together into `project + materials + profile -> CuraEngine (Arcus) -> post processor -> gcode written back into the .rbxproj`, replacing the legacy `GCodeGeneratorTask`/`SlicerTask`/`PostProcessorTask` chain. Port complete (M1-M5, including a real-CuraEngine integration test) — see `rbxslicer-workflow/CLAUDE.md`, `SLICE_WORKFLOW.md`, `PORTING_LEDGER.md` |
-| `rbxslicer-jvm` | Bundled Java runtime: downloads standard JetBrains Runtime `jbr_jcef` builds (no JVM compilation). Default on every OS: the host's JBR repackaged as is. Opt-in macOS universal build via `-Djvm.universal=true` (classifier `osx-universal`): `lipo`-merges the aarch64 + x64 builds into one runtime with two `java.home` views (`lib/modules` is arch-specific). Bundling-time only; not in `rbxslicer-build`'s `<modules>` — see `rbxslicer-jvm/CLAUDE.md` |
+| `rbxslicer-jvm` | Bundled Java runtime: downloads standard JetBrains Runtime `jbr_jcef` builds (no JVM compilation). Default on every OS: the host's JBR repackaged as is. Opt-in macOS universal build via `-Djvm.universal=true` (classifier `osx-universal`): `lipo`-merges the aarch64 + x64 builds into one runtime with two `java.home` views (`lib/modules` is arch-specific). Also the one supported way to get the developer JDK: `mvn exec:exec@jbrsdk` installs the matching `jbrsdk_jcef` and sets up `rbxslicer-ui`'s toolchain. Not in `rbxslicer-build`'s `<modules>` — see `rbxslicer-jvm/CLAUDE.md` |
 | `rbxslicer-ui` | Swing/AWT shell + embedded JCEF browser rendering the Lit.js web UI |
 | `rbxslicer` | The distributable: aggregates `rbxslicer-build`, `rbxslicer-curaengine`, `rbxslicer-occt` and `rbxslicer-jvm` (one `mvn install` builds the whole product in order) and packages `rbxslicer-ui` + the CuraEngine natives + the bundled JBR into a host-OS installer with `jpackage` — `.app`/`.dmg`, `.msi`, `.deb` — associating `.rbxproj`/`.rbxmlib`/`.rbxmaterial`/`.rbxprinthead`/`.rbxprintprofile`/`.rbxprinter` with the design's icons. Tested on macOS aarch64/x86_64 and Windows x86_64; unsigned (ad hoc); no universal build yet — see `rbxslicer/CLAUDE.md` |
 
@@ -188,6 +188,8 @@ cd rbxslicer-jvm
 mvn clean install
 mvn clean install -Djvm.universal=true      # macOS only: aarch64+x64 lipo-merged, classifier osx-universal
                                             # (downloads ~500MB, needs lipo/codesign)
+mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true   # developer JDK: installs jbrsdk_jcef under ~/.rbxslicer/jdks
+                                            # and creates/updates ~/.m2/toolchains.xml for rbxslicer-ui
 
 # slice-pipeline orchestrator + debug app (depends on rbxslicer-curaengine — build that
 # standalone first; see rbxslicer-workflow/CLAUDE.md if `mvn test` fails at JVM boot)
@@ -199,13 +201,13 @@ mvn verify -Pnative        # + SliceWorkflowIT against a real CuraEngine binary
 
 # the distributable: builds the whole product in dependency order (curaengine and jvm included)
 # and produces target/package/image/ (the app) + target/package/installer/ for the host OS.
-# Needs Node/npm, JetBrains Runtime (see Stack Notes), Conan etc. for CuraEngine, and ~/.m2/toolchains.xml.
+# Needs Node/npm, the JBR toolchain (rbxslicer-jvm's mvn exec:exec@jbrsdk, below), Conan etc. for CuraEngine.
 cd rbxslicer
 mvn install -Dcuraengine.skipBuild=true   # reuse an existing CuraEngine build (a plain `clean` here
                                           # cleans rbxslicer-curaengine too and forces a rebuild)
 mvn -pl . clean install                   # package only, against what is already installed (~30 s)
 
-# shell + web UI (requires Node/npm on PATH, and JetBrains Runtime — see Stack Notes below)
+# shell + web UI (requires Node/npm on PATH, and the JBR toolchain — see below)
 cd rbxslicer-ui
 mvn clean install         # runs npm install + vite build, then Java build
 mvn exec:exec              # launches org.rbxslicer.App in a forked JVM
@@ -217,22 +219,22 @@ cd ui && npm run dev      # vite dev server; run the app with -Ddev.ui.url=http:
 
 `rbxslicer-ui` builds and runs on **JetBrains Runtime** (`jbr_jcef`), not stock OpenJDK — see the
 "JCEF, not CEFFX" Stack Note below. A `maven-toolchains-plugin` execution in that module's
-`pom.xml` enforces a `jetbrains`/`25` toolchain, resolved from `~/.m2/toolchains.xml`:
+`pom.xml` enforces a `jetbrains`/`25` toolchain, resolved from `~/.m2/toolchains.xml`. Set it up
+with one command — don't hand-install a JBR or hand-write the entry:
 
-```xml
-<toolchain>
-	<type>jdk</type>
-	<provides><version>25</version><vendor>jetbrains</vendor></provides>
-	<configuration><jdkHome>/path/to/jbr_jcef-25.x.x-osx-aarch64-bNNN.NN/Contents/Home</jdkHome></configuration>
-</toolchain>
+```bash
+cd rbxslicer-jvm
+mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true
 ```
 
-Install a `jbr_jcef` build for JDK 25 (e.g. from the
-[JetBrains Runtime releases](https://github.com/JetBrains/JetBrainsRuntime/releases) —
-`jbr_jcef-<version>-osx-aarch64-bNNN.NN.pkg`/`.tar.gz` for macOS) and point the toolchain entry at
-its `Contents/Home`. That toolchain entry is the only place the path is configured. The build records the
-selected toolchain's home in `target/jbr.home`, and `mvn exec:exec` launches that JDK through
-`src/build/java/JbrJava.java` — so build once first, and rebuild after changing the toolchain.
+It downloads the `jbrsdk_jcef` matching `rbxslicer-jvm`'s pinned `jbr.version`/`jbr.build` for the
+host, checks it against the sha512 in `jbr-checksums.properties`, installs it under
+`~/.rbxslicer/jdks`, verifies it (`jcef` + `jdk.compiler`, JBR version), and creates or updates the
+`jetbrains`/`25` entry (previous file kept as `.bak`). Without `-Djbrsdk.writeToolchain=true` it only
+prints the entry. Re-run it after a JBR bump. See `rbxslicer-jvm/README.md`'s "Setting up the
+development JDK". The build records the selected toolchain's home in `target/jbr.home`, and
+`mvn exec:exec` launches that JDK through `src/build/java/JbrJava.java` — so build once first, and
+rebuild after changing the toolchain.
 
 ### Architecture
 

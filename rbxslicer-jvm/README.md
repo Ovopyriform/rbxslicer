@@ -7,11 +7,13 @@ OpenJDK or Temurin will not work.
 
 The module downloads JetBrains' standard builds. No JVM source is compiled.
 
-The same runtime has two uses:
+It has two jobs:
 
-- the `rbxslicer` module bundles it into the installer;
-- developers can extract it and use it as the `jetbrains`/`25` Maven toolchain that `rbxslicer-ui`
-  requires (see [Using the runtime as the rbxslicer-ui toolchain](#using-the-runtime-as-the-rbxslicer-ui-toolchain)).
+- `mvn install` packages the runtime (`jbr_jcef`) that the `rbxslicer` module bundles into the
+  installer;
+- `mvn exec:exec@jbrsdk` installs the matching SDK (`jbrsdk_jcef`) as the `jetbrains`/`25` Maven
+  toolchain that `rbxslicer-ui` builds and runs on (see
+  [Setting up the development JDK](#setting-up-the-development-jdk)).
 
 The module is not part of the `rbxslicer-build` reactor, because it downloads several hundred MB.
 See [CLAUDE.md](CLAUDE.md) for design notes.
@@ -86,67 +88,56 @@ The location of `java.home` inside `jbr/` depends on the OS:
 | macOS, universal build | `jbr/Contents/Home` on Apple silicon, `jbr/Contents/Home-x64` on Intel |
 | Linux, Windows | `jbr` |
 
-## Using the runtime as the rbxslicer-ui toolchain
+## Setting up the development JDK
 
-`rbxslicer-ui` builds and runs on JBR. Its `pom.xml` requires a Maven toolchain with vendor
-`jetbrains` and version `25`, looked up in `~/.m2/toolchains.xml`. Any `jbr_jcef` 25 install works.
-Using the one this module downloads keeps development on the same runtime the app ships with.
+`rbxslicer-ui` compiles and runs on JBR. Its `pom.xml` requires a Maven toolchain with vendor
+`jetbrains` and version `25`, looked up in `~/.m2/toolchains.xml` (on Windows,
+`%USERPROFILE%\.m2\toolchains.xml`). One command installs it:
 
-1. Build this module (see [Building](#building)).
+```bash
+cd rbxslicer-jvm
+mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true
+```
 
-2. Extract the tarball to a permanent location. Do not point the toolchain at `target/`, because
-   `mvn clean` deletes it.
+This needs only JDK 25 and Maven (see [Build environment](#build-environment)), not a toolchain,
+and works the same on macOS, Windows and Linux. It:
 
-   ```bash
-   mkdir -p ~/jdks/rbxslicer-jvm-25.0.3-b496.62
-   tar -xzf ~/.m2/repository/org/rbxslicer/rbxslicer-jvm/25.0.3-b496.62/rbxslicer-jvm-25.0.3-b496.62-jbr-osx-aarch64.tar.gz \
-       -C ~/jdks/rbxslicer-jvm-25.0.3-b496.62
-   ```
+1. Downloads `jbrsdk_jcef` for the host platform, at the same version and build as the runtime
+   (`25.0.3-b496.62`), into `~/.cache/rbxslicer/jbr`. A cached download is reused.
+2. Checks it against the sha512 pinned in `src/build/resources/jbr-checksums.properties`.
+3. Extracts it to `~/.rbxslicer/jdks/jbrsdk_jcef-25.0.3-<platform>-b496.62/`. An existing install
+   is reused, never overwritten.
+4. Checks that the SDK runs, reports the pinned JBR version and contains the `jcef` and
+   `jdk.compiler` modules.
+5. Prints the toolchain entry, and says whether `toolchains.xml` already uses it.
+6. With `-Djbrsdk.writeToolchain=true`, makes `toolchains.xml` use it: creates the file if it does
+   not exist, points an existing `jetbrains`/`25` entry's `jdkHome` at the SDK, or adds an entry.
+   Other entries, comments and formatting are kept, and the previous file is saved as
+   `toolchains.xml.bak`. A file that is not valid XML is left unchanged and the command fails.
 
-   Replace `osx-aarch64` with your classifier.
+Without `-Djbrsdk.writeToolchain=true` the file is never changed; copy the printed entry in by
+hand if you prefer. `jdkHome` is the SDK's `java.home`: `.../Contents/Home` on macOS, the install
+folder itself on Windows and Linux.
 
-3. Check that it runs:
+Then rebuild `rbxslicer-ui`. The build records the toolchain's home in `target/jbr.home`, and
+`mvn exec:exec` launches that JDK, so it must be rebuilt after the toolchain changes:
 
-   ```bash
-   ~/jdks/rbxslicer-jvm-25.0.3-b496.62/jbr/Contents/Home/bin/java -version
-   ```
+```bash
+cd ../rbxslicer-ui
+mvn clean install
+```
 
-   The output names `JBR-25.0.3+9-496.62-jcef`. On Linux and Windows, `bin/java` is directly under
-   `jbr/`.
+Options:
 
-4. Add a toolchain entry to `~/.m2/toolchains.xml` (create the file if it does not exist).
-   `jdkHome` is the `java.home` from the [Output](#output) table, as an absolute path:
+| Property | Default | |
+|---|---|---|
+| `jbrsdk.writeToolchain` | `false` | `true` creates or updates the toolchain entry |
+| `jbrsdk.installDir` | `~/.rbxslicer/jdks` | Where the SDK is extracted. Must be permanent: the toolchain points into it |
+| `jbrsdk.toolchainsFile` | `~/.m2/toolchains.xml` | The toolchains file to check or update |
 
-   ```xml
-   <?xml version="1.0" encoding="UTF-8"?>
-   <toolchains>
-   	<toolchain>
-   		<type>jdk</type>
-   		<provides>
-   			<version>25</version>
-   			<vendor>jetbrains</vendor>
-   		</provides>
-   		<configuration>
-   			<jdkHome>/Users/you/jdks/rbxslicer-jvm-25.0.3-b496.62/jbr/Contents/Home</jdkHome>
-   		</configuration>
-   	</toolchain>
-   </toolchains>
-   ```
-
-   If the file already has a `jetbrains`/`25` entry, replace its `jdkHome` instead of adding a
-   second entry.
-
-5. Rebuild `rbxslicer-ui`. The build records the toolchain's home in `target/jbr.home`, and
-   `mvn exec:exec` launches that JDK, so it must be rebuilt after the toolchain changes:
-
-   ```bash
-   cd ../rbxslicer-ui
-   mvn clean install
-   mvn exec:exec
-   ```
-
-When the JBR version in this module changes, repeat these steps with the new version and update
-`jdkHome`. The toolchain entry does not follow this module automatically.
+When the JBR version in this module changes, run the command again: it installs the new SDK beside
+the old one and, with `-Djbrsdk.writeToolchain=true`, moves the toolchain entry to it. The old
+install can then be deleted.
 
 ## macOS
 
@@ -174,4 +165,5 @@ ignored on other operating systems.
 - The x86_64 runtime has only been run under Rosetta, never on an Intel Mac.
 - The `rbxslicer` packaging module does not use the universal runtime yet.
 
-For the `rbxslicer-ui` toolchain, use the host's own build rather than the universal one.
+The universal runtime is not a development JDK: `rbxslicer-ui`'s toolchain comes from
+[`mvn exec:exec@jbrsdk`](#setting-up-the-development-jdk).

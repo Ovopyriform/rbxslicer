@@ -1,5 +1,7 @@
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,6 +27,23 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
 /**
  * Build-time orchestrator for rbxslicer-jvm. Not shipped — launched directly via Java's
  * single-file source launcher (JEP 330) from exec-maven-plugin, one execution per lifecycle
@@ -35,6 +54,10 @@ import java.util.stream.Stream;
  *   phase: download | assemble | verify | package   (the last two extra args are package-only)
  *   universal: opt-in macOS aarch64+x64 build (classifier must then be {@code osx-universal}); off by
  *              default, ignored (with a log line) off macOS
+ *
+ *        java BuildJvm.java sdk <same ten args> <installDir> <toolchainsFile> <writeToolchain>
+ *   Not part of the build: installs the host's JBR SDK (flavour {@code jbrsdk_jcef}) as the
+ *   developer JDK behind rbxslicer-ui's jetbrains/25 Maven toolchain — see {@link #sdk}.
  *
  * Default, every OS: the host's own tarball, as is. macOS with universal=true: downloads the
  * osx-aarch64 and osx-x64 JBR tarballs and lipo-merges them into one universal runtime, then
@@ -151,11 +174,18 @@ public class BuildJvm
 
 	public static void main(String[] args) throws Exception
 	{
-		if (args.length != 10 && args.length != 12)
+		int expectedArgs = switch (args.length == 0 ? "" : args[0])
+		{
+			case "package" -> 12;
+			case "sdk" -> 13;
+			default -> 10;
+		};
+		if (args.length != expectedArgs)
 		{
 			throw new IllegalArgumentException(
-					"usage: BuildJvm <download|assemble|verify|package> <basedir> <targetdir> <flavour> <version> <build> "
-							+ "<downloadDir> <osName> <osArch> <universal> [<artifactBase> <expectedClassifier>]");
+					"usage: BuildJvm <download|assemble|verify|package|sdk> <basedir> <targetdir> <flavour> <version> <build> "
+							+ "<downloadDir> <osName> <osArch> <universal> "
+							+ "[package: <artifactBase> <expectedClassifier> | sdk: <installDir> <toolchainsFile> <writeToolchain>]");
 		}
 
 		Config cfg = new Config(Path.of(args[1]), Path.of(args[2]), args[3], args[4], args[5],
@@ -166,12 +196,8 @@ public class BuildJvm
 			case "download" -> download(cfg);
 			case "assemble" -> assemble(cfg);
 			case "verify" -> verify(cfg);
-			case "package" ->
-			{
-				if (args.length != 12)
-					throw new IllegalArgumentException("package needs <artifactBase> <expectedClassifier>");
-				pack(cfg, args[10], args[11]);
-			}
+			case "package" -> pack(cfg, args[10], args[11]);
+			case "sdk" -> sdk(cfg, Path.of(args[10]), Path.of(args[11]), Boolean.parseBoolean(args[12]));
 			default -> throw new IllegalArgumentException("unknown phase: " + args[0]);
 		}
 	}
@@ -702,7 +728,7 @@ public class BuildJvm
 	private static void checkJavaVersion(Config cfg, String label, List<String> command, String homeSuffix, boolean cdsMustBeClean)
 			throws Exception
 	{
-		List<String> output = run(cfg.distRoot(), command.toArray(String[]::new));
+		List<String> output = runProcess(new ProcessBuilder(command));
 		String text = String.join("\n", output);
 		String buildNumber = cfg.build().substring(1); // b496.62 -> 496.62
 		if (!text.contains("JBR-" + cfg.version()) || !text.contains(buildNumber) || !text.contains("jcef"))
@@ -737,6 +763,278 @@ public class BuildJvm
 		pb.environment().put("COPYFILE_DISABLE", "1");
 		runProcess(pb);
 		log("packaged " + archive + " (" + Files.size(archive) / (1024 * 1024) + " MB, classifier jbr-" + expectedClassifier + ")");
+	}
+
+	// ---------------------------------------------------------------- sdk (developer toolchain)
+
+	private static final String TOOLCHAIN_VENDOR = "jetbrains";
+
+	private static final String TOOLCHAIN_VERSION = "25";
+
+	private static final String XML_DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+
+	/**
+	 * Installs the host's JBR SDK ({@code jbrsdk_jcef}, the same pinned version as the runtime) as
+	 * {@code <installDir>/<tarball name>} and reports the jetbrains/25 entry rbxslicer-ui's
+	 * maven-toolchains-plugin execution resolves from {@code toolchainsFile}; with
+	 * {@code writeToolchain} it also creates or updates that entry. Download and sha512 check are
+	 * the build's own ({@link #download}). An existing install is re-verified, never overwritten.
+	 */
+	private static void sdk(Config cfg, Path installDir, Path toolchainsFile, boolean writeToolchain) throws Exception
+	{
+		download(cfg);
+
+		String platform = cfg.host().platforms().getFirst();
+		String name = cfg.tarballName(platform).replace(".tar.gz", "");
+		Path install = installDir.toAbsolutePath().normalize().resolve(name);
+
+		if (Files.exists(install, LinkOption.NOFOLLOW_LINKS))
+			log("already installed " + install);
+		else
+			extractSdk(cfg, platform, install);
+
+		Path home = cfg.host().mac() ? install.resolve(HOME) : install;
+		try
+		{
+			verifySdk(cfg, home);
+		}
+		catch (Exception e)
+		{
+			throw new IllegalStateException(install + " is not a working " + name + " - delete it and re-run.\n"
+					+ e.getMessage(), e);
+		}
+		log("JBR SDK ready: " + home);
+
+		System.out.println();
+		System.out.println("Toolchain entry (in " + toolchainsFile + "):");
+		System.out.println();
+		System.out.print(toolchainXml(home, ""));
+		System.out.println();
+
+		updateToolchains(toolchainsFile.toAbsolutePath().normalize(), home, writeToolchain);
+		log("rebuild rbxslicer-ui after a toolchain change (cd ../rbxslicer-ui && mvn clean install): "
+				+ "mvn exec:exec runs the JDK its last build recorded");
+	}
+
+	/** Extracts into a sibling staging directory, then moves the SDK into place, so a failure leaves no partial install. */
+	private static void extractSdk(Config cfg, String platform, Path install) throws Exception
+	{
+		Path tarball = verifiedTarball(cfg, platform);
+		Path staging = install.resolveSibling(install.getFileName() + ".tmp");
+		deleteRecursive(staging);
+		Files.createDirectories(staging);
+		try
+		{
+			log("extracting " + tarball.getFileName() + " to " + install);
+			run(staging, "tar", "-xzf", tarball.toString(), "-C", staging.toString());
+			Files.move(findRuntimeRoot(staging, cfg.host()), install, StandardCopyOption.ATOMIC_MOVE);
+		}
+		finally
+		{
+			deleteRecursive(staging);
+		}
+	}
+
+	/** The SDK must carry JCEF and a compiler (rbxslicer-ui compiles against {@code requires jcef;}) and be the pinned JBR. */
+	private static void verifySdk(Config cfg, Path home) throws Exception
+	{
+		Path java = home.resolve("bin").resolve(cfg.host().windows() ? "java.exe" : "java");
+		if (!Files.isRegularFile(java))
+			throw new IllegalStateException(java + " missing");
+
+		List<String> modules = runProcess(new ProcessBuilder(java.toString(), "--list-modules"));
+		for (String module : List.of("jcef", "jdk.compiler"))
+		{
+			// "jcef" is an unversioned module: listed bare, without "@<version>"
+			if (modules.stream().map(String::strip).noneMatch(line -> line.equals(module) || line.startsWith(module + "@")))
+				throw new IllegalStateException(java + " --list-modules has no " + module);
+		}
+		log("modules ok: jcef, jdk.compiler");
+		checkJavaVersion(cfg, "sdk", List.of(java.toString(), "-XshowSettings:properties", "-version"), null, true);
+	}
+
+	private static String toolchainXml(Path home, String indent)
+	{
+		String jdkHome = home.toString().replace("&", "&amp;").replace("<", "&lt;");
+		return indent + "<toolchain>\n"
+				+ indent + "\t<type>jdk</type>\n"
+				+ indent + "\t<provides>\n"
+				+ indent + "\t\t<version>" + TOOLCHAIN_VERSION + "</version>\n"
+				+ indent + "\t\t<vendor>" + TOOLCHAIN_VENDOR + "</vendor>\n"
+				+ indent + "\t</provides>\n"
+				+ indent + "\t<configuration>\n"
+				+ indent + "\t\t<jdkHome>" + jdkHome + "</jdkHome>\n"
+				+ indent + "\t</configuration>\n"
+				+ indent + "</toolchain>\n";
+	}
+
+	/**
+	 * Reports whether {@code file}'s first jdk toolchain providing jetbrains/25 (the one Maven picks)
+	 * points at {@code home}; with {@code write}, makes it so — creating the file, updating that
+	 * entry's {@code jdkHome}, or appending an entry, after copying the old file to {@code .bak}.
+	 * Every other entry, comment and whitespace is kept. A file that doesn't parse fails the run
+	 * and is never touched.
+	 */
+	private static void updateToolchains(Path file, Path home, boolean write) throws Exception
+	{
+		String hint = "re-run with -Djbrsdk.writeToolchain=true to ";
+		if (!Files.exists(file))
+		{
+			if (!write)
+			{
+				log(file + " does not exist - " + hint + "create it with this entry");
+				return;
+			}
+			Files.createDirectories(file.getParent());
+			writeAtomically(file, XML_DECLARATION + "<toolchains>\n" + toolchainXml(home, "\t") + "</toolchains>\n");
+			log("created " + file + " with the " + TOOLCHAIN_VENDOR + "/" + TOOLCHAIN_VERSION + " toolchain");
+			return;
+		}
+
+		file = file.toRealPath(); // write through a symlinked dotfile, not over the link
+		Document doc = parseXml(Files.readString(file), file.toString());
+		Element root = doc.getDocumentElement();
+		if (!localName(root).equals("toolchains"))
+			throw new IllegalStateException(file + ": root element is <" + root.getNodeName() + ">, not <toolchains> - left unchanged");
+
+		List<Element> matches = jetbrainsToolchains(root);
+		if (matches.size() > 1)
+			log("WARNING: " + file + " has " + matches.size() + " " + TOOLCHAIN_VENDOR + "/" + TOOLCHAIN_VERSION
+					+ " jdk entries; Maven uses the first, so only that one is checked/updated");
+
+		if (matches.isEmpty())
+		{
+			if (!write)
+			{
+				log(file + " has no " + TOOLCHAIN_VENDOR + "/" + TOOLCHAIN_VERSION + " entry - " + hint + "add this one");
+				return;
+			}
+			Element entry = (Element) doc.importNode(
+					parseXml(toolchainXml(home, "\t").strip(), "toolchain entry").getDocumentElement(), true);
+			Node last = root.getLastChild();
+			if (last != null && last.getNodeType() == Node.TEXT_NODE && last.getTextContent().isBlank())
+			{
+				root.insertBefore(doc.createTextNode("\n\t"), last);
+				root.insertBefore(entry, last);
+			}
+			else
+			{
+				root.appendChild(doc.createTextNode("\n\t"));
+				root.appendChild(entry);
+				root.appendChild(doc.createTextNode("\n"));
+			}
+			saveToolchains(file, doc);
+			log("added a " + TOOLCHAIN_VENDOR + "/" + TOOLCHAIN_VERSION + " entry to " + file);
+			return;
+		}
+
+		Element toolchain = matches.getFirst();
+		Element configuration = child(toolchain, "configuration");
+		Element jdkHome = configuration == null ? null : child(configuration, "jdkHome");
+		String current = jdkHome == null ? null : jdkHome.getTextContent().strip();
+		if (home.toString().equals(current))
+		{
+			log(file + " already uses this SDK - nothing to change");
+			return;
+		}
+		if (!write)
+		{
+			log(file + "'s " + TOOLCHAIN_VENDOR + "/" + TOOLCHAIN_VERSION + " entry points at " + current
+					+ " - " + hint + "point it at this SDK");
+			return;
+		}
+
+		if (configuration == null)
+			configuration = (Element) toolchain.appendChild(doc.createElement("configuration"));
+		if (jdkHome == null)
+			jdkHome = (Element) configuration.appendChild(doc.createElement("jdkHome"));
+		jdkHome.setTextContent(home.toString());
+		saveToolchains(file, doc);
+		log("updated " + file + ": jdkHome " + current + " -> " + home);
+	}
+
+	private static List<Element> jetbrainsToolchains(Element root)
+	{
+		List<Element> matches = new ArrayList<>();
+		for (Element toolchain : children(root, "toolchain"))
+		{
+			Element type = child(toolchain, "type");
+			Element provides = child(toolchain, "provides");
+			if (type == null || provides == null || !type.getTextContent().strip().equals("jdk"))
+				continue;
+			Element vendor = child(provides, "vendor");
+			Element version = child(provides, "version");
+			if (vendor != null && version != null
+					&& vendor.getTextContent().strip().equals(TOOLCHAIN_VENDOR)
+					&& version.getTextContent().strip().equals(TOOLCHAIN_VERSION))
+				matches.add(toolchain);
+		}
+		return matches;
+	}
+
+	private static Document parseXml(String xml, String source) throws Exception
+	{
+		DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+		factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+		factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+		DocumentBuilder builder = factory.newDocumentBuilder();
+		builder.setErrorHandler(new DefaultHandler()); // throw on fatal errors without printing [Fatal Error] to stderr
+		try
+		{
+			return builder.parse(new InputSource(new StringReader(xml)));
+		}
+		catch (SAXException e)
+		{
+			throw new IllegalStateException(source + " is not valid XML - left unchanged: " + e.getMessage(), e);
+		}
+	}
+
+	private static void saveToolchains(Path file, Document doc) throws Exception
+	{
+		Transformer transformer = TransformerFactory.newInstance().newTransformer();
+		// Declaration written by hand: the transformer's own has no line break before the root element
+		transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
+		transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+		StringWriter out = new StringWriter();
+		transformer.transform(new DOMSource(doc), new StreamResult(out));
+		String xml = XML_DECLARATION + out + (out.toString().endsWith("\n") ? "" : "\n");
+
+		Path backup = file.resolveSibling(file.getFileName() + ".bak");
+		Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
+		log("previous " + file.getFileName() + " saved as " + backup);
+		writeAtomically(file, xml);
+	}
+
+	private static void writeAtomically(Path file, String content) throws IOException
+	{
+		Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+		Files.writeString(temp, content);
+		Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+	}
+
+	private static List<Element> children(Element parent, String name)
+	{
+		List<Element> result = new ArrayList<>();
+		NodeList nodes = parent.getChildNodes();
+		for (int i = 0; i < nodes.getLength(); i++)
+		{
+			if (nodes.item(i) instanceof Element element && localName(element).equals(name))
+				result.add(element);
+		}
+		return result;
+	}
+
+	private static Element child(Element parent, String name)
+	{
+		List<Element> found = children(parent, name);
+		return found.isEmpty() ? null : found.getFirst();
+	}
+
+	/** Parsed namespace-unaware, so a prefixed name ({@code tc:toolchain}) keeps its prefix in the node name. */
+	private static String localName(Element element)
+	{
+		String name = element.getNodeName();
+		return name.substring(name.indexOf(':') + 1);
 	}
 
 	// ---------------------------------------------------------------- helpers

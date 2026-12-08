@@ -29,42 +29,31 @@ These are needed on every platform. The platform sections below say how to insta
 | Tool | Version | Notes |
 |---|---|---|
 | JDK | 25 | Runs Maven; `java -version` and `mvn -version` must both report 25. Any vendor |
-| JetBrains Runtime SDK with JCEF (`jbrsdk_jcef`) | 25.0.3-b496.62 | Compiles and runs this module, through a Maven toolchain |
+| JetBrains Runtime SDK with JCEF (`jbrsdk_jcef`) | 25.0.3-b496.62 | Compiles and runs this module, through a Maven toolchain. Installed by one command: see [JetBrains Runtime toolchain](#jetbrains-runtime-toolchain) |
 | Maven | 3.9.0+ | |
 | Node.js | 22.12+ | |
 | npm | recent | |
 | Git | any recent | |
 
-Install the `jbrsdk_jcef` build matching the version the application ships (`25.0.3-b496.62`, set
-by `rbxslicer-jvm.version` in `../rbxslicer-build/pom.xml`). It is downloaded from
-`https://cache-redirector.jetbrains.com/intellij-jbr/` as
-`jbrsdk_jcef-25.0.3-<platform>-b496.62.tar.gz`, with a `.checksum` file beside it. The platform
-sections below give the exact commands.
+### JetBrains Runtime toolchain
 
-### Maven toolchain
+This module compiles and runs on the JBR SDK, found through a `jetbrains`/`25` toolchain in
+`~/.m2/toolchains.xml`. Install the SDK and set up the toolchain with one command, from the
+repository root:
 
-Maven finds JBR through `~/.m2/toolchains.xml` (on Windows, `%USERPROFILE%\.m2\toolchains.xml`).
-Create it, or add the `<toolchain>` element to your existing one:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<toolchains>
-	<toolchain>
-		<type>jdk</type>
-		<provides>
-			<version>25</version>
-			<vendor>jetbrains</vendor>
-		</provides>
-		<configuration>
-			<jdkHome>JBR_HOME</jdkHome>
-		</configuration>
-	</toolchain>
-</toolchains>
+```bash
+cd rbxslicer-jvm
+mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true
 ```
 
-Replace `JBR_HOME` with the JBR home given in your platform's section. This is the only place the
-JBR path is configured. Leave `JAVA_HOME` pointing at your JDK 25: Maven runs on it and switches to
-JBR only where the toolchain applies.
+It downloads the `jbrsdk_jcef` build matching the version the application ships, checks it, installs
+it under `~/.rbxslicer/jdks`, and creates or updates the toolchain entry. See
+[Setting up the development JDK](../rbxslicer-jvm/README.md#setting-up-the-development-jdk) for
+what it does and its options; leave out `-Djbrsdk.writeToolchain=true` to only print the entry.
+Run it again whenever the JBR version changes.
+
+Leave `JAVA_HOME` pointing at your JDK 25: Maven runs on it and switches to JBR only where the
+toolchain applies.
 
 ## Building
 
@@ -154,37 +143,16 @@ To build an installer, see [`rbxslicer`](../rbxslicer/README.md).
 1. Install the JDK, Maven, Git, Node.js and npm with your package manager. Make sure `java` on
    `PATH` is JDK 25.
 
-2. Install JBR. Choose the architecture of your Mac: `aarch64` for Apple silicon, `x64` for Intel.
+2. Install the [JetBrains Runtime toolchain](#jetbrains-runtime-toolchain).
 
-   ```bash
-   JBR=jbrsdk_jcef-25.0.3-osx-aarch64-b496.62     # Intel: replace aarch64 with x64
-   URL=https://cache-redirector.jetbrains.com/intellij-jbr
-
-   cd ~/Downloads
-   curl -fLO "$URL/$JBR.tar.gz"
-   curl -fLO "$URL/$JBR.tar.gz.checksum"
-   shasum -a 512 -c "$JBR.tar.gz.checksum"        # must report OK
-   sudo tar -xzf "$JBR.tar.gz" -C /Library/Java/JavaVirtualMachines
-   ```
-
-3. Add the [Maven toolchain](#maven-toolchain) with this JBR home (Intel: replace `aarch64` with
-   `x64`):
-
-   ```
-   /Library/Java/JavaVirtualMachines/jbrsdk_jcef-25.0.3-osx-aarch64-b496.62/Contents/Home
-   ```
-
-4. Open a new terminal and check the installation:
+3. Open a new terminal and check the installation:
 
    ```bash
    java -version        # must report 25
    mvn -version         # "Java version" must report 25
    node --version       # v22.12 or later
    npm --version
-   "/Library/Java/JavaVirtualMachines/jbrsdk_jcef-25.0.3-osx-aarch64-b496.62/Contents/Home/bin/java" --list-modules | grep -E '^(jcef|jdk\.compiler)@'
    ```
-
-   The last command must list both `jcef` and `jdk.compiler`.
 
 ## Windows
 
@@ -192,45 +160,27 @@ To build an installer, see [`rbxslicer`](../rbxslicer/README.md).
 
 | Tool | Notes |
 |---|---|
-| `curl.exe`, `tar` | Built into Windows 10 and later; used to download and extract JBR |
+| `tar` | Built into Windows 10 and later; used to extract JBR |
 
 ### Setup
 
 1. Install the JDK, Maven, Git, Node.js and npm. Make sure `java` on `PATH` is JDK 25.
 
-2. Install JBR. The commands use `C:\jdks`; any folder works, but it must not move afterwards.
+2. Install the [JetBrains Runtime toolchain](#jetbrains-runtime-toolchain). In PowerShell:
 
    ```powershell
-   $JBR = "jbrsdk_jcef-25.0.3-windows-x64-b496.62"
-   $URL = "https://cache-redirector.jetbrains.com/intellij-jbr"
-
-   cd $HOME\Downloads
-   curl.exe -fLO "$URL/$JBR.tar.gz"
-   curl.exe -fLO "$URL/$JBR.tar.gz.checksum"
-   (Get-FileHash -Algorithm SHA512 "$JBR.tar.gz").Hash.ToLower()
-   Get-Content "$JBR.tar.gz.checksum"             # the two hashes must match
-   New-Item -ItemType Directory -Force C:\jdks
-   tar -xzf "$JBR.tar.gz" -C C:\jdks
+   cd rbxslicer-jvm
+   mvn exec:exec@jbrsdk "-Djbrsdk.writeToolchain=true"
    ```
 
-3. Add the [Maven toolchain](#maven-toolchain) with this JBR home. There is no `Contents\Home` on
-   Windows:
-
-   ```
-   C:\jdks\jbrsdk_jcef-25.0.3-windows-x64-b496.62
-   ```
-
-4. Open a new terminal and check the installation:
+3. Open a new terminal and check the installation:
 
    ```powershell
    java -version        # must report 25
    mvn -version         # "Java version" must report 25
    node --version       # v22.12 or later
    npm --version
-   & "C:\jdks\jbrsdk_jcef-25.0.3-windows-x64-b496.62\bin\java.exe" --list-modules | Select-String -Pattern '^(jcef|jdk\.compiler)@'
    ```
-
-   The last command must list both `jcef` and `jdk.compiler`.
 
 ### Notes
 

@@ -65,7 +65,7 @@ commit, the POMs are restored and nothing is committed or tagged.
   moves. The script fails if either pinned version changes.
 - The gate is the library reactor only. It does **not** build the installer: after tagging, run
   `mvn install -Dcuraengine.skipBuild=true` from here (checkout of the tag) to produce it.
-- Needs `rbxslicer-curaengine` already installed (`rbxslicer-occt` only for `-Pnative` runs and packaging), the JBR toolchain and npm (as for `rbxslicer-ui`).
+- Needs `rbxslicer-curaengine` already installed (`rbxslicer-occt` only for `-Pnative` runs and packaging), the JBR toolchain (`cd rbxslicer-jvm && mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true`) and npm (as for `rbxslicer-ui`).
 - `rbxslicer-ui/ui/src/components/settings-mode.js` hardcodes `APP_VERSION`; it is not updated by the
   script (the About dialog reads the real version from `BuildInfo`).
 

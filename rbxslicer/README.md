@@ -37,7 +37,7 @@ Everything each module needs, so set these up first:
 
 | Module | Needs | Setup |
 |---|---|---|
-| `rbxslicer-ui` | JDK 25, Maven 3.9.0+, Node.js 22.12+, npm, a JetBrains Runtime toolchain | [rbxslicer-ui/README.md](../rbxslicer-ui/README.md) |
+| `rbxslicer-ui` | JDK 25, Maven 3.9.0+, Node.js 22.12+, npm, the JetBrains Runtime toolchain ([one command](../rbxslicer-jvm/README.md#setting-up-the-development-jdk)) | [rbxslicer-ui/README.md](../rbxslicer-ui/README.md) |
 | `rbxslicer-curaengine` | Conan 2, CMake, Ninja, a C++20 toolchain, Git | [rbxslicer-curaengine/README.md](../rbxslicer-curaengine/README.md) |
 | `rbxslicer-occt` | Conan 2, CMake, Ninja, a C++17 toolchain, Python 3.10+ | [rbxslicer-occt/README.md](../rbxslicer-occt/README.md) |
 | `rbxslicer-jvm` | Network access on the first build | [rbxslicer-jvm/README.md](../rbxslicer-jvm/README.md) |

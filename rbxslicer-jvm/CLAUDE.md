@@ -32,7 +32,24 @@ mvn clean install                       # host-only: download -> assemble -> pac
 mvn clean install -Djvm.universal=true  # macOS only: aarch64+x64 lipo-merged, classifier osx-universal
 mvn exec:exec@jvm-assemble              # rerun one phase (jvm-download | jvm-assemble | jvm-verify | jvm-package)
                                         # (pass the same -Djvm.universal as the original build)
+mvn exec:exec@jbrsdk                    # developer JDK: install jbrsdk_jcef, print rbxslicer-ui's toolchain entry
+mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true   # ...and create/update it in ~/.m2/toolchains.xml
 ```
+
+**The development JDK (`exec:exec@jbrsdk`)** is the one supported way to get `rbxslicer-ui`'s
+`jetbrains`/`25` toolchain; every doc that mentions the toolchain points at it (README.md's
+"Setting up the development JDK"). It is the `sdk` phase of `BuildJvm`, bound to `<phase>none</phase>`
+so `mvn install` never runs it. It reuses the build's own download/sha512 path with flavour
+`jbrsdk_jcef` (the SDK: `jcef` + `jdk.compiler` + `jmods`; the shipped `jbr_jcef` runtime has no
+compiler), extracts via a sibling `.tmp` + atomic move to `~/.rbxslicer/jdks/<tarball name>`
+(`-Djbrsdk.installDir`), never overwrites an existing install (re-verifies it; a broken one fails
+with "delete it and re-run"), and checks `--list-modules` (`jcef` is listed bare, without
+`@<version>`) and the JBR version string. `toolchains.xml` is only written with
+`-Djbrsdk.writeToolchain=true`: DOM-edited (namespace-unaware, comments and whitespace kept) — the
+first `jdk` toolchain providing `jetbrains`/`25` (the one Maven picks) gets its `jdkHome` replaced,
+else an entry is appended, else the file is created; the old file goes to `.bak`; unparseable XML
+fails and is never touched. `rbxslicer-ui` still requires only `jetbrains`/`25`, not the exact build,
+so a stale SDK after a bump is not caught by the build — re-running the command is the fix.
 
 The flag is a user property: the `universal` profile in `pom.xml` (needs the flag **and** macOS) sets
 `jvm.classifier=osx-universal`, and `BuildJvm` gets it as its 10th arg. `package` throws if the two
@@ -56,11 +73,13 @@ The macOS thin profiles (`classifier-osx-aarch64` / `classifier-osx-x64`) key on
 
 ## Bumping the JBR version
 
-Three places must agree: `jbr.version`/`jbr.build` in this `pom.xml`, the new tarballs' sha512 in
-`src/build/resources/jbr-checksums.properties` (from the `.checksum` files JetBrains publishes next
-to each download), **and** the developer's `~/.m2/toolchains.xml`, which names its own JBR
-install independently. A missing checksum fails the build; there is no fallback to
-the remote `.checksum` (it comes from the same host as the tarball, so it can't vouch for it).
+`jbr.version`/`jbr.build` in this `pom.xml` and the new tarballs' sha512 in
+`src/build/resources/jbr-checksums.properties` must agree — for **both** flavours (`jbr_jcef` and
+`jbrsdk_jcef`, six platforms each), taken from the `.checksum` files JetBrains publishes next to each
+download. A missing checksum fails the build (or `exec:exec@jbrsdk`); there is no fallback to the
+remote `.checksum` (it comes from the same host as the tarball, so it can't vouch for it). Then each
+developer re-runs `mvn exec:exec@jbrsdk -Djbrsdk.writeToolchain=true` and rebuilds `rbxslicer-ui`;
+their `~/.m2/toolchains.xml` does not follow this module by itself.
 
 ## The universal macOS layout (opt-in: `-Djvm.universal=true`) [Experimental]
 
