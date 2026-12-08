@@ -160,8 +160,8 @@ Verified 2026-10-31 on macOS aarch64 (Apple silicon, Rosetta present), `-pl .` b
 
 **Not verified:**
 
-- **Windows and Linux entirely** — the branches follow jpackage's documented behaviour (and
-  `SingleInstance` is unit-tested in one JVM only) but have not been run. WiX/`fakeroot` untested.
+- **Linux entirely** — the branches follow jpackage's documented behaviour (and
+  `SingleInstance` is unit-tested in one JVM only) but have not been run. `fakeroot` untested.
 - **A slice from the packaged app** (the natives jar is present and checked, not exercised).
 - **Launching from `/Applications` after a drag-install**, and Gatekeeper on another machine.
 - **The `.dmg` has no `Applications` drag target** — the volume contains only `rbxslicer.app` (plus

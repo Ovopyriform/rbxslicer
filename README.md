@@ -1,139 +1,80 @@
 # rbxslicer
 
-Desktop slicer and printer host for Robox 3D printers. Load models onto a print bed, slice them with CuraEngine, post-process the output into Robox-executable GCode, and send it to a printer over USB or through a Root server.
+Desktop slicer and printer host for Robox 3D printers.
 
-rbxslicer is a Swing/AWT shell hosting an embedded Chromium browser (JCEF on JetBrains Runtime) that renders a Lit.js web UI. Everything behind the UI is a set of small Java libraries, each with its own file format and JPMS module.
+Put models on the print bed, slice them with CuraEngine, and send the result to a printer over USB or
+through a Root server. rbxslicer rewrites CuraEngine's output into GCode the Robox firmware can run,
+including valve control for Robox's valved nozzles, and keeps the slice with the project, so a
+project can be reopened and printed without slicing again.
 
-## Features
+## What it does
 
-- Printer discovery and communication: USB serial and Root-server (network) paths, including print jobs
-- Libraries for materials, print heads, print profiles, printers, and 3D models, each with a bundled default set and per-user additions
-- Project files (`.rbxproj`): printer and profile references, model placement tree, one cached slice
-- STL and OBJ import, multi-part separation, and bed arrangement by real model shadow
-- Slice pipeline: project → CuraEngine → post processor → GCode written back into the project
-- Redistributable CuraEngine build, bundled JetBrains Runtime, and a native installer per OS
+**Workspace.** Each printer has its own workspace with three views:
 
-## Prerequisites
+- **Prepare**: import STL, OBJ and STEP models, move, rotate and scale them on a model of the
+  printer's own bed, group them, and arrange them automatically by their real footprint. A file
+  holding several separate parts is imported as a group of parts.
+- **Preview**: inspect the sliced toolpath layer by layer before printing.
+- **Monitor**: printer status, head and bed temperatures, installed head and reels, the live GCode
+  log, the camera, and the current print job (pause, resume, cancel).
 
-- Apache Maven 3.9.0+
-- JDK 25
-- Node.js and npm (builds the web UI)
-- A `jbr_jcef` build of JetBrains Runtime for JDK 25, registered in `~/.m2/toolchains.xml` with vendor `jetbrains` and version `25`. `rbxslicer-ui/pom.xml`'s `jbr.home` property must point at the same path.
-- To build CuraEngine: Conan 2.7+, CMake, Ninja, a C++20 toolchain, and git
+**Printers.** Robox printers are found automatically, connected by USB or on the network through
+a Root server. Each printer keeps its own list of projects.
 
-Only macOS aarch64 has been built and run so far. The macOS installer is unsigned (ad hoc).
+**Slicing.** Projects are sliced with CuraEngine 5 using the selected print profile, material and
+print head. Slicing a project leaves every other project free to edit.
 
-## Building
+**Libraries.** Models, materials, print heads and print profiles each come with a bundled set,
+can be extended with your own, and can be marked as favourites.
 
-Build the whole product from `rbxslicer/`. The reactor orders every module, including CuraEngine and the bundled JVM:
+## Platforms
 
-```bash
-cd rbxslicer
-mvn install -Dcuraengine.skipBuild=true   # reuse an existing CuraEngine build
-mvn clean install                         # from scratch; recompiles CuraEngine (30-60 min cold)
-mvn -pl . clean install                   # package only, against what is already in ~/.m2
-```
-
-Output lands in `rbxslicer/target/package/`: the app in `image/`, the installer (`.dmg`, `.msi`, or `.deb` for the host OS) in `installer/`.
-
-To build only the Java libraries and UI:
-
-```bash
-cd rbxslicer-build
-mvn clean install
-```
-
-`rbxslicer-curaengine` and `rbxslicer-jvm` are not part of that aggregator because they are native and download-heavy. Build them standalone, or use the `rbxslicer/` reactor.
-
-## Running
-
-```bash
-cd rbxslicer-ui
-mvn exec:exec          # launch the app
-mvn -Pnative exec:exec # same, with the locally built CuraEngine so Slice works
-```
-
-Run the web UI against a Vite dev server:
-
-```bash
-cd rbxslicer-ui/ui && npm run dev
-# then launch the app with -Ddev.ui.url=http://localhost:5173
-```
-
-Most library modules also ship a Swing debug harness (`mvn exec:exec` in the module directory).
-
-## Modules
-
-| Module | Purpose |
-|---|---|
-| `rbxslicer-build` | Shared version and plugin management, plus the build aggregator for the library modules |
-| `rbxslicer-printer` | Printer discovery, serial and Root comms, Robox packet protocol, print jobs, `.rbxprinter` definitions |
-| `rbxslicer-material` | Material (filament) library, `.rbxmaterial` format, favourites |
-| `rbxslicer-printhead` | Print head library, `.rbxprinthead` format |
-| `rbxslicer-printprofile` | Print profile library, `.rbxprintprofile` format keyed by Cura setting ids, CuraEngine and post-processor adapters |
-| `rbxslicer-model` | 3D model library, `.rbxmlib` format, favourites |
-| `rbxslicer-project` | Project files, `.rbxproj` format, per-printer project registry |
-| `rbxslicer-mesh` | STL and OBJ readers, mesh separation, bed placement, bed arrangement |
-| `rbxslicer-postprocessor` | Rewrites sliced Cura GCode into Robox-executable GCode |
-| `rbxslicer-macro` | Bundled GCode macro catalog and resolver |
-| `rbxslicer-curaengine` | Builds a redistributable CuraEngine and provides the Java client for it |
-| `rbxslicer-workflow` | Slice-pipeline orchestrator |
-| `rbxslicer-jvm` | Bundled JetBrains Runtime for the installer |
-| `rbxslicer-ui` | Swing/AWT shell, JCEF browser, Lit.js web UI |
-| `rbxslicer` | The distributable: aggregates everything and packages it with `jpackage` |
-
-## Architecture
-
-```
-Swing/AWT shell (window, native menus, tray, settings)
-  └─ JCEF browser panel (embedded Chromium)
-      └─ Lit.js + Vite web UI
-```
-
-Java and the web layer talk over a narrow JSON bridge (`AppBridge` / `BridgeContract`). The slice pipeline flows through the libraries in order:
-
-```
-rbxslicer-project + rbxslicer-mesh
-  → rbxslicer-printprofile / -material / -printhead
-  → rbxslicer-curaengine (Arcus)
-  → rbxslicer-postprocessor (+ rbxslicer-macro)
-  → gcode → rbxslicer-printer
-```
-
-Dependency injection uses avaje-inject (compile-time wiring). Each open project runs on its own thread.
+Tested on macOS (Apple silicon and Intel) and Windows (Intel). Installers: `.dmg` on macOS, `.msi`
+on Windows, `.deb` on Linux (Linux not yet tested). The macOS installer is unsigned (ad hoc).
 
 ## File formats
 
-| Extension | Holds |
+The installer registers these file types with the application.
+
+| Extension | Holds | Spec |
+|---|---|---|
+| `.rbxproj` | A project: printer and profile choice, placed models, cached slice | [RBXPROJ_FORMAT.md](rbxslicer-project/RBXPROJ_FORMAT.md) |
+| `.rbxmlib` | A model library | [RBXMLIB_FORMAT.md](rbxslicer-model/RBXMLIB_FORMAT.md) |
+| `.rbxmaterial` | A material (filament) | [RBXMATERIAL_FORMAT.md](rbxslicer-material/RBXMATERIAL_FORMAT.md) |
+| `.rbxprinthead` | A print head | [RBXPRINTHEAD_FORMAT.md](rbxslicer-printhead/RBXPRINTHEAD_FORMAT.md) |
+| `.rbxprintprofile` | A print profile | [RBXPRINTPROFILE_FORMAT.md](rbxslicer-printprofile/RBXPRINTPROFILE_FORMAT.md) |
+| `.rbxprinter` | A printer hardware definition | [RBXPRINTER_FORMAT.md](rbxslicer-printer/RBXPRINTER_FORMAT.md) |
+
+Opening a `.rbxproj` or `.rbxmlib` opens it in the app. The other four are not importable yet.
+
+## How it works
+
+rbxslicer is a Java desktop application: a Swing window hosting an embedded Chromium browser (JCEF,
+on JetBrains Runtime) that renders a Lit web UI. Behind the UI sit small Java libraries, one per
+concern: printers, materials, print heads, print profiles, models, projects, meshes, GCode macros,
+post-processing, and the slice pipeline that joins them. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Building
+
+| To | Read |
 |---|---|
-| `.rbxproj` | Project |
-| `.rbxmlib` | Model library |
-| `.rbxmaterial` | Material |
-| `.rbxprinthead` | Print head |
-| `.rbxprintprofile` | Print profile |
-| `.rbxprinter` | Printer definition |
-
-Format specs live beside each module, for example `rbxslicer-project/RBXPROJ_FORMAT.md`.
-
-## Key technologies
-
-| Concern | Library |
-|---|---|
-| Runtime | Java 25, JetBrains Runtime (JCEF) |
-| Shell | Swing/AWT |
-| Web UI | Lit 3, Vite 6 |
-| DI | avaje-inject |
-| Serial comms | jSerialComm |
-| JSON | Jackson |
-| Slicing | CuraEngine 5 |
-| Testing | JUnit 5, Mockito, AssertJ |
+| Build the whole product and its installer | [rbxslicer/README.md](rbxslicer/README.md) |
+| Set up a development machine, build and run the app | [rbxslicer-ui/README.md](rbxslicer-ui/README.md) |
+| Build CuraEngine | [rbxslicer-curaengine/README.md](rbxslicer-curaengine/README.md) |
+| Build the STEP import helper | [rbxslicer-occt/README.md](rbxslicer-occt/README.md) |
+| Build the bundled Java runtime | [rbxslicer-jvm/README.md](rbxslicer-jvm/README.md) |
+| Work on the code | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Documentation
 
-- `CLAUDE.md`: detailed build, module, and design notes
-- `rbxslicer-ui/jcef-lit-architecture.md`: UI architecture rules and bridge contracts
-- `rbxslicer/COORDINATES.md`: coordinate system and rotation conventions
-- Each module's own `CLAUDE.md` and format spec
+- [ARCHITECTURE.md](ARCHITECTURE.md): modules, layers, slice pipeline, technologies
+- [rbxslicer-ui/jcef-lit-architecture.md](rbxslicer-ui/jcef-lit-architecture.md): UI architecture rules and the Java/web bridge
+- [rbxslicer/COORDINATES.md](rbxslicer/COORDINATES.md): coordinate system and rotation conventions
+- [rbxslicer-workflow/SLICE_WORKFLOW.md](rbxslicer-workflow/SLICE_WORKFLOW.md): the slice pipeline
+- [rbxslicer-postprocessor/GCODE_POSTPROCESSING.md](rbxslicer-postprocessor/GCODE_POSTPROCESSING.md): Robox GCode post-processing
+- [rbxslicer-printprofile/PRINT_PROFILES.md](rbxslicer-printprofile/PRINT_PROFILES.md): what the bundled print profiles set
+- [rbxslicer-printer/docs/robox-serial-protocol.md](rbxslicer-printer/docs/robox-serial-protocol.md): Robox wire protocol
+- [rbxslicer-ui/BED_MODELS.md](rbxslicer-ui/BED_MODELS.md): print bed models in the Prepare view
 
 ## License
 

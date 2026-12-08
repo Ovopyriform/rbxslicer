@@ -10,9 +10,8 @@ compiled. JCEF is built into this runtime, which is why it is JBR and not Temuri
 
 - **Default, every OS**: downloads the host's own tarball and repackages it unchanged
   (`jbr-osx-aarch64`, `jbr-osx-x64`, `jbr-linux-x64`, `jbr-linux-aarch64`, `jbr-windows-x64`,
-  `jbr-windows-aarch64`). JetBrains' own signature and layout are untouched. **Only the macOS
-  aarch64 path has been run.** The Intel-macOS, Linux and Windows paths are small (download, verify,
-  copy, `java -version`) but untested until run on those hosts.
+  `jbr-windows-aarch64`). JetBrains' own signature and layout are untouched. Tested on macOS
+  aarch64 and x86_64 and on Windows x86_64.
 - **macOS, opt-in `-Djvm.universal=true`**: downloads the `osx-aarch64` and `osx-x64` tarballs and
   `lipo`-merges them into one **universal** runtime (classifier `jbr-osx-universal`), re-signed ad
   hoc. The reason this module exists. Same opt-in shape as `rbxslicer-curaengine`'s
@@ -63,7 +62,7 @@ to each download), **and** the developer's `~/.m2/toolchains.xml`, which names i
 install independently. A missing checksum fails the build; there is no fallback to
 the remote `.checksum` (it comes from the same host as the tarball, so it can't vouch for it).
 
-## The universal macOS layout (opt-in: `-Djvm.universal=true`)
+## The universal macOS layout (opt-in: `-Djvm.universal=true`) [Experimental]
 
 Everything from here through "Signing" applies only to the universal build. The default build copies
 the host tarball as is (`Contents/Home` only, one `java.home`, JetBrains' signature intact).
@@ -141,7 +140,7 @@ code with an invalid signature. **No hardened runtime, no Developer ID, no notar
 
 Host-only (default): `codesign --verify --deep --strict` on macOS (JetBrains' own signature), then
 `java -XshowSettings:properties -version` — JBR version/build/jcef string, no CDS warnings, and on
-macOS `java.home` ending in `Contents/Home`. Run 2026-10-24 on macOS aarch64 only.
+macOS `java.home` ending in `Contents/Home`.
 
 Universal (`-Djvm.universal=true`):
 
