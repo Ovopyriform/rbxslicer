@@ -63,6 +63,8 @@ class AppShell extends LitElement {
     _mode: { state: true },
     /** Page to seed `settings-mode` with on its next mount — see {@link #openSettings}. */
     _settingsInitialPage: { state: true },
+    /** True where the notification bell lives in the status bar rather than the title bar (Windows/Linux). */
+    bellInStatusBar: { type: Boolean },
   };
 
   static styles = css`
@@ -86,6 +88,7 @@ class AppShell extends LitElement {
     super();
     this._mode = 'workspace';
     this._settingsInitialPage = null;
+    this.bellInStatusBar = false;
   }
 
   /**
@@ -229,6 +232,8 @@ class AppShell extends LitElement {
         printer=${activePrinter ? activePrinter.name : 'No printer'}
         state=${activePrinter ? (STATUS_LABEL[activePrinter.status] || activePrinter.status) : 'Not connected'}
         .items=${[]}
+        ?showBell=${this.bellInStatusBar}
+        .notifications=${this.appState.state.notifications}
       ></status-bar>
     `;
   }

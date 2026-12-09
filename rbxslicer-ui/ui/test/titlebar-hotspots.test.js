@@ -12,13 +12,15 @@ import '../src/components/app-root.js';
 import '../src/components/window-chrome.js';
 
 let calls;
+let platform;
 
 beforeEach(() => {
   calls = [];
+  platform = 'mac';
   window.javaCall = ({ request, onSuccess }) => {
     const msg = JSON.parse(request);
     calls.push(msg);
-    if (msg.command === 'handshake') onSuccess(JSON.stringify({ ok: true, javaVersion: 58, platform: 'mac', theme: 'light' }));
+    if (msg.command === 'handshake') onSuccess(JSON.stringify({ ok: true, javaVersion: 58, platform, theme: 'light' }));
     else if (msg.command === 'getAppState') onSuccess(JSON.stringify({ status: 'idle', version: 58, notifications: [] }));
     else if (msg.command === 'getTitleBar') onSuccess(JSON.stringify({ supported: true, height: 38, leftInset: 80, rightInset: 0 }));
     else onSuccess('{}');
@@ -29,7 +31,9 @@ afterEach(() => {
 });
 
 const reported = () => calls.filter((c) => c.command === 'setTitleBarHotspots').map((c) => c.hotspots);
-const popover = (chrome) => chrome.shadowRoot.querySelector('notifications-popover');
+const bellOf = (chrome) => chrome.shadowRoot.querySelector('notification-bell');
+const popover = (chrome) => bellOf(chrome).shadowRoot.querySelector('notifications-popover');
+const settled = async (chrome) => { await chrome.updateComplete; await bellOf(chrome).updateComplete; };
 
 describe('<window-chrome> title bar hotspots', () => {
   it('reports where the bell is, in CSS pixels', async () => {
@@ -40,7 +44,7 @@ describe('<window-chrome> title bar hotspots', () => {
     await chrome.updateComplete;
     await aTimeout(50); // the bell's own shadow content lays out after the first render
 
-    const r = chrome.shadowRoot.querySelector('.anchor').getBoundingClientRect();
+    const r = bellOf(chrome).getBoundingClientRect();
     expect(seen.at(-1)).to.deep.equal([
       { id: 'notifications', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
     ]);
@@ -79,23 +83,23 @@ describe('<window-chrome> title bar hotspots', () => {
     expect(popover(chrome).open).to.equal(false);
 
     chrome.press('notifications');
-    await chrome.updateComplete;
+    await settled(chrome);
     expect(popover(chrome).open).to.equal(true);
 
     chrome.press('notifications');
-    await chrome.updateComplete;
+    await settled(chrome);
     expect(popover(chrome).open).to.equal(false);
   });
 
   it('closes the open pop-over, marking it seen, when the bare title bar is pressed', async () => {
     const chrome = await fixture(html`<window-chrome></window-chrome>`);
     chrome.press('notifications');
-    await chrome.updateComplete;
+    await settled(chrome);
     let seen = 0;
     chrome.addEventListener('notifications-seen', () => { seen += 1; });
 
     chrome.press('titlebar');
-    await chrome.updateComplete;
+    await settled(chrome);
 
     expect(popover(chrome).open).to.equal(false);
     expect(seen).to.equal(1);
@@ -104,15 +108,32 @@ describe('<window-chrome> title bar hotspots', () => {
   it('does not open the pop-over when the bare title bar is pressed', async () => {
     const chrome = await fixture(html`<window-chrome></window-chrome>`);
     chrome.press('titlebar');
-    await chrome.updateComplete;
+    await settled(chrome);
     expect(popover(chrome).open).to.equal(false);
   });
 
   it('ignores a press on a hotspot it does not own', async () => {
     const chrome = await fixture(html`<window-chrome></window-chrome>`);
     chrome.press('something-else');
-    await chrome.updateComplete;
+    await settled(chrome);
     expect(popover(chrome).open).to.equal(false);
+  });
+});
+
+describe('<window-chrome> without the bell (it is in the status bar)', () => {
+  it('draws no bell and reports no hotspots, so nothing in the strip is clickable', async () => {
+    const chrome = document.createElement('window-chrome');
+    chrome.showBell = false;
+    const seen = [];
+    chrome.addEventListener('titlebar-hotspots', (e) => seen.push(e.detail.hotspots));
+    document.body.appendChild(chrome);
+    await chrome.updateComplete;
+    await aTimeout(50);
+
+    expect(chrome.shadowRoot.querySelector('notification-bell')).to.equal(null);
+    expect(seen.at(-1)).to.deep.equal([]);
+    chrome.press('notifications'); // a stray relay from Java must not throw
+    chrome.remove();
   });
 });
 
@@ -136,8 +157,32 @@ describe('app-root title bar hotspots', () => {
     const chrome = el.shadowRoot.querySelector('window-chrome');
 
     window.__appBridge.onTitleBarPress('notifications');
-    await chrome.updateComplete;
+    await settled(chrome);
 
     expect(popover(chrome).open).to.equal(true);
+  });
+});
+
+describe('app-root bell placement by platform', () => {
+  async function open() {
+    const el = await fixture(html`<app-root></app-root>`);
+    await aTimeout(30);
+    await el.updateComplete;
+    return el;
+  }
+  const statusBell = (el) => el.shadowRoot.querySelector('app-shell').shadowRoot.querySelector('status-bar').shadowRoot.querySelector('notification-bell');
+
+  it('keeps the bell in the title bar on macOS, none in the status bar', async () => {
+    const el = await open();
+    expect(el.shadowRoot.querySelector('window-chrome').shadowRoot.querySelector('notification-bell')).to.not.equal(null);
+    expect(statusBell(el)).to.equal(null);
+  });
+
+  it('moves the bell to the status bar on Windows, with no title bar hotspot', async () => {
+    platform = 'windows';
+    const el = await open();
+    expect(el.shadowRoot.querySelector('window-chrome').shadowRoot.querySelector('notification-bell')).to.equal(null);
+    expect(statusBell(el)).to.not.equal(null);
+    expect(reported().at(-1)).to.deep.equal([]);
   });
 });

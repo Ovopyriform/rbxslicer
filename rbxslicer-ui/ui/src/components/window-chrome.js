@@ -1,6 +1,5 @@
 import { LitElement, html, css } from 'lit';
-import '../design-system/icon-button.js';
-import '../design-system/notifications-popover.js';
+import './notification-bell.js';
 
 /**
  * Title-bar content: logo + wordmark, printer·file breadcrumb, notifications.
@@ -18,10 +17,9 @@ import '../design-system/notifications-popover.js';
  * already pads for `--titlebar-inset-left/right` from the real title bar's
  * traffic-light insets — this component fills the remaining width.
  *
- * The bell toggles a `<notifications-popover>` over `notifications` (a list the page is given, newest
- * first) and wears an unread badge. Closing the pop-over fires `notifications-seen`; the popover's own
- * `notification-dismiss`/`notifications-clear`/`notification-open` events bubble up unchanged for
- * `app-root.js` to act on (Rule L-7) — this component never calls the bridge.
+ * The bell is a `<notification-bell>` over `notifications` (a list the page is given, newest first). Its
+ * events bubble up unchanged for `app-root.js` to act on (Rule L-7) — this component never calls the
+ * bridge. `showBell` is false where the bell lives in the status bar instead (Windows/Linux).
  *
  * Presses in the title bar strip never reach the page (JBR's native title bar takes them, Rule J-10), so
  * the bell cannot hear its own clicks. The component reports where it is (`titlebar-hotspots`) and
@@ -38,7 +36,7 @@ class WindowChrome extends LitElement {
     fileLabel: { type: String },
     /** @type {import('../bridge/bridge-contract.js').AppNotification[]} */
     notifications: { type: Array },
-    _open: { state: true },
+    showBell: { type: Boolean },
   };
 
   static styles = css`
@@ -99,53 +97,16 @@ class WindowChrome extends LitElement {
       gap: 4px;
       flex-shrink: 0;
     }
-
-    .anchor {
-      position: relative;
-    }
-
-    .badge {
-      position: absolute;
-      top: -2px;
-      right: -3px;
-      min-width: 14px;
-      height: 14px;
-      padding: 0 4px;
-      box-sizing: border-box;
-      border-radius: var(--r-pill);
-      background: var(--brand);
-      color: #fff;
-      font-size: var(--fs-9);
-      font-weight: var(--fw-semibold);
-      line-height: 14px;
-      text-align: center;
-      box-shadow: 0 0 0 1.5px var(--surface-3);
-      pointer-events: none;
-    }
-
-    notifications-popover {
-      position: absolute;
-      top: calc(100% + 8px);
-      right: -6px;
-      z-index: 900;
-    }
   `;
 
   constructor() {
     super();
     this.notifications = [];
-    this._open = false;
+    this.showBell = true;
   }
 
-  #toggle() {
-    if (this._open) this.#close();
-    else this._open = true;
-  }
-
-  #close() {
-    if (!this._open) return;
-    this._open = false;
-    this.dispatchEvent(new CustomEvent('notifications-seen', { bubbles: true, composed: true }));
+  #bell() {
+    return this.renderRoot?.querySelector('notification-bell');
   }
 
   connectedCallback() {
@@ -163,23 +124,38 @@ class WindowChrome extends LitElement {
     // The strip's insets (and so where the actions sit) change with the host's width.
     this.#resizeObserver = new ResizeObserver(this.#reportHotspots);
     this.#resizeObserver.observe(this);
-    this.#resizeObserver.observe(this.renderRoot.querySelector('.anchor'));
+    this.#observeBell();
   }
 
   updated() {
+    this.#observeBell();
     this.#reportHotspots();
   }
 
   #resizeObserver = null;
+  #observedBell = null;
+
+  /** The bell may come and go with `showBell`; keep the observer on whichever one is there. */
+  #observeBell() {
+    const bell = this.#bell();
+    if (bell === this.#observedBell || !this.#resizeObserver) return;
+    if (this.#observedBell) this.#resizeObserver.unobserve(this.#observedBell);
+    if (bell) this.#resizeObserver.observe(bell);
+    this.#observedBell = bell;
+  }
+
   #lastHotspots = '';
 
   /** Tells `app-root.js` where this component's clickable parts are, whenever that changes. */
   #reportHotspots = () => {
-    const anchor = this.renderRoot?.querySelector('.anchor');
-    if (!anchor) return;
-    const r = anchor.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return; // not laid out yet; the resize observer calls again once it is
-    const hotspots = [{ id: 'notifications', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }];
+    if (!this.renderRoot) return;
+    const bell = this.#bell();
+    let hotspots = []; // no bell here (it is in the status bar): nothing in the strip is clickable
+    if (bell) {
+      const r = bell.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return; // not laid out yet; the resize observer calls again once it is
+      hotspots = [{ id: 'notifications', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }];
+    }
     const key = JSON.stringify(hotspots);
     if (key === this.#lastHotspots) return;
     this.#lastHotspots = key;
@@ -193,18 +169,11 @@ class WindowChrome extends LitElement {
    * @param {string} id
    */
   press(id) {
-    if (id === 'notifications') this.#toggle();
-    else if (id === 'titlebar') this.#close();
-  }
-
-  #onOpen(e) {
-    // Let the row's own event carry on up to app-root, and close the pop-over behind it.
-    this.#close();
+    if (id === 'notifications') this.#bell()?.toggle();
+    else if (id === 'titlebar') this.#bell()?.close();
   }
 
   render() {
-    const list = this.notifications || [];
-    const unread = list.filter((n) => n.unread).length;
     return html`
       <div class="wordmark">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -225,14 +194,7 @@ class WindowChrome extends LitElement {
         <span>${this.fileLabel || '—'}</span>
       </div>
       <div class="actions">
-        <div class="anchor" data-notifications-anchor>
-          <icon-button variant="chrome" icon="bell" ?active=${this._open}
-            label=${unread ? `Notifications, ${unread} unread` : 'Notifications'}
-            @click=${this.#toggle}></icon-button>
-          ${unread > 0 ? html`<span class="badge" aria-hidden="true">${unread > 9 ? '9+' : unread}</span>` : ''}
-          <notifications-popover ?open=${this._open} .notifications=${list}
-            @popover-close=${this.#close} @notification-open=${this.#onOpen}></notifications-popover>
-        </div>
+        ${this.showBell ? html`<notification-bell .notifications=${this.notifications}></notification-bell>` : ''}
       </div>
     `;
   }

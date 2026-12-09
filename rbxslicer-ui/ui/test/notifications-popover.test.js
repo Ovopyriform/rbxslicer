@@ -9,7 +9,9 @@
 
 import { html, fixture, expect, oneEvent, aTimeout } from '@open-wc/testing';
 import '../src/design-system/notifications-popover.js';
+import '../src/components/notification-bell.js';
 import '../src/components/window-chrome.js';
+import '../src/components/status-bar.js';
 import { relativeTime } from '../src/design-system/notifications-popover.js';
 
 const NOW = Date.now();
@@ -107,12 +109,12 @@ describe('<notifications-popover>', () => {
   });
 });
 
-describe('<window-chrome> bell', () => {
+describe('<notification-bell>', () => {
   const bell = (el) => el.shadowRoot.querySelector('icon-button[icon="bell"]');
   const popover = (el) => el.shadowRoot.querySelector('notifications-popover');
 
   it('wears the unread count, capped at 9+, and says so to a screen reader', async () => {
-    const el = await fixture(html`<window-chrome .notifications=${[note(), note({ id: 'n2' })]}></window-chrome>`);
+    const el = await fixture(html`<notification-bell .notifications=${[note(), note({ id: 'n2' })]}></notification-bell>`);
     expect(el.shadowRoot.querySelector('.badge').textContent).to.equal('2');
     expect(bell(el).label).to.equal('Notifications, 2 unread');
 
@@ -122,13 +124,13 @@ describe('<window-chrome> bell', () => {
   });
 
   it('has no badge when everything is read', async () => {
-    const el = await fixture(html`<window-chrome .notifications=${[note({ unread: false })]}></window-chrome>`);
+    const el = await fixture(html`<notification-bell .notifications=${[note({ unread: false })]}></notification-bell>`);
     expect(el.shadowRoot.querySelector('.badge')).to.equal(null);
     expect(bell(el).label).to.equal('Notifications');
   });
 
   it('opens the pop-over on a click, and closing it reports the notifications seen', async () => {
-    const el = await fixture(html`<window-chrome .notifications=${[note()]}></window-chrome>`);
+    const el = await fixture(html`<notification-bell .notifications=${[note()]}></notification-bell>`);
     expect(popover(el).open).to.be.false;
 
     bell(el).click();
@@ -142,7 +144,7 @@ describe('<window-chrome> bell', () => {
   });
 
   it('clicking a row closes the pop-over (and still lets the event through)', async () => {
-    const el = await fixture(html`<window-chrome .notifications=${[note()]}></window-chrome>`);
+    const el = await fixture(html`<notification-bell .notifications=${[note()]}></notification-bell>`);
     bell(el).click();
     await el.updateComplete;
     await aTimeout(0);
@@ -154,5 +156,45 @@ describe('<window-chrome> bell', () => {
 
     expect(opened).to.equal('n1');
     expect(popover(el).open).to.be.false;
+  });
+});
+
+describe('<status-bar> bell (Windows/Linux)', () => {
+  it('has no bell unless showBell is set (macOS keeps it in the title bar)', async () => {
+    const el = await fixture(html`<status-bar printer="P" state="Idle"></status-bar>`);
+    expect(el.shadowRoot.querySelector('notification-bell')).to.equal(null);
+  });
+
+  it('shows the bell, popover opening upward, with the notifications it is given', async () => {
+    const el = await fixture(html`<status-bar printer="P" state="Idle" showBell .notifications=${[note()]}></status-bar>`);
+    const bell = el.shadowRoot.querySelector('notification-bell');
+    expect(bell.placement).to.equal('above');
+    expect(bell.notifications).to.have.length(1);
+
+    bell.shadowRoot.querySelector('icon-button[icon="bell"]').click();
+    await bell.updateComplete;
+    const popover = bell.shadowRoot.querySelector('notifications-popover');
+    expect(popover.open).to.be.true;
+
+    // Opens above the bell: pinned by its bottom edge, which sits above the bell's top.
+    const pr = popover.getBoundingClientRect();
+    const br = bell.getBoundingClientRect();
+    expect(pr.bottom).to.be.at.most(br.top);
+  });
+
+  it('lets a row click through to app-root and closes, marking seen', async () => {
+    const el = await fixture(html`<status-bar printer="P" state="Idle" showBell .notifications=${[note()]}></status-bar>`);
+    const bell = el.shadowRoot.querySelector('notification-bell');
+    bell.shadowRoot.querySelector('icon-button[icon="bell"]').click();
+    await bell.updateComplete;
+    await aTimeout(0);
+
+    let opened = null;
+    el.addEventListener('notification-open', (e) => { opened = e.detail.notification.id; });
+    bell.shadowRoot.querySelector('notifications-popover').shadowRoot.querySelector('button.row').click();
+    await bell.updateComplete;
+
+    expect(opened).to.equal('n1');
+    expect(bell.open).to.be.false;
   });
 });

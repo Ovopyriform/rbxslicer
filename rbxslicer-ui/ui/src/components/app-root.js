@@ -204,10 +204,13 @@ class AppRoot extends LitElement {
     const printers = this._appState.state.printers || [];
     const activePrinterId = this._appState.state.activePrinterId;
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+    // The bell sits in the title bar on macOS and in the status bar everywhere else (null = not yet known).
+    const bellInStatusBar = !!this._platform && this._platform !== 'mac';
 
     return html`
       <div class="titlebar">
         <window-chrome printerLabel=${activePrinter ? activePrinter.name : 'No printer'} fileLabel="—"
+          .showBell=${this._platform === 'mac'}
           .notifications=${this._appState.state.notifications}
           @notification-dismiss=${this._onNotificationDismiss}
           @notifications-clear=${this._onNotificationsClear}
@@ -218,7 +221,11 @@ class AppRoot extends LitElement {
       ${this._platform && this._platform !== 'mac'
         ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
         : ''}
-      <app-shell id="shell"></app-shell>
+      <app-shell id="shell" .bellInStatusBar=${bellInStatusBar}
+        @notification-dismiss=${this._onNotificationDismiss}
+        @notifications-clear=${this._onNotificationsClear}
+        @notifications-seen=${this._onNotificationsSeen}
+        @notification-open=${this._onNotificationOpen}></app-shell>
       <material-notice-dialog
         .notice=${this._materialNotices[0] || null}
         @close=${() => { this._materialNotices = this._materialNotices.slice(1); }}
