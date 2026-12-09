@@ -93,7 +93,7 @@ const MENUS = [
  * @param {string} id
  * @returns {boolean}
  */
-function isEnabled(id) {
+export function isEnabled(id) {
   const editable = isEditableFocus();
   const target = undoTarget();
   switch (id) {
@@ -124,8 +124,8 @@ function isEnabled(id) {
  * app-root's one `_handleMenuAction` dispatch table (Rule L-7).
  *
  * The accelerator hints shown next to each item (e.g. "Ctrl+N") are display-only text — the real
- * keyboard binding lives entirely in Java (`MenuBarFactory#installAccelerators`), never a JS
- * `keydown` listener (Rule M-2: unreliable against the heavyweight JCEF browser surface).
+ * keyboard bindings are Java's (`MenuBarFactory` defines them, the handshake sends the table);
+ * `app-root.js` listens for them via `state/accelerators.js` (Rule M-2).
  */
 class MenuBar extends LitElement {
   static properties = {
@@ -287,7 +287,10 @@ class MenuBar extends LitElement {
     }));
   }
 
-  _onDocPointerDown() {
+  _onDocPointerDown(e) {
+    // A press inside the bar is the trigger's (`_toggle`) or the panel's own to handle; closing here
+    // would re-render the panel away before the item's `click` fires.
+    if (e.composedPath().includes(this)) return;
     this._open = null;
   }
 

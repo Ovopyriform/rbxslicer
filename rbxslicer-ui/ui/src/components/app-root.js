@@ -7,7 +7,8 @@ import { undoTarget } from '../state/project-undo.js';
 import { workspaceCommand, WORKSPACE_COMMAND_IDS } from '../state/workspace-commands.js';
 import { installBrowserDefaultsGuard } from '../state/browser-defaults-guard.js';
 import './window-chrome.js';
-import './menu-bar.js';
+import { isEnabled } from './menu-bar.js';
+import { matchAccelerator, shouldHandle } from '../state/accelerators.js';
 import './app-shell.js';
 import './material-notice-dialog.js';
 import './file-notice-dialog.js';
@@ -128,6 +129,8 @@ class AppRoot extends LitElement {
     this.appState = {};
     this._bridgeStatus = 'connecting'; // 'connecting' | 'ok' | 'error'
     this._platform = null; // set from the handshake response; null renders no menu bar (Rule M-1)
+    /** @private keyboard accelerators from the handshake (empty on macOS — its menu bar owns them) */
+    this._accelerators = [];
     this._appState = new AppStateController(this);
     this._errorMessage = '';
     this._materialNotices = [];
@@ -141,6 +144,7 @@ class AppRoot extends LitElement {
     super.connectedCallback();
 
     installBrowserDefaultsGuard();
+    window.addEventListener('keydown', this._onAcceleratorKeyDown, true);
 
     // Expose the stable receiver for Java → JS pushes (Rule B-6 / Rule M-1)
     window.__appBridge = {
@@ -179,6 +183,7 @@ class AppRoot extends LitElement {
   }
 
   disconnectedCallback() {
+    window.removeEventListener('keydown', this._onAcceleratorKeyDown, true);
     this._stopChromeWatch?.();
     super.disconnectedCallback();
   }
@@ -224,6 +229,20 @@ class AppRoot extends LitElement {
       ></file-notice-dialog>
     `;
   }
+
+  // ── Keyboard accelerators (Rule M-2) ──────────────────────────────────────
+
+  /**
+   * Runs the command a key press is bound to, exactly as the menu item would. Java's table says which
+   * keys; see `state/accelerators.js` for why the page, not Java, listens. A press the app doesn't
+   * take (unavailable command, native text editing) is left untouched for the browser.
+   */
+  _onAcceleratorKeyDown = (e) => {
+    const id = matchAccelerator(this._accelerators, e);
+    if (!id || !shouldHandle(id, { editable: isEditableFocus(), enabled: isEnabled(id) })) return;
+    e.preventDefault();
+    if (!e.repeat) this._handleMenuAction(id);
+  };
 
   // ── Title bar hotspots (Rule J-10) ────────────────────────────────────────
 
@@ -313,7 +332,7 @@ class AppRoot extends LitElement {
 
   async _runHandshake() {
     try {
-      const { ok, javaVersion, platform, theme } = await bridge.handshake();
+      const { ok, javaVersion, platform, theme, accelerators } = await bridge.handshake();
       if (!ok) {
         this._fatalError(
           `Bridge version mismatch: ui=${BRIDGE_VERSION}, java=${javaVersion}. ` +
@@ -323,6 +342,7 @@ class AppRoot extends LitElement {
       }
 
       this._platform = platform;
+      this._accelerators = accelerators ?? [];
       applyTheme(theme);
       this._stopChromeWatch?.();
       this._stopChromeWatch = watchChromeColour((colour) => {

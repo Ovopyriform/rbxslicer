@@ -413,4 +413,62 @@ describe('app-root', () => {
       expect(nativeOps()).to.deep.equal(['copy', 'copy', 'paste']);
     });
   });
+
+  describe('keyboard accelerators', () => {
+    // The page is the only place a key press on the windowed browser can be heard (see
+    // state/accelerators.js), so a bound key must run its command and an unbound one must be left alone.
+    let commands;
+    let originalJavaCall;
+
+    beforeEach(() => {
+      commands = [];
+      originalJavaCall = window.javaCall;
+      window.javaCall = ({ request, onSuccess }) => {
+        const msg = JSON.parse(request);
+        commands.push(msg.command);
+        if (msg.command === 'handshake') {
+          onSuccess(JSON.stringify({
+            ok: true, javaVersion: 1, platform: 'windows',
+            accelerators: [{ id: 'file.quit', key: 'Q', ctrl: true, shift: false, alt: false, meta: false }],
+          }));
+        } else onSuccess('{}');
+      };
+    });
+
+    afterEach(() => { window.javaCall = originalJavaCall; });
+
+    const press = (init) => {
+      const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, composed: true, ...init });
+      document.body.dispatchEvent(e);
+      return e;
+    };
+    const mount = async () => {
+      const el = await fixture(html`<app-root></app-root>`);
+      await new Promise((r) => setTimeout(r, 0)); // let the handshake resolve
+      await el.updateComplete;
+      return el;
+    };
+
+    it('runs the command a bound key is mapped to, and keeps the browser from also handling it', async () => {
+      await mount();
+      const e = press({ key: 'q', ctrlKey: true });
+      expect(e.defaultPrevented).to.equal(true);
+      expect(commands).to.include('requestQuit');
+    });
+
+    it('leaves a key that is not bound alone', async () => {
+      await mount();
+      const e = press({ key: 'x', ctrlKey: true });
+      expect(e.defaultPrevented).to.equal(false);
+      expect(commands).not.to.include('requestQuit');
+    });
+
+    it('does not repeat the command while the key is held', async () => {
+      await mount();
+      press({ key: 'q', ctrlKey: true });
+      const held = press({ key: 'q', ctrlKey: true, repeat: true });
+      expect(held.defaultPrevented).to.equal(true);
+      expect(commands.filter((c) => c === 'requestQuit')).to.have.length(1);
+    });
+  });
 });

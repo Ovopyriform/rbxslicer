@@ -1200,6 +1200,8 @@ export const CMD_MARK_NOTIFICATIONS_SEEN = 'markNotificationsSeen';
  *   means the screen menu bar already carries File/Help (menu-bar.js renders nothing);
  *   'windows'/'linux' means app-root renders menu-bar.js itself, below the title bar strip
  *   (see MenuBarFactory.java, jcef-lit-architecture.md Rule M-1)
+ * @property {import('../state/accelerators.js').Accelerator[]} [accelerators] — the menu actions'
+ *   keyboard bindings the page listens for (Rule M-2); empty on 'mac', whose menu bar owns them
  */
 
 /**

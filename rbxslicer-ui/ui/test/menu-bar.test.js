@@ -97,6 +97,47 @@ describe('menu-bar Edit menu', () => {
   });
 });
 
+describe('menu-bar pointer handling', () => {
+  // A real press on an item precedes its click. The document-level close listener must not tear the
+  // panel down on that press, or the click never reaches the item.
+  const press = (target) => target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+
+  it('emits menu-action when the item is pressed and then clicked, like a real mouse', async () => {
+    const el = await fixture(html`<menu-bar></menu-bar>`);
+    let action = null;
+    el.addEventListener('menu-action', (e) => { action = e.detail; });
+    openMenu(el, 'View');
+    await el.updateComplete;
+
+    const library = item(el, 'Library');
+    press(library);
+    await el.updateComplete;
+    item(el, 'Library').click();
+    expect(action).to.equal('view.library');
+  });
+
+  it('closes the open menu when its trigger is pressed again', async () => {
+    const el = await fixture(html`<menu-bar></menu-bar>`);
+    openMenu(el, 'View');
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.panel')).to.not.equal(null);
+
+    openMenu(el, 'View');
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.panel')).to.equal(null);
+  });
+
+  it('closes the open menu when something outside the bar is pressed', async () => {
+    const el = await fixture(html`<menu-bar></menu-bar>`);
+    openMenu(el, 'View');
+    await el.updateComplete;
+
+    press(document.body);
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.panel')).to.equal(null);
+  });
+});
+
 describe('menu-bar Project menu', () => {
   afterEach(() => setWorkspaceCommands(null));
 

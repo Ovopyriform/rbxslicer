@@ -790,9 +790,9 @@ below the title bar strip whenever the bridge handshake reports `platform !== 'm
 platform still funnels through the same command-id vocabulary (`file.newProject`, `file.openProject`,
 `file.quit`, `help.about`, …) and the same `AppBridge`/`MenuBarFactory` — see
 `MenuBarFactory.java`'s class Javadoc for the concrete split. This only exists because Rule M-2's
-JS-`keydown` prohibition still holds even where the menu itself moved into JS: a *visible* menu row
-is fine as a Lit component, but the *keyboard* binding is not, so Java keeps owning accelerators on
-every platform regardless of who draws the menu.
+binding table stays Java's even where the menu itself moved into JS: a *visible* menu row is a Lit
+component, but the *keyboard* bindings are defined by `MenuBarFactory` on every platform and only
+delivered by the page (Rule M-2).
 
 ### Rule M-1: Menu Actions Call Into JS, Not Into Java Logic Directly
 
@@ -839,7 +839,9 @@ There are four exceptions, all shell lifecycle/native-window concerns rather tha
   `bridge.edit(op)` (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
   values are copy-only by construction; `edit-focus.js` additionally drives the items' enabled
   state (Rule M-3) from whether a writable text field has focus. Confirmed on macOS: the
-  Java-bound accelerators don't double-fire. win/linux (`installAccelerators`) hasn't been run.
+  Java-bound accelerators don't double-fire. win/linux: Ctrl+C/V/X/A/Z on a focused text field are left to
+  Chromium (`accelerators.js`'s `NATIVE_EDIT_IDS`); elsewhere the shortcut runs the same `Action` dispatch
+  as a click.
 - **About** — the `rbxslicer Design system`'s "About dialog.dc.html" specifies a standalone native
   window (its own title bar, traffic lights), not a page in the *main* app, so it's opened as its
   own `JDialog` shell (`AboutDialog`) rather than a page the main JS layer renders — even though
@@ -851,12 +853,18 @@ There are four exceptions, all shell lifecycle/native-window concerns rather tha
   `bridge.showAbout()` (`CMD_SHOW_ABOUT`) — `AppBridge#handleShowAbout` calls the identical
   `MainWindow.showAbout()` — one dialog, two triggers, same shape as Quit above.
 
-### Rule M-2: Keyboard Accelerators Are Java's, Never a JS `keydown` Listener
+### Rule M-2: Keyboard Accelerators Are Defined in Java; Off macOS the Page Delivers Them
 
 Global keyboard shortcuts are defined only as Swing `KeyStroke`s on the shared `Action`s
-`MenuBarFactory` builds — never in a JS `keydown` listener, on any platform. They are unreliable
-inside JCEF: `BrowserPanel`'s surface is a heavyweight, windowed native widget (Rule J-1), and a key
-event reaching it is not guaranteed to reach a JS listener the way it would in an ordinary DOM.
+`MenuBarFactory` builds — no JS file carries a binding of its own. How a key press reaches them differs:
+macOS's `JMenuBar` handles them, and elsewhere the page listens.
+
+**Why the page listens off macOS** (confirmed on Windows with JBR 25.0.3): `BrowserPanel`'s surface is a
+heavyweight, windowed native widget (Rule J-1) that owns keyboard focus, so a key press on it never
+reaches AWT — neither the `JRootPane` bindings nor an `AWTEventListener` sees it — and JBR's windowed
+JCEF never calls a Java `CefKeyboardHandler#onPreKeyEvent` registered with `CefClient#addKeyboardHandler`,
+although the page's own `keydown` fires normally. (Earlier text here claimed the opposite — that a JS
+`keydown` is unreliable against this surface; it is the Java-side hooks that are.)
 
 ```java
 int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(); // Cmd on macOS, Ctrl elsewhere
@@ -867,7 +875,13 @@ On macOS the accelerator reaches Swing's binding machinery for free once the `Ac
 `JMenuItem` on a shown `JMenuBar`. On win/linux there is no `JMenuBar` to hang it from, so
 `MenuBarFactory#installAccelerators` binds each `Action`'s `KeyStroke` directly onto the frame's
 `JRootPane` via `WHEN_IN_FOCUSED_WINDOW` — the same window-level interception a `JMenuBar` would
-give, with no visible menu attached. The `menu-bar.js` component's own accelerator hints (e.g.
+give, with no visible menu attached. That binding only fires while Swing has focus, which the page
+rarely does, so the handshake response also carries `accelerators` (`AppBridge#acceleratorsJson`:
+`{id, key, ctrl, shift, alt, meta}` per `Action`; empty on macOS, which would otherwise double-fire).
+`app-root.js` listens for `keydown` in the capture phase, matches it with `state/accelerators.js`, and runs
+`_handleMenuAction(id)` — the same dispatch a `menu-bar.js` click reaches. A press is left to Chromium when
+the command is unavailable (`menu-bar.js#isEnabled`) or is a native editing shortcut (cut/copy/paste/
+select all/undo/redo) on a focused text field. The `menu-bar.js` component's own accelerator hints (e.g.
 "Ctrl+N" next to "New project") are display text only; they bind nothing themselves.
 
 ### Rule M-3: Menu State Reflects JS State

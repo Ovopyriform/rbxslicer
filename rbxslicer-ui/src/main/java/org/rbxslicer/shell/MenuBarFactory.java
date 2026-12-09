@@ -36,7 +36,11 @@ import org.rbxslicer.i18n.Messages;
  *     keyboard accelerators (Rule M-2 — JS {@code keydown} listeners are unreliable against the
  *     heavyweight JCEF browser surface, see Rule M-2's own rationale): {@link #installAccelerators}
  *     binds each {@code Action}'s {@code KeyStroke} directly onto the frame's {@code JRootPane}
- *     via {@code WHEN_IN_FOCUSED_WINDOW}, with no {@code JMenuItem}/{@code JMenuBar} involved.
+ *     via {@code WHEN_IN_FOCUSED_WINDOW}, with no {@code JMenuItem}/{@code JMenuBar} involved. That
+ *     only fires while Swing has focus, and the windowed browser owns key focus, so a key press on the
+ *     page never reaches it: the handshake also sends each {@code Action}'s binding (see
+ *     {@code AppBridge#acceleratorsJson}) and {@code ui/src/state/accelerators.js} runs the matching
+ *     command from a page {@code keydown}.
  * </ul>
  *
  * <p>Either way, menu item handlers push actions to the JS layer via the bridge (Rule M-1); they
@@ -182,7 +186,8 @@ public final class MenuBarFactory
 	 * Binds every action's accelerator directly onto {@code rootPane} via
 	 * {@code WHEN_IN_FOCUSED_WINDOW} — win/linux's substitute for a {@code JMenuBar}'s automatic
 	 * accelerator registration (see class Javadoc). No-op for an action with no accelerator set
-	 * (e.g. {@code help.about}, which has none on any platform).
+	 * (e.g. {@code help.about}, which has none on any platform). Covers key presses while Swing has
+	 * focus only; the page delivers the ones that land on the browser (see class Javadoc).
 	 */
 	public static void installAccelerators(JRootPane rootPane, Map<String, Action> items)
 	{

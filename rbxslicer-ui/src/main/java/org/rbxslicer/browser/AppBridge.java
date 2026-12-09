@@ -4,6 +4,8 @@ import java.awt.Color;
 import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -21,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import javax.swing.Action;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.apache.logging.log4j.LogManager;
@@ -356,11 +359,55 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			.put("javaVersion", BridgeContract.VERSION)
 			.put("platform", platformName())
 			.put("theme", settingsStore.getTheme());
+		// macOS's screen menu bar handles accelerators itself; sending them there would double-fire.
+		response.set("accelerators", "mac".equals(platformName()) ? MAPPER.createArrayNode()
+			: acceleratorsJson(menuItems));
 		callback.success(response.toString());
 
 		// PUSH_OPEN_FILES has a receiver now; deliver any files the OS handed us before the page was up
 		if (ok)
 			browserPanel.bridgeReady();
+	}
+
+	/**
+	 * The menu actions' keyboard bindings, for the page to listen for (Rule M-2): the windowed browser owns
+	 * key focus, so a key press on it never reaches Swing's key bindings. Java stays the single place the
+	 * bindings are defined. Only letter, digit and comma keys exist today; any other is left out with a warning.
+	 *
+	 * @param items the menu actions by command id
+	 * @return one {@code {id, key, ctrl, shift, alt, meta}} object per action that has an accelerator
+	 */
+	static ArrayNode acceleratorsJson(Map<String, Action> items)
+	{
+		ArrayNode table = MAPPER.createArrayNode();
+		for (Map.Entry<String, Action> entry : items.entrySet())
+		{
+			KeyStroke accelerator = (KeyStroke) entry.getValue().getValue(Action.ACCELERATOR_KEY);
+			if (accelerator == null)
+				continue;
+
+			int code = accelerator.getKeyCode();
+			String key;
+			if ((code >= KeyEvent.VK_A && code <= KeyEvent.VK_Z) || (code >= KeyEvent.VK_0 && code <= KeyEvent.VK_9))
+				key = String.valueOf((char) code);
+			else if (code == KeyEvent.VK_COMMA)
+				key = ",";
+			else
+			{
+				LOGGER.warn("Accelerator for '{}' uses a key the page cannot match: {}", entry.getKey(), accelerator);
+				continue;
+			}
+
+			int modifiers = accelerator.getModifiers();
+			table.add(MAPPER.createObjectNode()
+				.put("id", entry.getKey())
+				.put("key", key)
+				.put("ctrl", (modifiers & InputEvent.CTRL_DOWN_MASK) != 0)
+				.put("shift", (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0)
+				.put("alt", (modifiers & InputEvent.ALT_DOWN_MASK) != 0)
+				.put("meta", (modifiers & InputEvent.META_DOWN_MASK) != 0));
+		}
+		return table;
 	}
 
 	/**
