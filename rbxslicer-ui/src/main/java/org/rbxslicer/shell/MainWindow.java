@@ -75,6 +75,7 @@ public class MainWindow
 	private final MonitorCoordinator monitorCoordinator;
 	private final PrintJobCoordinator printJobCoordinator;
 	private final PrinterEventWatcher printerEventWatcher;
+	private final SettingsStore settingsStore;
 
 	public MainWindow(CefApp cefApp, String loadUrl, WindowStateStore windowStateStore,
 		MaterialLibraryManager materialLibraryManager, PrintHeadLibraryManager printHeadLibraryManager,
@@ -85,6 +86,7 @@ public class MainWindow
 		PrinterEventWatcher printerEventWatcher, SettingsStore settingsStore)
 	{
 		this.cefApp = cefApp;
+		this.settingsStore = settingsStore;
 		this.windowStateStore = windowStateStore;
 		this.printerPanelCoordinator = printerPanelCoordinator;
 		this.printerDiscoveryCoordinator = printerDiscoveryCoordinator;
@@ -239,7 +241,7 @@ public class MainWindow
 	/** Shows the native About dialog (Rule M-1's second carve-out — see {@link MenuBarFactory}). */
 	public void showAbout()
 	{
-		AboutDialog.show(frame, cefApp);
+		AboutDialog.show(frame, cefApp, settingsStore.getTheme());
 	}
 
 	/** Disposes CEF and the tray icon cleanly, then exits the JVM (Rule J-5). */

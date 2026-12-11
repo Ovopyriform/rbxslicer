@@ -11,7 +11,7 @@
   strings live in the Java resource bundle, not hardcoded here); only markup/styling is static.
 -->
 <!DOCTYPE html>
-<html>
+<html class="{{themeClass}}">
 <head>
 <meta charset="utf-8">
 <title>{{title}}</title>
@@ -23,8 +23,17 @@
     --dim: #888780;
     --link-dim: #B4B2A9;
   }
+  /* Dark is keyed on a root class from the app's Appearance setting (see AboutDialog#themeClass),
+     like app-theme.css's body.dark / body.auto: `dark` forces it, `auto` follows the OS. */
+  :root.dark {
+    --bg: #353532;
+    --name: #F0EEE8;
+    --version: #B4B2A9;
+    --dim: #88857D;
+    --link-dim: #5F5E5A;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root.auto {
       --bg: #353532;
       --name: #F0EEE8;
       --version: #B4B2A9;

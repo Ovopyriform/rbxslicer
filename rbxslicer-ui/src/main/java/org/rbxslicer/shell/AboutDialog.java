@@ -27,6 +27,7 @@ import org.cef.CefClient;
 import org.cef.browser.CefBrowser;
 import org.rbxslicer.BuildInfo;
 import org.rbxslicer.i18n.Messages;
+import org.rbxslicer.settings.SettingsStore;
 
 import com.jetbrains.JBR;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
@@ -43,13 +44,15 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  * panel) hit a genuine Swing HTML-view bug: a centered, width-constrained wrapped line's reported
  * preferred height disagreed with what the same view then actually painted, silently dropping a
  * line of the copyright text no matter how the wrap width was forced. Rendering the real CSS in a
- * real browser sidesteps that whole bug class, and lets {@code prefers-color-scheme} handle
- * light/dark automatically instead of a hand-rolled Swing luminance heuristic.
+ * real browser sidesteps that whole bug class. Light/dark follows the app's Appearance setting
+ * ({@code SettingsStore#getTheme}), the same rule the main UI applies: Dark and Light force their
+ * palette, Match system defers to {@code prefers-color-scheme}. The theme is read when the dialog
+ * is built, so a change made while About is open shows on its next opening.
  *
  * <p>Reached from both platform entry points documented in {@code MenuBarFactory}'s class
  * Javadoc: macOS's app-menu About and win/linux's Help menu / Lit menu bar (via
  * {@code BridgeContract#CMD_SHOW_ABOUT}) both call {@link MainWindow#showAbout()}, which calls
- * {@link #show(JFrame, CefApp)} here — Rule M-1's second carve-out alongside Quit: Java owns
+ * {@link #show(JFrame, CefApp, String)} here — Rule M-1's second carve-out alongside Quit: Java owns
  * *opening this native window*, even though its content happens to be web-rendered, the same way
  * {@link MainWindow} itself is a native shell around JCEF content.
  *
@@ -84,8 +87,12 @@ public final class AboutDialog
 
 	private AboutDialog() {}
 
-	/** Shows the About window, building it on first use and reusing it thereafter. */
-	public static void show(JFrame owner, CefApp cefApp)
+	/**
+	 * Shows the About window, building it on first use and reusing it thereafter.
+	 *
+	 * @param theme the app's stored theme: {@code system}, {@code light} or {@code dark}
+	 */
+	public static void show(JFrame owner, CefApp cefApp, String theme)
 	{
 		if (instance != null)
 		{
@@ -95,11 +102,11 @@ public final class AboutDialog
 			return;
 		}
 
-		instance = build(owner, cefApp);
+		instance = build(owner, cefApp, theme);
 		instance.setVisible(true);
 	}
 
-	private static JDialog build(JFrame owner, CefApp cefApp)
+	private static JDialog build(JFrame owner, CefApp cefApp, String theme)
 	{
 		boolean customTitleBar = JBR.isWindowDecorationsSupported();
 
@@ -135,7 +142,7 @@ public final class AboutDialog
 			dialog.add(strip, BorderLayout.NORTH);
 		}
 		String dataUrl = "data:text/html;base64,"
-			+ Base64.getEncoder().encodeToString(renderHtml(topPad).getBytes(StandardCharsets.UTF_8));
+			+ Base64.getEncoder().encodeToString(renderHtml(topPad, theme).getBytes(StandardCharsets.UTF_8));
 
 		client = cefApp.createClient();
 		// Nothing is ever dropped here; without this a dropped file replaces the page (Rule J-8).
@@ -179,10 +186,10 @@ public final class AboutDialog
 	 * Reads {@code /about/about.html} and substitutes its {@code {{placeholder}}}s with real
 	 * values — {@code Messages}/{@code BuildInfo} for text (Rule I-2: dialog strings live in the
 	 * Java resource bundle, not hardcoded in the HTML), {@code topPad} for the title-bar-height
-	 * body padding. A missing/unreadable template is logged and falls back to a minimal inline
+	 * body padding, {@code theme} for the palette class. A missing/unreadable template is logged and falls back to a minimal inline
 	 * page rather than throwing — About is decorative and must never be able to crash the app.
 	 */
-	static String renderHtml(int topPad)
+	static String renderHtml(int topPad, String theme)
 	{
 		String template = readTemplate();
 		if (template == null)
@@ -199,7 +206,22 @@ public final class AboutDialog
 			.replace("{{copyright}}", Messages.get("about.copyright"))
 			.replace("{{licencesLabel}}", Messages.get("about.licences"))
 			.replace("{{releaseNotesLabel}}", Messages.get("about.releaseNotes"))
-			.replace("{{topPad}}", Integer.toString(topPad));
+			.replace("{{topPad}}", Integer.toString(topPad))
+			.replace("{{themeClass}}", themeClass(theme));
+	}
+
+	/**
+	 * Root class {@code about.html} keys its palette on — the same mapping as the web UI's
+	 * {@code theme.js}: {@code dark} forces dark, {@code light} has none, anything else is
+	 * {@code auto} (follow the OS).
+	 */
+	static String themeClass(String theme)
+	{
+		if (SettingsStore.THEME_DARK.equals(theme))
+			return "dark";
+		if (SettingsStore.THEME_LIGHT.equals(theme))
+			return "";
+		return "auto";
 	}
 
 	private static String readTemplate()
