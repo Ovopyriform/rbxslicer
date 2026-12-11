@@ -142,7 +142,7 @@ public final class ArcusClient
 			return process.exitValue();
 		}
 
-		LOGGER.warn("CuraEngine did not exit within {} of the connection closing — forcing termination", EXIT_TIMEOUT);
+		LOGGER.warn("CuraEngine did not exit within {} of the connection closing - forcing termination", EXIT_TIMEOUT);
 		process.destroyForcibly();
 		process.waitFor(EXIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
 		return process.isAlive() ? -1 : process.exitValue();

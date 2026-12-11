@@ -369,7 +369,7 @@ public class ModelLibraryManager
 	{
 		if (findUserLibrary(library.getId()).isPresent())
 		{
-			LOGGER.warn("Model library id collision — another open library already uses id {}: {}",
+			LOGGER.warn("Model library id collision - another open library already uses id {}: {}",
 					library.getId(), library.getPath());
 			library = reidentify(library);
 		}
@@ -395,7 +395,7 @@ public class ModelLibraryManager
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Failed to re-mint colliding model library id — falling back to its path as id: {}", library.getPath(), e);
+			LOGGER.warn("Failed to re-mint colliding model library id - falling back to its path as id: {}", library.getPath(), e);
 			return ModelLibrary.openUserWithPathId(library.getPath(), false);
 		}
 	}
@@ -456,7 +456,7 @@ public class ModelLibraryManager
 				}
 				catch (RuntimeException e)
 				{
-					LOGGER.warn("Skipping persisted model library — invalid path: {}", ref.getPath(), e);
+					LOGGER.warn("Skipping persisted model library - invalid path: {}", ref.getPath(), e);
 					droppedAny = true;
 					if (ref.getLibraryId() != null)
 						droppedLibraryIds.add(ref.getLibraryId());
@@ -464,7 +464,7 @@ public class ModelLibraryManager
 				}
 				if (!Files.isRegularFile(path))
 				{
-					LOGGER.warn("Skipping persisted model library — file no longer exists: {}", path);
+					LOGGER.warn("Skipping persisted model library - file no longer exists: {}", path);
 					droppedAny = true;
 					if (ref.getLibraryId() != null)
 						droppedLibraryIds.add(ref.getLibraryId());

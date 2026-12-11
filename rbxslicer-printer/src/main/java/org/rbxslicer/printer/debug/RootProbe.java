@@ -35,7 +35,7 @@ public final class RootProbe
 		if (args.length < 2 || args.length > 3)
 		{
 			System.err.println("Usage: RootProbe <address> <pin> [command]");
-			System.err.println("Allowed (read-only) commands — defaults to READ_PRINTER_ID:");
+			System.err.println("Allowed (read-only) commands - defaults to READ_PRINTER_ID:");
 			PrinterManagerTestApp.INFORMATIONAL_PACKET_TYPES.forEach(t -> System.err.println("  " + t));
 			System.exit(1);
 			return;
@@ -49,7 +49,7 @@ public final class RootProbe
 
 		if (!PrinterManagerTestApp.INFORMATIONAL_PACKET_TYPES.contains(command))
 		{
-			System.err.println("Refusing to send " + command + " — not in the read-only allowlist "
+			System.err.println("Refusing to send " + command + " - not in the read-only allowlist "
 					+ "(it could write/mutate printer state). Allowed: "
 					+ PrinterManagerTestApp.INFORMATIONAL_PACKET_TYPES);
 			System.exit(1);
@@ -74,7 +74,7 @@ public final class RootProbe
 		ListPrintersResponse list = http.listPrinters(pin);
 		if (list == null || list.getPrinterIDs() == null || list.getPrinterIDs().isEmpty())
 		{
-			System.err.println("listPrinters returned no printers (or auth failed — check the PIN)");
+			System.err.println("listPrinters returned no printers (or auth failed - check the PIN)");
 			System.exit(1);
 			return;
 		}
@@ -86,7 +86,7 @@ public final class RootProbe
 		System.out.println("=== connect ===");
 		System.out.println("connect HTTP " + http.post("/api/" + printerID + "/printerControl/connect", auth));
 
-		System.out.println("=== writeData(" + command + ") — raw JSON ===");
+		System.out.println("=== writeData(" + command + ") - raw JSON ===");
 		CeltechCommandCodec codec = new CeltechCommandCodec(mapper);
 		String txJson = codec.encode(RoboxTxPacketFactory.createPacket(command));
 		String raw = http.postForBody("/api/" + printerID + "/printerControl/writeData", auth, txJson);
@@ -94,7 +94,7 @@ public final class RootProbe
 
 		if (raw == null)
 		{
-			System.err.println("writeData returned null (non-2xx) — see debug log above");
+			System.err.println("writeData returned null (non-2xx) - see debug log above");
 			System.exit(1);
 			return;
 		}

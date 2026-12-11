@@ -94,14 +94,14 @@ public class ProjectManager {
 		for (PersistedProjectRef ref : store.load()) {
 			Path path = Path.of(ref.getPath());
 			if (!Files.exists(path)) {
-				LOGGER.warn("Skipping persisted project ref — file no longer exists: {}", path);
+				LOGGER.warn("Skipping persisted project ref - file no longer exists: {}", path);
 				continue;
 			}
 			ProjectSummary duplicate = findProject(path).orElse(null);
 			if (duplicate != null) {
 				// one entry per file: the first listed wins, unless a later one is a printer's active project
 				if (!ref.isActive() || activeSummaries.contains(duplicate)) {
-					LOGGER.warn("Skipping persisted project ref — file is already listed on another entry: {}", path);
+					LOGGER.warn("Skipping persisted project ref - file is already listed on another entry: {}", path);
 					continue;
 				}
 				projects.remove(duplicate);
@@ -116,7 +116,7 @@ public class ProjectManager {
 			ProjectSession session = sessionFor(summary);
 			if (!session.tryLoad()) {
 				// a failed load just leaves that printer with no active project, rather than throwing from the constructor
-				LOGGER.warn("Skipping persisted active project — archive failed to load: {}", summary.getPath());
+				LOGGER.warn("Skipping persisted active project - archive failed to load: {}", summary.getPath());
 				continue;
 			}
 			synchronized (this) {
@@ -323,7 +323,7 @@ public class ProjectManager {
 
 		ProjectSession session = sessionFor(candidate);
 		if (session == null || !session.tryLoad()) {
-			LOGGER.warn("Could not activate successor project — archive failed to load: {}", candidate.getPath());
+			LOGGER.warn("Could not activate successor project - archive failed to load: {}", candidate.getPath());
 			return;
 		}
 		synchronized (this) {

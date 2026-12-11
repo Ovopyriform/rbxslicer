@@ -426,7 +426,7 @@ public class CloseLogic
 		// never takes), but propagate defensively rather than assuming that invariant forever.
 		if (overwriteResult.isEmpty())
 		{
-			LOGGER.error("overwriteClose returned no result during partial open — cannot proceed");
+			LOGGER.error("overwriteClose returned no result during partial open - cannot proceed");
 			return Optional.empty();
 		}
 

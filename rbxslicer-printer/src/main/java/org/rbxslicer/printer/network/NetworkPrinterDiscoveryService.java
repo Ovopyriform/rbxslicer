@@ -128,7 +128,7 @@ public class NetworkPrinterDiscoveryService
 		try
 		{
 			List<ServerTarget> targets = targetsSupplier.get();
-			LOGGER.debug("Network printer scan tick — {} connected Root(s)", targets.size());
+			LOGGER.debug("Network printer scan tick - {} connected Root(s)", targets.size());
 			List<DiscoveredPrinter> result =
 					new NetworkPrinterScanTask(objectMapper, targets).call(() -> !running.get());
 			onResult.accept(result);

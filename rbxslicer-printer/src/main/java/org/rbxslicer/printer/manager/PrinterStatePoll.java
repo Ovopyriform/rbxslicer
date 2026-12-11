@@ -72,7 +72,7 @@ final class PrinterStatePoll
 	{
 		if (!printer.beginPoll())
 		{
-			LOGGER.debug("State poll skipped for {} — previous poll still in flight", printer.getIdentity());
+			LOGGER.debug("State poll skipped for {} - previous poll still in flight", printer.getIdentity());
 			return;
 		}
 

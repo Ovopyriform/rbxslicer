@@ -453,7 +453,7 @@ public class BrowserPanel extends JPanel
 				CefLoadHandlerAdapter.ErrorCode errorCode, String errorText, String failedUrl)
 			{
 				if (frame.isMain())
-					LOGGER.error("Browser load error: {} — {} ({})", errorCode, errorText, failedUrl);
+					LOGGER.error("Browser load error: {} - {} ({})", errorCode, errorText, failedUrl);
 			}
 		});
 	}
@@ -538,7 +538,7 @@ public class BrowserPanel extends JPanel
 				}
 				else
 				{
-					LOGGER.error("Too many render crashes — not reloading automatically");
+					LOGGER.error("Too many render crashes - not reloading automatically");
 				}
 			}
 		});

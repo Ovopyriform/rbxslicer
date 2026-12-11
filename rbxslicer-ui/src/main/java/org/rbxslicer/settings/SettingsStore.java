@@ -167,12 +167,12 @@ public class SettingsStore
 		if (stored == 0)
 		{
 			// Fresh install — stamp the version and leave defaults
-			LOGGER.debug("First run — writing settings schema version {}", SCHEMA_VERSION);
+			LOGGER.debug("First run - writing settings schema version {}", SCHEMA_VERSION);
 		}
 		else
 		{
 			// Future: migrate stored < SCHEMA_VERSION forward here
-			LOGGER.info("Settings schema migration: {} → {}", stored, SCHEMA_VERSION);
+			LOGGER.info("Settings schema migration: {} -> {}", stored, SCHEMA_VERSION);
 		}
 
 		prefs.putInt(KEY_SCHEMA, SCHEMA_VERSION);

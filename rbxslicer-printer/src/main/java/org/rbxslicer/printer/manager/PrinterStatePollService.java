@@ -221,7 +221,7 @@ public class PrinterStatePollService
 		try
 		{
 			List<RegisteredPrinter> snapshot = printerSnapshot.get();
-			LOGGER.debug("State poll tick — {} printer(s) in snapshot", snapshot.size());
+			LOGGER.debug("State poll tick - {} printer(s) in snapshot", snapshot.size());
 
 			long now = clock.getAsLong();
 			String active = activeIdentity.get();
@@ -251,7 +251,7 @@ public class PrinterStatePollService
 
 				if (isDead(p, now, interval))
 				{
-					LOGGER.warn("No response from {} — declaring dead", p.getIdentity());
+					LOGGER.warn("No response from {} - declaring dead", p.getIdentity());
 					dead.add(p.getIdentity());
 					continue;
 				}

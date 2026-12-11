@@ -387,7 +387,7 @@ public class RegisteredPrinter
 	 */
 	void setStatus(ConnectionStatus newStatus)
 	{
-		LOGGER.debug("{}: {} → {}", identity, statusValue, newStatus);
+		LOGGER.debug("{}: {} -> {}", identity, statusValue, newStatus);
 		this.statusValue = newStatus;
 		if (newStatus != ConnectionStatus.CONNECTED)
 		{

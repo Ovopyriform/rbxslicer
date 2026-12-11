@@ -565,7 +565,7 @@ public class PrintJobCoordinator extends APushCoordinator
 		catch (IOException e)
 		{
 			// the print goes ahead; only the live gcode lines are lost
-			LOGGER.warn("Could not index {} — the gcode lines won't follow the print", gcode, e);
+			LOGGER.warn("Could not index {} - the gcode lines won't follow the print", gcode, e);
 			return null;
 		}
 	}

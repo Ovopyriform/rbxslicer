@@ -45,7 +45,7 @@ public class TrayManager implements NotificationCoordinator.NativeSink
 	{
 		if (!SystemTray.isSupported())
 		{
-			LOGGER.info("System tray not supported on this platform — skipping");
+			LOGGER.info("System tray not supported on this platform - skipping");
 			return;
 		}
 

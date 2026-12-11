@@ -242,7 +242,7 @@ public class RbxprojReader implements IProjectReader {
 			manifest.entries.forEach(e -> result.put(e.filePath, e));
 		}
 		catch (IOException ex) {
-			LOGGER.warn("Could not read models manifest — falling back to filename heuristic", ex);
+			LOGGER.warn("Could not read models manifest - falling back to filename heuristic", ex);
 		}
 		return result;
 	}
@@ -293,7 +293,7 @@ public class RbxprojReader implements IProjectReader {
 			throw new IOException("selectedProfile references project profile '" + selected.id()
 					+ "' but no such profile exists in " + RbxprojFile.PROFILES_DIR);
 
-		LOGGER.warn("selectedProfile '{}' for head '{}' is a library reference — not verified at read time",
+		LOGGER.warn("selectedProfile '{}' for head '{}' is a library reference - not verified at read time",
 				selected.id(), selected.headType());
 	}
 

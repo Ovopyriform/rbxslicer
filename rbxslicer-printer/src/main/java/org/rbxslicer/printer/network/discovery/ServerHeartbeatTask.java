@@ -111,7 +111,7 @@ class ServerHeartbeatTask
 				{
 					if (isAliveWithinTimeout(root, probeExecutor))
 					{
-						LOGGER.info("Root heartbeat: {} is reachable again — queuing reconnect",
+						LOGGER.info("Root heartbeat: {} is reachable again - queuing reconnect",
 								root.getIdentity());
 						recovered.add(root.getIdentity());
 					}

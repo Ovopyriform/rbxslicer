@@ -102,7 +102,7 @@ public class MainWindow
 		}
 		else
 		{
-			LOGGER.info("WindowDecorations unsupported (not running on JBR) — system title bar kept");
+			LOGGER.info("WindowDecorations unsupported (not running on JBR) - system title bar kept");
 		}
 
 		// Loading overlay shown until the browser fires onLoadEnd (Rule J-9). Heavyweight —
@@ -229,7 +229,7 @@ public class MainWindow
 	/** Disposes CEF and the tray icon cleanly, then exits the JVM (Rule J-5). */
 	private void onClose()
 	{
-		LOGGER.info("Window closing — disposing CEF");
+		LOGGER.info("Window closing - disposing CEF");
 		windowStateStore.save(frame);
 		trayManager.uninstall();
 		printerEventWatcher.stop();

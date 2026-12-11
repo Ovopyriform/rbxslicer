@@ -51,7 +51,7 @@ public final class ProjectMeshLoader
 		String extension = extensionOf(leaf);
 		if (!isSupported(extension))
 		{
-			LOGGER.warn("No mesh reader for format '{}' — skipping model '{}'", extension, leaf.getModelName());
+			LOGGER.warn("No mesh reader for format '{}' - skipping model '{}'", extension, leaf.getModelName());
 			return Optional.empty();
 		}
 
@@ -61,7 +61,7 @@ public final class ProjectMeshLoader
 		}
 		catch (IOException ex)
 		{
-			LOGGER.warn("Could not load mesh for model '{}' — skipping", leaf.getModelName(), ex);
+			LOGGER.warn("Could not load mesh for model '{}' - skipping", leaf.getModelName(), ex);
 			return Optional.empty();
 		}
 	}

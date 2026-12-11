@@ -85,7 +85,7 @@ final class ProjectJson
 				ObjectNode group = groupJson(model);
 				if (group == null)
 				{
-					LOGGER.warn("Skipping top-level group '{}' — it holds a model that isn't stored", model.getModelName());
+					LOGGER.warn("Skipping top-level group '{}' - it holds a model that isn't stored", model.getModelName());
 					continue;
 				}
 				group.put("index", i);

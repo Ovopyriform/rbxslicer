@@ -149,7 +149,7 @@ class ServerConnection
 	/** No-op — HTTP is stateless; no socket is held. */
 	void close()
 	{
-		LOGGER.debug("Root connection closed for {} (no-op — HTTP is stateless)", serverAddress);
+		LOGGER.debug("Root connection closed for {} (no-op - HTTP is stateless)", serverAddress);
 	}
 
 	/**

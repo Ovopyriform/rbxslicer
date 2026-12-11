@@ -97,7 +97,7 @@ class ServerHeartbeatService
 		try
 		{
 			List<RegisteredServer> snapshot = rootSnapshot.get();
-			LOGGER.debug("Root heartbeat tick — {} Root(s) in snapshot", snapshot.size());
+			LOGGER.debug("Root heartbeat tick - {} Root(s) in snapshot", snapshot.size());
 			HeartbeatResult result = new ServerHeartbeatTask(snapshot).call(() -> !running.get());
 			onResult.accept(result);
 		}

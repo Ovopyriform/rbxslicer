@@ -666,7 +666,7 @@ public class ProjectCoordinator extends APushCoordinator
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Could not read the original file of '{}' — copying its mesh without it", leaf.getModelName(), e);
+			LOGGER.warn("Could not read the original file of '{}' - copying its mesh without it", leaf.getModelName(), e);
 			return null;
 		}
 	}
@@ -2453,7 +2453,7 @@ public class ProjectCoordinator extends APushCoordinator
 			return List.of(new PartSpec(displayName, extruder, merged, 0));
 		if (stepParts.size() > MAX_GROUP_PARTS)
 		{
-			LOGGER.warn("'{}' has {} solids (more than {}) — importing it as one model", displayName,
+			LOGGER.warn("'{}' has {} solids (more than {}) - importing it as one model", displayName,
 					stepParts.size(), MAX_GROUP_PARTS);
 			return List.of(new PartSpec(displayName, extruder, merged, ModelOriginal.WHOLE_FILE));
 		}
@@ -2513,7 +2513,7 @@ public class ProjectCoordinator extends APushCoordinator
 		{
 			List<ObjPart> objParts = ObjPartJoiner.joinOpenSurfaces(readObjParts(source));
 			if (objParts.size() > MAX_GROUP_PARTS)
-				LOGGER.warn("'{}' names {} object/material parts (more than {}) — ignoring them", displayName,
+				LOGGER.warn("'{}' names {} object/material parts (more than {}) - ignoring them", displayName,
 						objParts.size(), MAX_GROUP_PARTS);
 			else if (objParts.size() > 1)
 				return objPartSpecs(objParts, displayName, extruder, bothExtruders);
@@ -2522,7 +2522,7 @@ public class ProjectCoordinator extends APushCoordinator
 		List<TriangleMesh> pieces = MeshSeparator.separate(mesh);
 		if (pieces.size() > MAX_GROUP_PARTS)
 		{
-			LOGGER.warn("'{}' has {} separate pieces (more than {}) — importing it as one model", displayName,
+			LOGGER.warn("'{}' has {} separate pieces (more than {}) - importing it as one model", displayName,
 					pieces.size(), MAX_GROUP_PARTS);
 			return List.of();
 		}

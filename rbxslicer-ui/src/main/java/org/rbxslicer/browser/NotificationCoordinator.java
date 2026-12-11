@@ -111,7 +111,7 @@ public class NotificationCoordinator extends APushCoordinator
 			if (!warnedNativeUnavailable)
 			{
 				warnedNativeUnavailable = true;
-				LOGGER.info("System notifications are unavailable here — showing them in the app instead");
+				LOGGER.info("System notifications are unavailable here - showing them in the app instead");
 			}
 			toApp = true;
 		}

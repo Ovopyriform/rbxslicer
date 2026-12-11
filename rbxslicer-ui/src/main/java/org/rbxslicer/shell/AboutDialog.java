@@ -114,7 +114,7 @@ public final class AboutDialog
 		}
 		else
 		{
-			LOGGER.debug("WindowDecorations unsupported (not running on JBR) — system title bar kept for About");
+			LOGGER.debug("WindowDecorations unsupported (not running on JBR) - system title bar kept for About");
 		}
 
 		// The page's own body padding reserves this space (see about.html) so its background

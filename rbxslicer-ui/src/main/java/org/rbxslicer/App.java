@@ -163,11 +163,11 @@ public class App
 				LOGGER.info("Handed this launch to the running instance");
 				return false;
 			}
-			LOGGER.warn("An instance is running but did not accept this launch — starting anyway");
+			LOGGER.warn("An instance is running but did not accept this launch - starting anyway");
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Single-instance check failed — starting anyway", e);
+			LOGGER.warn("Single-instance check failed - starting anyway", e);
 		}
 		return true;
 	}
@@ -203,7 +203,7 @@ public class App
 		// here on the normal quit path too is harmless.
 		Runtime.getRuntime().addShutdownHook(new Thread(() ->
 		{
-			LOGGER.info("Shutdown hook — stopping printer subsystem");
+			LOGGER.info("Shutdown hook - stopping printer subsystem");
 			beanScope.get(PrinterSubsystem.class).stop();
 		}, "shutdown-printer-subsystem"));
 	}
@@ -262,7 +262,7 @@ public class App
 			@Override
 			public void stateHasChanged(CefApp.CefAppState state)
 			{
-				LOGGER.info("CefApp state → {}", state);
+				LOGGER.info("CefApp state -> {}", state);
 			}
 		});
 

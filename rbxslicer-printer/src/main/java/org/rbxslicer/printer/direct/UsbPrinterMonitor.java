@@ -142,7 +142,7 @@ public class UsbPrinterMonitor
 		}
 		catch (Throwable t)
 		{
-			LOGGER.error("Could not start USB hotplug detection — printers plugged in from now on "
+			LOGGER.error("Could not start USB hotplug detection - printers plugged in from now on "
 					+ "will not be detected automatically; call rescan() to check manually", t);
 		}
 	}
@@ -187,7 +187,7 @@ public class UsbPrinterMonitor
 	{
 		try
 		{
-			LOGGER.debug("USB scan — cache has {} port(s)", cache.size());
+			LOGGER.debug("USB scan - cache has {} port(s)", cache.size());
 			List<DiscoveredPrinter> result = new UsbPrinterScanTask(cache).call(() -> !running.get());
 			onResult.accept(result);
 		}

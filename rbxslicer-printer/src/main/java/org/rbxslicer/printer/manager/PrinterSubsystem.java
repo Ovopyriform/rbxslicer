@@ -1459,7 +1459,7 @@ public class PrinterSubsystem
 			return;
 
 		lastDeadPrinterRetryNanos.put(root.getIdentity(), now);
-		LOGGER.info("Root {} is reachable but owns disconnected printer(s) — retrying", root.getIdentity());
+		LOGGER.info("Root {} is reachable but owns disconnected printer(s) - retrying", root.getIdentity());
 		reconcileOnExecutor(root, false);
 	}
 
@@ -1483,7 +1483,7 @@ public class PrinterSubsystem
 			RegisteredServer via = serverManager.connectedRootForAddress(address);
 			if (via == null)
 			{
-				LOGGER.debug("Root {} no longer connected — not reconciling", root.getIdentity());
+				LOGGER.debug("Root {} no longer connected - not reconciling", root.getIdentity());
 				return;
 			}
 
@@ -1545,7 +1545,7 @@ public class PrinterSubsystem
 			return;
 
 		DiscoveredPrinter sole = unclaimed.get(0);
-		LOGGER.info("Root {} has a single printer — auto-connecting {}", via.getIdentity(), sole.getPrinterID());
+		LOGGER.info("Root {} has a single printer - auto-connecting {}", via.getIdentity(), sole.getPrinterID());
 		printerManager.connectNetwork(sole, via);
 	}
 }

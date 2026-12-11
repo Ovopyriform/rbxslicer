@@ -546,7 +546,7 @@ public class ServerManager
 			}
 			else
 			{
-				LOGGER.debug("connectRoot called for {} but status is {} — ignoring", id, s);
+				LOGGER.debug("connectRoot called for {} but status is {} - ignoring", id, s);
 			}
 		}
 		persistServers();
@@ -715,7 +715,7 @@ public class ServerManager
 			if (root == null || root.getStatus() != ConnectionStatus.DISCONNECTED)
 				continue;
 
-			LOGGER.info("Root heartbeat: {} reachable — reconnecting", id);
+			LOGGER.info("Root heartbeat: {} reachable - reconnecting", id);
 			root.setStatus(ConnectionStatus.CONNECTING);
 			submitConnect(root);
 		}
@@ -726,7 +726,7 @@ public class ServerManager
 	{
 		boolean transition = !root.isNetworkUnstable();
 		if (transition)
-			LOGGER.warn("Root {} network unstable ({}) — tolerating until {} consecutive missed heartbeats",
+			LOGGER.warn("Root {} network unstable ({}) - tolerating until {} consecutive missed heartbeats",
 					root.getIdentity(), reason, HEARTBEAT_MISSES_BEFORE_DISCONNECT);
 		root.setNetworkUnstable(true);
 		if (transition)

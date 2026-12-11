@@ -79,7 +79,7 @@ class UsbPrinterScanTask
 			if (cache.containsKey(portPath))
 				continue; // already known, skip serial I/O
 
-			LOGGER.debug("New port — probing: {}", portPath);
+			LOGGER.debug("New port - probing: {}", portPath);
 			probeAndCache(portPath);
 		}
 

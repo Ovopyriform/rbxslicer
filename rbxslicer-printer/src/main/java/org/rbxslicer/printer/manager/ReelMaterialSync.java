@@ -66,7 +66,7 @@ final class ReelMaterialSync
 			{
 				RbxMaterial created = fromEeprom(id, eeprom.getFriendlyName(), eeprom, "", "", 0f, 0, false);
 				materials.saveUserMaterial(created);
-				LOGGER.info("Reel {} on {} carries unknown material {} — created user material",
+				LOGGER.info("Reel {} on {} carries unknown material {} - created user material",
 						reelNumber, printerIdentity, id);
 				return Optional.of(new ReelMaterialEvent(printerIdentity, reelNumber,
 						ReelMaterialEvent.Kind.CREATED, id, created.getName()));
@@ -83,7 +83,7 @@ final class ReelMaterialSync
 				return Optional.empty();
 
 			materials.saveUserMaterial(overridden);
-			LOGGER.info("Reel {} on {} carries modified values for {} — created override",
+			LOGGER.info("Reel {} on {} carries modified values for {} - created override",
 					reelNumber, printerIdentity, id);
 			return Optional.of(new ReelMaterialEvent(printerIdentity, reelNumber,
 					ReelMaterialEvent.Kind.OVERRIDDEN, id, overridden.getName()));

@@ -162,12 +162,12 @@ public final class ModelLibrary
 			if (manifestId != null && !manifestId.isBlank())
 				return manifestId;
 
-			LOGGER.warn("Read-only model library has no libraryId and can't be backfilled — falling back to its path as id: {}", archiveFile);
+			LOGGER.warn("Read-only model library has no libraryId and can't be backfilled - falling back to its path as id: {}", archiveFile);
 			return pathId;
 		}
 		catch (IOException e)
 		{
-			LOGGER.warn("Failed to resolve libraryId for model library archive — falling back to its path as id: {}", archiveFile, e);
+			LOGGER.warn("Failed to resolve libraryId for model library archive - falling back to its path as id: {}", archiveFile, e);
 			return pathId;
 		}
 	}
@@ -493,7 +493,7 @@ public final class ModelLibrary
 		{
 			if (models != null)
 			{
-				LOGGER.warn("Failed to read model library archive — keeping previously loaded contents: {}", path, e);
+				LOGGER.warn("Failed to read model library archive - keeping previously loaded contents: {}", path, e);
 				return;
 			}
 			LOGGER.warn("Failed to read model library archive: {}", path, e);

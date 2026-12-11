@@ -227,7 +227,7 @@ public class RbxprojWriter implements IProjectWriter {
 
 		try (ArchiveLocks.Hold ignored = ArchiveLocks.write(rbxprojPath); FileSystem zip = FileSystems.newFileSystem(rbxprojPath)) {
 			if (isReferencedByPlacement(zip, zipEntryPath)) {
-				LOGGER.debug("Model {} still referenced by a placement — not removing", zipEntryPath);
+				LOGGER.debug("Model {} still referenced by a placement - not removing", zipEntryPath);
 				return false;
 			}
 
@@ -341,7 +341,7 @@ public class RbxprojWriter implements IProjectWriter {
 				// Freshly imported model — hash the source file on the base filesystem
 				Path sourceFile = leaf.getSourcePath();
 				if (sourceFile == null || !Files.exists(sourceFile)) {
-					LOGGER.warn("Model {} has no accessible source file — skipping", leaf.getModelName());
+					LOGGER.warn("Model {} has no accessible source file - skipping", leaf.getModelName());
 					continue;
 				}
 
@@ -400,7 +400,7 @@ public class RbxprojWriter implements IProjectWriter {
 		if (zipEntryPath == null) {
 			Path sourceFile = original.sourcePath();
 			if (sourceFile == null || !Files.exists(sourceFile)) {
-				LOGGER.warn("Original file of model {} is not accessible — not stored", leaf.getModelName());
+				LOGGER.warn("Original file of model {} is not accessible - not stored", leaf.getModelName());
 				return false;
 			}
 			hash = sha256(sourceFile);
@@ -445,7 +445,7 @@ public class RbxprojWriter implements IProjectWriter {
 			});
 		}
 		catch (IOException ex) {
-			LOGGER.warn("Could not read existing models manifest — treating as empty", ex);
+			LOGGER.warn("Could not read existing models manifest - treating as empty", ex);
 		}
 	}
 

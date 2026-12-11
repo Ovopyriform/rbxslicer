@@ -467,7 +467,7 @@ public class PrinterManager
 			}
 			catch (RuntimeException e)
 			{
-				LOGGER.error("Printer change listener threw — continuing", e);
+				LOGGER.error("Printer change listener threw - continuing", e);
 			}
 		}
 	}
@@ -602,7 +602,7 @@ public class PrinterManager
 	{
 		if (materials == null)
 		{
-			LOGGER.warn("Skipping restore of virtual printer {} — no MaterialLibraryManager injected",
+			LOGGER.warn("Skipping restore of virtual printer {} - no MaterialLibraryManager injected",
 					pp.getVirtualSerialNumber());
 			return;
 		}
@@ -652,7 +652,7 @@ public class PrinterManager
 				{
 					if (isProvisionalNetwork(p))
 					{
-						LOGGER.debug("Not persisting network printer {} — never re-identified "
+						LOGGER.debug("Not persisting network printer {} - never re-identified "
 								+ "(still keyed by its discovery-time session handle)", p.getIdentity());
 						break;
 					}
@@ -717,7 +717,7 @@ public class PrinterManager
 			}
 			else
 			{
-				LOGGER.debug("connectNetwork called for {} but status is {} — ignoring", id, s);
+				LOGGER.debug("connectNetwork called for {} but status is {} - ignoring", id, s);
 			}
 		}
 		persistPrinters();
@@ -842,7 +842,7 @@ public class PrinterManager
 			}
 			else
 			{
-				LOGGER.debug("connectVirtual called for {} but status is {} — ignoring", id, s);
+				LOGGER.debug("connectVirtual called for {} but status is {} - ignoring", id, s);
 			}
 		}
 		persistPrinters();
@@ -868,7 +868,7 @@ public class PrinterManager
 	{
 		if (printer.getType() == ConnectionType.VIRTUAL)
 		{
-			LOGGER.debug("Disconnect requested for virtual printer {} — ignoring", printer.getIdentity());
+			LOGGER.debug("Disconnect requested for virtual printer {} - ignoring", printer.getIdentity());
 			return;
 		}
 
@@ -1049,7 +1049,7 @@ public class PrinterManager
 			ConnectionStatus s = p.getStatus();
 			if (p.getChannel() == null || s == ConnectionStatus.DISCONNECTED || s == ConnectionStatus.ERROR)
 			{
-				LOGGER.info("Root {} reconnected — reconnecting printer {}",
+				LOGGER.info("Root {} reconnected - reconnecting printer {}",
 						server.getIdentity(), p.getIdentity());
 				bindAndConnect(p, match, server);
 				bound = true;
@@ -1060,15 +1060,15 @@ public class PrinterManager
 		{
 			RegisteredPrinter p = unmatchedOwned.get(0);
 			DiscoveredPrinter live = unclaimedLive.remove(0);
-			LOGGER.info("Root {} — printer {} reappeared under a new connection handle — rebinding",
+			LOGGER.info("Root {} - printer {} reappeared under a new connection handle - rebinding",
 					server.getIdentity(), p.getIdentity());
 			bindAndConnect(p, live, server);
 			bound = true;
 		}
 		else if (!unmatchedOwned.isEmpty())
 		{
-			LOGGER.info("Root {} — {} tracked printer(s) could not be matched to a live connection "
-					+ "handle unambiguously ({} live printer(s) unclaimed) — leaving them "
+			LOGGER.info("Root {} - {} tracked printer(s) could not be matched to a live connection "
+					+ "handle unambiguously ({} live printer(s) unclaimed) - leaving them "
 					+ "disconnected until the user resolves it from the discovery UI",
 					server.getIdentity(), unmatchedOwned.size(), unclaimedLive.size());
 		}
@@ -1238,7 +1238,7 @@ public class PrinterManager
 			ConnectionStatus s = p.getStatus();
 			if (s == ConnectionStatus.CONNECTED || s == ConnectionStatus.CONNECTING)
 			{
-				LOGGER.info("Root {} disconnected — disconnecting printer {}",
+				LOGGER.info("Root {} disconnected - disconnecting printer {}",
 						server.getIdentity(), p.getIdentity());
 				submitDisconnect(p);
 			}
@@ -1264,7 +1264,7 @@ public class PrinterManager
 		}
 		for (RegisteredPrinter p : toForget)
 		{
-			LOGGER.info("Root {} forgotten — forgetting printer {}", server.getIdentity(),
+			LOGGER.info("Root {} forgotten - forgetting printer {}", server.getIdentity(),
 					p.getIdentity());
 			byIdentity.remove(p.getIdentity());
 			removeFromRegistered(p);
@@ -1371,7 +1371,7 @@ public class PrinterManager
 			if (p == null || p.getStatus() != ConnectionStatus.CONNECTED)
 				continue;
 
-			LOGGER.warn("No response from {} — marking DISCONNECTED", id);
+			LOGGER.warn("No response from {} - marking DISCONNECTED", id);
 			p.setStatus(ConnectionStatus.DISCONNECTED);
 			submitClose(p);
 		}
@@ -1539,11 +1539,11 @@ public class PrinterManager
 			if (existing.getType() != ConnectionType.NETWORK || p.getType() != ConnectionType.NETWORK)
 			{
 				LOGGER.warn("Printer {} resolved real identity {} but it is already tracked separately "
-						+ "(likely also connected via USB) — keeping both entries", oldIdentity, newIdentity);
+						+ "(likely also connected via USB) - keeping both entries", oldIdentity, newIdentity);
 				return p;
 			}
 
-			LOGGER.info("Network printer {} re-discovered as {} under a new Root session handle — "
+			LOGGER.info("Network printer {} re-discovered as {} under a new Root session handle - "
 					+ "merging into the existing entry", oldIdentity, newIdentity);
 			return mergeInto(existing, p, p.getDiscoveredPrinter());
 		}
@@ -1626,7 +1626,7 @@ public class PrinterManager
 			return p;
 
 		LOGGER.info("Network printer {} could not be identified (blank READ_PRINTER_ID) but is the "
-				+ "only unbound printer left on Root {} — merging into it",
+				+ "only unbound printer left on Root {} - merging into it",
 				p.getIdentity(), via.getIdentity());
 		return mergeInto(candidate, p, withLiveHandle(candidate.getDiscoveredPrinter(), p.getDiscoveredPrinter()));
 	}

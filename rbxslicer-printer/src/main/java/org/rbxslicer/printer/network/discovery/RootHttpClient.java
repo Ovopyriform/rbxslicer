@@ -123,7 +123,7 @@ public class RootHttpClient
 				return mapper.readValue(con.getInputStream(), type);
 
 			if (code == 401)
-				LOGGER.warn("HTTP 401 from {} — wrong PIN", urlString);
+				LOGGER.warn("HTTP 401 from {} - wrong PIN", urlString);
 			else
 				LOGGER.debug("HTTP {} from {}", code, urlString);
 			return null;
@@ -192,14 +192,14 @@ public class RootHttpClient
 			con.getOutputStream().write(bodyBytes);
 
 			int code = con.getResponseCode();
-			LOGGER.debug("HTTP POST {} → {}", urlString, code);
+			LOGGER.debug("HTTP POST {} -> {}", urlString, code);
 
 			if (code >= 200 && code < 300)
 				return new String(con.getInputStream().readAllBytes(),
 						java.nio.charset.StandardCharsets.UTF_8);
 
 			if (code == 401)
-				LOGGER.warn("HTTP 401 from {} — wrong PIN", urlString);
+				LOGGER.warn("HTTP 401 from {} - wrong PIN", urlString);
 			else
 				LOGGER.debug("HTTP {} from {}", code, urlString);
 			return null;
@@ -241,13 +241,13 @@ public class RootHttpClient
 			con.getOutputStream().write(bodyBytes);
 
 			int code = con.getResponseCode();
-			LOGGER.debug("HTTP POST {} → {}", urlString, code);
+			LOGGER.debug("HTTP POST {} -> {}", urlString, code);
 
 			if (code >= 200 && code < 300)
 				return con.getInputStream().readAllBytes();
 
 			if (code == 401)
-				LOGGER.warn("HTTP 401 from {} — wrong PIN", urlString);
+				LOGGER.warn("HTTP 401 from {} - wrong PIN", urlString);
 			else
 				LOGGER.debug("HTTP {} from {}", code, urlString);
 			return null;
@@ -335,7 +335,7 @@ public class RootHttpClient
 				con.setFixedLengthStreamingMode(0);
 			}
 			int code = con.getResponseCode();
-			LOGGER.debug("HTTP {} {} → {}", method, urlString, code);
+			LOGGER.debug("HTTP {} {} -> {}", method, urlString, code);
 			return code;
 		}
 		finally
