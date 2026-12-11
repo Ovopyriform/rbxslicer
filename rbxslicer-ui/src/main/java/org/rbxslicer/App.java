@@ -196,7 +196,7 @@ public class App
 
 	private static void registerShutdownHook(BeanScope beanScope)
 	{
-		// MainWindow#onClose is the normal quit path (window close, macOS Quit, Lit menu-bar Exit)
+		// MainWindow#onClose is the normal quit path (window close, macOS Quit, menu Quit)
 		// and already stops the printer subsystem before System.exit(0) — but a SIGTERM/kill bypasses
 		// that path entirely, and its comms channels/executors would otherwise leak until process
 		// death. PrinterSubsystem#stop() is idempotent (see its class Javadoc), so running it again

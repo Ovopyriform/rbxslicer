@@ -4,7 +4,7 @@
  * These commands act on what `<workspace-mode>` shows (its active project, printer and view), so the
  * mounted element registers itself here and withdraws on unmount — the same shape as
  * `project-undo.js`. Readers: `edit-focus.js` (menu enabled state), `app-root.js` (menu dispatch),
- * `menu-bar.js` (win/linux menu) (Rule L-7).
+ * `menu-availability.js` (accelerators) (Rule L-7).
  *
  * @typedef {Object} WorkspaceCommand
  * @property {boolean} enabled

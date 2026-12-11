@@ -34,6 +34,7 @@ public class SettingsStore
 	private static final String KEY_THEME = "theme";
 	private static final String KEY_LOCALE = "locale";
 	private static final String KEY_WINDOW_BACKGROUND = "windowBackground";
+	private static final String KEY_CHROME_PALETTE = "chromePalette";
 	//TODO: Check if this is still needed, or if we can just use the printer identity and active printerdirectly
 	private static final String KEY_ACTIVE_PRINTER_ID = "activePrinterId";
 
@@ -111,6 +112,23 @@ public class SettingsStore
 		if (colour == null || !COLOUR.matcher(colour).matches())
 			throw new IllegalArgumentException("'colour' must be #RRGGBB");
 		prefs.put(KEY_WINDOW_BACKGROUND, colour);
+		flush();
+	}
+
+	/**
+	 * @return the page's chrome palette as last reported (JSON, see
+	 *         {@code org.rbxslicer.browser.ChromePalette#toJson}), or {@code null} before the first
+	 *         report; the caller validates it
+	 */
+	public String getChromePalette()
+	{
+		return prefs.get(KEY_CHROME_PALETTE, null);
+	}
+
+	/** Persists the chrome palette, so the next launch's title bar strip starts out matching it. */
+	public void setChromePalette(String paletteJson)
+	{
+		prefs.put(KEY_CHROME_PALETTE, paletteJson);
 		flush();
 	}
 

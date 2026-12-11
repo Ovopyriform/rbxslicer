@@ -17,7 +17,24 @@ describe('title bar insets', () => {
     const bar = chrome.getBoundingClientRect();
     expect(bar.left).to.equal(host.left);
     expect(bar.width).to.equal(host.width);
-    const wordmark = chrome.shadowRoot.querySelector('.wordmark').getBoundingClientRect();
-    expect(wordmark.left - host.left).to.be.at.least(80);
+    const actions = chrome.shadowRoot.querySelector('.actions').getBoundingClientRect();
+    expect(actions.left - host.left).to.be.at.least(80);
+    expect(chrome.shadowRoot.textContent).not.to.contain('rbxslicer');
+    expect(chrome.shadowRoot.querySelector('.breadcrumb')).to.equal(null);
+  });
+
+  it('draws no strip of its own where the shell draws it', async () => {
+    window.javaCall = () => {};
+    const el = await fixture(html`<app-root></app-root>`);
+    el._bridgeStatus = 'ok';
+    for (const platform of ['windows', 'linux']) {
+      el._platform = platform;
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('window-chrome'), platform).to.equal(null);
+      expect(el.shadowRoot.querySelector('menu-bar'), platform).to.equal(null);
+    }
+    el._platform = 'mac';
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('window-chrome')).not.to.equal(null);
   });
 });

@@ -44,8 +44,6 @@ The OS shell and native integration are the responsibility of Java. The user int
 │  │  │  ┌──────────────────────────────────────────────┐  │  │  │
 │  │  │  │               Lit.js Application              │ │  │  │
 │  │  │  │                                              │  │  │  │
-│  │  │  │ Win/Linux menu bar (menu-bar.js), below the  │  │  │  │
-│  │  │  │ title bar strip — macOS renders none          │ │  │  │
 │  │  │  │ Web Components (Shadow DOM)                  │  │  │  │
 │  │  │  │ CSS Grid / Flexbox layouts                   │  │  │  │
 │  │  │  │ State management (signals/                   │  │  │  │
@@ -68,7 +66,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 |---|---|---|
 | Swing/AWT Shell | Window chrome, the macOS screen menu, all keyboard accelerators (global, every platform — Rule M-2), file dialogs, system tray, OS notifications, drag-drop from OS, auto-update, the About window (`AboutDialog` — Rule M-1's second carve-out, since the design specifies a standalone native window rather than in-app content) | Any other UI layout or visual design; the win/linux menu's visible rendering |
 | JCEF Bridge | Message routing between Java and JS, thread marshalling, OSR vs windowed mode decision | Business logic, UI state |
-| Lit.js UI | All visual layout, component rendering, animations, in-app state, in-app routing, the win/linux menu bar's visible rendering (`menu-bar.js`) | OS integration, file I/O, native dialogs, keyboard accelerator binding |
+| Lit.js UI | All visual layout, component rendering, animations, in-app state, in-app routing, the macOS title bar's notification bell | OS integration, file I/O, native dialogs, keyboard accelerator binding |
 | Java Backend | Business logic, data access, background processing, persistence | UI concerns |
 
 ---
@@ -80,7 +78,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 | Component | Technology | Notes |
 |---|---|---|
 | Window management | Swing `JFrame` | Single primary frame |
-| Native menus | Swing `JMenuBar` (macOS only) | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS. Win/Linux render no `JMenuBar` — the visible menu is `menu-bar.js` in the Lit UI instead; Java still owns keyboard accelerators everywhere (Rule M-2) |
+| Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` makes it a real screen menu bar on macOS; on Win/Linux the same bar sits in the Swing title bar strip (`TitleStrip`, Rule J-10). Java owns keyboard accelerators everywhere (Rule M-2) |
 | File dialogs | `java.awt.FileDialog` | Native OS file panel |
 | System tray | `java.awt.SystemTray` + `TrayIcon` | Absent on some Linux desktops (GNOME 3.26+ without a shell extension); guard on `SystemTray.isSupported()` |
 | Embedded browser | JCEF (Java Chromium Embedded Framework) | Windowed mode (see Section 5) |
@@ -384,8 +382,23 @@ if (JBR.isWindowDecorationsSupported()) {
 }
 ```
 
-`browserPanel` fills the whole content pane (Rule J-1), so it extends under the strip with no
-layout change — the browser surface is full-bleed by construction, not by extra code.
+**macOS only:** `browserPanel` fills the whole content pane (Rule J-1), so it extends under the strip
+with no layout change — the browser surface is full-bleed by construction, not by extra code.
+
+**Windows/Linux: the strip is Swing, with the browser below it** (`shell/TitleStrip`, in the content
+pane's `NORTH`). There the browser is a native child window (HWND), and Windows hands a mouse event to
+the topmost child under the pointer, so a browser covering the strip took every event before the frame's
+`WM_NCHITTEST` — which JBR uses for the caption buttons and for dragging — ran: min/max/close did nothing.
+`HTTRANSPARENT` cannot pass it through (it only works between windows on one thread, and CEF's is its
+own). So `MainWindow` still installs the `CustomTitleBar` (for the caption buttons) but gives
+`BrowserPanel`/`AppBridge` a `null` one: the page is told `supported: false`, reserves no strip and
+reports no hotspots. `TitleStrip` holds the app icon, then the `JMenuBar`, then a strut as wide as the
+caption buttons (`CustomTitleBar#getRightInset`). A component with no mouse listeners counts as title bar
+to JBR, so the empty strip and icon drag the window; menus take their own clicks. The strip is coloured
+from the page's tokens (`CMD_SET_WINDOW_BACKGROUND`'s `palette`, which the page re-reports on a theme
+change or an OS light/dark flip, and Java stores so the next launch opens in it) and tells the caption
+buttons the theme through the `controls.dark` property. The menus' drop-downs are painted from the same
+tokens (`TitleStrip`'s `ItemUI`/`RuleUI`), in the look of the Lit menu they replaced. `AboutDialog` does the same with an empty Swing strip above its page.
 
 The traffic lights stay live regardless of what is underneath: AppKit draws them in the window's
 theme frame, above the content view. Native window drag and double-click-to-maximize work across the
@@ -783,35 +796,28 @@ inline rather than discarding the user's edit.
 
 ## 8. Native Menu Integration Rules
 
-**The menu's visible rendering is platform-split; the command ids, dispatch, and accelerators are
-not.** macOS gets a real AppKit screen menu bar (`apple.laf.useScreenMenuBar=true`). Windows and
-Linux get no `JMenuBar` at all — the visible menu is the Lit UI's own `menu-bar.js`, rendered
-below the title bar strip whenever the bridge handshake reports `platform !== 'mac'`. Every
-platform still funnels through the same command-id vocabulary (`file.newProject`, `file.openProject`,
-`file.quit`, `help.about`, …) and the same `AppBridge`/`MenuBarFactory` — see
-`MenuBarFactory.java`'s class Javadoc for the concrete split. This only exists because Rule M-2's
-binding table stays Java's even where the menu itself moved into JS: a *visible* menu row is a Lit
-component, but the *keyboard* bindings are defined by `MenuBarFactory` on every platform and only
-delivered by the page (Rule M-2).
+**One `JMenuBar`, built by `MenuBarFactory` on every platform; only where it sits differs.** macOS
+gets a real AppKit screen menu bar (`apple.laf.useScreenMenuBar=true`) and keeps Settings/Quit/About
+in the application menu. Windows and Linux put the same bar in the title bar strip (`TitleStrip`,
+Rule J-10), with Settings…/Quit at the end of File and About in a Help menu. Every platform funnels
+through the same command-id vocabulary (`file.newProject`, `file.openProject`, `file.quit`,
+`help.about`, …) — see `MenuBarFactory.java`'s class Javadoc. The earlier Lit `menu-bar.js` is gone: a
+Lit menu cannot live in the strip (Rule J-10). Its drop-downs are painted by `TitleStrip` from the page's tokens, so they follow the app theme or the OS's.
 
 ### Rule M-1: Menu Actions Call Into JS, Not Into Java Logic Directly
 
 Menu item handlers push actions to JS, which updates UI state; business logic is then triggered
-from JS via bridge calls if needed. On macOS a `JMenuItem` click pushes the action; on win/linux a
-`menu-bar.js` click fires a composed `menu-action` CustomEvent that reaches the exact same JS
-dispatch table directly, with no bridge round-trip needed (it's already in JS) — see `app-root.js`'s
-`_handleMenuAction`.
+from JS via bridge calls if needed. A `JMenuItem` click pushes the action on every platform, and an
+accelerator reaches the same dispatch table — see `app-root.js`'s `_handleMenuAction`.
 
 ```java
 // MenuBarFactory.java — the Action every platform shares
 Action openAction = pushAction("file.openProject", label, KeyEvent.VK_O, browserPanel);
-// mac: new JMenuItem(openAction) added to a real JMenuBar
-// win/linux: openAction's accelerator bound via installAccelerators() below; no JMenuItem at all
+// every platform: new JMenuItem(openAction) added to the JMenuBar (mac: screen menu; else TitleStrip)
 ```
 
 ```javascript
-// JS receives and handles — reached by a mac accelerator/click (pushMenuAction) or a win/linux
-// menu-bar.js click (menu-action event) identically
+// JS receives and handles — reached by a menu click or an accelerator (pushMenuAction)
 window.__appBridge.onMenuAction = (action) => {
   if (action === 'file.openProject') {
     shell.openProject('open');
@@ -824,19 +830,18 @@ the page shows (close project, delete, group, slice, print control, …) starts 
 `MenuBarFactory#statefulAction` and is enabled by the page: the Prepare view and Workspace mode
 register what they can do (`state/project-undo.js`, `state/workspace-commands.js`), and
 `edit-focus.js` mirrors that into `setMenuState` (Rule M-3). A new such command needs its id in
-both `MenuBarFactory` and one of those registries, plus a row in `menu-bar.js`.
+both `MenuBarFactory` and one of those registries, plus a row in `MenuBarFactory`'s menu lists.
 
 There are four exceptions, all shell lifecycle/native-window concerns rather than JS state
 (macOS's **Window** > Minimize/Zoom, which act on the frame directly, and these three):
 
-- **Quit/Exit** — its mac `Action` calls `MainWindow.requestClose()` directly; win/linux's
-  `menu-bar.js` click instead calls `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which
-  `AppBridge#handleRequestQuit` turns into the identical `WINDOW_CLOSING` event a close-box click
-  fires — one close path, two triggers.
+- **Quit/Exit** — its `Action` calls `MainWindow.requestClose()` directly; the page's own route is
+  `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which `AppBridge#handleRequestQuit` turns into the
+  identical `WINDOW_CLOSING` event a close-box click fires — one close path, two triggers.
 - **Edit** — undo/redo/cut/copy/paste/select-all are native editing commands on the browser
   surface (`CefFrame#undo/redo/cut/copy/paste/selectAll` on the focused frame), not JS state. The
-  mac `Action`s call `BrowserPanel#edit` directly; win/linux's `menu-bar.js` click calls
-  `bridge.edit(op)` (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
+  `Action`s call `BrowserPanel#edit` directly; the page's accelerator path calls `bridge.edit(op)`
+  (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
   values are copy-only by construction; `edit-focus.js` additionally drives the items' enabled
   state (Rule M-3) from whether a writable text field has focus. Confirmed on macOS: the
   Java-bound accelerators don't double-fire. win/linux: Ctrl+C/V/X/A/Z on a focused text field are left to
@@ -847,17 +852,17 @@ There are four exceptions, all shell lifecycle/native-window concerns rather tha
   own `JDialog` shell (`AboutDialog`) rather than a page the main JS layer renders — even though
   that dialog's *content* is itself a second small embedded JCEF browser loading a static,
   Java-templated HTML resource, not Swing components (a Swing HTML-view bug — see
-  `AboutDialog`'s class Javadoc — made that the simpler, more correct choice). Its mac `Action` calls
-  `MainWindow.showAbout()` directly; win/linux's `menu-bar.js` click instead fires the same
-  `help.about` `menu-action` event into `app-root.js`'s dispatch table, which calls
-  `bridge.showAbout()` (`CMD_SHOW_ABOUT`) — `AppBridge#handleShowAbout` calls the identical
-  `MainWindow.showAbout()` — one dialog, two triggers, same shape as Quit above.
+  `AboutDialog`'s class Javadoc — made that the simpler, more correct choice). Its `Action` calls
+  `MainWindow.showAbout()` directly; the page's route is `bridge.showAbout()` (`CMD_SHOW_ABOUT`),
+  and `AppBridge#handleShowAbout` calls the identical `MainWindow.showAbout()` — one dialog, two
+  triggers, same shape as Quit above.
 
 ### Rule M-2: Keyboard Accelerators Are Defined in Java; Off macOS the Page Delivers Them
 
 Global keyboard shortcuts are defined only as Swing `KeyStroke`s on the shared `Action`s
 `MenuBarFactory` builds — no JS file carries a binding of its own. How a key press reaches them differs:
-macOS's `JMenuBar` handles them, and elsewhere the page listens.
+macOS's `JMenuBar` handles them, and elsewhere the page listens (the bar's own accelerators only
+fire while Swing has focus, which the page rarely does).
 
 **Why the page listens off macOS** (confirmed on Windows with JBR 25.0.3): `BrowserPanel`'s surface is a
 heavyweight, windowed native widget (Rule J-1) that owns keyboard focus, so a key press on it never
@@ -871,18 +876,14 @@ int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(); // Cm
 action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask));
 ```
 
-On macOS the accelerator reaches Swing's binding machinery for free once the `Action` becomes a
-`JMenuItem` on a shown `JMenuBar`. On win/linux there is no `JMenuBar` to hang it from, so
-`MenuBarFactory#installAccelerators` binds each `Action`'s `KeyStroke` directly onto the frame's
-`JRootPane` via `WHEN_IN_FOCUSED_WINDOW` — the same window-level interception a `JMenuBar` would
-give, with no visible menu attached. That binding only fires while Swing has focus, which the page
-rarely does, so the handshake response also carries `accelerators` (`AppBridge#acceleratorsJson`:
+The `Action` becomes a `JMenuItem` on the `JMenuBar`, which registers its accelerator while Swing has
+focus. Off macOS the handshake response also carries `accelerators` (`AppBridge#acceleratorsJson`:
 `{id, key, ctrl, shift, alt, meta}` per `Action`; empty on macOS, which would otherwise double-fire).
 `app-root.js` listens for `keydown` in the capture phase, matches it with `state/accelerators.js`, and runs
-`_handleMenuAction(id)` — the same dispatch a `menu-bar.js` click reaches. A press is left to Chromium when
-the command is unavailable (`menu-bar.js#isEnabled`) or is a native editing shortcut (cut/copy/paste/
-select all/undo/redo) on a focused text field. The `menu-bar.js` component's own accelerator hints (e.g.
-"Ctrl+N" next to "New project") are display text only; they bind nothing themselves.
+`_handleMenuAction(id)` — the same dispatch a menu click reaches. A press is left to Chromium when
+the command is unavailable (`state/menu-availability.js#isEnabled`) or is a native editing shortcut (cut/copy/paste/
+select all/undo/redo) on a focused text field. The accelerator hints the Swing menu shows ("Ctrl+N" next to
+"New Project…") are display text only; the page binds the keys.
 
 ### Rule M-3: Menu State Reflects JS State
 
@@ -901,9 +902,8 @@ case "setMenuState" -> {
 
 `menuItems` holds `Action`s, not `JMenuItem`s, precisely so this one enable/disable call works
 unchanged on every platform: a mac `JMenuItem` built from an `Action` stays in sync with its
-enabled state automatically, and a disabled `Action` simply won't fire from a win/linux accelerator
-binding. The win/linux `menu-bar.js` row's own visible disabled state is not driven back from
-Java at all — JS already knows `hasUnsavedChanges` locally, since it's the one that decided to call
+enabled state automatically, and a disabled `Action` simply won't fire from an accelerator
+binding. JS already knows `hasUnsavedChanges` locally, since it's the one that decided to call
 `setMenuState` in the first place.
 
 Keep the built menu items keyed by command id (e.g. `Map<String, JMenuItem>`) so this handler can look one up by the same id the JS layer sends, rather than hardcoding a field reference per command.
@@ -1151,7 +1151,7 @@ settings.remote_debugging_port = isDev ? 9222 : 0; // 0 = disabled
 | Bridge pattern | CefMessageRouter | Async Promise-based JS API. Single named function, JSON routing by command |
 | JCEF mode | Windowed | Lower CPU cost than OSR; a real native surface via `getUIComponent()`. Requires `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` and a heavyweight loading overlay (Rules J-1, J-9) to avoid lightweight Swing content painting behind it |
 | State management | Lit Reactive Controllers | Sufficient for desktop app state. No need for Redux/Pinia/MobX overhead |
-| Native menus | Swing `JMenuBar` (macOS only) + Lit `menu-bar.js` (Win/Linux) | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS. Win/Linux dropped the `JMenuBar` entirely in favour of a Lit menu row below the title bar — one `Action`-keyed command vocabulary shared by both (`MenuBarFactory`), so `setMenuState`'s enable/disable API (Rule M-3) still targets a single map regardless of which platform draws the menu; accelerators stay Java's on every platform (Rule M-2) |
+| Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` gives a real screen menu bar on macOS; Win/Linux put the same bar in the Swing title bar strip (`TitleStrip`). One `Action`-keyed command vocabulary (`MenuBarFactory`), so `setMenuState`'s enable/disable API (Rule M-3) targets a single map on every platform; accelerators stay Java's (Rule M-2) |
 | Asset loading | Custom `app://` scheme handler | `file://` inside a JAR is unreliable in JCEF. A custom scheme gives a stable, secure origin and a clean allowlist/CSP target |
 | Persistence ownership | Java side only | Single source of durable state; UI stays stateless across restarts and testable without persistence |
 | Runtime | JetBrains Runtime (JBR, `jbr_jcef`), not stock OpenJDK | JCEF ships as a system module bundled with JBR (no jcefmaven download/version-lag); JBR's `com.jetbrains:jbr-api` also gives access to JBR-only features unavailable on stock OpenJDK — `WindowDecorations`' full-bleed custom title bar (Rule J-10) — at the cost of a two-major CEF downgrade at time of writing (jcefmaven was on CEF 146; JBR 25.0.3 bundles CEF 144) and losing jlink-ability (`jbr_jcef` ships no `jmods` — see Rule D-3) |

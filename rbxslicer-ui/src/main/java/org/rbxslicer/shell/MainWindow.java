@@ -1,5 +1,6 @@
 package org.rbxslicer.shell;
 
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Desktop;
 import java.awt.Dimension;
@@ -15,6 +16,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.rbxslicer.browser.BrowserPanel;
+import org.rbxslicer.browser.ChromePalette;
 import org.rbxslicer.browser.MonitorCoordinator;
 import org.rbxslicer.browser.NotificationCoordinator;
 import org.rbxslicer.browser.OpenFileQueue;
@@ -41,14 +43,16 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  * (see {@link LoadingOverlay}) is shown until the browser fires {@code onLoadEnd} for the
  * first time (Rule J-9).
  *
- * <p>On JBR, the system title bar is replaced with a {@link CustomTitleBar} — the client
+ * <p>On JBR, the system title bar is replaced with a {@link CustomTitleBar}. On macOS the client
  * area (including {@link #browserPanel}) extends to the top of the frame, full-bleed, with
- * the native macOS traffic lights painted over it. {@code JBR.isWindowDecorationsSupported()}
+ * the native traffic lights painted over it. On Windows/Linux the strip is {@link TitleStrip}
+ * (app icon and menus) with the browser below it, because a browser covering the strip would take
+ * the caption buttons' mouse events. {@code JBR.isWindowDecorationsSupported()}
  * gates this off a non-JBR runtime, where the system title bar is kept instead — the
- * supported degraded path, not an error. The browser surface is a heavyweight native NSView
- * (Rule J-1) under JBR's own drag view, so the strip stays natively draggable but the page never
- * hears a click in it (see {@code TitleBarHotspots}, Rule J-10); the Lit UI's own header just needs
- * to avoid painting under the traffic lights (see {@code CMD_GET_TITLE_BAR} / {@code AppBridge}).
+ * supported degraded path, not an error. On macOS the browser surface is a heavyweight native
+ * NSView (Rule J-1) under JBR's own drag view, so the strip stays natively draggable but the page
+ * never hears a click in it (see {@code TitleBarHotspots}, Rule J-10); the Lit UI's own header just
+ * needs to avoid painting under the traffic lights (see {@code CMD_GET_TITLE_BAR} / {@code AppBridge}).
  *
  * <p>Window geometry is persisted/restored via {@link WindowStateStore} (Rule P-2). CEF is
  * disposed cleanly on close (Rule J-5).
@@ -126,7 +130,11 @@ public class MainWindow
 		printJobCoordinator.start();
 		printerEventWatcher.start();
 
-		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, titleBar, loadingOverlay::hideOverlay,
+		// Only macOS has the page under the title bar; elsewhere it is told there is no strip.
+		boolean mac = MenuBarFactory.isMac();
+		CustomTitleBar pageTitleBar = mac ? titleBar : null;
+
+		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, pageTitleBar, loadingOverlay::hideOverlay,
 			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
 			modelLibraryRegistryStore,
 			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator,
@@ -134,10 +142,18 @@ public class MainWindow
 		frame.getContentPane().add(browserPanel);
 
 		AppMenus menus = MenuBarFactory.build(this, browserPanel);
-		if (menus.bar() != null)
+		if (mac)
 			frame.setJMenuBar(menus.bar());
 		else
-			MenuBarFactory.installAccelerators(frame.getRootPane(), menus.items());
+		{
+			// The last palette the page reported, else a guess from its background colour.
+			ChromePalette palette = ChromePalette.fromJson(settingsStore.getChromePalette());
+			if (palette == null)
+				palette = ChromePalette.guess(Color.decode(settingsStore.getWindowBackground()));
+			TitleStrip strip = new TitleStrip(menus.bar(), titleBar, palette);
+			frame.getContentPane().add(strip, BorderLayout.NORTH);
+			browserPanel.setPaletteSink(strip::applyPalette);
+		}
 		browserPanel.setMenuItems(menus.items());
 
 		installDesktopHandlers();
@@ -155,7 +171,7 @@ public class MainWindow
 			}
 		});
 
-		if (titleBar != null)
+		if (pageTitleBar != null)
 		{
 			// Insets change when the window enters/leaves macOS fullscreen (the traffic lights
 			// hide) or is maximized/restored — re-push the current metrics to the UI so its

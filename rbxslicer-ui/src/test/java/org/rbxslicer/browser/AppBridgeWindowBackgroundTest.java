@@ -50,6 +50,46 @@ class AppBridgeWindowBackgroundTest
 		assertThat(new SettingsStore(node).getWindowBackground()).isEqualTo("#353532");
 	}
 
+	private static final String DARK_PALETTE = "{\"surface3\":\"#353532\",\"surface4\":\"#44443F\","
+		+ "\"text\":\"#F0EEE8\",\"text2\":\"#B4B2A9\",\"brand\":\"#E66A40\",\"surface2\":\"#2C2C29\","
+		+ "\"border\":\"#3C3C39\",\"text3\":\"#88857D\",\"font\":\"Segoe UI\"}";
+
+	private static final ChromePalette DARK = new ChromePalette(new Color(0x353532), new Color(0x44443F),
+		new Color(0xF0EEE8), new Color(0xB4B2A9), new Color(0xE66A40), new Color(0x2C2C29),
+		new Color(0x3C3C39), new Color(0x88857D), "Segoe UI");
+
+	@Test
+	void aCompletePalette_coloursTheShellsChrome_andIsRemembered() throws Exception
+	{
+		bridge().handleSetWindowBackground(
+			MAPPER.readTree("{\"colour\":\"#353532\",\"palette\":" + DARK_PALETTE + "}"), callback);
+
+		verify(panel).applyChromePalette(DARK);
+		assertThat(ChromePalette.fromJson(new SettingsStore(node).getChromePalette())).isEqualTo(DARK);
+	}
+
+	@Test
+	void aPaletteLackingTheMenuTokens_isIgnored() throws Exception
+	{
+		bridge().handleSetWindowBackground(MAPPER.readTree("{\"colour\":\"#353532\",\"palette\":{"
+			+ "\"surface3\":\"#353532\",\"surface4\":\"#44443F\",\"text\":\"#F0EEE8\","
+			+ "\"text2\":\"#B4B2A9\",\"brand\":\"#E66A40\"}}"), callback);
+
+		verify(panel, never()).applyChromePalette(any());
+		assertThat(new SettingsStore(node).getChromePalette()).isNull();
+	}
+
+	@Test
+	void anIncompletePalette_stillSetsTheBackground_andLeavesTheChromeAlone() throws Exception
+	{
+		bridge().handleSetWindowBackground(
+			MAPPER.readTree("{\"colour\":\"#353532\",\"palette\":{\"surface3\":\"#353532\"}}"), callback);
+
+		verify(panel).setWindowBackground(new Color(0x353532));
+		verify(panel, never()).applyChromePalette(any());
+		verify(callback).success("{}");
+	}
+
 	@Test
 	void anythingButAHexColour_isRefused() throws Exception
 	{

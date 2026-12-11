@@ -41,8 +41,8 @@ export function isEditableFocus() {
  * Cut/Paste/Select all follow "is a text field focused?"; Undo/Redo are enabled by that too (text
  * undo) or by the Prepare view's project having something to undo/redo, and Paste by the Prepare
  * view having a copied model (`project-undo.js`). Calls
- * `setMenuState` only when the resulting state changes. Mac's screen menu is the consumer;
- * win/linux's Lit menu bar reads {@link isEditableFocus} and the undo target itself when it opens.
+ * `setMenuState` only when the resulting state changes. The Java menu bar is the consumer on every
+ * platform.
  *
  * @param {{ setMenuState: (state: Record<string, boolean>) => Promise<unknown> }} [api]
  * @returns {() => void} uninstall

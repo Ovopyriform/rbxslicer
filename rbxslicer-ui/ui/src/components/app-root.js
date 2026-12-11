@@ -7,7 +7,7 @@ import { undoTarget } from '../state/project-undo.js';
 import { workspaceCommand, WORKSPACE_COMMAND_IDS } from '../state/workspace-commands.js';
 import { installBrowserDefaultsGuard } from '../state/browser-defaults-guard.js';
 import './window-chrome.js';
-import { isEnabled } from './menu-bar.js';
+import { isEnabled } from '../state/menu-availability.js';
 import { matchAccelerator, shouldHandle } from '../state/accelerators.js';
 import './app-shell.js';
 import './material-notice-dialog.js';
@@ -55,8 +55,8 @@ class AppRoot extends LitElement {
     /** @private notices for files the OS asked us to open but we can't; the head one is on screen. */
     _fileNotices: { state: true },
 
-    /** @private 'mac' | 'windows' | 'linux', from the handshake response (Rule M-1) — only
-     *  'windows'/'linux' render menu-bar.js; macOS's menu is the real screen menu bar. */
+    /** @private 'mac' | 'windows' | 'linux', from the handshake response — only macOS has the page
+     *  under the title bar; elsewhere the shell draws the strip and its menus (Rule J-10). */
     _platform: { state: true },
   };
 
@@ -201,26 +201,23 @@ class AppRoot extends LitElement {
       `;
     }
 
-    const printers = this._appState.state.printers || [];
-    const activePrinterId = this._appState.state.activePrinterId;
-    const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
+    // Off macOS the shell's own strip sits above the page. Before the handshake the platform is unknown.
+    const chrome = !this._platform || this._platform === 'mac';
     // The bell sits in the title bar on macOS and in the status bar everywhere else (null = not yet known).
     const bellInStatusBar = !!this._platform && this._platform !== 'mac';
 
     return html`
-      <div class="titlebar">
-        <window-chrome printerLabel=${activePrinter ? activePrinter.name : 'No printer'} fileLabel="—"
-          .showBell=${this._platform === 'mac'}
-          .notifications=${this._appState.state.notifications}
-          @notification-dismiss=${this._onNotificationDismiss}
-          @notifications-clear=${this._onNotificationsClear}
-          @notifications-seen=${this._onNotificationsSeen}
-          @notification-open=${this._onNotificationOpen}
-          @titlebar-hotspots=${this._onTitleBarHotspots}></window-chrome>
-      </div>
-      ${this._platform && this._platform !== 'mac'
-        ? html`<menu-bar @menu-action=${(e) => this._handleMenuAction(e.detail)}></menu-bar>`
-        : ''}
+      ${chrome ? html`
+        <div class="titlebar">
+          <window-chrome
+            .showBell=${this._platform === 'mac'}
+            .notifications=${this._appState.state.notifications}
+            @notification-dismiss=${this._onNotificationDismiss}
+            @notifications-clear=${this._onNotificationsClear}
+            @notifications-seen=${this._onNotificationsSeen}
+            @notification-open=${this._onNotificationOpen}
+            @titlebar-hotspots=${this._onTitleBarHotspots}></window-chrome>
+        </div>` : ''}
       <app-shell id="shell" .bellInStatusBar=${bellInStatusBar}
         @notification-dismiss=${this._onNotificationDismiss}
         @notifications-clear=${this._onNotificationsClear}
@@ -352,8 +349,8 @@ class AppRoot extends LitElement {
       this._accelerators = accelerators ?? [];
       applyTheme(theme);
       this._stopChromeWatch?.();
-      this._stopChromeWatch = watchChromeColour((colour) => {
-        bridge.setWindowBackground(colour).catch((e) => console.warn('Window background not set', e));
+      this._stopChromeWatch = watchChromeColour((colour, palette) => {
+        bridge.setWindowBackground(colour, palette).catch((e) => console.warn('Window background not set', e));
       });
       this._bridgeStatus = 'ok';
       // Edit menu enable/disable follows text-field focus (Rule M-3); runs on every platform
@@ -425,13 +422,11 @@ class AppRoot extends LitElement {
         this.renderRoot.getElementById('shell')?.openLibrary('open');
         break;
       case 'help.about':
-        // Only reachable from menu-bar.js (win/linux) — macOS's About lives in the screen menu
-        // bar and opens the native dialog directly in Java, never through this dispatch table.
+        // The Java menus open the native dialog directly; this is the page-side route to it.
         bridge.showAbout().catch(err => console.error('showAbout error:', err));
         break;
       case 'file.quit':
-        // Only reachable from menu-bar.js (win/linux) — macOS's Quit lives in the screen menu
-        // bar and closes the window directly in Java, never through this dispatch table.
+        // The Java menus close the window directly; this is the page-side route to it.
         bridge.requestQuit().catch(err => console.error('requestQuit error:', err));
         break;
       case 'edit.undo':
@@ -466,7 +461,7 @@ class AppRoot extends LitElement {
       }
       case 'edit.cut':
       case 'edit.selectAll':
-        // Only reachable from menu-bar.js (win/linux) — macOS's Edit items call Java directly.
+        // Reached from the accelerators off macOS; the Java menu items call the browser directly.
         bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
         break;
       case 'edit.delete':

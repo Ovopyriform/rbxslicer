@@ -433,9 +433,9 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	}
 
 	/**
-	 * Which native menu strategy is in play (Rule M-1): {@code "mac"} means the screen menu bar
-	 * already carries File/Help, so the UI renders no menu bar of its own; {@code "windows"}/
-	 * {@code "linux"} means the UI renders {@code menu-bar.js} below the title bar strip.
+	 * Which chrome strategy is in play (Rule J-10): {@code "mac"} has the page under the title bar
+	 * and a screen menu bar; on {@code "windows"}/{@code "linux"} the shell draws the title bar strip
+	 * and its menus.
 	 */
 	private static String platformName()
 	{
@@ -576,6 +576,12 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 			return;
 		}
 		browserPanel.setWindowBackground(Color.decode(settingsStore.getWindowBackground()));
+		ChromePalette palette = ChromePalette.parse(msg.path("palette"));
+		if (palette != null)
+		{
+			settingsStore.setChromePalette(palette.toJson());
+			browserPanel.applyChromePalette(palette);
+		}
 		callback.success("{}");
 	}
 

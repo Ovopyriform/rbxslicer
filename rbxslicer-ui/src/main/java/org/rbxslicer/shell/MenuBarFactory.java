@@ -4,16 +4,16 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
-import javax.swing.JComponent;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
-import javax.swing.JRootPane;
 import javax.swing.KeyStroke;
 
 import org.apache.logging.log4j.LogManager;
@@ -22,43 +22,34 @@ import org.rbxslicer.browser.BrowserPanel;
 import org.rbxslicer.i18n.Messages;
 
 /**
- * Builds the application menu: one {@link Action} per command id, always — how those actions
- * reach the user is platform-dependent (see Rule M-1 in {@code jcef-lit-architecture.md}):
+ * Builds the application menu: one {@link Action} per command id, and a {@code JMenuBar} of them
+ * (see Rule M-1 in {@code jcef-lit-architecture.md}):
  *
  * <ul>
- * <li><b>macOS</b> — a real {@code JMenuBar}, made a genuine AppKit screen menu bar by
- *     {@code apple.laf.useScreenMenuBar=true} (set in {@code App.java}). Each {@code Action}
- *     becomes a {@code JMenuItem}, which stays in sync with the {@code Action}'s enabled state
- *     and accelerator automatically — the enable/disable API Rule M-3 needs.
- * <li><b>Windows/Linux</b> — no {@code JMenuBar} at all. The visible menu is the Lit UI's own
- *     {@code menu-bar.js}, rendered below the title bar strip when Java's handshake reports
- *     {@code platform !== 'mac'} (see {@code AppBridge#platformName}). Java still owns the
- *     keyboard accelerators (Rule M-2 — JS {@code keydown} listeners are unreliable against the
- *     heavyweight JCEF browser surface, see Rule M-2's own rationale): {@link #installAccelerators}
- *     binds each {@code Action}'s {@code KeyStroke} directly onto the frame's {@code JRootPane}
- *     via {@code WHEN_IN_FOCUSED_WINDOW}, with no {@code JMenuItem}/{@code JMenuBar} involved. That
- *     only fires while Swing has focus, and the windowed browser owns key focus, so a key press on the
- *     page never reaches it: the handshake also sends each {@code Action}'s binding (see
- *     {@code AppBridge#acceleratorsJson}) and {@code ui/src/state/accelerators.js} runs the matching
- *     command from a page {@code keydown}.
+ * <li><b>macOS</b> — a genuine AppKit screen menu bar ({@code apple.laf.useScreenMenuBar=true}, set
+ *     in {@code App.java}).
+ * <li><b>Windows/Linux</b> — the same bar, placed in the title bar strip by {@link TitleStrip}.
+ *     Settings, Quit and About are in its File and Help menus.
  * </ul>
+ *
+ * <p>Each {@code Action} becomes a {@code JMenuItem}, which stays in sync with the {@code Action}'s
+ * enabled state and accelerator automatically (Rule M-3). A {@code JMenuItem} accelerator only
+ * fires while Swing has focus, and the windowed browser owns key focus (Rule M-2), so off macOS the
+ * handshake also sends each binding (see {@code AppBridge#acceleratorsJson}) and
+ * {@code ui/src/state/accelerators.js} runs the matching command from a page {@code keydown}.
  *
  * <p>Either way, menu item handlers push actions to the JS layer via the bridge (Rule M-1); they
  * do not directly invoke business logic. There are four exceptions, all shell lifecycle/native
  * window concerns rather than JS state:
  * <ul>
  * <li><b>Quit/Exit</b> — its {@code Action} calls {@link MainWindow#requestClose} directly, and
- *     on win/linux the Lit menu bar's own "Quit" click reaches the identical close path through
- *     {@link org.rbxslicer.browser.BridgeContract#CMD_REQUEST_QUIT} instead (see {@code AppBridge}).
+ *     the page's own quit command reaches the identical close path through
+ *     {@link org.rbxslicer.browser.BridgeContract#CMD_REQUEST_QUIT} (see {@code AppBridge}).
  * <li><b>Edit</b> — cut/select-all are native editing commands on the browser
- *     surface, so their {@code Action}s call {@link BrowserPanel#edit} directly, and on win/linux the
- *     Lit menu bar's Edit items reach it through
- *     {@link org.rbxslicer.browser.BridgeContract#CMD_EDIT}. Chromium no-ops cut/paste on a
+ *     surface, so their {@code Action}s call {@link BrowserPanel#edit} directly. Chromium no-ops cut/paste on a
  *     read-only target, so read-only values stay copy-only.
  * <li><b>About</b> — the design specifies a native window (its own title bar, traffic lights), so
- *     its {@code Action} calls {@link MainWindow#showAbout} directly, and on win/linux the Lit menu
- *     bar's "About rbxslicer" click reaches the same dialog through
- *     {@link org.rbxslicer.browser.BridgeContract#CMD_SHOW_ABOUT} instead.
+ *     its {@code Action} calls {@link MainWindow#showAbout} directly.
  * <li><b>Window</b> (macOS only) — Minimize and Zoom act on the frame directly.
  * </ul>
  *
@@ -76,12 +67,16 @@ public final class MenuBarFactory
 	 *
 	 * @param frame        the primary frame (for the close-request fired by Quit)
 	 * @param browserPanel used to push menu actions to the JS layer
-	 * @return the built menu — {@link AppMenus#bar} is {@code null} off macOS
+	 * @return the built menu
 	 */
 	public static AppMenus build(MainWindow frame, BrowserPanel browserPanel)
 	{
+		return build(frame, browserPanel, isMac());
+	}
+
+	static AppMenus build(MainWindow frame, BrowserPanel browserPanel, boolean mac)
+	{
 		Map<String, Action> items = new LinkedHashMap<>();
-		boolean mac = isMac();
 
 		items.put("file.newProject", pushAction("file.newProject",
 			Messages.get("menu.file.newProject"), KeyEvent.VK_N, browserPanel));
@@ -162,12 +157,13 @@ public final class MenuBarFactory
 			items.put("help.about", about);
 		}
 
-		if (!mac)
-			return new AppMenus(null, items);
-
 		JMenuBar bar = new JMenuBar();
-		bar.add(buildMenu(Messages.get("menu.file"), items, "file.newProject", "file.openProject",
-			"file.closeProject", null, "file.newLibrary", "file.openLibrary"));
+		String[] file = {"file.newProject", "file.openProject", "file.closeProject", null, "file.newLibrary",
+			"file.openLibrary"};
+		if (!mac)
+			file = Stream.concat(Arrays.stream(file), Stream.of(null, "app.settings", "file.quit"))
+				.toArray(String[]::new);
+		bar.add(buildMenu(Messages.get("menu.file"), items, file));
 		bar.add(buildMenu(Messages.get("menu.edit"), items, "edit.undo", "edit.redo", null, "edit.cut",
 			"edit.copy", "edit.paste", "edit.delete", null, "edit.selectAll"));
 		bar.add(buildMenu(Messages.get("menu.view"), items, "view.workspace", "view.library",
@@ -177,29 +173,9 @@ public final class MenuBarFactory
 			null, "project.group", "project.ungroup", "project.arrange", null, "project.slice"));
 		bar.add(buildMenu(Messages.get("menu.printer"), items, "printer.add", null, "printer.send",
 			"printer.pause", "printer.resume", "printer.cancel"));
-		bar.add(buildWindowMenu(frame));
+		bar.add(mac ? buildWindowMenu(frame) : buildMenu(Messages.get("menu.help"), items, "help.about"));
 
 		return new AppMenus(bar, items);
-	}
-
-	/**
-	 * Binds every action's accelerator directly onto {@code rootPane} via
-	 * {@code WHEN_IN_FOCUSED_WINDOW} — win/linux's substitute for a {@code JMenuBar}'s automatic
-	 * accelerator registration (see class Javadoc). No-op for an action with no accelerator set
-	 * (e.g. {@code help.about}, which has none on any platform). Covers key presses while Swing has
-	 * focus only; the page delivers the ones that land on the browser (see class Javadoc).
-	 */
-	public static void installAccelerators(JRootPane rootPane, Map<String, Action> items)
-	{
-		for (Map.Entry<String, Action> entry : items.entrySet())
-		{
-			KeyStroke accelerator = (KeyStroke) entry.getValue().getValue(Action.ACCELERATOR_KEY);
-			if (accelerator == null)
-				continue;
-
-			rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(accelerator, entry.getKey());
-			rootPane.getActionMap().put(entry.getKey(), entry.getValue());
-		}
 	}
 
 	// -------------------------------------------------------------------------
@@ -336,7 +312,7 @@ public final class MenuBarFactory
 		return menu;
 	}
 
-	private static boolean isMac()
+	static boolean isMac()
 	{
 		return System.getProperty("os.name", "").toLowerCase().contains("mac");
 	}

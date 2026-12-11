@@ -1,6 +1,8 @@
 package org.rbxslicer.shell;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -14,6 +16,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
+import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.WindowConstants;
 
@@ -111,16 +114,26 @@ public final class AboutDialog
 			CustomTitleBar titleBar = JBR.getWindowDecorations().createCustomTitleBar();
 			titleBar.setHeight(TITLE_BAR_HEIGHT); // must be set before setCustomTitleBar
 			JBR.getWindowDecorations().setCustomTitleBar(dialog, titleBar);
+			Color chrome = owner.getContentPane().getBackground();
+			titleBar.putProperty("controls.dark", chrome.getRed() + chrome.getGreen() + chrome.getBlue() < 384);
 		}
 		else
 		{
 			LOGGER.debug("WindowDecorations unsupported (not running on JBR) - system title bar kept for About");
 		}
 
-		// The page's own body padding reserves this space (see about.html) so its background
-		// shares the strip's colour, with the traffic lights painted over it — off JBR the system
-		// title bar already reserves its own space, so no extra padding is needed.
-		int topPad = customTitleBar ? Math.round(TITLE_BAR_HEIGHT) : 0;
+		// On macOS the page's own body padding reserves this space (see about.html) so its background
+		// shares the strip's colour, with the traffic lights painted over it. Elsewhere the browser
+		// must sit below the strip or it takes the caption buttons' mouse events (Rule J-10).
+		boolean underStrip = MenuBarFactory.isMac();
+		int topPad = customTitleBar && underStrip ? Math.round(TITLE_BAR_HEIGHT) : 0;
+		if (customTitleBar && !underStrip)
+		{
+			JPanel strip = new JPanel();
+			strip.setBackground(owner.getContentPane().getBackground());
+			strip.setPreferredSize(new Dimension(0, Math.round(TITLE_BAR_HEIGHT)));
+			dialog.add(strip, BorderLayout.NORTH);
+		}
 		String dataUrl = "data:text/html;base64,"
 			+ Base64.getEncoder().encodeToString(renderHtml(topPad).getBytes(StandardCharsets.UTF_8));
 

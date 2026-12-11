@@ -5,7 +5,7 @@
  * Project undo, and copying and pasting models, are only meaningful while the Prepare view shows an
  * active project, so the mounted `<prepare-view>` registers itself here as the *undo target* and
  * withdraws on unmount. Everything else — `edit-focus.js` (menu enabled state), `app-root.js` (menu
- * dispatch), `menu-bar.js` (win/linux menu) — reads it from here instead of reaching into the view
+ * dispatch), `menu-availability.js` (accelerators) — reads it from here instead of reaching into the view
  * (Rule L-7).
  *
  * @typedef {Object} UndoTarget

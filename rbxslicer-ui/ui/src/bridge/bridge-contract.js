@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 62;
+export const BRIDGE_VERSION = 64;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -34,19 +34,16 @@ export const CMD_GET_APP_STATE = 'getAppState';
 export const CMD_SET_MENU_STATE = 'setMenuState';
 
 /**
- * Requests the same window close as clicking the frame's close button. On macOS, Quit lives in
- * the screen menu bar's application menu and never sends this — it's the win/linux menu-bar's
- * "Exit" item calling into shell lifecycle, the one menu action that isn't pure JS state (every
- * other menu item pushes/is handled entirely in JS — see MenuBarFactory.java). No payload.
+ * Requests the same window close as clicking the frame's close button. The Java menus quit directly
+ * (see MenuBarFactory.java); this is the page's own route. No payload.
  *
  * @type {string}
  */
 export const CMD_REQUEST_QUIT = 'requestQuit';
 
 /**
- * Shows the native About dialog. On macOS, About lives in the screen menu bar's application menu
- * and never sends this — it's the win/linux menu-bar's "About rbxslicer" item calling into shell
- * lifecycle, the same carve-out {@link CMD_REQUEST_QUIT} is (see MenuBarFactory.java). No payload.
+ * Shows the native About dialog. The Java menus open it directly (see MenuBarFactory.java); this is
+ * the page's own route. No payload.
  *
  * @type {string}
  */
@@ -74,7 +71,10 @@ export const CMD_SET_TITLE_BAR_HOTSPOTS = 'setTitleBarHotspots';
 
 /**
  * Tells the shell the page's current chrome colour, so the native window behind the browser matches
- * it. Payload `{ colour }` as `#RRGGBB` (400 otherwise). Responds `{}`.
+ * it, and its chrome tokens, which style the Windows/Linux title bar strip and its menus. Payload
+ * `{ colour, palette: { surface3, surface4, text, text2, brand, surface2, border, text3, font } }`,
+ * the colours all `#RRGGBB` (`border` flattened over `surface2`) and `font` the UI font stack; a bad
+ * `colour` is a 400, an incomplete `palette` is ignored. Responds `{}`.
  *
  * @type {string}
  */
@@ -1196,10 +1196,9 @@ export const CMD_MARK_NOTIFICATIONS_SEEN = 'markNotificationsSeen';
  * @typedef {Object} HandshakeResponse
  * @property {boolean} ok          — true when versions match
  * @property {number}  javaVersion — Java's BRIDGE_VERSION
- * @property {'mac'|'windows'|'linux'} platform — which native menu strategy is in play: 'mac'
- *   means the screen menu bar already carries File/Help (menu-bar.js renders nothing);
- *   'windows'/'linux' means app-root renders menu-bar.js itself, below the title bar strip
- *   (see MenuBarFactory.java, jcef-lit-architecture.md Rule M-1)
+ * @property {'mac'|'windows'|'linux'} platform — 'mac' has the page under the title bar, so app-root
+ *   renders window-chrome there; on 'windows'/'linux' the shell draws the strip and its menus
+ *   (see TitleStrip.java, jcef-lit-architecture.md Rule J-10)
  * @property {import('../state/accelerators.js').Accelerator[]} [accelerators] — the menu actions'
  *   keyboard bindings the page listens for (Rule M-2); empty on 'mac', whose menu bar owns them
  */

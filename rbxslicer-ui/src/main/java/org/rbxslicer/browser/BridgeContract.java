@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 62;
+	public static final int VERSION = 64;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -945,7 +945,11 @@ public final class BridgeContract
 	 * Tells the shell the page's current chrome colour (the title bar strip's), so the native window
 	 * behind the browser matches it — what shows before the first paint and during a live resize
 	 * (Rule J-11). Sent after the handshake and whenever the theme, or the OS setting it follows,
-	 * changes. Payload {@code {colour}} as {@code #RRGGBB} (400 otherwise). Stored for the next launch.
+	 * changes. Payload {@code {colour, palette}}: {@code colour} as {@code #RRGGBB} (400 otherwise),
+	 * stored for the next launch; {@code palette} is {@code {surface3, surface4, text, text2, brand,
+	 * surface2, border, text3, font?}}, the colours all {@code #RRGGBB} ({@code border} already flattened
+	 * over {@code surface2}) and {@code font} the UI font stack. It styles the Windows/Linux title bar
+	 * strip and its menus, is stored for the next launch, and is ignored if incomplete.
 	 * Responds {@code {}}.
 	 */
 	public static final String CMD_SET_WINDOW_BACKGROUND = "setWindowBackground";

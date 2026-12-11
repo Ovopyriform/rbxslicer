@@ -186,16 +186,16 @@ export const bridge = {
   setMenuState: (state) => call(CMD_SET_MENU_STATE, { state }),
 
   /**
-   * Requests the same window close as clicking the frame's close button. Only ever called from
-   * the win/linux menu-bar's "Exit" item — macOS's Quit lives in the screen menu bar instead.
+   * Requests the same window close as clicking the frame's close button. The Java
+   * menus quit directly.
    *
    * @returns {Promise<void>}
    */
   requestQuit: () => call(CMD_REQUEST_QUIT),
 
   /**
-   * Shows the native About dialog. Only ever called from the win/linux menu-bar's "About
-   * rbxslicer" item — macOS's About lives in the screen menu bar instead.
+   * Shows the native About dialog. The Java menus open it
+   * directly.
    *
    * @returns {Promise<void>}
    */
@@ -203,8 +203,8 @@ export const bridge = {
 
   /**
    * Runs a native editing command (`undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`) on the focused
-   * frame. Only ever called from the win/linux menu-bar's Edit items — macOS's Edit menu calls
-   * Java directly.
+   * frame. Used by the accelerators off macOS and
+   * by pushed Edit commands; the other Java menu items call the browser directly.
    *
    * @param {string} op
    * @returns {Promise<void>}
@@ -226,8 +226,11 @@ export const bridge = {
    */
   setTitleBarHotspots: (hotspots) => call(CMD_SET_TITLE_BAR_HOTSPOTS, { hotspots }),
 
-  /** @param {string} colour the page's chrome colour, `#RRGGBB` */
-  setWindowBackground: (colour) => call(CMD_SET_WINDOW_BACKGROUND, { colour }),
+  /**
+   * @param {string} colour the page's chrome colour, `#RRGGBB`
+   * @param {Record<string, string>} palette chrome tokens for the shell's title bar strip
+   */
+  setWindowBackground: (colour, palette) => call(CMD_SET_WINDOW_BACKGROUND, { colour, palette }),
 
   /**
    * Requests the full effective material library — bundled defaults plus any user

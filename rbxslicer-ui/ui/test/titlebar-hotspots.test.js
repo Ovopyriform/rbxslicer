@@ -178,11 +178,12 @@ describe('app-root bell placement by platform', () => {
     expect(statusBell(el)).to.equal(null);
   });
 
-  it('moves the bell to the status bar on Windows, with no title bar hotspot', async () => {
+  it('moves the bell to the status bar on Windows, where the shell draws the strip and nothing is reported', async () => {
     platform = 'windows';
     const el = await open();
-    expect(el.shadowRoot.querySelector('window-chrome').shadowRoot.querySelector('notification-bell')).to.equal(null);
+    expect(el.shadowRoot.querySelector('window-chrome')).to.equal(null);
     expect(statusBell(el)).to.not.equal(null);
-    expect(reported().at(-1)).to.deep.equal([]);
+    // Until the handshake names the platform the chrome renders, without a bell; it never reports one.
+    expect(reported().flat()).to.deep.equal([]);
   });
 });

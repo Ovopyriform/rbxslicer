@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.swing.Action;
 import javax.swing.JPanel;
@@ -103,6 +104,7 @@ public class BrowserPanel extends JPanel
 	private final PrintJobCoordinator printJobCoordinator;
 	private final NotificationCoordinator notificationCoordinator;
 	/** The strip's clickable page parts; {@code null} off JBR, where there is no custom title bar. */
+	private volatile Consumer<ChromePalette> paletteSink;
 	private final TitleBarHotspots titleBarHotspots;
 	private final AWTEventListener titleBarMouseListener;
 	private final Frame ownerFrame;
@@ -249,6 +251,20 @@ public class BrowserPanel extends JPanel
 	public void setWindowBackground(Color colour)
 	{
 		SwingUtilities.invokeLater(() -> applyWindowBackground(colour));
+	}
+
+	/** Sets what paints the shell's own chrome from the page's palette; none on macOS. */
+	public void setPaletteSink(Consumer<ChromePalette> sink)
+	{
+		this.paletteSink = sink;
+	}
+
+	/** Hands the page's palette to the shell's chrome. Safe to call from any thread. */
+	void applyChromePalette(ChromePalette palette)
+	{
+		Consumer<ChromePalette> sink = paletteSink;
+		if (sink != null)
+			SwingUtilities.invokeLater(() -> sink.accept(palette));
 	}
 
 	private void applyWindowBackground(Color colour)
