@@ -6,6 +6,7 @@ import '../design-system/text-input.js';
 import { nativeSelectBase, fieldLabelStyles } from '../design-system/native-select-styles.js';
 import './scanning-banner.js';
 import './discovery-row.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').RootSummary} RootSummary */
 /** @typedef {import('../bridge/bridge-contract.js').DiscoveredPrinterSummary} DiscoveredPrinterSummary */
@@ -257,6 +258,7 @@ class AddPrinterModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.roots = [];
     this.discoveredPrinters = [];

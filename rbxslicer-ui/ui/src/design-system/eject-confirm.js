@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import './rbx-button.js';
 import './icon-button.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /**
  * `<eject-confirm open heading="Eject print head?">…body…</eject-confirm>` — the confirmation
@@ -99,6 +100,7 @@ class EjectConfirm extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.heading = '';
     this.busy = false;

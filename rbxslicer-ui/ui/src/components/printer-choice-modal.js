@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /**
  * Shown when an opened project was last used on a printer model other than the active printer's, or
@@ -136,6 +137,7 @@ class PrinterChoiceModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.choice);
     this.choice = null;
     this._selected = 0;
   }

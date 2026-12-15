@@ -3,7 +3,7 @@ import { BRIDGE_VERSION } from '../bridge/bridge-contract.js';
 import { bridge } from '../bridge/java-bridge.js';
 import { AppStateController } from '../state/app-state.js';
 import { installEditMenuSync, isEditableFocus } from '../state/edit-focus.js';
-import { undoTarget } from '../state/project-undo.js';
+import { isScrimOpen, onScrimChange, reachableUndoTarget } from '../state/modal-scrim.js';
 import { workspaceCommand, WORKSPACE_COMMAND_IDS } from '../state/workspace-commands.js';
 import { installBrowserDefaultsGuard } from '../state/browser-defaults-guard.js';
 import './window-chrome.js';
@@ -181,6 +181,7 @@ class AppRoot extends LitElement {
       },
     };
     this._stopNativeDialogWatch = onNativeDialogChange(() => this.requestUpdate());
+    this._stopScrimWatch = onScrimChange(() => this._syncMenusBlocked());
 
     // Apply locale from query param if Java passed one (Rule I-1 / I-4)
     const params = new URLSearchParams(window.location.search);
@@ -201,6 +202,7 @@ class AppRoot extends LitElement {
     window.removeEventListener('keydown', this._onAcceleratorKeyDown, true);
     this._stopChromeWatch?.();
     this._stopNativeDialogWatch?.();
+    this._stopScrimWatch?.();
     super.disconnectedCallback();
   }
 
@@ -373,6 +375,8 @@ class AppRoot extends LitElement {
       // Edit menu enable/disable follows text-field focus (Rule M-3); runs on every platform
       // because macOS's native screen-menu items are driven by it.
       installEditMenuSync();
+      // Sent even when nothing is open: a reloaded page must not leave the menus blocked.
+      this._syncMenusBlocked();
       // Load initial state from Java
       const state = await bridge.getAppState();
       this._appState.update(state);
@@ -421,10 +425,18 @@ class AppRoot extends LitElement {
     this._errorMessage = message;
   }
 
+  /** Blocks the native menus for as long as any scrim is up. */
+  _syncMenusBlocked() {
+    if (this._bridgeStatus !== 'ok') return;
+    bridge.setMenusBlocked(isScrimOpen()).catch((err) => console.warn('setMenusBlocked failed:', err.message));
+  }
+
   // ── Menu action handler (Rule M-1) ────────────────────────────────────────
 
   _handleMenuAction(action) {
     console.debug('[menu]', action);
+    // Disabled menus don't stop everything (accelerators, the macOS application menu's Settings).
+    if (isScrimOpen() && !action.startsWith('edit.')) return;
     switch (action) {
       case 'file.newProject':
         this.renderRoot.getElementById('shell')?.openProject('create');
@@ -437,10 +449,6 @@ class AppRoot extends LitElement {
         break;
       case 'file.openLibrary':
         this.renderRoot.getElementById('shell')?.openLibrary('open');
-        break;
-      case 'help.about':
-        // The Java menus open the native dialog directly; this is the page-side route to it.
-        bridge.showAbout().catch(err => console.error('showAbout error:', err));
         break;
       case 'file.quit':
         // The Java menus close the window directly; this is the page-side route to it.
@@ -455,7 +463,7 @@ class AppRoot extends LitElement {
           bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
           break;
         }
-        const target = undoTarget();
+        const target = reachableUndoTarget();
         const undo = action === 'edit.undo';
         if (!target || !(undo ? target.canUndo : target.canRedo)) break;
         // The view's own in-flight lock and error slot handle a failure; nothing to catch here.
@@ -467,7 +475,7 @@ class AppRoot extends LitElement {
         // A focused text field keeps its own clipboard; otherwise the Prepare view's selected model
         // (Copy) or copied model (Paste); otherwise the browser's own, which copies selected page text.
         // Reached from the accelerators on every platform: MenuBarFactory pushes these like Undo/Redo.
-        const target = isEditableFocus() ? null : undoTarget();
+        const target = isEditableFocus() ? null : reachableUndoTarget();
         const copy = action === 'edit.copy';
         if (target && (copy ? target.canCopy : target.canPaste)) {
           copy ? target.copy() : target.paste();
@@ -482,13 +490,13 @@ class AppRoot extends LitElement {
         bridge.edit(action.slice('edit.'.length)).catch(err => console.error('edit error:', err));
         break;
       case 'edit.delete':
-        if (!isEditableFocus() && undoTarget()?.canDelete) undoTarget().delete();
+        if (!isEditableFocus() && reachableUndoTarget()?.canDelete) reachableUndoTarget().delete();
         break;
       case 'project.group':
-        if (undoTarget()?.canGroup) undoTarget().group();
+        if (reachableUndoTarget()?.canGroup) reachableUndoTarget().group();
         break;
       case 'project.ungroup':
-        if (undoTarget()?.canUngroup) undoTarget().ungroup();
+        if (reachableUndoTarget()?.canUngroup) reachableUndoTarget().ungroup();
         break;
       case 'app.settings':
         this.renderRoot.getElementById('shell')?.openSettings();

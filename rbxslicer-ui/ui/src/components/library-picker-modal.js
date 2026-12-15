@@ -5,6 +5,7 @@ import '../design-system/pill.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
 import '../design-system/segmented-control.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /**
  * One row of a {@link LibraryPickerModal}.
@@ -213,6 +214,7 @@ class LibraryPickerModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.heading = '';
     this.subtitle = '';

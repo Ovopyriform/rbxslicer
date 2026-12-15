@@ -19,7 +19,7 @@ public final class BridgeContract
 	 * Bridge protocol version. Increment whenever command names or payload
 	 * shapes change in a backwards-incompatible way (Rule B-7).
 	 */
-	public static final int VERSION = 67;
+	public static final int VERSION = 68;
 
 	// -------------------------------------------------------------------------
 	// Command names — keep in sync with bridge-contract.js
@@ -40,26 +40,25 @@ public final class BridgeContract
 	public static final String CMD_SET_MENU_STATE = "setMenuState";
 
 	/**
+	 * Disables, or restores, the items of every top-level menu but Edit (and macOS's Window menu),
+	 * while the page shows a scrim over itself. Payload {@code {blocked: boolean}}. Per-item state from
+	 * {@link #CMD_SET_MENU_STATE} is untouched.
+	 */
+	public static final String CMD_SET_MENUS_BLOCKED = "setMenusBlocked";
+
+	/**
 	 * Requests the same window close as clicking the frame's close button (Rule M-1's Quit
-	 * action). On macOS, Quit lives in the screen menu bar's application menu and never reaches
-	 * this — it's the win/linux Lit menu bar's "Exit" item calling into shell lifecycle, the one
-	 * menu action that isn't pure JS state (see {@code MenuBarFactory}). No payload.
+	 * action). Sent by the page's {@code file.quit} handler, which off macOS the Quit accelerator
+	 * reaches; the menu items themselves (and macOS's application-menu Quit) close the window from
+	 * Java without this (see {@code MenuBarFactory}). No payload.
 	 */
 	public static final String CMD_REQUEST_QUIT = "requestQuit";
 
 	/**
-	 * Shows the native About dialog ({@code org.rbxslicer.shell.AboutDialog}). On macOS, About lives
-	 * in the screen menu bar's application menu and never reaches this — it's the win/linux Lit menu
-	 * bar's "About rbxslicer" item calling into shell lifecycle, the same carve-out
-	 * {@link #CMD_REQUEST_QUIT} is (see {@code MenuBarFactory}). No payload.
-	 */
-	public static final String CMD_SHOW_ABOUT = "showAbout";
-
-	/**
 	 * Runs a native editing command on the browser's focused frame. Payload {@code {op}}, one of
-	 * {@link #EDIT_OPS}. Only reached from the win/linux Lit menu bar's Edit items — on macOS the
-	 * screen menu's Edit {@code Action}s call {@code BrowserPanel#edit} directly, the third Rule M-1
-	 * carve-out alongside {@link #CMD_REQUEST_QUIT}/{@link #CMD_SHOW_ABOUT}.
+	 * {@link #EDIT_OPS}. Sent by the page's Edit handlers, when the browser's own editing should run
+	 * rather than the Prepare view's (undo/redo/copy/paste), and for the cut/select-all accelerators
+	 * off macOS. The Cut and Select all menu items call {@code BrowserPanel#edit} from Java (Rule M-1).
 	 */
 	public static final String CMD_EDIT = "edit";
 

@@ -5,6 +5,7 @@ import '../design-system/rbx-button.js';
 import '../design-system/text-input.js';
 import '../design-system/colour-field.js';
 import { cssColour } from '../design-system/css-colour.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 /** @typedef {import('../bridge/bridge-contract.js').LibraryPatch} LibraryPatch */
@@ -198,6 +199,7 @@ class LibraryInfoDialog extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.library);
     this.library = null;
     this.saving = false;
     this.errorMessage = '';

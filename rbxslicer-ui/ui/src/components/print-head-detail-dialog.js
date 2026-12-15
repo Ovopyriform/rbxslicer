@@ -5,6 +5,7 @@ import '../design-system/rbx-button.js';
 import '../design-system/pill.js';
 import './fitted-on.js';
 import { typeLabel, nozzleLabel, headIcon } from './print-head-format.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrintHeadSummary} PrintHeadSummary */
 
@@ -152,6 +153,7 @@ class PrintHeadDetailDialog extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.head);
     this.head = null;
     this.fittedOn = [];
   }

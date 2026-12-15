@@ -14,7 +14,7 @@
  *
  * @type {number}
  */
-export const BRIDGE_VERSION = 67;
+export const BRIDGE_VERSION = 68;
 
 // ── Command names — keep in sync with BridgeContract.java ─────────────────
 
@@ -33,6 +33,9 @@ export const CMD_GET_APP_STATE = 'getAppState';
 /** @type {string} */
 export const CMD_SET_MENU_STATE = 'setMenuState';
 
+/** `{blocked: boolean}` — disables the items of every native menu but Edit (and macOS Window) while a scrim is up. */
+export const CMD_SET_MENUS_BLOCKED = 'setMenusBlocked';
+
 /**
  * Requests the same window close as clicking the frame's close button. The Java menus quit directly
  * (see MenuBarFactory.java); this is the page's own route. No payload.
@@ -40,14 +43,6 @@ export const CMD_SET_MENU_STATE = 'setMenuState';
  * @type {string}
  */
 export const CMD_REQUEST_QUIT = 'requestQuit';
-
-/**
- * Shows the native About dialog. The Java menus open it directly (see MenuBarFactory.java); this is
- * the page's own route. No payload.
- *
- * @type {string}
- */
-export const CMD_SHOW_ABOUT = 'showAbout';
 
 /** Native editing command on the focused frame; payload `{ op }`, one of `EDIT_OPS`. */
 export const CMD_EDIT = 'edit';

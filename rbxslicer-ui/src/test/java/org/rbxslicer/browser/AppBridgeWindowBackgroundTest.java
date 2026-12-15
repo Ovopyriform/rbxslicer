@@ -37,7 +37,7 @@ class AppBridgeWindowBackgroundTest
 
 	private AppBridge bridge()
 	{
-		return new AppBridge(null, panel, null, null, null, null, null, null, null, null, null, null, null, null, settings);
+		return new AppBridge(null, panel, null, null, null, null, null, null, null, null, null, null, null, settings);
 	}
 
 	@Test

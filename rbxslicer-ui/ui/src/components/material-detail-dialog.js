@@ -11,6 +11,7 @@ import '../design-system/colour-field.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import { DEFINITION_LABEL, DEFINITION_TONE } from './material-origin.js';
 import { cssColour } from '../design-system/css-colour.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
 /** @typedef {import('../bridge/bridge-contract.js').MaterialPatch} MaterialPatch */
@@ -391,6 +392,7 @@ class MaterialDetailDialog extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.material);
     this.material = null;
     this.saving = false;
     this.errorMessage = '';

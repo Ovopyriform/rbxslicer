@@ -1,5 +1,5 @@
 import { isEditableFocus } from './edit-focus.js';
-import { undoTarget } from './project-undo.js';
+import { isScrimOpen, reachableUndoTarget } from './modal-scrim.js';
 import { workspaceCommand, WORKSPACE_COMMAND_IDS } from './workspace-commands.js';
 
 /**
@@ -10,7 +10,9 @@ import { workspaceCommand, WORKSPACE_COMMAND_IDS } from './workspace-commands.js
  */
 export function isEnabled(id) {
   const editable = isEditableFocus();
-  const target = undoTarget();
+  const target = reachableUndoTarget();
+  // Behind a scrim only the Edit commands remain, for the dialog's own text fields.
+  if (isScrimOpen() && !id.startsWith('edit.')) return false;
   switch (id) {
     case 'edit.undo': return editable || !!target?.canUndo;
     case 'edit.redo': return editable || !!target?.canRedo;

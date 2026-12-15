@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /**
  * Asked by the "Add project" sidebar footer action (and collapsed-rail icon-button) in
@@ -134,6 +135,7 @@ class AddProjectModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this._mode = 'create';
   }

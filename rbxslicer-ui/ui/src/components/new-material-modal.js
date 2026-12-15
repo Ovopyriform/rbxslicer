@@ -3,6 +3,7 @@ import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import '../design-system/rbx-icon.js';
 import { nativeSelectBase, fieldLabelStyles } from '../design-system/native-select-styles.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').MaterialSummary} MaterialSummary */
 
@@ -160,6 +161,7 @@ class NewMaterialModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.materials = /** @type {MaterialSummary[]} */ ([]);
     this._mode = 'fresh';

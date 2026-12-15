@@ -16,8 +16,8 @@ import {
   CMD_HANDSHAKE,
   CMD_GET_APP_STATE,
   CMD_SET_MENU_STATE,
+  CMD_SET_MENUS_BLOCKED,
   CMD_REQUEST_QUIT,
-  CMD_SHOW_ABOUT,
   CMD_EDIT,
   CMD_GET_TITLE_BAR,
   CMD_SET_TITLE_BAR_HOTSPOTS,
@@ -205,6 +205,9 @@ export const bridge = {
    */
   setMenuState: (state) => call(CMD_SET_MENU_STATE, { state }),
 
+  /** Blocks or unblocks the native menus — see {@link CMD_SET_MENUS_BLOCKED}. */
+  setMenusBlocked: (blocked) => call(CMD_SET_MENUS_BLOCKED, { blocked }),
+
   /**
    * Requests the same window close as clicking the frame's close button. The Java
    * menus quit directly.
@@ -212,14 +215,6 @@ export const bridge = {
    * @returns {Promise<void>}
    */
   requestQuit: () => call(CMD_REQUEST_QUIT),
-
-  /**
-   * Shows the native About dialog. The Java menus open it
-   * directly.
-   *
-   * @returns {Promise<void>}
-   */
-  showAbout: () => call(CMD_SHOW_ABOUT),
 
   /**
    * Runs a native editing command (`undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`) on the focused

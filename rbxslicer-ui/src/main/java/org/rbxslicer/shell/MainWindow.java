@@ -137,7 +137,7 @@ public class MainWindow
 		CustomTitleBar pageTitleBar = mac ? titleBar : null;
 
 		this.browserPanel = new BrowserPanel(cefApp, frame, loadUrl, pageTitleBar, loadingOverlay::hideOverlay,
-			this::showAbout, materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
+			materialLibraryManager, printHeadLibraryManager, modelLibraryManager,
 			modelLibraryRegistryStore,
 			printerPanelCoordinator, printerDiscoveryCoordinator, projectCoordinator, monitorCoordinator,
 			printJobCoordinator, notificationCoordinator, settingsStore);
@@ -157,6 +157,7 @@ public class MainWindow
 			browserPanel.setPaletteSink(strip::applyPalette);
 		}
 		browserPanel.setMenuItems(menus.items());
+		browserPanel.setBlockableMenus(menus.blockable());
 
 		installDesktopHandlers();
 

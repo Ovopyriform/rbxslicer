@@ -55,7 +55,7 @@ class AppBridgeImportThreadingTest
 			return loaded;
 		});
 
-		AppBridge bridge = new AppBridge(null, null, null, null, null, null, libraries, null, null, null,
+		AppBridge bridge = new AppBridge(null, null, null, null, null, libraries, null, null, null,
 				coordinator, null, null, null, null);
 		CefQueryCallback importCallback = mock(CefQueryCallback.class);
 		CefQueryCallback pasteCallback = mock(CefQueryCallback.class);

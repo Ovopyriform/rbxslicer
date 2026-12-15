@@ -64,6 +64,7 @@ describe('app greyed while a native file dialog is open', () => {
       if (command === 'handshake') onSuccess(JSON.stringify({ ok: true, javaVersion: 1 }));
       else if (command === 'getAppState') onSuccess('{}');
       else if (command === 'getPrintHeads') onSuccess('[]');
+      else if (command === 'setMenusBlocked') onSuccess('{}');
       else pending = { command, onSuccess, onFailure };
     };
   });

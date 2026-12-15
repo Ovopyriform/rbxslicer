@@ -111,7 +111,7 @@ class AppShell extends LitElement {
    * *before* switching to Library mode, deliberately: a cancelled dialog must leave the user
    * wherever they already were, not navigate them away first and then do nothing (Rule B-5 permits
    * a menu-triggered bridge call outside its mode's own component — `app-root.js`'s own
-   * help.about/file.quit handlers already call `bridge.*` directly the same way).
+   * file.quit handler already calls `bridge.*` directly the same way).
    * Only on success (or a real failure, to surface the error) does `_mode` flip to 'library'; the
    * result is then handed to `model-library-mode`'s `applyOpenedLibrary`/`showAddLibraryError`
    * once it's actually mounted — `_mode` flipping doesn't render `<model-library-mode>` until the

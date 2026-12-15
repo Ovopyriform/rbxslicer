@@ -6,6 +6,7 @@ import '../design-system/tag-pill.js';
 import '../design-system/text-input.js';
 import './model-preview.js';
 import { formatFileSize, formatDateAdded, formatDimensions } from './model-format.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelSummary} ModelSummary */
 /** @typedef {import('../bridge/bridge-contract.js').ModelPatch} ModelPatch */
@@ -250,6 +251,7 @@ class ModelDetailDialog extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.model);
     this.model = null;
     this.saving = false;
     this.errorMessage = '';

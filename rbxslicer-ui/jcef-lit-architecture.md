@@ -31,8 +31,8 @@ The OS shell and native integration are the responsibility of Java. The user int
 │                        Swing/AWT Shell                         │
 │                                                                │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │ Native JMenuBar — macOS screen menu only. Win/Linux have  │  │
-│  │ no JMenuBar; Java still owns the accelerators (Rule M-2)  │  │
+│  │ Native JMenuBar — macOS screen menu; Win/Linux: the same │  │
+│  │ bar in the Swing title strip above the browser (J-10)    │  │
 │  └──────────────────────────────────────────────────────────┘  │
 │                                                                │
 │  ┌──────────────────────────────────────────────────────────┐  │
@@ -64,7 +64,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 
 | Layer | Owns | Does Not Own |
 |---|---|---|
-| Swing/AWT Shell | Window chrome, the macOS screen menu, all keyboard accelerators (global, every platform — Rule M-2), file dialogs, system tray, OS notifications, drag-drop from OS, auto-update, the About window (`AboutDialog` — Rule M-1's second carve-out, since the design specifies a standalone native window rather than in-app content) | Any other UI layout or visual design; the win/linux menu's visible rendering |
+| Swing/AWT Shell | Window chrome, the menu bar on every platform (and the Windows/Linux title strip it sits in), all keyboard accelerators (global, every platform — Rule M-2), file dialogs, system tray, OS notifications, drag-drop from OS, auto-update, the About window (`AboutDialog` — Rule M-1's second carve-out, since the design specifies a standalone native window rather than in-app content) | Any other UI layout or visual design |
 | JCEF Bridge | Message routing between Java and JS, thread marshalling, OSR vs windowed mode decision | Business logic, UI state |
 | Lit.js UI | All visual layout, component rendering, animations, in-app state, in-app routing, the macOS title bar's notification bell | OS integration, file I/O, native dialogs, keyboard accelerator binding |
 | Java Backend | Business logic, data access, background processing, persistence | UI concerns |
@@ -84,7 +84,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 | Embedded browser | JCEF (Java Chromium Embedded Framework) | Windowed mode (see Section 5) |
 | JS bridge | JCEF CefMessageRouter | Named handler pattern |
 | Threading | `SwingUtilities.invokeLater()` for the EDT | `ExecutorService` for background work |
-| Build | Maven or Gradle | JCEF via `me.friwi:jcefmaven` (framework install + native-load + `CefApp` init) |
+| Build | Maven | JCEF is JBR's own `jcef` system module, not a Maven dependency (Rule J-3) |
 
 ### 3.2 Frontend Layer
 
@@ -264,7 +264,7 @@ The gotcha, confirmed the hard way running the real app: **`app://ui` and `app:/
 
 ### Rule J-5: Shut Down JCEF Cleanly
 
-Tear down on the frame's close event, not on a raw process-kill signal — `WindowListener.windowClosing` is the single path both the window's close box and a menu Quit item should funnel through (menu Quit synthesizes the same `WINDOW_CLOSING` event rather than calling teardown directly, so there is exactly one close path to reason about):
+Tear down on the frame's close event, not on a raw process-kill signal — `WindowListener.windowClosing` is the single path both the window's close box and a menu Quit item should funnel through (the Windows/Linux menu Quit and the tray's Quit synthesize the same `WINDOW_CLOSING` event rather than calling teardown directly). The one exception is macOS's application-menu Quit, whose `Desktop` quit handler calls the teardown itself (`MainWindow#onClose`):
 
 ```java
 frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -807,8 +807,8 @@ Lit menu cannot live in the strip (Rule J-10). Its drop-downs are painted by `Ti
 ### Rule M-1: Menu Actions Call Into JS, Not Into Java Logic Directly
 
 Menu item handlers push actions to JS, which updates UI state; business logic is then triggered
-from JS via bridge calls if needed. A `JMenuItem` click pushes the action on every platform, and an
-accelerator reaches the same dispatch table — see `app-root.js`'s `_handleMenuAction`.
+from JS via bridge calls if needed. A `JMenuItem` click pushes the action on every platform (the
+exceptions are below), and an accelerator reaches the same dispatch table — see `app-root.js`'s `_handleMenuAction`.
 
 ```java
 // MenuBarFactory.java — the Action every platform shares
@@ -835,32 +835,34 @@ both `MenuBarFactory` and one of those registries, plus a row in `MenuBarFactory
 There are four exceptions, all shell lifecycle/native-window concerns rather than JS state
 (macOS's **Window** > Minimize/Zoom, which act on the frame directly, and these three):
 
-- **Quit/Exit** — its `Action` calls `MainWindow.requestClose()` directly; the page's own route is
-  `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which `AppBridge#handleRequestQuit` turns into the
-  identical `WINDOW_CLOSING` event a close-box click fires — one close path, two triggers.
-- **Edit** — undo/redo/cut/copy/paste/select-all are native editing commands on the browser
-  surface (`CefFrame#undo/redo/cut/copy/paste/selectAll` on the focused frame), not JS state. The
-  `Action`s call `BrowserPanel#edit` directly; the page's accelerator path calls `bridge.edit(op)`
-  (`CMD_EDIT`). Chromium no-ops cut/paste on a read-only target, so read-only
-  values are copy-only by construction; `edit-focus.js` additionally drives the items' enabled
-  state (Rule M-3) from whether a writable text field has focus. Confirmed on macOS: the
-  Java-bound accelerators don't double-fire. win/linux: Ctrl+C/V/X/A/Z on a focused text field are left to
-  Chromium (`accelerators.js`'s `NATIVE_EDIT_IDS`); elsewhere the shortcut runs the same `Action` dispatch
-  as a click.
+- **Quit/Exit** — on Windows/Linux its `Action` calls `MainWindow.requestClose()` directly; the
+  page's own route is `bridge.requestQuit()` (`CMD_REQUEST_QUIT`), which `AppBridge#handleRequestQuit`
+  turns into the identical `WINDOW_CLOSING` event a close-box click fires — one close path, two
+  triggers. macOS has no such `Action`: the application menu's Quit goes through the `Desktop` quit
+  handler (Rule J-5).
+- **Cut / Select all** — native editing commands on the browser surface (`CefFrame#cut/selectAll`
+  on the focused frame), not JS state: their `Action`s call `BrowserPanel#edit` directly.
+  Undo/redo/copy/paste/delete are *not* exceptions — they are pushed like any other command, because
+  a focused text field and the Prepare view both claim them. `_handleMenuAction` decides, and calls
+  `bridge.edit(op)` (`CMD_EDIT`) when the browser's own editing should run. Chromium no-ops
+  cut/paste on a read-only target, so read-only values are copy-only by construction;
+  `edit-focus.js` drives the items' enabled state (Rule M-3) from text focus and the Prepare view.
+  Confirmed on macOS: the Java-bound accelerators don't double-fire. win/linux: an edit shortcut on
+  a focused text field is left to Chromium (`accelerators.js`'s `NATIVE_EDIT_IDS`); otherwise it runs
+  the same `_handleMenuAction` dispatch.
 - **About** — the `rbxslicer Design system`'s "About dialog.dc.html" specifies a standalone native
   window (its own title bar, traffic lights), not a page in the *main* app, so it's opened as its
   own `JDialog` shell (`AboutDialog`) rather than a page the main JS layer renders — even though
   that dialog's *content* is itself a second small embedded JCEF browser loading a static,
   Java-templated HTML resource, not Swing components (a Swing HTML-view bug — see
   `AboutDialog`'s class Javadoc — made that the simpler, more correct choice). Its `Action` calls
-  `MainWindow.showAbout()` directly; the page's route is `bridge.showAbout()` (`CMD_SHOW_ABOUT`),
-  and `AppBridge#handleShowAbout` calls the identical `MainWindow.showAbout()` — one dialog, two
-  triggers, same shape as Quit above.
+  `MainWindow.showAbout()` directly, as does macOS's application-menu About (`Desktop` about handler).
+  The page is not involved and there is no bridge command for it.
 
 ### Rule M-2: Keyboard Accelerators Are Defined in Java; Off macOS the Page Delivers Them
 
 Global keyboard shortcuts are defined only as Swing `KeyStroke`s on the shared `Action`s
-`MenuBarFactory` builds — no JS file carries a binding of its own. How a key press reaches them differs:
+`MenuBarFactory` builds (plus macOS's Window > Minimize, set on its `JMenuItem`) — no JS file carries a binding of its own. How a key press reaches them differs:
 macOS's `JMenuBar` handles them, and elsewhere the page listens (the bar's own accelerators only
 fire while Swing has focus, which the page rarely does).
 
@@ -890,23 +892,31 @@ select all/undo/redo) on a focused text field. The accelerator hints the Swing m
 When JS state changes something that affects a menu item (e.g., "Save" should be enabled only when there are unsaved changes), JS notifies Java via the bridge:
 
 ```javascript
-bridge.call('setMenuState', { 'file.save': hasUnsavedChanges });
+bridge.setMenuState({ 'project.slice': canSlice });
 ```
 
 ```java
-case "setMenuState" -> {
-    boolean saveEnabled = msg.getAsJsonObject("state").get("file.save").getAsBoolean();
-    SwingUtilities.invokeLater(() -> menuItems.get("file.save").setEnabled(saveEnabled));
-}
+// AppBridge#handleSetMenuState
+SwingUtilities.invokeLater(() -> msg.path("state").properties()
+    .forEach(e -> menuItems.get(e.getKey()).setEnabled(e.getValue().asBoolean(true))));
 ```
 
 `menuItems` holds `Action`s, not `JMenuItem`s, precisely so this one enable/disable call works
-unchanged on every platform: a mac `JMenuItem` built from an `Action` stays in sync with its
+unchanged on every platform: a `JMenuItem` built from an `Action` stays in sync with its
 enabled state automatically, and a disabled `Action` simply won't fire from an accelerator
-binding. JS already knows `hasUnsavedChanges` locally, since it's the one that decided to call
+binding. JS already knows `canSlice` locally, since it's the one that decided to call
 `setMenuState` in the first place.
 
-Keep the built menu items keyed by command id (e.g. `Map<String, JMenuItem>`) so this handler can look one up by the same id the JS layer sends, rather than hardcoding a field reference per command.
+Keep the `Action`s keyed by command id (`AppMenus#items`) so this handler can look one up by the same id the JS layer sends, rather than hardcoding a field reference per command.
+
+**Scrims block the menus.** While the page shows a scrim (the slice progress modal's excepted: it
+covers only the content area) it sends `setMenusBlocked`, and Java
+disables every item of the menus in `AppMenus#blockable`, restoring each from its `Action`'s state
+afterwards (and re-applying the block after any `setMenuState`). Never the `JMenu` itself: on macOS a
+disabled menu followed by a native file dialog or an app switch leaves the whole menu bar dead. Edit
+stays live (its items are what reach a dialog's text fields on macOS), as does macOS's Window menu.
+Disabled items do not stop every route (the macOS application menu's Settings), so `app-root.js`
+also ignores non-Edit menu actions while blocked.
 
 ---
 

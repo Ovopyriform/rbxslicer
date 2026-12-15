@@ -84,6 +84,15 @@ class MenuBarFactoryTest
 		assertThat(export.isEnabled()).isTrue();
 	}
 
+	@Test
+	void everyMenuButEditAndWindow_canBeBlockedWhileThePageShowsAScrim()
+	{
+		assertThat(MenuBarFactory.build(window, panel, false).blockable()).extracting(JMenu::getText)
+			.containsExactly("File", "View", "Project", "Printer", "Help");
+		assertThat(MenuBarFactory.build(window, panel, true).blockable()).extracting(JMenu::getText)
+			.containsExactly("File", "View", "Project", "Printer");
+	}
+
 	private static JMenuItem projectItem(AppMenus menus, String label)
 	{
 		JMenu project = menus.bar().getMenu(3);

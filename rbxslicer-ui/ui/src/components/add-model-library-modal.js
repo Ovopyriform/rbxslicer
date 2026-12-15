@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import '../design-system/icon-button.js';
 import '../design-system/rbx-button.js';
 import { nativeSelectBase, fieldLabelStyles } from '../design-system/native-select-styles.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').ModelLibrarySummary} ModelLibrarySummary */
 
@@ -115,6 +116,7 @@ class AddModelLibraryModal extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.libraries = /** @type {ModelLibrarySummary[]} */ ([]);
     this._libraryId = '';

@@ -4,8 +4,10 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -52,6 +54,9 @@ import org.rbxslicer.i18n.Messages;
  *     its {@code Action} calls {@link MainWindow#showAbout} directly.
  * <li><b>Window</b> (macOS only) — Minimize and Zoom act on the frame directly.
  * </ul>
+ *
+ * <p>While the page shows a scrim it blocks every item of {@link AppMenus#blockable}
+ * ({@link org.rbxslicer.browser.BridgeContract#CMD_SET_MENUS_BLOCKED}).
  *
  * <p>Actions whose availability depends on what the page shows start disabled (see
  * {@code statefulAction}) and follow the page's {@code setMenuState} calls.
@@ -164,20 +169,29 @@ public final class MenuBarFactory
 		if (!mac)
 			file = Stream.concat(Arrays.stream(file), Stream.of(null, "app.settings", "file.quit"))
 				.toArray(String[]::new);
-		bar.add(buildMenu(Messages.get("menu.file"), items, file));
+		JMenu fileMenu = buildMenu(Messages.get("menu.file"), items, file);
+		bar.add(fileMenu);
 		bar.add(buildMenu(Messages.get("menu.edit"), items, "edit.undo", "edit.redo", null, "edit.cut",
 			"edit.copy", "edit.paste", "edit.delete", null, "edit.selectAll"));
-		bar.add(buildMenu(Messages.get("menu.view"), items, "view.workspace", "view.library",
+		JMenu viewMenu = buildMenu(Messages.get("menu.view"), items, "view.workspace", "view.library",
 			"view.materials", "view.heads", null, "view.prepare", "view.preview", "view.monitor", null,
-			"view.togglePrinters"));
-		bar.add(buildMenu(Messages.get("menu.project"), items, "project.addFromFile", "project.addFromLibrary",
+			"view.togglePrinters");
+		bar.add(viewMenu);
+		JMenu projectMenu = buildMenu(Messages.get("menu.project"), items, "project.addFromFile", "project.addFromLibrary",
 			null, "project.group", "project.ungroup", "project.arrange", null, "project.slice",
-			"project.exportGcode"));
-		bar.add(buildMenu(Messages.get("menu.printer"), items, "printer.add", null, "printer.send",
-			"printer.pause", "printer.resume", "printer.cancel"));
-		bar.add(mac ? buildWindowMenu(frame) : buildMenu(Messages.get("menu.help"), items, "help.about"));
+			"project.exportGcode");
+		bar.add(projectMenu);
+		JMenu printerMenu = buildMenu(Messages.get("menu.printer"), items, "printer.add", null, "printer.send",
+			"printer.pause", "printer.resume", "printer.cancel");
+		bar.add(printerMenu);
+		JMenu lastMenu = mac ? buildWindowMenu(frame) : buildMenu(Messages.get("menu.help"), items, "help.about");
+		bar.add(lastMenu);
 
-		return new AppMenus(bar, items);
+		List<JMenu> blockable = new ArrayList<>(List.of(fileMenu, viewMenu, projectMenu, printerMenu));
+		if (!mac)
+			blockable.add(lastMenu);
+
+		return new AppMenus(bar, items, List.copyOf(blockable));
 	}
 
 	// -------------------------------------------------------------------------

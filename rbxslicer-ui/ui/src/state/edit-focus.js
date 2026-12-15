@@ -1,5 +1,6 @@
 import { bridge } from '../bridge/java-bridge.js';
-import { undoTarget, onUndoTargetChange } from './project-undo.js';
+import { onScrimChange, reachableUndoTarget } from './modal-scrim.js';
+import { onUndoTargetChange } from './project-undo.js';
 import { WORKSPACE_COMMAND_IDS, workspaceCommand, onWorkspaceCommandsChange } from './workspace-commands.js';
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
@@ -51,7 +52,7 @@ export function installEditMenuSync(api = bridge) {
   let last = null;
   const sync = () => {
     const editable = isEditableFocus();
-    const target = undoTarget();
+    const target = reachableUndoTarget();
     const undo = editable || !!target?.canUndo;
     const redo = editable || !!target?.canRedo;
     const paste = editable || !!target?.canPaste;
@@ -74,12 +75,14 @@ export function installEditMenuSync(api = bridge) {
   document.addEventListener('focusin', sync, true);
   document.addEventListener('focusout', syncSoon, true);
   const stopWatching = onUndoTargetChange(sync);
+  const stopWatchingScrim = onScrimChange(sync);
   const stopWatchingCommands = onWorkspaceCommandsChange(sync);
   sync();
   return () => {
     document.removeEventListener('focusin', sync, true);
     document.removeEventListener('focusout', syncSoon, true);
     stopWatching();
+    stopWatchingScrim();
     stopWatchingCommands();
   };
 }

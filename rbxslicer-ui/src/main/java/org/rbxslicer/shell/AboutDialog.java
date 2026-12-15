@@ -50,8 +50,7 @@ import com.jetbrains.WindowDecorations.CustomTitleBar;
  * is built, so a change made while About is open shows on its next opening.
  *
  * <p>Reached from both platform entry points documented in {@code MenuBarFactory}'s class
- * Javadoc: macOS's app-menu About and win/linux's Help menu / Lit menu bar (via
- * {@code BridgeContract#CMD_SHOW_ABOUT}) both call {@link MainWindow#showAbout()}, which calls
+ * Javadoc: macOS's app-menu About and win/linux's Help menu both call {@link MainWindow#showAbout()}, which calls
  * {@link #show(JFrame, CefApp, String)} here — Rule M-1's second carve-out alongside Quit: Java owns
  * *opening this native window*, even though its content happens to be web-rendered, the same way
  * {@link MainWindow} itself is a native shell around JCEF content.

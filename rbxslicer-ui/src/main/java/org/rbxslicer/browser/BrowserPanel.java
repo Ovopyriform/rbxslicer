@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import javax.swing.Action;
+import javax.swing.JMenu;
 import javax.swing.JPanel;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
@@ -125,7 +126,6 @@ public class BrowserPanel extends JPanel
 	 * @param titleBar       the frame's custom title bar, or {@code null} off JBR (see
 	 *                       {@link org.rbxslicer.shell.MainWindow})
 	 * @param loadingOverlay overlay hidden when the first load completes (Rule J-9)
-	 * @param showAboutAction shows the native About dialog (win/linux's {@code CMD_SHOW_ABOUT})
 	 * @param materialLibraryManager backs {@code CMD_GET_MATERIALS} (Rule B-5)
 	 * @param printHeadLibraryManager backs {@code CMD_GET_PRINT_HEADS} (Rule B-5)
 	 * @param modelLibraryManager backs {@code CMD_GET_MODEL_LIBRARIES} (Rule B-5)
@@ -145,7 +145,7 @@ public class BrowserPanel extends JPanel
 	 * @param settingsStore backs {@code CMD_GET_APPEARANCE_PREFERENCES} and the handshake's {@code theme}
 	 */
 	public BrowserPanel(CefApp cefApp, Frame ownerFrame, String loadUrl, CustomTitleBar titleBar,
-		Runnable loadingOverlay, Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
+		Runnable loadingOverlay, MaterialLibraryManager materialLibraryManager,
 		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
@@ -175,7 +175,7 @@ public class BrowserPanel extends JPanel
 
 		wireDisplayHandler();
 		wireLoadHandler(loadingOverlay);
-		appBridge = wireMessageRouter(ownerFrame, titleBar, showAboutAction);
+		appBridge = wireMessageRouter(ownerFrame, titleBar);
 		wireRequestHandler();
 		wireContextMenuHandler();
 		wirePopupBlocker();
@@ -294,6 +294,12 @@ public class BrowserPanel extends JPanel
 	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		appBridge.setMenuItems(menuItems);
+	}
+
+	/** Wires the menus the page can block while it shows a scrim. */
+	public void setBlockableMenus(List<JMenu> menus)
+	{
+		appBridge.setBlockableMenus(menus);
 	}
 
 	/** Sets where files the OS asked the app to open are delivered once the page is ready. */
@@ -603,13 +609,13 @@ public class BrowserPanel extends JPanel
 	}
 
 	/** Registers the single {@code javaCall} message router (Rule B-2). */
-	private AppBridge wireMessageRouter(Frame ownerFrame, CustomTitleBar titleBar, Runnable showAboutAction)
+	private AppBridge wireMessageRouter(Frame ownerFrame, CustomTitleBar titleBar)
 	{
 		CefMessageRouterConfig config = new CefMessageRouterConfig();
 		config.jsQueryFunction = "javaCall";
 		config.jsCancelFunction = "javaCallCancel";
 
-		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, showAboutAction, materialLibraryManager,
+		AppBridge bridge = new AppBridge(ownerFrame, this, titleBar, materialLibraryManager,
 			printHeadLibraryManager, modelLibraryManager, modelLibraryRegistryStore, printerPanelCoordinator, printerDiscoveryCoordinator,
 			projectCoordinator, monitorCoordinator, printJobCoordinator, notificationCoordinator, settingsStore);
 		CefMessageRouter router = CefMessageRouter.create(config);

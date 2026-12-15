@@ -132,7 +132,7 @@ describe('app-root', () => {
     expect(el).to.exist;
   });
 
-  // The File menu's "New library…"/"Open library…" items (menu-bar.js and the native Java
+  // The File menu's "New library…"/"Open library…" items (the Java menus and
   // accelerators both feed the same 'file.newLibrary'/'file.openLibrary' action into
   // onMenuAction) route through app-shell.js#openLibrary — see app-shell.js and
   // model-library-mode.js's own triggerCreateLibrary/triggerOpenLibrary tests for what happens

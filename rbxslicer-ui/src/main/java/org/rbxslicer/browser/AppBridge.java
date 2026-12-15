@@ -1,6 +1,7 @@
 package org.rbxslicer.browser;
 
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
@@ -23,6 +24,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import javax.swing.Action;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
@@ -91,10 +94,6 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	/** {@code null} off JBR — {@link org.rbxslicer.shell.MainWindow} keeps the system title bar there. */
 	private final CustomTitleBar titleBar;
 
-	/** Shows the native About dialog — {@code CMD_SHOW_ABOUT}'s win/linux entry point (macOS's
-	 *  app-menu About reaches {@code MainWindow#showAbout} directly, bypassing the bridge). */
-	private final Runnable showAboutAction;
-
 	private final MaterialLibraryManager materialLibraryManager;
 	private final PrintHeadLibraryManager printHeadLibraryManager;
 	private final ModelLibraryManager modelLibraryManager;
@@ -152,9 +151,12 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 * {@code WHEN_IN_FOCUSED_WINDOW} bindings — see {@code MenuBarFactory}.
 	 */
 	private volatile Map<String, Action> menuItems = Map.of();
+	private volatile List<JMenu> blockableMenus = List.of();
+	/** EDT only. */
+	private boolean menusBlocked;
 
 	public AppBridge(Frame ownerFrame, BrowserPanel browserPanel, CustomTitleBar titleBar,
-		Runnable showAboutAction, MaterialLibraryManager materialLibraryManager,
+		MaterialLibraryManager materialLibraryManager,
 		PrintHeadLibraryManager printHeadLibraryManager, ModelLibraryManager modelLibraryManager,
 		ModelLibraryRegistryStore modelLibraryRegistryStore,
 		PrinterPanelCoordinator printerPanelCoordinator, PrinterDiscoveryCoordinator printerDiscoveryCoordinator,
@@ -165,7 +167,6 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 		this.ownerFrame = ownerFrame;
 		this.browserPanel = browserPanel;
 		this.titleBar = titleBar;
-		this.showAboutAction = showAboutAction;
 		this.materialLibraryManager = materialLibraryManager;
 		this.printHeadLibraryManager = printHeadLibraryManager;
 		this.modelLibraryManager = modelLibraryManager;
@@ -194,6 +195,12 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	public void setMenuItems(Map<String, Action> menuItems)
 	{
 		this.menuItems = menuItems;
+	}
+
+	/** Wires the menus whose items {@link #handleSetMenusBlocked} disables. */
+	public void setBlockableMenus(List<JMenu> blockableMenus)
+	{
+		this.blockableMenus = blockableMenus;
 	}
 
 	/** For {@link ModelMeshResourceHandler}; used on the {@code model-io} thread only. */
@@ -232,8 +239,8 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 				case BridgeContract.CMD_HANDSHAKE -> handleHandshake(msg, callback);
 				case BridgeContract.CMD_GET_APP_STATE -> handleGetAppState(msg, callback);
 				case BridgeContract.CMD_SET_MENU_STATE -> handleSetMenuState(msg, callback);
+				case BridgeContract.CMD_SET_MENUS_BLOCKED -> handleSetMenusBlocked(msg, callback);
 				case BridgeContract.CMD_REQUEST_QUIT -> handleRequestQuit(msg, callback);
-				case BridgeContract.CMD_SHOW_ABOUT -> handleShowAbout(msg, callback);
 				case BridgeContract.CMD_EDIT -> handleEdit(msg, callback);
 				case BridgeContract.CMD_GET_TITLE_BAR -> handleGetTitleBar(msg, callback);
 				case BridgeContract.CMD_SET_TITLE_BAR_HOTSPOTS -> handleSetTitleBarHotspots(msg, callback);
@@ -513,14 +520,41 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	{
 		JsonNode state = msg.path("state");
 		LOGGER.debug("setMenuState: {}", state);
-		SwingUtilities.invokeLater(() -> state.properties().forEach(entry -> {
-			Action item = menuItems.get(entry.getKey());
-			if (item != null)
-				item.setEnabled(entry.getValue().asBoolean(true));
-			else
-				LOGGER.warn("setMenuState: unknown command id '{}'", entry.getKey());
-		}));
+		SwingUtilities.invokeLater(() -> {
+			state.properties().forEach(entry -> {
+				Action item = menuItems.get(entry.getKey());
+				if (item != null)
+					item.setEnabled(entry.getValue().asBoolean(true));
+				else
+					LOGGER.warn("setMenuState: unknown command id '{}'", entry.getKey());
+			});
+			// An Action turning enabled re-enables its menu item, blocked or not.
+			applyMenusBlocked();
+		});
 		callback.success("{}");
+	}
+
+	/** Disables or restores menu items while the page shows a scrim — see {@link BridgeContract#CMD_SET_MENUS_BLOCKED}. */
+	public void handleSetMenusBlocked(JsonNode msg, CefQueryCallback callback)
+	{
+		boolean blocked = msg.path("blocked").asBoolean();
+		SwingUtilities.invokeLater(() -> {
+			menusBlocked = blocked;
+			applyMenusBlocked();
+		});
+		callback.success("{}");
+	}
+
+	/**
+	 * Items, never the {@link JMenu} itself: on macOS a disabled menu followed by a native file
+	 * dialog or an app switch leaves the whole menu bar dead until the app restarts.
+	 */
+	private void applyMenusBlocked()
+	{
+		for (JMenu menu : blockableMenus)
+			for (Component component : menu.getMenuComponents())
+				if (component instanceof JMenuItem item)
+					item.setEnabled(!menusBlocked && item.getAction().isEnabled());
 	}
 
 	/**
@@ -531,26 +565,14 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	 */
 	public void handleRequestQuit(JsonNode msg, CefQueryCallback callback)
 	{
-		LOGGER.debug("Quit requested from JS menu bar");
+		LOGGER.debug("Quit requested by the page");
 		SwingUtilities.invokeLater(() ->
 			ownerFrame.dispatchEvent(new java.awt.event.WindowEvent(
 				ownerFrame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
 		callback.success("{}");
 	}
 
-	/**
-	 * Shows the native About dialog — see {@link BridgeContract#CMD_SHOW_ABOUT}. Only reachable on
-	 * win/linux (the Lit menu bar's "About rbxslicer" item); macOS's app-menu About calls
-	 * {@link org.rbxslicer.shell.MainWindow#showAbout} directly, bypassing the bridge entirely.
-	 */
-	public void handleShowAbout(JsonNode msg, CefQueryCallback callback)
-	{
-		LOGGER.debug("About requested from JS menu bar");
-		SwingUtilities.invokeLater(showAboutAction);
-		callback.success("{}");
-	}
-
-	/** Runs a native editing command on the browser's focused frame (win/linux Edit menu items). */
+	/** Runs a native editing command on the browser's focused frame — see {@link BridgeContract#CMD_EDIT}. */
 	public void handleEdit(JsonNode msg, CefQueryCallback callback)
 	{
 		String op = msg.path("op").asText("");

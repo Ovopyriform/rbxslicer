@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import '../design-system/rbx-button.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /**
  * @typedef {object} FileNotice
@@ -88,6 +89,11 @@ class FileNoticeDialog extends LitElement {
 
   #close() {
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+  }
+
+  constructor() {
+    super();
+    new ModalScrimController(this, () => !!this.notice);
   }
 
   render() {

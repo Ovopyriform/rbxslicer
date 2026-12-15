@@ -6,6 +6,7 @@ import '../design-system/rbx-toggle.js';
 import '../design-system/text-input.js';
 import { nativeSelectBase } from '../design-system/native-select-styles.js';
 import { draftChanges, isOverridden, optionLabel, sameValue, spiralizeChanges, stepFor, visibleCategories } from './advanced-print-settings.js';
+import { ModalScrimController } from '../state/modal-scrim.js';
 
 /** @typedef {import('../bridge/bridge-contract.js').PrintSettingSpec} PrintSettingSpec */
 
@@ -264,6 +265,7 @@ class AdvancedPrintSettingsDialog extends LitElement {
 
   constructor() {
     super();
+    new ModalScrimController(this, () => !!this.open);
     this.open = false;
     this.settings = null;
     this.specs = {};
