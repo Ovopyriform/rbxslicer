@@ -142,7 +142,7 @@ real Release C++ build that doesn't use `-ffile-prefix-map`; don't reintroduce i
 
 Empirically confirmed (macOS arm64, this repo): the relocated binary, copied to an unrelated
 directory and run with a fully scrubbed environment, executes correctly and reports
-`Cura_SteamEngine version 5.13.0`.
+`Cura_SteamEngine version 5.14.1`.
 
 ## Universal macOS build (opt-in: `-Dcuraengine.universal=true`)
 
@@ -294,9 +294,10 @@ settings — building that fully-resolved map from a real print profile is a cal
 `rbxslicer-printprofile`'s `CuraConfigEmitter`), not this package's.
 
 **Response sequence** for one slice (from `ArcusCommunication::sliceNext()`): zero or more
-`Progress`, then the engine's whole gcode output flushed as a single `GCodeLayer` (buffered
-internally, not streamed layer-by-layer — plus an optional `GCodePrefix` to prepend), then
-`PrintTimeMaterialEstimates`, then `SlicingFinished`. An empty object list makes CuraEngine skip
+`Progress`, then `PrintTimeMaterialEstimates` and `InitialExtruder`, then the engine's whole gcode
+output as an ordered run of `GCodeLayer` messages (buffered internally, not streamed during
+slicing; the first one is the file header), then `SlicingFinished`. Up to CuraEngine 5.13 the
+header came as a separate `GCodePrefix` message; 5.14 removed it. An empty object list makes CuraEngine skip
 computation entirely and loop waiting for the next `Slice` — no response at all, not an error.
 `Layer`/`LayerOptimized` (3D layer-preview polygon data) are registered and decoded but currently
 dropped with a debug log — no consumer needs them yet.

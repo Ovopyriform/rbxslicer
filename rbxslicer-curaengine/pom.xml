@@ -14,7 +14,7 @@
 	<!-- This version IS the CuraEngine git tag that gets cloned and built (there is no separate
 	     ref property). Bumping CuraEngine = changing this and rbxslicer-build's
 	     rbxslicer-curaengine.version. The tag must exist upstream (it is cloned as a branch/tag). -->
-	<version>5.13.0</version>
+	<version>5.14.1</version>
 	<packaging>jar</packaging>
 	<name>rbxslicer-curaengine</name>
 

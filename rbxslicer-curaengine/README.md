@@ -13,7 +13,7 @@ It is deliberately not part of the `rbxslicer-build` reactor, because of the nat
 
 `mvn install` runs these steps:
 
-1. Clones CuraEngine at the tag matching this module's version (currently `5.13.0`) into
+1. Clones CuraEngine at the tag matching this module's version (currently `5.14.1`) into
    `target/curaengine-src`.
 2. Compiles CuraEngine and its dependencies with Conan 2. On the first build, if the Conan home has
    no `profiles/cura.jinja`, it installs the
@@ -69,8 +69,8 @@ mvn install -Dcuraengine.skipBuild=true           # repackage and verify an exis
 | Path | Contents |
 |---|---|
 | `target/dist/curaengine/<classifier>/` | Relocated binary, libraries, definitions, licence, manifest |
-| `target/rbxslicer-curaengine-5.13.0-natives-<classifier>.jar` | The same files as classpath resources |
-| `target/rbxslicer-curaengine-5.13.0-dist-<classifier>.zip` | The same files for installer packaging |
+| `target/rbxslicer-curaengine-5.14.1-natives-<classifier>.jar` | The same files as classpath resources |
+| `target/rbxslicer-curaengine-5.14.1-dist-<classifier>.zip` | The same files for installer packaging |
 
 `<classifier>` is `osx-aarch_64`, `osx-x86_64`, `osx-universal` or `windows-x86_64`.
 

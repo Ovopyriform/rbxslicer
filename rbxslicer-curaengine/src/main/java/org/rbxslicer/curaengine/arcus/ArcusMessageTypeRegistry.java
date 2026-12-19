@@ -14,8 +14,9 @@ import cura.proto.Cura;
  * they identify, mirroring libArcus's {@code MessageTypeStore}. Any message that can appear as a
  * top-level frame on the wire — sent or received — must be registered here before it can be
  * decoded; this registers the same set CuraEngine's own {@code ArcusCommunication::connect()}
- * registers on its side (see this module's CLAUDE.md for the citation), plus {@code SliceUUID}
- * for completeness even though the connect-mode code path never sends one.
+ * registers on its side (see this module's CLAUDE.md for the citation), plus {@code InitialExtruder}
+ * (sent by the engine without registering it) and {@code SliceUUID} for completeness even though
+ * the connect-mode code path never sends one.
  */
 final class ArcusMessageTypeRegistry
 {
@@ -30,7 +31,7 @@ final class ArcusMessageTypeRegistry
 		register(Cura.GCodeLayer.getDefaultInstance());
 		register(Cura.PrintTimeMaterialEstimates.getDefaultInstance());
 		register(Cura.SettingList.getDefaultInstance());
-		register(Cura.GCodePrefix.getDefaultInstance());
+		register(Cura.InitialExtruder.getDefaultInstance());
 		register(Cura.SlicingFinished.getDefaultInstance());
 		register(Cura.SettingExtruder.getDefaultInstance());
 		register(Cura.SliceUUID.getDefaultInstance());

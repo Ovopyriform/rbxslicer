@@ -43,7 +43,7 @@ class ArcusClientTest
 		SliceResult result = client.slice(request, progressReports::add);
 
 		assertThat(progressReports).containsExactly(0.5);
-		assertThat(result.gcode()).isEqualTo("; prefix\nG28\n");
+		assertThat(result.gcode()).isEqualTo("; header\nG28\n");
 		assertThat(result.estimates().getTimeInsetX()).isEqualTo(12.5f);
 		assertThat(result.exitCode()).isZero();
 	}

@@ -46,9 +46,10 @@ public final class FakeCuraEngineMain
 			}
 
 			connection.send(Cura.Progress.newBuilder().setAmount(0.5f).build());
-			connection.send(Cura.GCodePrefix.newBuilder().setData(ByteString.copyFromUtf8("; prefix\n")).build());
-			connection.send(Cura.GCodeLayer.newBuilder().setData(ByteString.copyFromUtf8("G28\n")).build());
 			connection.send(Cura.PrintTimeMaterialEstimates.newBuilder().setTimeInsetX(12.5f).build());
+			connection.send(Cura.InitialExtruder.newBuilder().setExtruderNr(0).build());
+			connection.send(Cura.GCodeLayer.newBuilder().setData(ByteString.copyFromUtf8("; header\n")).build());
+			connection.send(Cura.GCodeLayer.newBuilder().setData(ByteString.copyFromUtf8("G28\n")).build());
 			connection.send(Cura.SlicingFinished.newBuilder().build());
 		}
 	}

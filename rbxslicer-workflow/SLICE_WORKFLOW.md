@@ -320,7 +320,7 @@ runs (`MonitorCoordinator`), which do have `#U` variants.
   (`PORTING_LEDGER.md` W-15).
 - The distilled `CuraSettingSchema`'s literal defaults (used as the settings floor for every key
   `connect` mode won't otherwise resolve) were never individually validated against a real print —
-  only that a full 736-key default set plus a resolved profile is *sufficient* for CuraEngine to
+  only that a full 762-key default set plus a resolved profile is *sufficient* for CuraEngine to
   slice successfully (which `SliceWorkflowIT` now confirms), not that every default is the value a
   real Robox print should actually use. Tuning individual defaults for print quality is out of
   scope for this module.

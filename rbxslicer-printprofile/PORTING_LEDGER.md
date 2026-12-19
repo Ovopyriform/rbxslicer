@@ -34,7 +34,7 @@ previously-tested translation; changing it would be a bigger redesign than this 
 
 `filter_out_tiny_gaps` — `slicermapping.dat`'s `CURA_5` block maps this to itself as though it
 were a real Cura setting id. It is not: absent from both the genuine upstream
-`fdmprinter.def.json` (`rbxslicer-curaengine`'s `cura_resources` copy, 736 distilled settings)
+`fdmprinter.def.json` (`rbxslicer-curaengine`'s `cura_resources` copy, 762 distilled settings)
 **and** the openautomaker fork's own `Cura5/fdmprinter.def.json`. A legacy authoring mistake with
 no real setting behind it anywhere — dropped, not translated. Confirmed unmapped by
 `CuraSettingSchemaTest.everyBundledProfileSettingKeyIsKnownToTheSchema`.
@@ -188,7 +188,7 @@ prints no brim lines on any head; before this change `RBXDV-S1`/`S3` fell throug
 
 `smallPerimeterSpeed_mm_per_s`, `gapFillSpeed_mm_per_s`, `fillEveryNLayers`,
 `forcedSupportForFirstNLayers`. Absent from `slicermapping.dat`'s `CURA_5` mapping and from the
-736-entry distilled schema. Discarded entirely rather than carried into `roboxSettings` as dead
+762-entry distilled schema. Discarded entirely rather than carried into `roboxSettings` as dead
 weight.
 
 ## Kept in `roboxSettings` — no Cura counterpart, still needed (KEPT)
@@ -269,6 +269,14 @@ files keep the profile snapshot embedded at slice time.
 Pinned by `RoboxPrintDefaultsTest.supportIsConnectedAndAlternatesDirectionEachLayer`.
 (`LegacyProfileMigratorTest` still asserts `"[0]"` — it tests the one-time migrator against legacy
 input, which is unchanged; the migrator was not re-run.)
+
+## Schema re-distilled for CuraEngine 5.14.1
+
+`cura-settings.json` was re-distilled from `cura_resources/5.14.1` (from 5.13.0): 736 → 762
+settings, 26 added, none removed, and no existing setting changed type, default or limits. The
+changes to existing entries are labels, descriptions, and `material_guid`/`material_type`/
+`material_brand` moving to `command_line_settings`. The migrator produces byte-identical output
+with the old and new schema, so it was not re-run into the bundled profiles.
 
 ## Verification scope note
 

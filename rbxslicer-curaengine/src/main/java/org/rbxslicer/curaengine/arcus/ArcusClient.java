@@ -164,7 +164,6 @@ public final class ArcusClient
 			switch (message)
 			{
 				case Cura.Progress progress -> progressListener.accept(progress.getAmount());
-				case Cura.GCodePrefix prefix -> gcode.insert(0, prefix.getData().toStringUtf8());
 				case Cura.GCodeLayer layer -> gcode.append(layer.getData().toStringUtf8());
 				case Cura.PrintTimeMaterialEstimates e -> estimates = e;
 				case @SuppressWarnings("unused") Cura.SlicingFinished ignored ->

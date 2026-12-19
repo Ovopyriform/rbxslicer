@@ -70,7 +70,7 @@ erroring.
   against `ct.sym`, which has no JetBrains Runtime `jcef` module (`requires jcef;` would not
   compile). Changing the Java version here means updating that override too.
 - **`rbxslicer-curaengine` and `rbxslicer-jvm` don't follow the reactor version.** Each is pinned to
-  the upstream it packages: curaengine = the CuraEngine release (`5.13.0`), jvm = JBR
+  the upstream it packages: curaengine = the CuraEngine release (`5.14.1`), jvm = JBR
   `<jbr.version>-<jbr.build>` (`25.0.5.1-b635.117`). The version is a literal in the module's own POM
   (Maven won't take a `${property}` there) *and* a property here (`rbxslicer-curaengine.version`,
   `rbxslicer-jvm.version`) that consumers (`rbxslicer`, `rbxslicer-ui`, `rbxslicer-workflow`) use —

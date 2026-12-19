@@ -21,7 +21,7 @@ class ArcusMessageTypeRegistryTest
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.GCodeLayer"))).isTrue();
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.PrintTimeMaterialEstimates"))).isTrue();
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.SettingList"))).isTrue();
-		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.GCodePrefix"))).isTrue();
+		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.InitialExtruder"))).isTrue();
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.SlicingFinished"))).isTrue();
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.SettingExtruder"))).isTrue();
 		assertThat(registry.hasType(ArcusWireProtocol.typeId("cura.proto.SliceUUID"))).isTrue();

@@ -110,7 +110,7 @@ and neither is set by any shipped profile. Migrating only `Cura5/` loses nothing
 ## Distilled Cura schema
 
 `CuraSettingSchema` loads `/printprofiles/schema/cura-settings.json` — every setting Cura itself
-understands (736 entries: `id`, `type`, `unit`, `defaultValue`, `label`, `description`,
+understands (762 entries: `id`, `type`, `unit`, `defaultValue`, `label`, `description`,
 `category`, `perExtruder`, `minimumValue`, `maximumValue`, `options`), flattened from Cura's own
 nested `fdmprinter.def.json`/`fdmextruder.def.json` category tree by
 `org.rbxslicer.printprofile.migrate.CuraSchemaDistiller` (one-time, not run at build time, output
