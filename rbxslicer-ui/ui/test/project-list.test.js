@@ -45,6 +45,22 @@ describe('project-list', () => {
     expect(rows[1].querySelector('.slicing').textContent).to.equal('43%');
   });
 
+  it('a project that is slicing, or about to, cannot be closed from its row', async () => {
+    const projects = ['a', 'b', 'c'].map((n) => (
+      { id: n, path: `/tmp/${n}.rbxproj`, projectName: n, state: 'saved' }));
+    const el = await fixture(html`<project-list .projects=${projects}
+      .slices=${{ a: { phase: 'SLICE', progress: 0.5 } }} .pending=${new Set(['b'])}></project-list>`);
+    const closed = [];
+    el.addEventListener('project-close', (e) => closed.push(e.detail.path));
+
+    const buttons = [...el.shadowRoot.querySelectorAll('icon-button.close-btn')];
+    buttons.forEach((b) => b.click());
+
+    expect(buttons.map((b) => b.disabled)).to.deep.equal([true, true, false]);
+    expect(buttons[0].label).to.equal('Cancel the slice to close this project');
+    expect(closed).to.deep.equal(['/tmp/c.rbxproj']);
+  });
+
   it('clicking a row\'s close icon dispatches project-close with that project\'s path', async () => {
     const projects = [
       { path: '/tmp/a.rbxproj', projectName: 'spaceship_base.rbxproj', lastModified: null, state: 'saved' },

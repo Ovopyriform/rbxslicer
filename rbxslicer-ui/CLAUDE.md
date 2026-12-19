@@ -214,6 +214,13 @@ reaches the Prepare model, only the dialog's text fields (`state/modal-scrim.js#
 or the menus stay live behind it. The one exception is `slice-progress-modal.js`: its scrim covers only
 the content area and the app stays usable around it, so it does not block the menus.
 
+A slice instead greys only what acts on the slicing project, from the Slice click until it ends:
+while the **active** project slices, `workspace-mode.js#registerCommands` withholds Close project,
+View > Prepare/Preview, the Project menu and Send, and the Prepare view's undo target withholds the
+Edit model commands. Switching project or printer shows that one's state. No
+`CMD_SET_MENUS_BLOCKED` is involved. A slicing project's row in the printers panel also has its
+close button disabled.
+
 **Never disable a `JMenu` itself.** On macOS, a disabled top-level menu followed by a native file
 dialog, or a switch away from the app, leaves the whole menu bar (Edit and Window too) dead, and
 re-enabling does not bring it back. Disable the `JMenuItem`s, as `AppBridge#applyMenusBlocked` does.

@@ -10,6 +10,8 @@
 
 import { html, fixture, expect } from '@open-wc/testing';
 import { AppStateController } from '../src/state/app-state.js';
+import { undoTarget } from '../src/state/project-undo.js';
+import { workspaceCommand } from '../src/state/workspace-commands.js';
 
 /** Every command this suite's mock understands, in call order, reset in beforeEach. */
 let calls = [];
@@ -1355,6 +1357,89 @@ describe('workspace-mode', () => {
       await settle();
       await el.updateComplete;
       expect(el.shadowRoot.querySelector('.action-error')).to.equal(null);
+    });
+  });
+
+  describe('menu commands while slicing', () => {
+    const PRINTER = {
+      identity: '0002', name: 'RBX02', connectionType: 'USB', status: 'idle',
+      meta: 'USB', serverAddress: null, colourHex: '888780', removable: true,
+      reels: [{ reel: 0, present: true }],
+    };
+    const PROJECT = { id: 'p1', path: '/tmp/a.rbxproj', projectName: 'a', lastModified: null, state: 'saved', active: true };
+    const OTHER = { id: 'p2', path: '/tmp/b.rbxproj', projectName: 'b', lastModified: null, state: 'saved', active: false };
+    const SLICING = { phase: 'SLICE', progress: 0.5 };
+    const PROJECT_SCOPED = [
+      'file.closeProject', 'view.prepare', 'view.preview', 'project.addFromFile', 'project.addFromLibrary',
+      'project.arrange', 'project.slice', 'project.exportGcode', 'printer.send',
+    ];
+    // Export and Send need a fresh slice, which a re-slice still has behind it.
+    const base = {
+      printers: [PRINTER], activePrinterId: '0002', projects: [PROJECT, OTHER], slices: {},
+      projectModels: [{ index: 0, name: 'part' }], projectUndo: { canUndo: true, canRedo: false },
+      printProfiles: { headType: 'RBXDV-S1', selectedId: 'normal', options: [], unavailable: null },
+      sliceStatus: { slicedAt: 'one', stale: false }, printJobs: {},
+    };
+    const enabled = (ids) => ids.filter((id) => workspaceCommand(id)?.enabled);
+    const update = async (el, patch) => {
+      el.appState.update(patch);
+      await el.updateComplete;
+    };
+    let mounted;
+    async function ready(patch = {}) {
+      mounted = await fixture(html`<workspace-mode></workspace-mode>`);
+      await update(mounted, { ...base, ...patch });
+      return mounted;
+    }
+    // The app state is shared by every test, so leave no slice running behind.
+    afterEach(() => update(mounted, { slices: {} }));
+
+    it('withholds what acts on the slicing project, and nothing else', async () => {
+      await ready({ slices: { p1: SLICING } });
+
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal([]);
+      expect(enabled(['view.monitor', 'view.togglePrinters'])).to.have.length(2);
+    });
+
+    it('follows the active project, and restores everything when its slice ends', async () => {
+      const el = await ready({ slices: { p2: SLICING } });
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal(PROJECT_SCOPED);
+
+      await update(el, { projects: [{ ...PROJECT, active: false }, { ...OTHER, active: true }] });
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal([]);
+
+      await update(el, { projects: [PROJECT, OTHER] });
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal(PROJECT_SCOPED);
+
+      await update(el, { slices: { p1: SLICING } });
+      await update(el, { slices: {} });
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal(PROJECT_SCOPED);
+    });
+
+    it('withholds them as soon as Slice is asked for, before the first progress push', async () => {
+      let release;
+      sliceResult = () => new Promise((r) => { release = () => r({ status: 'CANCELLED', message: '' }); });
+      const el = await ready();
+
+      workspaceCommand('project.slice').run();
+      await el.updateComplete;
+      await el.shadowRoot.querySelector('prepare-view').updateComplete;
+
+      expect(enabled(PROJECT_SCOPED)).to.deep.equal([]);
+      expect(undoTarget().canUndo).to.equal(false);
+
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    it('does not close a project that is slicing', async () => {
+      const el = await ready({ slices: { p1: SLICING } });
+      el.shadowRoot.querySelector('project-list').dispatchEvent(new CustomEvent('project-close', {
+        detail: { path: PROJECT.path }, bubbles: true, composed: true,
+      }));
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(calls.map((c) => c.command)).not.to.include('closeProject');
     });
   });
 

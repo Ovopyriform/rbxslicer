@@ -30,6 +30,9 @@ const DOT_STATUS = { unsaved: 'unsaved', saved: 'sliced' };
  * favourite star meets by hand. The row itself follows the same pattern for its own click:
  * `role="button" tabindex="0"` plus an Enter/Space `keydown` handler and a `:focus-visible` ring,
  * since the design source's row is a plain unreachable `<div onClick>`.
+ *
+ * A project that is slicing can't be closed: its row's close button is disabled, with the reason
+ * as its label.
  */
 class ProjectList extends LitElement {
   static properties = {
@@ -37,6 +40,8 @@ class ProjectList extends LitElement {
     activeId: { type: String },
     /** @type {Object<string, import('../bridge/bridge-contract.js').SliceProgress>} running slices by project id */
     slices: { type: Object },
+    /** @type {Set<string>} ids of projects asked to slice whose first `slices` entry hasn't landed */
+    pending: { attribute: false },
   };
 
   static styles = css`
@@ -117,6 +122,11 @@ class ProjectList extends LitElement {
     /** @type {?string} */
     this.activeId = null;
     this.slices = {};
+    this.pending = new Set();
+  }
+
+  #isSlicing(p) {
+    return !!this.slices?.[p.id] || this.pending.has(p.id);
   }
 
   #select(p) {
@@ -135,6 +145,7 @@ class ProjectList extends LitElement {
 
   #close(e, p) {
     e.stopPropagation(); // never also select the row, or the owning printer-card
+    if (this.#isSlicing(p)) return;
     this.dispatchEvent(new CustomEvent('project-close', {
       detail: { path: p.path },
       bubbles: true,
@@ -158,7 +169,9 @@ class ProjectList extends LitElement {
               ? html`<span class="slicing" title="Slicing">${Math.round((this.slices[p.id].progress ?? 0) * 100)}%</span>`
               : ''}
             <icon-button class="close-btn" variant="ghost" style="--icon-button-box: 16px"
-              icon="close" size="10" label="Close project"
+              icon="close" size="10"
+              label=${this.#isSlicing(p) ? 'Cancel the slice to close this project' : 'Close project'}
+              ?disabled=${this.#isSlicing(p)}
               @click=${(e) => this.#close(e, p)}></icon-button>
           </div>
         `)}

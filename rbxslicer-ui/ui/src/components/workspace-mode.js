@@ -53,7 +53,8 @@ import { cssColour } from '../design-system/css-colour.js';
  * and sits over this mode's content area only (Prepare or Preview, never Monitor), not the
  * printers panel, so printers and projects can be switched meanwhile — switching away removes it
  * and the project's row in the printers panel shows its progress; switching back shows it again.
- * A project that is slicing refuses edits, so Prepare and Preview are disabled for it. A
+ * A project that is slicing refuses edits, so Prepare and Preview are disabled for it, and so
+ * are its row's close button and the menu items that act on it (`#registerCommands`). A
  * successful (or already-up-to-date) slice closes the modal and, if that project is still the
  * active one, switches to the Preview tab; a failure is kept per project and shown in the modal
  * whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
@@ -380,12 +381,19 @@ class WorkspaceMode extends LitElement {
   /** The commands this element last registered. */
   #commands = null;
 
-  /** Offers the menus what this view can do right now, under the same gates as its own buttons. */
+  /** Whether `project` is slicing, counting a slice asked for whose first `slices` push hasn't landed. */
+  #isSlicing(project) {
+    return !!project && (!!this.appState.state.slices?.[project.id] || this._slicesPending.has(project.id));
+  }
+
+  /** Offers the menus what this view can do right now, under the same gates as its own buttons.
+   *  While the active project slices, every item that acts on it is withheld; the rest (other
+   *  projects, printers, modes, Monitor, the print controls) are unaffected. */
   #registerCommands() {
     const state = this.appState.state;
     const printer = (state.printers || []).find((p) => p.identity === state.activePrinterId) ?? null;
     const project = (state.projects || []).find((p) => p.active) ?? null;
-    const slicing = !!state.slices?.[project?.id];
+    const slicing = this.#isSlicing(project);
     const hasTabs = !this.#noProjects();
     // The Project menu works on what Prepare shows; Preview offers only Slice, and only when its
     // gcode is out of date or there is none yet.
@@ -394,7 +402,7 @@ class WorkspaceMode extends LitElement {
     const inPreview = !monitorActive && this._view === 'preview';
     const canAdd = inPrepare && project?.state === 'saved' && !slicing;
     const canSlice = (inPrepare || (inPreview && (state.sliceStatus?.stale ?? true)))
-      && !this.#sliceBlockedReason(project) && !this._slicesPending.has(project?.id);
+      && !this.#sliceBlockedReason(project) && !slicing;
     const controls = printControls(printer);
     const canControl = (action) => controls?.action === action && !controls.actionDisabled && !this._printBusy;
     const command = (enabled, run) => ({ enabled: !!enabled, run });
@@ -404,14 +412,14 @@ class WorkspaceMode extends LitElement {
     });
 
     this.#commands = {
-      'file.closeProject': command(project, () => this.#onProjectClose({ detail: { path: project.path } })),
-      'view.prepare': command(hasTabs, () => this.#showView('prepare')),
-      'view.preview': command(hasTabs, () => this.#showView('preview')),
+      'file.closeProject': command(project && !slicing, () => this.#onProjectClose({ detail: { path: project.path } })),
+      'view.prepare': command(hasTabs && !slicing, () => this.#showView('prepare')),
+      'view.preview': command(hasTabs && !slicing, () => this.#showView('preview')),
       'view.monitor': command(printer, () => { this._monitorOpen = true; }),
       'view.togglePrinters': command(true, () => this.#toggleCollapsed()),
       'project.addFromFile': command(canAdd, () => this.#addModelFromFile()),
       'project.addFromLibrary': command(canAdd, () => this.#onModelSourceChosen({ detail: { mode: 'library' } })),
-      'project.arrange': command(inPrepare && !this.#arrangeBlockedReason(project) && !this._arrangeBusy,
+      'project.arrange': command(inPrepare && !slicing && !this.#arrangeBlockedReason(project) && !this._arrangeBusy,
         () => this.#onArrangeClick()),
       'project.slice': command(canSlice, () => this.#onSliceClick(project)),
       'project.exportGcode': command(canExport, () => this.#onExportClick(project)),
@@ -574,8 +582,10 @@ class WorkspaceMode extends LitElement {
   }
 
   /** Closes a project on the active printer's list. No confirm — non-destructive, same convention
-   *  as `#removePrinter`/`model-library-mode.js`'s `#ejectLibrary`. */
+   *  as `#removePrinter`/`model-library-mode.js`'s `#ejectLibrary`. A slicing project stays open. */
   #onProjectClose(e) {
+    const project = (this.appState.state.projects || []).find((p) => p.path === e.detail.path);
+    if (this.#isSlicing(project)) return;
     bridge.closeProject(e.detail.path).catch((err) => {
       console.error('closeProject failed:', err);
     });
@@ -889,12 +899,12 @@ class WorkspaceMode extends LitElement {
                 .projectKey=${activeProject?.id}
                 .projectUndo=${this.appState.state.projectUndo}
                 ?noProjects=${this.#noProjects()}
-                ?slicing=${!!sliceProgress}
+                ?slicing=${this.#isSlicing(activeProject)}
                 @project-source-chosen=${this.#onProjectSourceChosen}></prepare-view>`
               : html`<preview-view .printer=${activePrinter}
                 .sliceStatus=${this.appState.state.sliceStatus}
                 .sliceBlockedReason=${this.#sliceBlockedReason(activeProject)}
-                ?slicing=${!!sliceProgress}
+                ?slicing=${this.#isSlicing(activeProject)}
                 @slice-request=${() => this.#onSliceClick(activeProject)}></preview-view>`}
           ${monitorActive ? '' : html`
             <slice-progress-modal
@@ -1165,6 +1175,7 @@ class WorkspaceMode extends LitElement {
                 ${p.identity === activePrinterId
                   ? html`<project-list .projects=${projects}
                       .slices=${this.appState.state.slices || {}}
+                      .pending=${this._slicesPending}
                       .activeId=${projects.find((proj) => proj.active)?.path ?? null}
                       @project-select=${this.#onProjectSelect}
                       @project-close=${this.#onProjectClose}></project-list>`
