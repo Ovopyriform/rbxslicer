@@ -206,7 +206,9 @@ macOS open-file event, Windows/Linux launch argument, and Windows/Linux single-i
 
 Source of truth: `src/packaging/icons/svg/` — the design's `assets/brand/icon-*.svg` and
 `assets/filetypes/<ext>-{256,32}.svg` (from the `rbxslicer Design system`; its C2PA provenance block
-is dropped, nothing else is changed). Generated, committed, **not rebuilt by Maven**:
+is dropped). One deliberate divergence from the design: the glyph in the three large app-icon SVGs
+(`icon-macos-1024`, `icon-windows-256`, `icon-linux-512`) is 1.5x the design's size — keep it when
+re-copying. Generated, committed, **not rebuilt by Maven**:
 `src/packaging/icons/{macos/*.icns, windows/*.ico, linux/*.png}`, for `rbxslicer` and the six types.
 
 ```bash
