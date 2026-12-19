@@ -1432,6 +1432,15 @@ describe('workspace-mode', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
+    it('disables the Prepare and Preview tabs only while the active project slices', async () => {
+      const el = await ready({ slices: { p1: SLICING } });
+      const disabled = () => el.shadowRoot.querySelector('rbx-tabs').items.map((t) => !!t.disabled);
+      expect(disabled()).to.deep.equal([true, true]);
+
+      await update(el, { slices: { p2: SLICING } });
+      expect(disabled()).to.deep.equal([false, false]);
+    });
+
     it('does not close a project that is slicing', async () => {
       const el = await ready({ slices: { p1: SLICING } });
       el.shadowRoot.querySelector('project-list').dispatchEvent(new CustomEvent('project-close', {

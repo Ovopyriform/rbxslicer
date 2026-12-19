@@ -219,7 +219,7 @@ while the **active** project slices, `workspace-mode.js#registerCommands` withho
 View > Prepare/Preview, the Project menu and Send, and the Prepare view's undo target withholds the
 Edit model commands. Switching project or printer shows that one's state. No
 `CMD_SET_MENUS_BLOCKED` is involved. A slicing project's row in the printers panel also has its
-close button disabled.
+close button disabled, and the Prepare/Preview tabs are disabled while the active project slices.
 
 **Never disable a `JMenu` itself.** On macOS, a disabled top-level menu followed by a native file
 dialog, or a switch away from the app, leaves the whole menu bar (Edit and Window too) dead, and

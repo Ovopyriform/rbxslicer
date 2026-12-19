@@ -54,7 +54,8 @@ import { cssColour } from '../design-system/css-colour.js';
  * printers panel, so printers and projects can be switched meanwhile — switching away removes it
  * and the project's row in the printers panel shows its progress; switching back shows it again.
  * A project that is slicing refuses edits, so Prepare and Preview are disabled for it, and so
- * are its row's close button and the menu items that act on it (`#registerCommands`). A
+ * are the Prepare/Preview tabs, its row's close button and the menu items that act on it
+ * (`#registerCommands`). A
  * successful (or already-up-to-date) slice closes the modal and, if that project is still the
  * active one, switches to the Preview tab; a failure is kept per project and shown in the modal
  * whenever that project is active. Preview's "Send to <printer>" is live too (`print-job.js#sendBlockedReason` says when
@@ -992,18 +993,18 @@ class WorkspaceMode extends LitElement {
   #renderTabsBar(monitorActive, activePrinter, projects) {
     const printJob = monitorActive ? this.#printJobOf(activePrinter) : null;
     const following = isLivePrint(printJob);
-    const noProjects = this.#noProjects();
+    const activeProject = projects.find((p) => p.active) ?? null;
+    const tabsDisabled = this.#noProjects() || this.#isSlicing(activeProject);
     const items = monitorActive
       ? [
         { id: 'monitor', label: following ? 'G-code' : 'Status' },
         ...(activePrinter.hasCamera ? [{ id: 'camera', label: 'Camera' }] : []),
       ]
       : [
-        { id: 'prepare', label: 'Prepare', disabled: noProjects },
-        { id: 'preview', label: 'Preview', disabled: noProjects },
+        { id: 'prepare', label: 'Prepare', disabled: tabsDisabled },
+        { id: 'preview', label: 'Preview', disabled: tabsDisabled },
       ];
     const value = monitorActive ? this.#monitorTab(activePrinter) : this._view;
-    const activeProject = projects.find((p) => p.active) ?? null;
 
     return html`
       <div class="tabs-bar">
