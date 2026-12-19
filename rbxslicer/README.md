@@ -85,8 +85,34 @@ mvn exec:exec@package-installer          # rerun one step: package-app-image, pa
 |---|---|---|
 | `package.type` | per OS, above | |
 | `jpackage.executable` | the Maven JDK's own | |
-| `mac.sign.identity` | empty (ad hoc) | A Developer ID identity; wired but untested, and nothing is notarized |
+| `mac.sign.identity` | empty (ad hoc) | "Developer ID Application: …" identity for the app and `.dmg`, see Signing |
+| `mac.installer.identity` | empty | "Developer ID Installer: …" identity, for `-Dpackage.type=pkg` |
+| `mac.notary.profile` | empty (no notarization) | `notarytool` keychain profile name, see Signing |
 | `win.upgrade.uuid` | fixed | Do not change once an installer has shipped: it lets a later MSI upgrade in place |
+
+## Signing (macOS)
+
+```bash
+security find-identity -v                 # names of the identities in your keychain
+mvn -pl . clean install -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)"   # signed .app + .dmg
+mvn -pl . clean install -Dpackage.type=pkg \
+    -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)" \
+    -Dmac.installer.identity="Developer ID Installer: NAME (TEAMID)"                    # signed .pkg
+mvn -pl . clean install -Dmac.sign.identity=-                                           # rehearsal, no certificate
+```
+
+Without notarization Gatekeeper still blocks a downloaded build on another machine. To notarize,
+save credentials once (it prompts for an app-specific password from account.apple.com), then name
+the profile:
+
+```bash
+xcrun notarytool store-credentials rbxslicer --apple-id APPLE_ID --team-id TEAMID
+mvn -pl . clean install -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)" \
+    -Dmac.notary.profile=rbxslicer
+```
+
+The build waits for Apple, then staples the ticket to the `.dmg` / `.pkg` (the app inside is not
+stapled separately, so its first launch checks online).
 
 ## Cutting a release
 
@@ -111,7 +137,8 @@ restored and nothing is committed or tagged.
 
 - Linux packaging has not been run.
 - Slicing from the packaged app has not been tested.
-- The `.dmg` has no `Applications` shortcut: drag `rbxslicer.app` to `/Applications` in Finder.
+- macOS signing and notarization have not been run with a real Developer ID certificate.
+- The unsigned `.dmg` has no `Applications` shortcut: drag `rbxslicer.app` to `/Applications` in Finder.
 - No universal (arm64 + x86_64) macOS package yet.
 
 See [CLAUDE.md](CLAUDE.md) ("Verified, and not") for the full list.

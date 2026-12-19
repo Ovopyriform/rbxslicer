@@ -49,10 +49,16 @@
 		<!-- jpackage must come from a JDK; the one running Maven by default. -->
 		<jpackage.executable>${java.home}/bin/jpackage</jpackage.executable>
 
-		<!-- macOS only. Empty = ad hoc signature (runs locally, Gatekeeper prompts on other
-		     machines). Set to a "Developer ID Application: ..." identity to sign for distribution.
-		     That path is wired through but not verified, and does not notarize — see CLAUDE.md. -->
+		<!-- macOS signing. Empty = ad hoc (runs locally, Gatekeeper blocks it on other machines).
+		     mac.sign.identity: a "Developer ID Application: ..." identity, signs the app (hardened
+		     runtime) and the .dmg; "-" rehearses that without a certificate.
+		     mac.installer.identity: a "Developer ID Installer: ..." identity, signs a .pkg
+		     (-Dpackage.type=pkg needs both).
+		     mac.notary.profile: a "xcrun notarytool store-credentials" profile name; notarizes and
+		     staples the installer. Needs real identities above. -->
 		<mac.sign.identity></mac.sign.identity>
+		<mac.installer.identity></mac.installer.identity>
+		<mac.notary.profile></mac.notary.profile>
 
 		<!-- Windows only. Fixed so a later MSI upgrades this one in place instead of installing
 		     beside it. Do not change once an installer has shipped. -->
@@ -185,6 +191,8 @@
 								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
 								<argument>-Dpkg.type=${package.type}</argument>
 								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.macInstallerIdentity=${mac.installer.identity}</argument>
+								<argument>-Dpkg.macNotaryProfile=${mac.notary.profile}</argument>
 								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
 								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
 								<argument>app-image</argument>
@@ -207,6 +215,8 @@
 								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
 								<argument>-Dpkg.type=${package.type}</argument>
 								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.macInstallerIdentity=${mac.installer.identity}</argument>
+								<argument>-Dpkg.macNotaryProfile=${mac.notary.profile}</argument>
 								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
 								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
 								<argument>installer</argument>
@@ -229,6 +239,8 @@
 								<argument>-Dpkg.jpackage=${jpackage.executable}</argument>
 								<argument>-Dpkg.type=${package.type}</argument>
 								<argument>-Dpkg.macSignIdentity=${mac.sign.identity}</argument>
+								<argument>-Dpkg.macInstallerIdentity=${mac.installer.identity}</argument>
+								<argument>-Dpkg.macNotaryProfile=${mac.notary.profile}</argument>
 								<argument>-Dpkg.winUpgradeUuid=${win.upgrade.uuid}</argument>
 								<argument>${project.basedir}/src/build/java/BuildPackage.java</argument>
 								<argument>verify</argument>

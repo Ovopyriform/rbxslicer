@@ -1,10 +1,17 @@
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -14,7 +21,8 @@ import java.util.stream.Stream;
  *
  * <pre>
  *   app-image   unpack the JBR, write file associations, jpackage --type app-image, macOS fix-up
- *   installer   jpackage --type &lt;dmg|msi|deb|...&gt; from the app image
+ *   installer   jpackage --type &lt;dmg|msi|deb|...&gt; from the app image; a signed macOS build uses
+ *               hdiutil / pkgbuild instead, and can notarize and staple it
  *   verify      structure / signature / file-type checks on what was built
  * </pre>
  *
@@ -44,6 +52,9 @@ public class BuildPackage
 		new FileType("rbxprintprofile", "rbxslicer print profile", "application/x-rbxslicer-print-profile", "Viewer"),
 		new FileType("rbxprinter", "rbxslicer printer definition", "application/x-rbxslicer-printer", "Viewer"));
 
+	/** Where a jar keeps 32-bit macOS natives (jSerialComm's layout). */
+	private static final String I386_NATIVES = "/OSX/x86";
+
 	private enum Os
 	{
 		MAC("macos", ".icns"), WINDOWS("windows", ".ico"), LINUX("linux", ".png");
@@ -69,7 +80,8 @@ public class BuildPackage
 	}
 
 	private record Config(Path basedir, Path build, String version, String mainJar, String jpackage,
-		String type, String macSignIdentity, String winUpgradeUuid, Os os)
+		String type, String macSignIdentity, String macInstallerIdentity, String macNotaryProfile,
+		String winUpgradeUuid, Os os)
 	{
 		static Config fromProperties()
 		{
@@ -81,6 +93,8 @@ public class BuildPackage
 				resolveJpackage(required("pkg.jpackage")),
 				required("pkg.type"),
 				System.getProperty("pkg.macSignIdentity", "").trim(),
+				System.getProperty("pkg.macInstallerIdentity", "").trim(),
+				System.getProperty("pkg.macNotaryProfile", "").trim(),
 				required("pkg.winUpgradeUuid"),
 				Os.host());
 		}
@@ -137,6 +151,17 @@ public class BuildPackage
 			return installerDir().resolve(APP_NAME + "-installer." + type);
 		}
 
+		/** A "-" identity is an ad hoc rehearsal of signing: hardened runtime, but no certificate. */
+		boolean macCertificate()
+		{
+			return !macSignIdentity.isEmpty() && !macSignIdentity.equals("-");
+		}
+
+		Path entitlements()
+		{
+			return basedir.resolve("src/packaging/macos/entitlements.plist");
+		}
+
 		Path icons()
 		{
 			return basedir.resolve("src/packaging/icons").resolve(os.iconDir);
@@ -191,12 +216,30 @@ public class BuildPackage
 
 	// ------------------------------------------------------------- app-image
 
+	/** Fails before the slow part: a build must not end less signed than was asked for. */
+	private static void checkMacSigning(Config cfg)
+	{
+		if (cfg.os() != Os.MAC)
+			return;
+		if (cfg.type().equals("pkg") && cfg.macSignIdentity().isEmpty() != cfg.macInstallerIdentity().isEmpty())
+			throw new IllegalStateException("a signed .pkg needs both -Dmac.sign.identity=\"Developer ID Application: ...\""
+				+ " and -Dmac.installer.identity=\"Developer ID Installer: ...\"");
+		if (cfg.macNotaryProfile().isEmpty())
+			return;
+		if (!cfg.macCertificate())
+			throw new IllegalStateException("notarizing needs -Dmac.sign.identity=\"Developer ID Application: ...\"");
+		if (cfg.type().equals("pkg") && cfg.macInstallerIdentity().equals("-"))
+			throw new IllegalStateException("notarizing a .pkg needs -Dmac.installer.identity=\"Developer ID Installer: ...\"");
+	}
+
 	private static void appImage(Config cfg) throws Exception
 	{
 		if (!Files.isRegularFile(cfg.runtimeTar()))
 			throw new IllegalStateException(cfg.runtimeTar() + " missing — the copy-runtime-image dependency step did not run");
 		if (!Files.isRegularFile(cfg.input().resolve(cfg.mainJar())))
 			throw new IllegalStateException(cfg.input().resolve(cfg.mainJar()) + " missing — the copy-app-classpath step did not run");
+
+		checkMacSigning(cfg);
 
 		deleteTree(cfg.runtimeExtract());
 		deleteTree(cfg.imageDir());
@@ -230,13 +273,14 @@ public class BuildPackage
 			// macOS records associations in the app image (Info.plist); elsewhere the installer does.
 			addAssociations(cfg, command);
 			command.addAll(List.of("--mac-package-identifier", BUNDLE_ID, "--mac-package-name", APP_NAME));
-			if (!cfg.macSignIdentity().isEmpty())
-				command.addAll(List.of("--mac-sign", "--mac-signing-key-user-name", cfg.macSignIdentity()));
 		}
 		run(cfg.pkg(), command.toArray(String[]::new));
 
 		if (cfg.os() == Os.MAC)
+		{
+			remove32BitNatives(cfg);
 			restoreJcefFrameworks(cfg);
+		}
 		// jpackage writes the launcher read-only, which makes the next "mvn clean" fail on Windows
 		if (cfg.os() == Os.WINDOWS && !cfg.image().resolve(APP_NAME + ".exe").toFile().setWritable(true))
 			throw new IllegalStateException("could not make " + APP_NAME + ".exe writable");
@@ -280,6 +324,26 @@ public class BuildPackage
 	}
 
 	/**
+	 * jSerialComm's jar carries an i386 macOS library. No macOS the app supports can run 32-bit code,
+	 * and notarization would still inspect it. Before the re-sign, which seals the jars.
+	 */
+	private static void remove32BitNatives(Config cfg) throws IOException
+	{
+		for (Path jar : appJars(cfg.image()))
+		{
+			try (FileSystem zip = FileSystems.newFileSystem(jar))
+			{
+				Path i386 = zip.getPath(I386_NATIVES);
+				if (Files.exists(i386))
+				{
+					deleteTree(i386);
+					log("removed 32-bit natives from " + jar.getFileName());
+				}
+			}
+		}
+	}
+
+	/**
 	 * jpackage's --runtime-image keeps only the JDK bundle's Contents/Home. JBR's JCEF (Chromium and
 	 * its helper apps) lives beside it in Contents/Frameworks and is found relative to java.home, so
 	 * without it the browser can't start. Confirmed by running jpackage on the JBR: the app image
@@ -298,14 +362,157 @@ public class BuildPackage
 			log("restored JCEF frameworks into the runtime");
 		}
 
-		boolean identity = !cfg.macSignIdentity().isEmpty();
-		List<String> sign = new ArrayList<>(List.of("codesign", "--force", "--deep",
-			"--preserve-metadata=entitlements", "-s", identity ? cfg.macSignIdentity() : "-"));
-		if (identity)
-			sign.addAll(List.of("--options", "runtime", "--timestamp"));
-		sign.add(cfg.image().toString());
-		run(cfg.pkg(), sign.toArray(String[]::new));
-		log("re-signed " + (identity ? "with '" + cfg.macSignIdentity() + "'" : "ad hoc"));
+		if (cfg.macSignIdentity().isEmpty())
+		{
+			run(cfg.pkg(), "codesign", "--force", "--deep", "--preserve-metadata=entitlements", "-s", "-",
+				cfg.image().toString());
+			log("re-signed ad hoc");
+		}
+		else
+		{
+			signApp(cfg);
+		}
+	}
+
+	// --------------------------------------------------------------- signing
+
+	/**
+	 * Signs inside out with the hardened runtime: loose Mach-O files, then nested bundles deepest
+	 * first, then the app. Not {@code --deep}, which skips code outside the standard bundle
+	 * locations. JBR's Frameworks keep the entitlements JetBrains gave each helper; everything else
+	 * gets ours. Those helper entitlements keep library validation on, which needs one Team ID across
+	 * the app, so an ad hoc rehearsal (no Team ID) gives the Frameworks ours too. Natives inside jars
+	 * are signed first, as the app's seal covers the jars.
+	 */
+	private static void signApp(Config cfg) throws Exception
+	{
+		Path app = cfg.image();
+		Path frameworks = app.resolve("Contents/runtime/Contents/Frameworks");
+		List<Path> paths;
+		try (Stream<Path> walk = Files.walk(app))
+		{
+			paths = walk.filter(p -> !Files.isSymbolicLink(p) && !p.equals(app)).toList();
+		}
+
+		List<String> ours = new ArrayList<>();
+		List<String> theirs = new ArrayList<>();
+		for (Path path : paths)
+			if (Files.isRegularFile(path) && !isBundleExecutable(path) && isMachO(path))
+				(path.startsWith(frameworks) ? theirs : ours).add(path.toString());
+		signJarNatives(cfg);
+		codesign(cfg, false, ours);
+		codesign(cfg, cfg.macCertificate(), theirs);
+
+		List<Path> bundles = paths.stream()
+			.filter(p -> Files.isDirectory(p) && isBundle(app, p))
+			.sorted(Comparator.comparingInt(Path::getNameCount).reversed())
+			.toList();
+		for (Path bundle : bundles)
+			codesign(cfg, cfg.macCertificate() && bundle.startsWith(frameworks), List.of(bundle.toString()));
+		codesign(cfg, false, List.of(app.toString()));
+
+		log("signed " + (cfg.macCertificate() ? "with '" + cfg.macSignIdentity() + "'" : "ad hoc, hardened runtime"));
+	}
+
+	/**
+	 * Notarization checks inside jars too: CuraEngine, step2mesh and jSerialComm ship their natives
+	 * that way and extract them at run time.
+	 */
+	private static void signJarNatives(Config cfg) throws Exception
+	{
+		for (Path jar : appJars(cfg.image()))
+		{
+			try (FileSystem zip = FileSystems.newFileSystem(jar))
+			{
+				for (Path entry : machOEntries(zip))
+				{
+					Path copy = extract(entry);
+					codesign(cfg, false, List.of(copy.toString()));
+					Files.copy(copy, entry, StandardCopyOption.REPLACE_EXISTING);
+					deleteTree(copy.getParent());
+				}
+			}
+		}
+	}
+
+	private static List<Path> appJars(Path app) throws IOException
+	{
+		return findFiles(app.resolve("Contents/app"), p -> p.getFileName().toString().endsWith(".jar"));
+	}
+
+	private static List<Path> machOEntries(FileSystem zip) throws IOException
+	{
+		List<Path> entries = new ArrayList<>();
+		try (Stream<Path> walk = Files.walk(zip.getPath("/")))
+		{
+			for (Path entry : (Iterable<Path>) walk::iterator)
+				if (Files.isRegularFile(entry) && isMachO(entry))
+					entries.add(entry);
+		}
+		return entries;
+	}
+
+	/** A copy of a jar entry, under its own name, in a new temporary directory. */
+	private static Path extract(Path entry) throws IOException
+	{
+		Path copy = Files.createTempDirectory("rbxslicer-sign").resolve(entry.getFileName().toString());
+		Files.copy(entry, copy);
+		return copy;
+	}
+
+	private static void codesign(Config cfg, boolean keepEntitlements, List<String> targets) throws Exception
+	{
+		if (targets.isEmpty())
+			return;
+		List<String> command = new ArrayList<>(List.of("codesign", "--force", "--options", "runtime",
+			"-s", cfg.macSignIdentity()));
+		if (cfg.macCertificate())
+			command.add("--timestamp");
+		if (keepEntitlements)
+			command.add("--preserve-metadata=entitlements");
+		else
+			command.addAll(List.of("--entitlements", cfg.entitlements().toString()));
+		command.addAll(targets);
+		run(cfg.pkg(), command.toArray(String[]::new));
+	}
+
+	/** Nested code bundles; Contents/runtime is jpackage's, a bundle despite having no extension. */
+	private static boolean isBundle(Path app, Path dir)
+	{
+		return dir.getFileName().toString().matches(".*\\.(app|framework|xpc|bundle)")
+			|| dir.equals(app.resolve("Contents/runtime"));
+	}
+
+	/** A bundle's main executable is signed by signing the bundle, after what is nested in it. */
+	private static boolean isBundleExecutable(Path file)
+	{
+		Path parent = file.getParent();
+		String name = file.getFileName().toString();
+		if (parent.endsWith("Contents/MacOS"))
+		{
+			Path bundle = parent.getParent().getParent();
+			String bundleName = bundle.getFileName().toString();
+			return bundleName.equals(name + ".app")
+				|| (bundleName.equals("runtime") && name.equals("libjli.dylib"));
+		}
+		// Name.framework/Versions/X/Name
+		Path versions = parent.getParent();
+		return versions != null && versions.endsWith("Versions")
+			&& versions.getParent().getFileName().toString().equals(name + ".framework");
+	}
+
+	/** Thin (64- or 32-bit) or universal Mach-O. The universal magic is also Java's class file magic. */
+	private static boolean isMachO(Path file) throws IOException
+	{
+		try (var in = new DataInputStream(Files.newInputStream(file)))
+		{
+			byte[] head = in.readNBytes(8);
+			if (head.length < 8)
+				return false;
+			ByteBuffer buffer = ByteBuffer.wrap(head);
+			int magic = buffer.getInt();
+			return magic == 0xCFFAEDFE || magic == 0xCEFAEDFE || (magic == 0xCAFEBABE && buffer.getInt() < 20);
+		}
 	}
 
 	// ------------------------------------------------------------- installer
@@ -314,9 +521,17 @@ public class BuildPackage
 	{
 		if (!Files.isDirectory(cfg.image()))
 			throw new IllegalStateException(cfg.image() + " missing — run the app-image phase");
+		checkMacSigning(cfg);
 
 		deleteTree(cfg.installerDir());
 		Files.createDirectories(cfg.installerDir());
+
+		if (cfg.os() == Os.MAC && !cfg.macSignIdentity().isEmpty())
+		{
+			signedMacInstaller(cfg);
+			log("installer: " + cfg.installer() + " (" + Files.size(cfg.installer()) / (1024 * 1024) + " MB)");
+			return;
+		}
 
 		List<String> command = new ArrayList<>(List.of(cfg.jpackage(),
 			"--type", cfg.type(),
@@ -342,7 +557,7 @@ public class BuildPackage
 			}
 			case MAC ->
 			{
-				// the signed app image is what gets installed; nothing to add for dmg
+				// unsigned build: nothing to add
 			}
 		}
 		run(cfg.pkg(), command.toArray(String[]::new));
@@ -359,6 +574,82 @@ public class BuildPackage
 		}
 		Files.move(produced, cfg.installer());
 		log("installer: " + cfg.installer() + " (" + Files.size(cfg.installer()) / (1024 * 1024) + " MB)");
+	}
+
+	/**
+	 * Not jpackage: given --app-image it re-signs its copy of the app ad hoc (seen for both dmg and
+	 * pkg), which throws the signature away. These tools pack the app as it is.
+	 */
+	private static void signedMacInstaller(Config cfg) throws Exception
+	{
+		Path root = cfg.pkg().resolve("installer-root");
+		deleteTree(root);
+		Files.createDirectories(root);
+		run(cfg.pkg(), "ditto", cfg.image().toString(), root.resolve(APP_NAME + ".app").toString());
+
+		if (cfg.type().equals("dmg"))
+		{
+			Files.createSymbolicLink(root.resolve("Applications"), Path.of("/Applications"));
+			run(cfg.pkg(), "hdiutil", "create", "-volname", APP_NAME, "-fs", "HFS+", "-format", "UDZO",
+				"-srcfolder", root.toString(), cfg.installer().toString());
+			List<String> command = new ArrayList<>(List.of("codesign", "-s", cfg.macSignIdentity()));
+			if (cfg.macCertificate())
+				command.add("--timestamp");
+			command.add(cfg.installer().toString());
+			run(cfg.pkg(), command.toArray(String[]::new));
+		}
+		else if (cfg.type().equals("pkg"))
+		{
+			// Not relocatable, else Installer "upgrades" any copy it finds, such as this build's own.
+			Path components = cfg.pkg().resolve("components.plist");
+			Files.writeString(components, """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<plist version="1.0"><array><dict>
+					<key>RootRelativeBundlePath</key><string>%s.app</string>
+					<key>BundleIsRelocatable</key><false/>
+					<key>BundleOverwriteAction</key><string>upgrade</string>
+				</dict></array></plist>
+				""".formatted(APP_NAME), StandardCharsets.UTF_8);
+			List<String> command = new ArrayList<>(List.of("pkgbuild",
+				"--root", root.toString(),
+				"--component-plist", components.toString(),
+				"--install-location", "/Applications",
+				"--identifier", BUNDLE_ID,
+				"--version", cfg.appVersion()));
+			if (!cfg.macInstallerIdentity().equals("-"))
+				command.addAll(List.of("--sign", cfg.macInstallerIdentity(), "--timestamp"));
+			command.add(cfg.installer().toString());
+			run(cfg.pkg(), command.toArray(String[]::new));
+		}
+		else
+		{
+			throw new IllegalStateException("signing supports -Dpackage.type=dmg or pkg, not " + cfg.type());
+		}
+		deleteTree(root);
+
+		if (!cfg.macNotaryProfile().isEmpty())
+			notarize(cfg);
+	}
+
+	/**
+	 * Submits the installer to Apple, waits, and staples the ticket to it. The profile is one saved
+	 * with {@code xcrun notarytool store-credentials}, so no credential passes through the build.
+	 */
+	private static void notarize(Config cfg) throws Exception
+	{
+		log("notarizing " + cfg.installer().getFileName() + " — waits for Apple, usually minutes");
+		String result = capture("xcrun", "notarytool", "submit", cfg.installer().toString(),
+			"--keychain-profile", cfg.macNotaryProfile(), "--wait");
+		log(result.strip());
+		// --wait can exit 0 for a rejected submission, so read the status.
+		if (!result.contains("status: Accepted"))
+		{
+			Matcher id = Pattern.compile("id: ([0-9a-f-]{36})").matcher(result);
+			if (id.find())
+				run(cfg.pkg(), "xcrun", "notarytool", "log", id.group(1), "--keychain-profile", cfg.macNotaryProfile());
+			throw new IllegalStateException("notarization was not accepted");
+		}
+		run(cfg.pkg(), "xcrun", "stapler", "staple", cfg.installer().toString());
 	}
 
 	/**
@@ -456,6 +747,18 @@ public class BuildPackage
 			failures.add("codesign --verify --deep --strict failed on the app");
 		}
 
+		if (!cfg.macSignIdentity().isEmpty())
+			verifySigned(cfg, failures);
+
+		for (Path jar : appJars(app))
+		{
+			try (FileSystem zip = FileSystems.newFileSystem(jar))
+			{
+				if (Files.exists(zip.getPath(I386_NATIVES)))
+					failures.add(jar.getFileName() + " still has 32-bit natives");
+			}
+		}
+
 		String plist = capture("plutil", "-convert", "json", "-o", "-", app.resolve("Contents/Info.plist").toString());
 		if (!plist.contains("CFBundleDocumentTypes"))
 			failures.add("Info.plist has no CFBundleDocumentTypes — no file type is associated");
@@ -465,6 +768,63 @@ public class BuildPackage
 				failures.add("Info.plist does not associate ." + type.extension());
 			if (!Files.isRegularFile(app.resolve("Contents/Resources/" + type.extension() + ".icns")))
 				failures.add("no icon for ." + type.extension() + " in Contents/Resources");
+		}
+	}
+
+	/** Checks the installer and, because packing can re-sign, the app it actually carries. */
+	private static void verifySigned(Config cfg, List<String> failures) throws Exception
+	{
+		if (!cfg.macNotaryProfile().isEmpty())
+			run(cfg.pkg(), "xcrun", "stapler", "validate", cfg.installer().toString());
+		Path unpacked = cfg.pkg().resolve("verify");
+		deleteTree(unpacked);
+		if (cfg.type().equals("dmg"))
+		{
+			run(cfg.pkg(), "codesign", "--verify", "--strict", cfg.installer().toString());
+			run(cfg.pkg(), "hdiutil", "attach", "-quiet", "-nobrowse", "-readonly",
+				"-mountpoint", unpacked.toString(), cfg.installer().toString());
+			try
+			{
+				verifySignedApp(cfg, unpacked.resolve(APP_NAME + ".app"), failures);
+			}
+			finally
+			{
+				run(cfg.pkg(), "hdiutil", "detach", "-quiet", unpacked.toString());
+			}
+		}
+		else
+		{
+			if (!cfg.macInstallerIdentity().equals("-"))
+				run(cfg.pkg(), "pkgutil", "--check-signature", cfg.installer().toString());
+			run(cfg.pkg(), "pkgutil", "--expand-full", cfg.installer().toString(), unpacked.toString());
+			verifySignedApp(cfg, unpacked.resolve("Payload/" + APP_NAME + ".app"), failures);
+			deleteTree(unpacked);
+		}
+	}
+
+	private static void verifySignedApp(Config cfg, Path app, List<String> failures) throws Exception
+	{
+		run(cfg.pkg(), "codesign", "--verify", "--deep", "--strict", app.toString());
+		String signature = capture("codesign", "-d", "--verbose=2", "--entitlements", "-", app.toString());
+		if (!signature.contains("runtime)"))
+			failures.add("the app in the installer is not signed with the hardened runtime");
+		if (!signature.contains("com.apple.security.cs.allow-jit"))
+			failures.add("the app in the installer has no allow-jit entitlement, so the JVM cannot start");
+		if (cfg.macCertificate() && signature.contains("Signature=adhoc"))
+			failures.add("the app in the installer is signed ad hoc, not with " + cfg.macSignIdentity());
+
+		for (Path jar : appJars(app))
+		{
+			try (FileSystem zip = FileSystems.newFileSystem(jar))
+			{
+				for (Path entry : machOEntries(zip))
+				{
+					Path copy = extract(entry);
+					if (!capture("codesign", "-d", "--verbose=2", copy.toString()).contains("runtime)"))
+						failures.add(jar.getFileName() + "!" + entry + " is not signed with the hardened runtime");
+					deleteTree(copy.getParent());
+				}
+			}
 		}
 	}
 

@@ -41,7 +41,7 @@ Output: `target/package/image/` (the app), `target/package/installer/rbxslicer-i
 (attached to the build with classifier `<jvm.classifier>`, e.g. `osx-aarch64`).
 
 Properties (`pom.xml`): `jpackage.executable` (default the Maven JDK's own), `package.type`,
-`mac.sign.identity` (empty = ad hoc), `win.upgrade.uuid` (fixed — do not change once an installer
+`mac.sign.identity` / `mac.installer.identity` / `mac.notary.profile` (empty = ad hoc, not notarized; see "Signing"), `win.upgrade.uuid` (fixed — do not change once an installer
 has shipped, it is what makes a later MSI upgrade in place).
 
 ### WiX on Windows
@@ -56,6 +56,30 @@ wix extension add -g WixToolset.UI.wixext/7.0.1
 ```
 
 The `installer` phase checks `wix extension list -g` first and fails with these commands.
+
+## Signing (macOS)
+
+```bash
+security find-identity -v                 # names of the identities in your keychain
+mvn -pl . clean install -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)"   # signed .app + .dmg
+mvn -pl . clean install -Dpackage.type=pkg \
+    -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)" \
+    -Dmac.installer.identity="Developer ID Installer: NAME (TEAMID)"                    # signed .pkg
+mvn -pl . clean install -Dmac.sign.identity=-                                           # rehearsal, no certificate
+```
+
+Without notarization Gatekeeper still blocks a downloaded build on another machine. To notarize,
+save credentials once (it prompts for an app-specific password from account.apple.com), then name
+the profile:
+
+```bash
+xcrun notarytool store-credentials rbxslicer --apple-id APPLE_ID --team-id TEAMID
+mvn -pl . clean install -Dmac.sign.identity="Developer ID Application: NAME (TEAMID)" \
+    -Dmac.notary.profile=rbxslicer
+```
+
+The build waits for Apple, then staples the ticket to the `.dmg` / `.pkg` (the app inside is not
+stapled separately, so its first launch checks online).
 
 ## Cutting a release
 
@@ -96,7 +120,7 @@ commit, the POMs are restored and nothing is committed or tagged.
    `exec:exec`). On Windows the launcher is then made writable: jpackage writes it read-only, which
    breaks the next `mvn clean`.
 3. **macOS fix-up** (see below), then re-sign.
-4. **`installer`**: `jpackage --type <type> --app-image …`.
+4. **`installer`**: `jpackage --type <type> --app-image …` (signed macOS builds: see below).
    One `--file-associations` properties file is generated per type and passed to `app-image` on
    macOS, to `installer` elsewhere (where jpackage takes them). Icon paths use `/` — `\` is an escape
    in a `.properties` file. Windows also sets `--vendor` and `--win-menu-group` (default "Unknown").
@@ -115,6 +139,20 @@ copies it back into `Contents/runtime/Contents/Frameworks` (`ditto`, which keeps
 extended attributes) and then re-signs the whole app (`codesign --force --deep
 --preserve-metadata=entitlements`), because adding it broke the seal jpackage made. `verify` fails if
 it is missing.
+
+**Signing** (`mac.sign.identity` set) replaces the ad hoc re-sign. `signApp` signs inside out with the
+hardened runtime (loose Mach-O, nested bundles deepest first, the app) rather than `--deep`. The app
+gets `src/packaging/macos/entitlements.plist`; JBR's Frameworks keep JetBrains' helper entitlements,
+which leave library validation **on**, so they need one Team ID across the app. An ad hoc rehearsal
+(`-`) has none and gives them ours instead: with JetBrains' the GPU/network helpers crash-loop on
+`libcef_sandbox.dylib` ("different Team IDs"). The installer is then **not** built by jpackage, which
+re-signs its copy of the app ad hoc (seen for both `dmg` and `pkg`): `hdiutil` makes the `.dmg` (with
+an `Applications` link, without jpackage's window layout), `pkgbuild` the `.pkg` (non-relocatable).
+`verify` checks the app **inside** the installer. Natives inside jars (CuraEngine, step2mesh,
+jSerialComm) are signed in place before the app is sealed, as notarization checks them.
+
+**32-bit natives** (`OSX/x86` in jSerialComm's jar) are removed from every macOS app image: nothing
+can run them, and notarization would still inspect them. `verify` checks.
 
 **CuraEngine** reaches the app as `rbxslicer-curaengine`'s `natives-<classifier>` jar **on the
 application classpath** — `CuraEngineDistribution` only discovers a distribution on the classpath
@@ -190,12 +228,14 @@ Verified 2026-12-20 on Windows 10 x86_64 (WiX 7.0.1):
   `SingleInstance` is unit-tested in one JVM only) but have not been run. `fakeroot` untested.
 - **A slice from the packaged app** (the natives jar is present and checked, not exercised).
 - **Launching from `/Applications` after a drag-install**, and Gatekeeper on another machine.
-- **The `.dmg` has no `Applications` drag target** — the volume contains only `rbxslicer.app` (plus
+- **The unsigned `.dmg` has no `Applications` drag target** — the volume contains only `rbxslicer.app` (plus
   jpackage's layout files), so the user drags it to `/Applications` themselves in Finder. jpackage's
   `--mac-dmg-content` could add a symlink, but how it treats a symlink to `/Applications` (copy the
   link, or the directory) was not established, so nothing is passed; test with a throwaway target first.
-- **Developer ID signing** (`-Dmac.sign.identity=…`): wired through (`--mac-sign` plus hardened-runtime
-  re-sign) but never run; **no notarization** at all.
+- **Signing with a real Developer ID certificate and notarization** (no identity on the build
+  machine; `notarize` has never run). Verified 2026-12-19 with `-Dmac.sign.identity=-` only: `.dmg`
+  and `.pkg` pass `verify`, and the hardened app starts (CEF initialized, bridge handshake, jSerialComm
+  native loaded). A slice under the hardened runtime was not run.
 - **Whether `App`'s `--no-sandbox` is still needed** now that the helpers are inside a bundle — left
   on; untested without it (the app is only ad hoc signed).
 - **A from-scratch `mvn clean install`** — it recompiles CuraEngine (Conan); only the `skipBuild`
