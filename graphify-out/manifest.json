@@ -16842,9 +16842,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/CLAUDE.md": {
-    "mtime": 1797684825.356339,
-    "seen": 1797684960.898132,
-    "ast_hash": "c85e338d6c273a24bbdac2aded683fa3",
+    "mtime": 1797686538.5926478,
+    "seen": 1797686606.258076,
+    "ast_hash": "7a390817a78aec9344b15de4b37d7d84",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/direct/JavaDoesUsbEventSource.java": {
@@ -17250,9 +17250,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/workspace-mode.js": {
-    "mtime": 1797684825.35562,
-    "seen": 1797684960.8979719,
-    "ast_hash": "0765c4368d22c026b1b787f7e88cf93a",
+    "mtime": 1797686538.5923975,
+    "seen": 1797686606.2579148,
+    "ast_hash": "86437128a0a91de224463cf82a8a7e81",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-printer-modal.test.js": {
@@ -17274,9 +17274,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/workspace-mode.test.js": {
-    "mtime": 1797684888.9392638,
-    "seen": 1797684960.8980439,
-    "ast_hash": "c1300b0900f1797f190ce5049113a402",
+    "mtime": 1797686538.5927966,
+    "seen": 1797686606.257987,
+    "ast_hash": "bcafa04d641f05dcbc269f136ec126ee",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/monitor-idle-mode.js": {
@@ -19548,8 +19548,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/package-lock.json": {
-    "mtime": 1797376762.046605,
-    "seen": 1797684960.8986099,
+    "mtime": 1797685181.191785,
+    "seen": 1797686606.2585301,
     "ast_hash": "0904780a297cc78df80e631e2f62ddb8",
     "semantic_hash": ""
   }
