@@ -6203,6 +6203,18 @@
     "ast_hash": "f0a8e0b76e34f39e0213bb08279844a7",
     "semantic_hash": ""
   },
+  "rbxslicer/src/packaging/macos/dmg/make-dmg-layout.sh": {
+    "mtime": 1797717961.1652446,
+    "seen": 1797718187.6119192,
+    "ast_hash": "3aba062f80e353d38cb9f35871e6727e",
+    "semantic_hash": ""
+  },
+  "rbxslicer/src/packaging/macos/dmg/background.svg": {
+    "mtime": 1797717961.1499527,
+    "seen": 1797718187.611967,
+    "ast_hash": "6ca5ba44339996df972bc234f215fb6c",
+    "semantic_hash": ""
+  },
   "rbxslicer-ui/ui/package-lock.json": {
     "mtime": 1797764258.4129477,
     "seen": 1797764584.7547345,
