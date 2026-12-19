@@ -16842,9 +16842,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/CLAUDE.md": {
-    "mtime": 1797376508.5762553,
-    "seen": 1797376597.6996632,
-    "ast_hash": "c4cee6db3c3281b792da4ad36d0baab9",
+    "mtime": 1797684825.356339,
+    "seen": 1797684960.898132,
+    "ast_hash": "c85e338d6c273a24bbdac2aded683fa3",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/direct/JavaDoesUsbEventSource.java": {
@@ -17238,9 +17238,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/project-list.js": {
-    "mtime": 1792349111.2463107,
-    "seen": 1797022374.804578,
-    "ast_hash": "5bb8ff112c163e689e6a516256722b20",
+    "mtime": 1797684825.356138,
+    "seen": 1797684960.897965,
+    "ast_hash": "c388d9a564175b415ab9b5b725db6c1a",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/scanning-banner.js": {
@@ -17250,9 +17250,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/workspace-mode.js": {
-    "mtime": 1797360526.5976605,
-    "seen": 1797360798.1895082,
-    "ast_hash": "9784e40b50cb447c37a66abdde9ba76e",
+    "mtime": 1797684825.35562,
+    "seen": 1797684960.8979719,
+    "ast_hash": "0765c4368d22c026b1b787f7e88cf93a",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-printer-modal.test.js": {
@@ -17268,15 +17268,15 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/project-list.test.js": {
-    "mtime": 1792349382.842556,
-    "seen": 1797022374.804637,
-    "ast_hash": "23d7aa30cbe7b5616d8cff78266223a2",
+    "mtime": 1797684825.356537,
+    "seen": 1797684960.8980322,
+    "ast_hash": "ce0a8eb7a8ee3d55c9d7dece08c02c7c",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/workspace-mode.test.js": {
-    "mtime": 1797360649.3300421,
-    "seen": 1797360798.18958,
-    "ast_hash": "be78f9a010d9c077c86b86f9ea572701",
+    "mtime": 1797684888.9392638,
+    "seen": 1797684960.8980439,
+    "ast_hash": "c1300b0900f1797f190ce5049113a402",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/monitor-idle-mode.js": {
@@ -19548,8 +19548,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/package-lock.json": {
-    "mtime": 1797376514.2635708,
-    "seen": 1797376597.7001998,
+    "mtime": 1797376762.046605,
+    "seen": 1797684960.8986099,
     "ast_hash": "0904780a297cc78df80e631e2f62ddb8",
     "semantic_hash": ""
   }
