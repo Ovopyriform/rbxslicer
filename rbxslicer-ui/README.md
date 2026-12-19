@@ -29,7 +29,7 @@ These are needed on every platform. The platform sections below say how to insta
 | Tool | Version | Notes |
 |---|---|---|
 | JDK | 25 | Runs Maven; `java -version` and `mvn -version` must both report 25. Any vendor |
-| JetBrains Runtime SDK with JCEF (`jbrsdk_jcef`) | 25.0.3-b496.62 | Compiles and runs this module, through a Maven toolchain. Installed by one command: see [JetBrains Runtime toolchain](#jetbrains-runtime-toolchain) |
+| JetBrains Runtime SDK with JCEF (`jbrsdk_jcef`) | 25.0.5.1-b635.117 | Compiles and runs this module, through a Maven toolchain. Installed by one command: see [JetBrains Runtime toolchain](#jetbrains-runtime-toolchain) |
 | Maven | 3.9.0+ | |
 | Node.js | 22.12+ | |
 | npm | recent | |

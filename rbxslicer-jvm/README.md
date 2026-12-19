@@ -1,8 +1,8 @@
 # rbxslicer-jvm
 
 Packages the Java runtime that rbxslicer runs on:
-[JetBrains Runtime](https://github.com/JetBrains/JetBrainsRuntime) (JBR) `jbr_jcef` 25.0.3,
-build `b496.62`. JBR includes JCEF (embedded Chromium), which `rbxslicer-ui` needs, so stock
+[JetBrains Runtime](https://github.com/JetBrains/JetBrainsRuntime) (JBR) `jbr_jcef` 25.0.5.1,
+build `b635.117`. JBR includes JCEF (embedded Chromium), which `rbxslicer-ui` needs, so stock
 OpenJDK or Temurin will not work.
 
 The module downloads JetBrains' standard builds. No JVM source is compiled.
@@ -72,10 +72,10 @@ mvn -N install
 | Path | Contents |
 |---|---|
 | `target/jvm/dist/jbr/` | The runtime |
-| `target/jvm/rbxslicer-jvm-25.0.3-b496.62-jbr.tar.gz` | The same runtime as a tarball, with a top-level `jbr/` folder |
+| `target/jvm/rbxslicer-jvm-25.0.5.1-b635.117-jbr.tar.gz` | The same runtime as a tarball, with a top-level `jbr/` folder |
 
 `mvn install` places the tarball in `~/.m2` as
-`org/rbxslicer/rbxslicer-jvm/25.0.3-b496.62/rbxslicer-jvm-25.0.3-b496.62-jbr-<classifier>.tar.gz`.
+`org/rbxslicer/rbxslicer-jvm/25.0.5.1-b635.117/rbxslicer-jvm-25.0.5.1-b635.117-jbr-<classifier>.tar.gz`.
 
 `<classifier>` is `osx-aarch64`, `osx-x64`, `osx-universal`, `linux-x64`, `linux-aarch64` or
 `windows-x64`.
@@ -103,9 +103,9 @@ This needs only JDK 25 and Maven (see [Build environment](#build-environment)), 
 and works the same on macOS, Windows and Linux. It:
 
 1. Downloads `jbrsdk_jcef` for the host platform, at the same version and build as the runtime
-   (`25.0.3-b496.62`), into `~/.cache/rbxslicer/jbr`. A cached download is reused.
+   (`25.0.5.1-b635.117`), into `~/.cache/rbxslicer/jbr`. A cached download is reused.
 2. Checks it against the sha512 pinned in `src/build/resources/jbr-checksums.properties`.
-3. Extracts it to `~/.rbxslicer/jdks/jbrsdk_jcef-25.0.3-<platform>-b496.62/`. An existing install
+3. Extracts it to `~/.rbxslicer/jdks/jbrsdk_jcef-25.0.5.1-<platform>-b635.117/`. An existing install
    is reused, never overwritten.
 4. Checks that the SDK runs, reports the pinned JBR version and contains the `jcef` and
    `jdk.compiler` modules.

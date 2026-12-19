@@ -13,7 +13,7 @@
 	<artifactId>rbxslicer-jvm</artifactId>
 	<!-- Pinned to the JBR it packages (jbr.version-jbr.build below); keep in step with
 	     rbxslicer-build's rbxslicer-jvm.version -->
-	<version>25.0.3-b496.62</version>
+	<version>25.0.5.1-b635.117</version>
 	<packaging>pom</packaging>
 	<name>rbxslicer-jvm</name>
 
@@ -39,8 +39,8 @@
 		<jbr.flavour>jbr_jcef</jbr.flavour>
 		<!-- A JBR bump also means: jbr-checksums.properties (both flavours), and each developer
 		     re-running mvn exec:exec@jbrsdk to install the matching SDK -->
-		<jbr.version>25.0.3</jbr.version>
-		<jbr.build>b496.62</jbr.build>
+		<jbr.version>25.0.5.1</jbr.version>
+		<jbr.build>b635.117</jbr.build>
 		<!-- Outside target/ so `mvn clean` doesn't re-download; checksums are re-verified on every use -->
 		<jbr.downloadDir>${user.home}/.cache/rbxslicer/jbr</jbr.downloadDir>
 		<!-- Opt-in macOS aarch64+x64 build, lipo-merged into classifier osx-universal. Enable with

@@ -38,7 +38,7 @@
 		     property here (Maven will not take a ${property} in a project's own version). Consumers use
 		     these properties, since a classifier/type dependency isn't matched by dependencyManagement. -->
 		<rbxslicer-curaengine.version>5.13.0</rbxslicer-curaengine.version>
-		<rbxslicer-jvm.version>25.0.3-b496.62</rbxslicer-jvm.version>
+		<rbxslicer-jvm.version>25.0.5.1-b635.117</rbxslicer-jvm.version>
 		<!-- rbxslicer-occt = the OpenCASCADE release its step2mesh helper is built against. -->
 		<rbxslicer-occt.version>7.9.1</rbxslicer-occt.version>
 		<jackson.version>2.21.9</jackson.version>

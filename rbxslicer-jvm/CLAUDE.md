@@ -5,7 +5,7 @@ Guidance for Claude Code when working in `rbxslicer-jvm`.
 ## What This Is
 
 Produces the Java runtime the rbxslicer application bundle ships: **JetBrains Runtime `jbr_jcef`
-25.0.3 (JBR-25.0.3+9-496.62-jcef)**, downloaded as JetBrains' standard builds — no JVM source is
+25.0.5.1 (JBR-25.0.5.1+1-635.117-jcef)**, downloaded as JetBrains' standard builds — no JVM source is
 compiled. JCEF is built into this runtime, which is why it is JBR and not Temurin.
 
 - **Default, every OS**: downloads the host's own tarball and repackages it unchanged
@@ -142,7 +142,7 @@ the build** listing every offender, so a future JBR change can't slip in silentl
 | Non-Mach-O, identical | copied |
 | `ARCH_SPECIFIC` (`lib/modules`, `release`, `lib/server/classes*.jsa`) | emitted to both views |
 | `ONE_SIDED_OK` (`v8_context_snapshot.{arm64,x86_64}.bin`, `legal/java.base/zlib.md`) | copied from whichever build has it. CEF picks the snapshot matching its process arch |
-| `_CodeSignature/CodeResources`, `Contents/CodeResources` | dropped (stale seals) |
+| `_CodeSignature/*`, `Contents/CodeResources` | dropped (stale seals; re-signing regenerates them) |
 | anything else | build fails |
 
 ## Signing

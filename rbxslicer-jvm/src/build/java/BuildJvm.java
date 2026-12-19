@@ -67,7 +67,8 @@ public class BuildJvm
 {
 	private static final String BASE_URL = "https://cache-redirector.jetbrains.com/intellij-jbr/";
 
-	private static final String CODE_RESOURCES = "_CodeSignature/CodeResources";
+	/** Everything under a bundle's signature directory: CodeResources plus any detached CodeDirectory etc. */
+	private static final String SIGNATURE_DIR = "_CodeSignature/";
 
 	/**
 	 * Mach-O files that are thin x86_64 in <em>both</em> the aarch64 and x64 JBR builds (JOGL/gluegen
@@ -485,7 +486,7 @@ public class BuildJvm
 
 	private static boolean isSeal(String rel)
 	{
-		return rel.endsWith(CODE_RESOURCES) || rel.equals("Contents/CodeResources");
+		return rel.contains(SIGNATURE_DIR) || rel.equals("Contents/CodeResources");
 	}
 
 	/** JetBrains signs each build separately, so otherwise-identical binaries differ by signature timestamp. */
@@ -730,7 +731,7 @@ public class BuildJvm
 	{
 		List<String> output = runProcess(new ProcessBuilder(command));
 		String text = String.join("\n", output);
-		String buildNumber = cfg.build().substring(1); // b496.62 -> 496.62
+		String buildNumber = cfg.build().substring(1); // b635.117 -> 635.117
 		if (!text.contains("JBR-" + cfg.version()) || !text.contains(buildNumber) || !text.contains("jcef"))
 			throw new IllegalStateException(label + " java -version is not JBR " + cfg.version() + " " + cfg.build()
 					+ " jcef:\n" + text);
