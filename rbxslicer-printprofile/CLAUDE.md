@@ -4,13 +4,13 @@ Guidance for Claude Code when working in `rbxslicer-printprofile`.
 
 ## What This Is
 
-Standalone print profile library. Part of the `rbxslicer-*` reimplementation (see root
+Standalone print profile library. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxprofile` catalog, defines a new JSON `.rbxprintprofile` format storing settings under
 Cura's own setting ids (not the legacy Robox key vocabulary), and ships a bundled default set —
 one profile per (head type, quality) — migrated once from the legacy Cura 5 catalog. Depends on
 `rbxslicer-printhead` for head-type ids and `rbxslicer-postprocessor` for the settings-adapter
-target type. Not part of the `openautomaker-parent` reactor. Inherits version/plugin management
+target type. Inherits version/plugin management
 from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from
 this directory, Java 25.
 

@@ -11,7 +11,7 @@
 
 	<!--
 	  Shared version/plugin management for the rbxslicer-* modules (material, printhead,
-	  printer, model, project, postprocessor, ui). Independent of openautomaker-parent.
+	  printer, model, project, postprocessor, ui).
 	-->
 
 	<modules>
@@ -192,7 +192,7 @@
 			<!-- avaje-inject — compile-time DI: annotated beans (@Singleton/@Bean/@Factory) are
 			     wired via a generated AvajeModule discovered through ServiceLoader
 			     (io.avaje.inject.spi.InjectExtension), no runtime reflection/classpath
-			     scanning. Independent of openautomaker-parent's Guice. -->
+			     scanning. -->
 			<dependency>
 				<groupId>io.avaje</groupId>
 				<artifactId>avaje-inject</artifactId>

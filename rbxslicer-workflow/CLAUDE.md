@@ -4,7 +4,7 @@ Guidance for Claude Code when working in `rbxslicer-workflow`.
 
 ## What This Is
 
-Standalone slice-pipeline orchestrator. Part of the `rbxslicer-*` reimplementation (see root
+Standalone slice-pipeline orchestrator. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Wires together every pipeline-stage
 library that already existed as an island — `rbxslicer-mesh` (geometry), `rbxslicer-project` (the
 `.rbxproj` format), `rbxslicer-printprofile`/`rbxslicer-material`/`rbxslicer-printhead` (slice-time
@@ -15,8 +15,7 @@ settings inputs), `rbxslicer-macro` (`before_print`/`after_print` expansion),
 gcode written back into the .rbxproj`. Replaces the legacy `GCodeGeneratorTask`/`SlicerTask`/
 `PostProcessorTask` chain (`openautomaker-base/.../services/gcodegenerator/`,`.../slicer/`,
 `.../postProcessor/`) with no JavaFX anywhere — plain `java.util.concurrent`-friendly signatures
-(`SliceWorkflow.run` takes a `BooleanSupplier`/`DoubleConsumer`, never throws a checked exception).
-Not part of the `openautomaker-parent` reactor. Inherits version/plugin management from
+(`SliceWorkflow.run` takes a `BooleanSupplier`/`DoubleConsumer`, never throws a checked exception). Inherits version/plugin management from
 `rbxslicer-build` (a sibling module — see root CLAUDE.md) and still builds standalone from this
 directory, Java 25.
 

@@ -15,7 +15,7 @@
 	<name>rbxslicer-postprocessor</name>
 
 	<!--
-	  Standalone build, independent of openautomaker-parent.
+	  Standalone build.
 	  GCode post processor library: rewrites sliced Cura output into Robox-executable GCode
 	  (valved-nozzle open/close, print-time estimation, output verification), ported from
 	  openautomaker-base's org.openautomaker.base.postprocessor.nouveau package. See

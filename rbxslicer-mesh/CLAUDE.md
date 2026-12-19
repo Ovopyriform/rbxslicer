@@ -4,11 +4,11 @@ Guidance for Claude Code when working in `rbxslicer-mesh`.
 
 ## What This Is
 
-Standalone mesh library. Part of the `rbxslicer-*` reimplementation (see root
+Standalone mesh library. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Reads binary/ASCII STL, Wavefront
 OBJ and STEP files into a flat interleaved triangle-soup `TriangleMesh`, applies a `ModelTransformData` bed
 placement to one, and — via `ProjectMeshLoader` — loads geometry for every leaf model in an
-`rbxslicer-project` `IProject`. Not part of the `openautomaker-parent` reactor. Inherits
+`rbxslicer-project` `IProject`. Inherits
 version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and
 still builds standalone from this directory, Java 25.
 

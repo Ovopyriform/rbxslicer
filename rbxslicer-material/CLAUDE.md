@@ -4,12 +4,11 @@ Guidance for Claude Code when working in `rbxslicer-material`.
 
 ## What This Is
 
-Standalone material (filament) library. Part of the `rbxslicer-*` reimplementation (see root
+Standalone material (filament) library. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxfilament` format, defines a new JSON `.rbxmaterial` format, and ships a bundled default
 set migrated from the legacy catalog. Also tracks a per-user set of favourited material ids,
-persisted via `java.util.prefs` — see "Favourites" below. Not part of the `openautomaker-parent`
-reactor. Inherits version/plugin management from `rbxslicer-build` (a sibling module — see root
+persisted via `java.util.prefs` — see "Favourites" below. Inherits version/plugin management from `rbxslicer-build` (a sibling module — see root
 CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 **JPMS status:** `src/main/java/module-info.java` (module `org.rbxslicer.material`) is committed

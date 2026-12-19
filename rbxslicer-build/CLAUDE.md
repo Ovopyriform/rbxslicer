@@ -6,8 +6,7 @@ Guidance for Claude Code when working in `rbxslicer-build`.
 
 The shared build configuration for every `rbxslicer-*` module: a `packaging=pom` parent with no
 source code. It holds `<properties>`, `<dependencyManagement>` and `<pluginManagement>` (see
-below), plus a `<modules>` aggregator for the eleven library/UI modules. Independent of
-`openautomaker-parent` — the two reactors share no versions on purpose (see root `CLAUDE.md`).
+below), plus a `<modules>` aggregator for the eleven library/UI modules.
 
 Renamed from `rbxslicer-parent`. The old name implied it was the root of the product, but the
 product's entry point is `rbxslicer` (the distributable), which aggregates this module. This module

@@ -15,7 +15,7 @@
 	<name>rbxslicer-mesh</name>
 
 	<!--
-	  Standalone build, independent of openautomaker-parent.
+	  Standalone build.
 	  Modular (see src/main/java/module-info.java) — Java 25.
 	  Mesh library: binary/ASCII STL, Wavefront OBJ and STEP (via the step2mesh helper) readers producing a flat interleaved
 	  triangle-soup TriangleMesh, a ModelTransformData -> TriangleMesh applier, and ProjectMeshLoader, which

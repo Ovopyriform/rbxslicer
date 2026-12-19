@@ -4,12 +4,11 @@ Guidance for Claude Code when working in `rbxslicer-project`.
 
 ## What This Is
 
-Standalone project-file library. Part of the `rbxslicer-*` reimplementation (see root
+Standalone project-file library. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Defines the ZIP-container
 `.rbxproj` project file format — project identity, printer/profile references, this project's own
 print profiles, print-bed placements (a nested model/group tree), a model manifest for
-content-hash deduplication, and one cached GCode slice per project. Not part of the
-`openautomaker-parent` reactor. Inherits version/plugin management from `rbxslicer-build` (a
+content-hash deduplication, and one cached GCode slice per project. Inherits version/plugin management from `rbxslicer-build` (a
 sibling module — see root CLAUDE.md) and still builds standalone from this directory, Java 25.
 
 Depends on `rbxslicer-printer` (for `RegisteredPrinter`) — added for
@@ -107,7 +106,7 @@ Two things were deliberately dropped in the original port and remain dropped:
 - **DI was stripped from the original port, then added back via avaje-inject, not Guice.** The
   source module's `RbxprojReader`/`RbxprojWriter` carried `@Inject`/`@Singleton` (Guice); those
   were stripped during the initial port since no `rbxslicer-*` module had any DI framework wired
-  in yet. That's since changed reactor-wide (see root CLAUDE.md's "Key Technology") — avaje-inject
+  in yet. That's since changed reactor-wide (see root CLAUDE.md's "Overview") — avaje-inject
   now wires this module too: `RbxProjectFactory` and `RbxprojWriter` carry `@Singleton`
   (`RbxprojWriter`'s `@Inject` picks its `PrintProfileLibraryManager` constructor over its no-arg
   overload); `ProjectManager` carries `@Singleton`; `PreferencesProjectRegistryStore` and

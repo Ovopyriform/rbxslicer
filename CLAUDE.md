@@ -4,85 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-OpenAutoMaker is a Java/JavaFX desktop application for controlling Robox 3D printers. It is a modernized rebuild of the legacy AutoMaker software with current Java/Maven standards. The app handles serial communication with printers, GCode generation, 3D model visualization, and slicer integration (Cura 5).
+rbxslicer is a desktop slicer and printer host for Robox 3D printers, and the shipping app. It is a Java application: a Swing/AWT shell hosting an embedded Chromium browser (JCEF) rendering a Lit.js web UI, backed by standalone libraries in the `rbxslicer-*` modules (`org.rbxslicer`).
 
-A ground-up reimplementation is underway in the `rbxslicer-*` modules (`org.rbxslicer`) — a Swing/AWT shell hosting an embedded Chromium browser (JCEF) rendering a Lit.js web UI, backed by a standalone printer-discovery library. New feature work targets rbxslicer; `openautomaker-*` remains the current shipping app. See [RBXSlicer (reimplementation)](#rbxslicer-reimplementation) below.
-
-## Build Commands
-
-All builds are run from `openautomaker-parent/`:
-
-```bash
-cd openautomaker-parent
-
-mvn clean install        # Full build
-mvn clean compile        # Compile only
-mvn test                 # Run all tests
-mvn -pl openautomaker-base test -Dtest=SomeTest  # Run a single test class
-mvn javafx:run           # Run the application
-mvn javafx:run@debug     # Run with remote debug on port 8001
-```
+The legacy JavaFX app it replaces (the `openautomaker*` folders) is no longer tracked in git; those folders are git-ignored and may exist only as local copies. Treat them as read-only reference: don't change or build them. Legacy citations in ledgers, specs and code comments point into them.
 
 Requirements: Apache Maven 3.9.0+, JDK 25. No Maven wrapper exists.
 
-Tests run sequentially (`forkCount=1`) with headless JavaFX (`prism.order=sw`, `glass.platform=headless`) to avoid threading conflicts. FXML resources are copied during `process-classes`.
+## Overview
 
-MacOS profile builds a `.dmg` installer; Windows/Linux profiles handle platform-specific Cura slicer detection.
+Every module is under `org.rbxslicer` and builds standalone on Java 25, with no JavaFX anywhere — async plumbing uses plain `java.util.concurrent` (`ScheduledExecutorService`/`CompletableFuture`) and debug harnesses are Swing, matching `rbxslicer-ui`'s Swing/AWT shell.
 
-## Module Structure
-
-The parent POM is `openautomaker-parent/pom.xml`. Modules in dependency order:
-
-| Module | Purpose |
-|---|---|
-| `openautomaker-guice` | Guice DI base utilities |
-| `openautomaker-i18n` | Internationalization framework |
-| `openautomaker-environment` | App preferences, logging (Log4j2), OS environment |
-| `openautomaker-javafx` | Shared JavaFX utilities and custom controls |
-| `openautomaker-test-library` | Shared test fixtures and helpers |
-| `openautomaker-test-environment` | OS-specific test runtime resources |
-| `openautomaker-base` | Core domain: printer control, serial comms, slicing, model importers, crypto |
-| `openautomaker-core` | JavaFX UI components, scene/state management, dialogs, visualisation |
-| `openautomaker-discovery` | Hardware scanner / device enumeration |
-| `openautomaker` | Entry point, application lifecycle, window management |
-
-Separate standalone apps (`openautomaker-gcodeviewer`, `openautomaker-root`, `openautomaker-root-ui`) are commented out of the parent POM and not built by default.
-
-## Architecture
-
-**Dependency flow:**
-```
-openautomaker (main app)
-  └─ openautomaker-core (UI + state)
-  └─ openautomaker-base (domain logic)
-  └─ openautomaker-discovery
-      └─ openautomaker-environment, openautomaker-javafx, openautomaker-guice, openautomaker-i18n
-```
-
-**Entry point:** `openautomaker/src/main/java/org/openautomaker/Main.java` — a thin stub required for JavaFX 11+ module system. It sets `OpenAutomakerPreloader` and launches `OpenAutomaker extends Application`.
-
-`OpenAutomaker.java` wires Guice modules, starts `RoboxCommsManager` (serial/device), `LocalWebInterface` (embedded web server), `TaskExecutor` (async tasks), `PrinterManager`, `DisplayManager`, and listens on `localhost:4444` for inter-app commands via the `InterAppCommsConsumer` protocol.
-
-**Packages:**
-- `org.openautomaker.ui.*` — JavaFX UI components, controllers, dialogs
-- `org.openautomaker.base.*` — domain logic (printers, slicing, importers, cameras, crypto, filament)
-- `celtech.*` — legacy inherited code from original AutoMaker (RoboxCommsManager, interapp comms, web server, 3D visualisation); being incrementally migrated to `org.openautomaker.*`
-
-**DI:** Guice with `BaseModule`, `EnvironmentModule`, `JavaFXModule`, `UIModule`. Prefer constructor injection.
-
-**Async:** Background work uses `TaskExecutor` / `TaskResponse`. Do not block the JavaFX Application Thread.
-
-## RBXSlicer (reimplementation)
-
-Ground-up rewrite of the OpenAutoMaker host under `org.rbxslicer`. Standalone builds, Java 25, no JavaFX anywhere in the reactor — async plumbing uses plain `java.util.concurrent` (`ScheduledExecutorService`/`CompletableFuture`) and debug harnesses are Swing, matching `rbxslicer-ui`'s Swing/AWT shell. **Not part of the `openautomaker-parent` reactor.**
-
-**DI: avaje-inject, not Guice** — a deliberate divergence from `openautomaker-parent`'s Guice (see "Key Technology" below); the two reactors stay independent, so this is not a migration, just a different choice for a separate codebase. Compile-time bean wiring (no runtime reflection/classpath scanning): each module's manager/library classes carry plain `jakarta.inject` `@Singleton`/`@Inject`, or are provided via a per-module `@Factory`/`@Bean` class (named `<Module>InjectFactory`) when a constructor takes a config value (a `Path` resolved from a `rbxslicer.userdir.*`/`rbxslicer.tempdir` system property) or a shared collaborator like `ObjectMapper`. Every DI-enabled module's `module-info.java` carries `requires io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension with <generated class>;` — the generated class name comes from the annotation processor (`target/generated-sources/annotations`) on a real `mvn compile`, not from guessing at the module's package name (it's occasionally not what you'd expect — e.g. `rbxslicer-ui`'s beans live outside `org.rbxslicer.ui`, so its generated class is `org.rbxslicer.RbxslicerModule`, not `org.rbxslicer.ui.UiModule`). Cross-module bean resolution additionally needs the `io.avaje:avaje-inject-maven-plugin` `provides` goal bound at `process-sources` in every DI-enabled module's `pom.xml` (declared in `rbxslicer-build`'s `pluginManagement`, opted into per-module) — **pin `avaje-inject.version` to `12.7-RC2` or later, never `12.6`**: 12.6's plugin has a confirmed upstream bug (avaje/avaje-inject#1057) that crashes any module consuming an upstream avaje bean with an unactionable `ServiceConfigurationError`, fixed only in the unreleased 12.7 milestone. `rbxslicer-ui`'s `App.main` is the composition root (`BeanScope.builder().build()`); each library module's own `*TestApp` Swing debug harness builds its own `BeanScope` the same way. `rbxslicer-mesh`, `rbxslicer-postprocessor`, and `rbxslicer-curaengine` have no DI beans (pure functions / per-call value types) and are untouched.
+**DI: avaje-inject.** Compile-time bean wiring (no runtime reflection/classpath scanning): each module's manager/library classes carry plain `jakarta.inject` `@Singleton`/`@Inject`, or are provided via a per-module `@Factory`/`@Bean` class (named `<Module>InjectFactory`) when a constructor takes a config value (a `Path` resolved from a `rbxslicer.userdir.*`/`rbxslicer.tempdir` system property) or a shared collaborator like `ObjectMapper`. Every DI-enabled module's `module-info.java` carries `requires io.avaje.inject;` and `provides io.avaje.inject.spi.InjectExtension with <generated class>;` — the generated class name comes from the annotation processor (`target/generated-sources/annotations`) on a real `mvn compile`, not from guessing at the module's package name (it's occasionally not what you'd expect — e.g. `rbxslicer-ui`'s beans live outside `org.rbxslicer.ui`, so its generated class is `org.rbxslicer.RbxslicerModule`, not `org.rbxslicer.ui.UiModule`). Cross-module bean resolution additionally needs the `io.avaje:avaje-inject-maven-plugin` `provides` goal bound at `process-sources` in every DI-enabled module's `pom.xml` (declared in `rbxslicer-build`'s `pluginManagement`, opted into per-module) — **pin `avaje-inject.version` to `12.7-RC2` or later, never `12.6`**: 12.6's plugin has a confirmed upstream bug (avaje/avaje-inject#1057) that crashes any module consuming an upstream avaje bean with an unactionable `ServiceConfigurationError`, fixed only in the unreleased 12.7 milestone. `rbxslicer-ui`'s `App.main` is the composition root (`BeanScope.builder().build()`); each library module's own `*TestApp` Swing debug harness builds its own `BeanScope` the same way. `rbxslicer-mesh`, `rbxslicer-postprocessor`, and `rbxslicer-curaengine` have no DI beans (pure functions / per-call value types) and are untouched.
 
 **Threading: one thread per open project.** In `rbxslicer-project`, `ProjectManager` is only a thread-safe registry; every loaded project lives in a `ProjectSession` that owns the single thread all its actions (edits, saves, mesh/preview reads) run on, so projects never wait on one another. Slices run on a bounded shared pool in `rbxslicer-ui`'s `ProjectCoordinator` against a copy of the saved project; a project that is slicing rejects edits (409), and every other project stays editable. See `rbxslicer-project/CLAUDE.md` ("Open vs. active") and `rbxslicer-ui/jcef-lit-architecture.md` Rule T-4.
 
 **A note on flaky-looking rbxslicer builds if a Java IDE/language server is open on this repo:** a live Eclipse-JDT-based Java language server (e.g. VS Code's `redhat.java` extension) runs its own incremental Maven-aware build in the background and shares this reactor's `target/` directories and `~/.m2` with any CLI `mvn` you run — confirmed, in-session, to intermittently overwrite a module's `target/classes` with Eclipse's error-tolerant ECJ output (`java.lang.Error: Unresolved compilation problems`, or classes with impossible package/name combinations) mid-edit. A real `mvn`-reported failure with that signature is that background process racing your build, not a defect in the code — get a trustworthy read by building a copy of the affected module tree outside the IDE's watched workspace (or just retry once the IDE's own background build settles) before concluding the code is broken.
 
-All eleven modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-macro`, `rbxslicer-mesh`, `rbxslicer-workflow`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-build` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all ten). This is a separate parent from `openautomaker-parent`; no version alignment between the two is intended. Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-build` installs to the local repo first the same way `openautomaker-parent` does. The distributable module, `rbxslicer`, aggregates all of the above plus `rbxslicer-curaengine` and `rbxslicer-jvm` and owns jpackage (installer, file associations, icons) — see its row below and `rbxslicer/CLAUDE.md`.
+All eleven modules (`rbxslicer-material`, `rbxslicer-printhead`, `rbxslicer-printprofile`, `rbxslicer-printer`, `rbxslicer-model`, `rbxslicer-project`, `rbxslicer-postprocessor`, `rbxslicer-macro`, `rbxslicer-mesh`, `rbxslicer-workflow`, `rbxslicer-ui`) share version/plugin management via `rbxslicer-build` (a lean `packaging=pom` parent — `<properties>`/`<dependencyManagement>`/`<pluginManagement>` plus a `<modules>` aggregator listing all ten). Each module still builds standalone from its own directory (`cd rbxslicer-printer && mvn install`), and `rbxslicer-build` installs to the local repo first. The distributable module, `rbxslicer`, aggregates all of the above plus `rbxslicer-curaengine` and `rbxslicer-jvm` and owns jpackage (installer, file associations, icons) — see its row below and `rbxslicer/CLAUDE.md`.
 
 **`rbxslicer-curaengine` is not in `rbxslicer-build`'s `<modules>`** (see below), so a fresh `rbxslicer-build` reactor build does not build it — but `rbxslicer-workflow` depends on it. Build `rbxslicer-curaengine` standalone first (`cd rbxslicer-curaengine && mvn install`) before a reactor build that includes `rbxslicer-workflow`, and keep both that install and `rbxslicer-build`'s own installed POM (`cd rbxslicer-build && mvn -N install`) fresh — a stale install of either is a real trap: `mvn compile` succeeds but `mvn test` fails at JVM boot with `Module com.google.protobuf not found` (see `rbxslicer-workflow/CLAUDE.md`'s "What This Is" section for the full failure mode and fix). Building from `rbxslicer/` (below) sidesteps this — it puts `rbxslicer-curaengine` in the same reactor, ahead of `rbxslicer-workflow`.
 
@@ -340,18 +278,6 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 - `rbxslicer-printhead/RBXPRINTHEAD_FORMAT.md` — `.rbxprinthead` format spec: field reference, the nozzle/heater/extruder relationship, the `zReductionMm` Jackson getter-name-mangling trap, legacy `.roboxhead` key mapping
 - `rbxslicer-printer/RBXPRINTER_FORMAT.md` — `.rbxprinter` printer hardware definition format spec: field reference, model resolution and the case-sensitivity inconsistency, legacy `.roboxprinter` key mapping
 
-## Key Technology
-
-- **Java 25**, **JavaFX 26** (openjfx)
-- **Guice 7** — dependency injection
-- **Jackson 2.21** — JSON/XML serialization
-- **Log4j2 2.25** — logging
-- **JSerialComm 2.4** — serial port (printer hardware)
-- **ControlsFX**, **JMetro**, **JFXtras** — extended JavaFX controls/theme
-- **Batik 1.16** — SVG rendering
-- **JUnit 5 (Jupiter)**, **TestFX 4**, **Mockito 5**, **AssertJ** — testing
-- **Lombok** — annotation processor (check for `@Data`, `@Builder`, etc.)
-
 ## Coding Style
 
 **Indentation:** Tabs, not spaces.
@@ -362,8 +288,8 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 **Naming conventions:**
 - Standard Java: `camelCase` methods/fields, `PascalCase` classes
-- `I` prefix for interfaces — `IProject`, `IProjectSettings`
-- `A` prefix for abstract classes — `APreference`, `ASimpleBooleanPreference`
+- `I` prefix for interfaces — `IProject`, `IProjectModel`
+- `A` prefix for abstract classes — `APreference`
 - `LOGGER` for the logger field
 
 **Logging:** `private static final Logger LOGGER = LogManager.getLogger();`
@@ -372,15 +298,9 @@ The bridge between Java and the web layer is narrow and explicit: `AppBridge` / 
 
 **Jackson serialization:** `@JsonCreator` on the constructor, `@JsonProperty` on constructor parameters. Fields `final` where possible; no setters needed for deserialization.
 
-**FXML controllers:** Declare the controller in FXML with `fx:controller`. Do not use `setController()` in Java — see Legacy Code Notes for why.
-
 **JavaDoc:** On public API methods and interfaces: `@param`, `@return`, `{@code ...}` for inline code references.
 
 **DI:** Constructor injection preferred. Avoid field injection.
-
-## Legacy Code Notes
-
-The `celtech.*` package namespace is legacy. New code goes under `org.openautomaker.*`. When editing files in `celtech.*`, be aware they may have implicit dependencies on static state or singletons that predate Guice integration. The `Savable` interface was recently deleted (visible in current git status) as part of this migration.
 
 ## graphify
 

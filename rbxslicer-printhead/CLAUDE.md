@@ -4,10 +4,10 @@ Guidance for Claude Code when working in `rbxslicer-printhead`.
 
 ## What This Is
 
-Standalone print head library. Part of the `rbxslicer-*` reimplementation (see root
+Standalone print head library. Part of `rbxslicer` (see root
 `../CLAUDE.md`). Reads the legacy AutoMaker
 `.roboxhead` format, defines a new JSON `.rbxprinthead` format, and ships a bundled default
-set migrated from the legacy catalog. Not part of the `openautomaker-parent` reactor. Inherits
+set migrated from the legacy catalog. Inherits
 version/plugin management from `rbxslicer-build` (a sibling module — see root CLAUDE.md) and
 still builds standalone from this directory, Java 25.
 

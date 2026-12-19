@@ -15,7 +15,7 @@
 	<name>rbxslicer-macro</name>
 
 	<!--
-	  Standalone build, independent of openautomaker-parent.
+	  Standalone build.
 	  Modular (see src/main/java/module-info.java) — Java 25.
 	  GCode macro library: read-only bundled set of the legacy .gcode macro catalog, printer/head/
 	  nozzle/safety variant resolution, recursive Macro: directive expansion, and an IMacroSource

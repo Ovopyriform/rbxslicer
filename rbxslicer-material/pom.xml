@@ -15,7 +15,7 @@
 	<name>rbxslicer-material</name>
 
 	<!--
-	  Standalone build, independent of openautomaker-parent.
+	  Standalone build.
 	  Modular (see src/main/java/module-info.java) — Java 25.
 	  Material (filament) library: reads legacy .roboxfilament files, defines the JSON
 	  .rbxmaterial format, and ships a bundled default set migrated from the legacy catalog.
