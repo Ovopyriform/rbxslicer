@@ -69,8 +69,7 @@ by `CuraSchemaDistiller.main(fdmprinterDefJson, fdmextruderDefJson, outputFile)`
 files from (a built `rbxslicer-curaengine` natives distribution, not the legacy app's own
 hand-modified `Cura5/fdmprinter.def.json` fork).
 
-If the legacy catalog or the pinned CuraEngine ref changes, re-run the relevant migrator and
-commit the new output; don't hand-edit the generated files unless fixing a one-off data bug. Both
+If the pinned CuraEngine ref changes, re-run `CuraSchemaDistiller` and commit the new schema. Both
 migrators need to be run with the module's own compiled classes plus its runtime dependencies on
 the classpath (`CuraSchemaDistiller` writes the schema `LegacyProfileMigrator` then reads to
 type-coerce values) — `mvn -o compile` first, then invoke each `main` directly via `java -cp
