@@ -92,7 +92,6 @@
     "bridge_fan_speed_2" : 100.0,
     "bridge_fan_speed_3" : 100.0,
     "support_use_towers" : false,
-    "support_wall_count" : 0,
     "support_brim_enable" : false,
     "support_brim_line_count" : 10,
     "support_offset" : 0.2,
@@ -103,7 +102,6 @@
     "support_tree_branch_diameter_angle" : 5.0,
     "skirt_brim_minimal_length" : 0.0,
     "inset_direction" : "outside_in",
-    "brim_width" : 0.0,
     "brim_line_count" : 0,
     "speed_print" : 40.0,
     "speed_wall_x" : 30.0

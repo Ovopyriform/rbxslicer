@@ -69,6 +69,10 @@ by `CuraSchemaDistiller.main(fdmprinterDefJson, fdmextruderDefJson, outputFile)`
 files from (a built `rbxslicer-curaengine` natives distribution, not the legacy app's own
 hand-modified `Cura5/fdmprinter.def.json` fork).
 
+**Behaviour that deviates from Cura's:** when a bundled profile's value is what makes behaviour differ
+from Cura (or would need a workaround in code), the preferred fix is to remove that value from the
+profiles so Cura's default applies, not to deviate in code.
+
 If the pinned CuraEngine ref changes, re-run `CuraSchemaDistiller` and commit the new schema. Both
 migrators need to be run with the module's own compiled classes plus its runtime dependencies on
 the classpath (`CuraSchemaDistiller` writes the schema `LegacyProfileMigrator` then reads to

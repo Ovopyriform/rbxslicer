@@ -21,6 +21,9 @@
  * in both modes): flipping it in the dialog's draft swaps the rows at once, and `spiralizeChanges`
  * is what turning it on must also write.
  *
+ * `group` titles a subsection of a long category. Every entry of the subsection carries it, so the
+ * title stays when its first row is hidden; a category's first, everyday rows carry none.
+ *
  * `when: { <id>: [values] }` hides a setting unless every listed controller setting currently has
  * one of its values — Cura's own enable conditions, where they are a plain value match on another
  * listed setting (skirt rows for `adhesion_type` skirt, tree rows for `support_structure` tree, the
@@ -35,6 +38,7 @@
  * @typedef {Object} SettingEntry
  * @property {string} id — the Cura setting id
  * @property {string} label — sentence case
+ * @property {string} [group] — the subsection title (sentence case) this row sits under
  * @property {boolean} [spiral] — also shown while spiralizing
  * @property {boolean} [spiralOnly] — shown only while spiralizing
  * @property {Object<string, *[]>} [when] — shown only while each controller setting (id) holds one of these values
@@ -67,12 +71,13 @@ export const CATEGORIES = [
     label: 'Walls',
     settings: [
       { id: 'wall_line_count', label: 'Wall line count' },
+      { id: 'wall_x_inset', label: 'Inner wall inset' },
       { id: 'inset_direction', label: 'Wall ordering', optionLabels: { inside_out: 'Inside to outside', outside_in: 'Outside to inside' } },
       { id: 'optimize_wall_printing_order', label: 'Optimise wall print order' },
       { id: 'fill_outline_gaps', label: 'Print thin walls' },
-      { id: 'z_seam_type', label: 'Z seam alignment', optionLabels: { back: 'User specified', shortest: 'Shortest', random: 'Random', sharpest_corner: 'Sharpest corner' } },
-      { id: 'z_seam_corner', label: 'Seam corner preference', when: { z_seam_type: ['back', 'shortest', 'sharpest_corner'] }, optionLabels: { z_seam_corner_inner: 'Hide seam', z_seam_corner_outer: 'Expose seam', z_seam_corner_any: 'Hide or expose seam', z_seam_corner_weighted: 'Smart hiding' } },
-      { id: 'wall_0_wipe_dist', label: 'Outer wall wipe distance' },
+      { id: 'z_seam_type', label: 'Z seam alignment', group: 'Seam', optionLabels: { back: 'User specified', shortest: 'Shortest', random: 'Random', sharpest_corner: 'Sharpest corner' } },
+      { id: 'z_seam_corner', label: 'Seam corner preference', group: 'Seam', when: { z_seam_type: ['back', 'shortest', 'sharpest_corner'] }, optionLabels: { z_seam_corner_inner: 'Hide seam', z_seam_corner_outer: 'Expose seam', z_seam_corner_any: 'Hide or expose seam', z_seam_corner_weighted: 'Smart hiding' } },
+      { id: 'wall_0_wipe_dist', label: 'Outer wall wipe distance', group: 'Seam' },
     ],
   },
   {
@@ -82,16 +87,17 @@ export const CATEGORIES = [
       { id: 'top_layers', label: 'Top layers' },
       { id: 'bottom_layers', label: 'Bottom layers', spiral: true },
       { id: 'initial_bottom_layers', label: 'Initial bottom layers', spiral: true },
-      { id: 'top_bottom_pattern', label: 'Top/bottom pattern', spiral: true },
-      { id: 'top_bottom_pattern_0', label: 'Bottom pattern, initial layer', spiral: true },
-      { id: 'roofing_pattern', label: 'Top surface skin pattern' },
-      { id: 'roofing_monotonic', label: 'Monotonic top surface order' },
-      { id: 'skin_monotonic', label: 'Monotonic top/bottom order' },
-      { id: 'ironing_enabled', label: 'Enable ironing' },
-      { id: 'ironing_only_highest_layer', label: 'Iron top layer only', when: { ironing_enabled: [true] } },
-      { id: 'ironing_pattern', label: 'Ironing pattern', when: { ironing_enabled: [true] } },
-      { id: 'ironing_flow', label: 'Ironing flow', when: { ironing_enabled: [true] } },
-      { id: 'speed_ironing', label: 'Ironing speed', when: { ironing_enabled: [true] } },
+      { id: 'top_bottom_skin_merge_distance', label: 'Top/bottom skin merge distance' },
+      { id: 'top_bottom_pattern', label: 'Top/bottom pattern', group: 'Pattern', spiral: true },
+      { id: 'top_bottom_pattern_0', label: 'Bottom pattern, initial layer', group: 'Pattern', spiral: true },
+      { id: 'roofing_pattern', label: 'Top surface skin pattern', group: 'Pattern' },
+      { id: 'roofing_monotonic', label: 'Monotonic top surface order', group: 'Pattern' },
+      { id: 'skin_monotonic', label: 'Monotonic top/bottom order', group: 'Pattern' },
+      { id: 'ironing_enabled', label: 'Enable ironing', group: 'Ironing' },
+      { id: 'ironing_only_highest_layer', label: 'Iron top layer only', group: 'Ironing', when: { ironing_enabled: [true] } },
+      { id: 'ironing_pattern', label: 'Ironing pattern', group: 'Ironing', when: { ironing_enabled: [true] } },
+      { id: 'ironing_flow', label: 'Ironing flow', group: 'Ironing', when: { ironing_enabled: [true] } },
+      { id: 'speed_ironing', label: 'Ironing speed', group: 'Ironing', when: { ironing_enabled: [true] } },
     ],
   },
   {
@@ -137,19 +143,31 @@ export const CATEGORIES = [
     settings: [
       { id: 'support_enable', label: 'Generate support' },
       { id: 'support_structure', label: 'Support structure', when: SUPPORT_ON },
-      { id: 'support_tree_angle', label: 'Tree support branch angle', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
-      { id: 'support_tree_branch_diameter', label: 'Tree support branch diameter', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
-      { id: 'support_use_towers', label: 'Use towers', when: { ...SUPPORT_ON, support_structure: ['normal'] } },
       { id: 'support_type', label: 'Support placement', when: SUPPORT_ON, optionLabels: { buildplate: 'Touching build plate', everywhere: 'Everywhere' } },
       { id: 'support_angle', label: 'Support overhang angle', when: SUPPORT_ON },
-      { id: 'support_pattern', label: 'Support pattern', when: SUPPORT_ON },
-      { id: 'support_line_distance', label: 'Support line distance', when: SUPPORT_ON },
-      { id: 'support_xy_distance', label: 'Support X/Y distance', when: SUPPORT_ON },
-      { id: 'support_wall_count', label: 'Support wall line count', when: SUPPORT_ON },
-      { id: 'support_roof_enable', label: 'Enable support roof', when: SUPPORT_ON },
-      { id: 'support_bottom_enable', label: 'Enable support floor', when: SUPPORT_ON },
-      { id: 'support_brim_enable', label: 'Enable support brim', when: SUPPORT_ON },
-      { id: 'support_brim_line_count', label: 'Support brim line count', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
+      { id: 'support_pattern', label: 'Support pattern', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_line_distance', label: 'Support line distance', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_xy_distance', label: 'Support X/Y distance', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_wall_thickness', label: 'Support wall thickness', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_use_towers', label: 'Use towers', group: 'Pattern and spacing', when: { ...SUPPORT_ON, support_structure: ['normal'] } },
+      { id: 'support_roof_enable', label: 'Enable support roof', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_bottom_enable', label: 'Enable support floor', group: 'Pattern and spacing', when: SUPPORT_ON },
+      { id: 'support_tree_angle', label: 'Tree support branch angle', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_tree_branch_diameter', label: 'Tree support branch diameter', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_tree_smooth_layers', label: 'Tree support smoothing layers', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_enlarged_wall_thickness', label: 'Support enlarged wall thickness', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_wall_thickness_bottom_layers', label: 'Support wall unenlarged bottom layers', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_wall_thickness_top_layers', label: 'Support wall unenlarged top layers', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_wall_thickness_layer_smooth', label: 'Support wall smooth layer width', group: 'Tree branches', when: { ...SUPPORT_ON, support_structure: ['tree'] } },
+      { id: 'support_brim_enable', label: 'Enable support brim', group: 'Brim and base', when: SUPPORT_ON },
+      { id: 'support_brim_line_count', label: 'Support brim line count', group: 'Brim and base', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
+      { id: 'support_inside_base_height', label: 'Support inside base height', group: 'Brim and base', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
+      { id: 'support_base_inside_width', label: 'Support inside base width', group: 'Brim and base', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
+      { id: 'support_inside_base_curve_magnitude', label: 'Support inside base slope', group: 'Brim and base', when: { ...SUPPORT_ON, support_brim_enable: [true] } },
+      { id: 'support_outer_brim_enable', label: 'Enable outer support base', group: 'Brim and base', when: SUPPORT_ON },
+      { id: 'support_outside_base_height', label: 'Support outside base height', group: 'Brim and base', when: { ...SUPPORT_ON, support_outer_brim_enable: [true] } },
+      { id: 'support_base_outside_width', label: 'Support outside base width', group: 'Brim and base', when: { ...SUPPORT_ON, support_outer_brim_enable: [true] } },
+      { id: 'support_outside_base_curve_magnitude', label: 'Support outside base slope', group: 'Brim and base', when: { ...SUPPORT_ON, support_outer_brim_enable: [true] } },
     ],
   },
   {
@@ -179,9 +197,11 @@ export const CATEGORIES = [
     id: 'experimental',
     label: 'Experimental',
     settings: [
-      { id: 'bridge_settings_enabled', label: 'Enable bridge settings' },
-      { id: 'bridge_wall_speed', label: 'Bridge wall speed', when: { bridge_settings_enabled: [true] } },
-      { id: 'bridge_skin_speed', label: 'Bridge skin speed', when: { bridge_settings_enabled: [true] } },
+      { id: 'minimum_infill_line_length', label: 'Minimum infill line length' },
+      { id: 'bridge_settings_enabled', label: 'Enable bridge settings', group: 'Bridging' },
+      { id: 'bridge_wall_speed', label: 'Bridge wall speed', group: 'Bridging', when: { bridge_settings_enabled: [true] } },
+      { id: 'bridge_skin_speed', label: 'Bridge skin speed', group: 'Bridging', when: { bridge_settings_enabled: [true] } },
+      { id: 'bridge_wall_max_deviation', label: 'Maximum bridge deviation', group: 'Bridging', when: { bridge_settings_enabled: [true] } },
     ],
   },
 ];

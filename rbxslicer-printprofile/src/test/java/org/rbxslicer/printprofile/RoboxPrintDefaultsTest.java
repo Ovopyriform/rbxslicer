@@ -79,7 +79,6 @@ class RoboxPrintDefaultsTest
 			assertThat(settings).as(head).containsEntry("support_use_towers", false)
 					.containsEntry("support_brim_enable", false)
 					.containsEntry("support_interface_pattern", "grid");
-			assertThat(((Number) settings.get("support_wall_count")).intValue()).as(head).isZero();
 			assertThat(((Number) settings.get("support_offset")).doubleValue()).as(head).isEqualTo(0.2);
 		}
 	}
@@ -122,7 +121,6 @@ class RoboxPrintDefaultsTest
 		{
 			Map<String, Object> settings = effective(head, "normal");
 			assertThat(((Number) settings.get("brim_line_count")).intValue()).as(head).isZero();
-			assertThat(((Number) settings.get("brim_width")).doubleValue()).as(head).isZero();
 		}
 	}
 }

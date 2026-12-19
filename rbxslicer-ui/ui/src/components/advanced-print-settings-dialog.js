@@ -14,7 +14,7 @@ import { ModalScrimController } from '../state/modal-scrim.js';
  * `<advanced-print-settings-dialog open .settings=${printProfiles.settings} .specs=${printSettingSpecs}
  * ?spiral=${…}>` — the Prepare screen's "Advanced settings" modal: the curated Cura settings of
  * `advanced-print-settings.js`, grouped by Cura's own categories (a list on the left, the chosen
- * category's rows on the right). While spiralizing it lists only the settings a spiral print
+ * category's rows on the right, long ones split under subsection titles). While spiralizing it lists only the settings a spiral print
  * uses.
  *
  * Net-new: the design project has no screen for it, so this is built from tokens alone and is a
@@ -174,6 +174,12 @@ class AdvancedPrintSettingsDialog extends LitElement {
       text-transform: uppercase;
       letter-spacing: var(--ls-caps);
       color: var(--text-3);
+    }
+    .rows h4 {
+      margin: 16px 0 2px;
+      font-size: var(--fs-10);
+      font-weight: var(--fw-semibold);
+      color: var(--text-2);
     }
 
     .row {
@@ -422,6 +428,13 @@ class AdvancedPrintSettingsDialog extends LitElement {
     `;
   }
 
+  /** The category's rows, each subsection's title going before whichever of its rows shows first. */
+  #rows(settings) {
+    return settings.map((s, i) => html`
+      ${s.group && s.group !== settings[i - 1]?.group ? html`<h4>${s.group}</h4>` : nothing}
+      ${this.#row(s)}`);
+  }
+
   render() {
     if (!this.open) return html``;
     const categories = this.#categories;
@@ -451,7 +464,7 @@ class AdvancedPrintSettingsDialog extends LitElement {
             </div>
             <div class="rows" role="tabpanel">
               ${selected
-                ? html`<h3>${selected.label}</h3>${selected.settings.map((s) => this.#row(s))}`
+                ? html`<h3>${selected.label}</h3>${this.#rows(selected.settings)}`
                 : html`<div class="empty">No settings to show.</div>`}
             </div>
           </div>

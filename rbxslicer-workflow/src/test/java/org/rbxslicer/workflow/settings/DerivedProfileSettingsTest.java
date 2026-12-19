@@ -108,6 +108,144 @@ class DerivedProfileSettingsTest
 		assertThat(global).containsExactly(Map.entry("infill_line_distance", 2.0));
 	}
 
+	/** Support settings as the global map holds them before derivation: the thickness still at its schema default. */
+	private static Map<String, Object> supportShape(Object count, Object width)
+	{
+		Map<String, Object> global = new HashMap<>();
+		global.put("support_wall_count", count);
+		global.put("support_line_width", width);
+		global.put("support_wall_thickness", 0.4);
+		global.put("support_enlarged_wall_thickness", 0.4);
+		return global;
+	}
+
+	@Test
+	void supportWallThicknessIsTheWallCountOfSupportLines()
+	{
+		Map<String, Object> global = supportShape(2, 0.35);
+
+		DerivedProfileSettings.apply(global, Map.of());
+
+		assertThat((Double) global.get("support_wall_thickness")).isEqualTo(0.7, within(1e-9));
+		assertThat(global.get("support_enlarged_wall_thickness")).isEqualTo(global.get("support_wall_thickness"));
+	}
+
+	@Test
+	void noSupportWallLinesMeansNoSupportWallThickness()
+	{
+		Map<String, Object> global = supportShape(0, 0.5);
+
+		DerivedProfileSettings.apply(global, Map.of("support_wall_count", 0));
+
+		assertThat(global).containsEntry("support_wall_thickness", 0.0).containsEntry("support_enlarged_wall_thickness", 0.0);
+	}
+
+	@Test
+	void anOverrideOfTheSupportWallThicknessBeatsTheWallCount()
+	{
+		Map<String, Object> global = supportShape(1, 0.35);
+		global.put("support_wall_thickness", 1.2);
+
+		DerivedProfileSettings.apply(global, Map.of("support_wall_thickness", 1.2));
+
+		assertThat(global).containsEntry("support_wall_thickness", 1.2).containsEntry("support_enlarged_wall_thickness", 1.2);
+	}
+
+	/** Every bundled profile leaves the count at Cura's default of one, so supports get one line of wall. */
+	@Test
+	void everyBundledProfileGivesSupportOneWallOfItsOwnLineWidth()
+	{
+		PrintProfileLibraryManager library = new PrintProfileLibraryManager(null);
+		for (RbxPrintProfile profile : library.getProfiles())
+		{
+			RbxPrintProfile resolved = library.resolveEffective(profile.getHeadType(), profile.getId()).orElseThrow();
+			Map<String, Object> effective = DerivedProfileSettings.effectiveSettings(resolved);
+
+			assertThat(((Number) effective.get("support_wall_thickness")).doubleValue()).as(resolved.getHeadType() + "/" + resolved.getId())
+					.isEqualTo(((Number) effective.get("support_line_width")).doubleValue(), within(1e-9));
+		}
+	}
+
+	/** Support base settings as the global map holds them before derivation: heights and widths at their zero defaults. */
+	private static Map<String, Object> supportBaseShape(boolean outerBase, double brimWidth)
+	{
+		Map<String, Object> global = new HashMap<>();
+		global.put("layer_height", 0.15);
+		global.put("support_brim_width", 1.2);
+		global.put("brim_width", brimWidth);
+		global.put("support_outer_brim_enable", outerBase);
+		for (String key : new String[] {"support_base_height", "support_inside_base_height", "support_outside_base_height",
+				"support_base_width", "support_base_inside_width", "support_base_outside_width"})
+			global.put(key, 0);
+		return global;
+	}
+
+	@Test
+	void supportBaseIsOneLayerHigh()
+	{
+		Map<String, Object> global = supportBaseShape(false, 0.0);
+
+		DerivedProfileSettings.apply(global, Map.of());
+
+		assertThat(global).containsEntry("support_inside_base_height", 0.15).containsEntry("support_outside_base_height", 0.15);
+	}
+
+	@Test
+	void outerSupportBaseFollowsTheAdhesionBrimWidth_butTheInnerOneStaysWithinTheSupportBrim()
+	{
+		Map<String, Object> global = supportBaseShape(true, 8.0);
+
+		DerivedProfileSettings.apply(global, Map.of());
+
+		assertThat(global).containsEntry("support_base_outside_width", 8.0).containsEntry("support_base_inside_width", 1.2);
+	}
+
+	@Test
+	void theAdhesionBrimWidthDoesNotSizeTheSupportBaseWhileTheOuterBaseIsOff()
+	{
+		Map<String, Object> global = supportBaseShape(false, 8.0);
+
+		DerivedProfileSettings.apply(global, Map.of());
+
+		assertThat(global).containsEntry("support_base_inside_width", 1.2).containsEntry("support_base_outside_width", 1.2);
+	}
+
+	@Test
+	void anOverrideOfASupportBaseSizeBeatsTheDerivation()
+	{
+		Map<String, Object> global = supportBaseShape(true, 0.0);
+		global.put("support_outside_base_height", 2.0);
+		global.put("support_base_outside_width", 5.0);
+
+		DerivedProfileSettings.apply(global, Map.of("support_outside_base_height", 2.0, "support_base_outside_width", 5.0));
+
+		assertThat(global).containsEntry("support_outside_base_height", 2.0).containsEntry("support_base_outside_width", 5.0);
+	}
+
+	/** Without this, switching either support base on in the dialog would print nothing. */
+	@Test
+	void everyBundledProfileSizesBothSupportBases()
+	{
+		PrintProfileLibraryManager library = new PrintProfileLibraryManager(null);
+		for (RbxPrintProfile profile : library.getProfiles())
+		{
+			RbxPrintProfile resolved = library.resolveEffective(profile.getHeadType(), profile.getId()).orElseThrow();
+			Map<String, Object> effective = new HashMap<>(DerivedProfileSettings.effectiveSettings(resolved));
+			String where = resolved.getHeadType() + "/" + resolved.getId();
+			// as the dialog's "Enable outer support base" does, then derived again from scratch
+			Map<String, Object> explicit = new HashMap<>(resolved.getSettings());
+			explicit.put("support_outer_brim_enable", true);
+			effective.put("support_outer_brim_enable", true);
+			DerivedProfileSettings.apply(effective, explicit);
+
+			for (String side : new String[] {"inside", "outside"})
+			{
+				assertThat(((Number) effective.get("support_base_" + side + "_width")).doubleValue()).as(where + " " + side).isPositive();
+				assertThat(effective.get("support_" + side + "_base_height")).as(where + " " + side).isEqualTo(effective.get("layer_height"));
+			}
+		}
+	}
+
 	/** What a bundled profile leaves in the global map: the parents it sets, the children still at their schema default. */
 	private static Map<String, Object> bundledShape()
 	{

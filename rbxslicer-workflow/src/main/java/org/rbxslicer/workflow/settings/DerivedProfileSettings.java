@@ -33,7 +33,12 @@ import org.rbxslicer.printprofile.curaengine.CuraConfigEmitter;
  * and {@code speed_travel}, which follows the print speed while spiralizing) — so a profile or an
  * override that sets any parent in it reaches every child, and a profile that sets none still gets
  * Cura's own proportions rather than 60 mm/s everywhere. Other formulas are only those the bundled
- * profiles feed: add more when a profile starts relying on their source keys. Not derived on purpose:
+ * profiles feed: add more when a profile starts relying on their source keys. The one exception is the
+ * support wall: CuraEngine 5.14 reads {@code support_wall_thickness} (and the enlarged one), no longer
+ * {@code support_wall_count}, so both thicknesses follow the count × {@code support_line_width} whether
+ * or not a profile sets a count. The support base's height and width are derived too, though no profile
+ * sets their parents: at their literal default of zero, switching a support base on would print nothing.
+ * Not derived on purpose:
  * {@code bridge_wall_speed}/{@code bridge_skin_speed} (they also depend on the per-extruder
  * {@code cool_min_speed}, which this global map does not carry) and the jerk family.
  */
@@ -95,7 +100,11 @@ public final class DerivedProfileSettings
 			Derivation.copy("top_skin_preshrink", "skin_preshrink"),
 			Derivation.copy("bottom_skin_preshrink", "skin_preshrink"),
 			Derivation.copy("top_skin_expand_distance", "expand_skins_expand_distance"),
-			Derivation.copy("bottom_skin_expand_distance", "expand_skins_expand_distance"));
+			Derivation.copy("bottom_skin_expand_distance", "expand_skins_expand_distance"),
+			Derivation.copy("support_enlarged_wall_thickness", "support_wall_thickness"),
+			Derivation.copy("support_base_height", "layer_height"),
+			Derivation.copy("support_inside_base_height", "support_base_height"),
+			Derivation.copy("support_outside_base_height", "support_base_height"));
 
 	private DerivedProfileSettings()
 	{
@@ -148,6 +157,10 @@ public final class DerivedProfileSettings
 		if (Boolean.TRUE.equals(global.get("magic_spiralize")) && global.get("speed_print") != null)
 			putUnlessExplicit(global, explicit, "speed_travel", global.get("speed_print"));
 
+		// before the derivations, so support_enlarged_wall_thickness copies the derived value
+		if (global.get("support_wall_count") instanceof Number count && global.get("support_line_width") instanceof Number width)
+			putUnlessExplicit(global, explicit, "support_wall_thickness", count.doubleValue() * width.doubleValue());
+
 		for (Derivation derivation : DERIVATIONS)
 		{
 			Object parent = global.get(derivation.parent());
@@ -159,6 +172,15 @@ public final class DerivedProfileSettings
 				putUnlessExplicit(global, explicit, derivation.child(), number.doubleValue() * derivation.mul() / derivation.div());
 		}
 
+		Double supportBaseWidth = supportBaseWidth(global);
+		if (supportBaseWidth != null)
+			putUnlessExplicit(global, explicit, "support_base_width", supportBaseWidth);
+		if (global.get("support_base_width") instanceof Number base && global.get("support_brim_width") instanceof Number brim)
+		{
+			putUnlessExplicit(global, explicit, "support_base_inside_width", Math.min(brim.doubleValue(), base.doubleValue()));
+			putUnlessExplicit(global, explicit, "support_base_outside_width", base);
+		}
+
 		Double supportBottomDistance = supportBottomDistance(global);
 		if (supportBottomDistance != null)
 			putUnlessExplicit(global, explicit, "support_bottom_distance", supportBottomDistance);
@@ -166,6 +188,20 @@ public final class DerivedProfileSettings
 		Double travelSpeedLayer0 = travelSpeedLayer0(global);
 		if (travelSpeedLayer0 != null)
 			putUnlessExplicit(global, explicit, "speed_travel_layer_0", travelSpeedLayer0);
+	}
+
+	/**
+	 * Cura's {@code support_base_width}: the adhesion {@code brim_width} while the outer support base is
+	 * on, else the support's own {@code support_brim_width}. {@code null} when there is no support brim
+	 * width.
+	 */
+	private static Double supportBaseWidth(Map<String, Object> global)
+	{
+		if (!(global.get("support_brim_width") instanceof Number supportBrimWidth))
+			return null;
+		if (Boolean.TRUE.equals(global.get("support_outer_brim_enable")) && global.get("brim_width") instanceof Number brimWidth)
+			return brimWidth.doubleValue();
+		return supportBrimWidth.doubleValue();
 	}
 
 	/**

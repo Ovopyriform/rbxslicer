@@ -166,6 +166,44 @@ describe('advanced-print-settings-dialog', () => {
     });
   });
 
+  describe('subsections', () => {
+    const specs = {
+      support_enable: { kind: 'bool' },
+      support_structure: { kind: 'enum', choices: ['normal', 'tree'] },
+      support_angle: { kind: 'float', min: 0, max: 89, unit: '°' },
+      support_line_distance: { kind: 'float', min: 0, max: 20, unit: 'mm' },
+      support_tree_angle: { kind: 'float', min: 0, max: 89, unit: '°' },
+      support_brim_enable: { kind: 'bool' },
+    };
+    const support = (enabled, structure) => fixture(html`<advanced-print-settings-dialog open .specs=${specs} .settings=${{
+      support_enable: S(enabled), support_structure: S(structure), support_angle: S(50), support_line_distance: S(2),
+      support_tree_angle: S(45), support_brim_enable: S(false),
+    }}></advanced-print-settings-dialog>`);
+    /** Titles and row labels, in the order they are on screen. */
+    const outline = (el) => [...el.shadowRoot.querySelectorAll('.rows h4, .rows .row-label')]
+      .map((e) => (e.tagName === 'H4' ? `# ${e.textContent.trim()}` : e.textContent.trim()));
+
+    it('titles each subsection above its rows, leaving the first rows under the category alone', async () => {
+      const el = await support(true, 'tree');
+
+      expect(outline(el)).to.deep.equal([
+        'Generate support', 'Support structure', 'Support overhang angle',
+        '# Pattern and spacing', 'Support line distance',
+        '# Tree branches', 'Tree support branch angle',
+        '# Brim and base', 'Enable support brim',
+      ]);
+    });
+
+    it('drops a title along with the last of its rows', async () => {
+      const normal = await support(true, 'normal');
+      expect(outline(normal)).to.not.include('# Tree branches');
+      expect(outline(normal)).to.include('# Brim and base');
+
+      const off = await support(false, 'tree');
+      expect(outline(off)).to.deep.equal(['Generate support']);
+    });
+  });
+
   describe('adhesion', () => {
     const ADHESION_SPECS = {
       adhesion_type: { kind: 'enum', choices: ['none', 'skirt', 'brim', 'raft'] },

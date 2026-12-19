@@ -148,11 +148,10 @@ Added to each head's `base.rbxprintprofile` (a quality delta still wins):
 | `bridge_skin_speed_2` / `_3`, `bridge_fan_speed_2` / `_3` | `15` / `20`, `100` / `100` | all |
 | `bridge_skin_speed` | `12` | `RBX01-S2`, `RBX01-SM` (the others set it) |
 | `support_use_towers`, `support_brim_enable` | `false` | all |
-| `support_wall_count`, `support_brim_line_count`, `support_offset` | `0`, `10`, `0.2` | all |
+| `support_brim_line_count`, `support_offset` | `10`, `0.2` | all |
 | `support_interface_pattern`, `gradual_support_infill_step_height` | `grid`, `10` | all |
 | `support_tree_angle` / `_branch_diameter` / `_branch_diameter_angle` | `40` / `2` / `5` | all |
 | `skirt_brim_minimal_length` | `0` | all |
-| `brim_width` | `0` | `RBX01-DM`, `RBXDV-S1`, `RBXDV-S3` |
 | `brim_line_count` | `0` | `RBXDV-S1`, `RBXDV-S3` |
 | `speed_print`, `speed_wall_x` | `40`, `30` | `RBXDV-S1`, `RBXDV-S3` |
 | `inset_direction` | `outside_in` | `RBXDV-S1` (every other head already sets `inside_out`) |
@@ -277,6 +276,17 @@ settings, 26 added, none removed, and no existing setting changed type, default 
 changes to existing entries are labels, descriptions, and `material_guid`/`material_type`/
 `material_brand` moving to `command_line_settings`. The migrator produces byte-identical output
 with the old and new schema, so it was not re-run into the bundled profiles.
+
+CuraEngine 5.14 reads `support_wall_thickness` in place of `support_wall_count`, so
+`rbxslicer-workflow`'s `DerivedProfileSettings` derives the thickness from the count and
+`support_line_width`. **Deliberate deviation from legacy:** `support_wall_count: 0`, restored earlier
+from the legacy default layers, was removed from all five base profiles, so the count is Cura's
+default of 1 and supports print one wall line.
+
+Likewise `brim_width: 0` (restored from the legacy default layers, or renamed from the dead
+`brimWidth` key, see "Dead-duplicate key") was removed from all five base profiles, so it is Cura's
+8 mm. It sizes the outer support base; the adhesion brim itself still follows `brim_line_count`,
+though the engine also reserves `brim_width` of room around supports under brim adhesion.
 
 ## Verification scope note
 

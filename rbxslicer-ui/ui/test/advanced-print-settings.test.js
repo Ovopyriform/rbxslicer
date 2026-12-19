@@ -94,11 +94,32 @@ describe('advanced-print-settings', () => {
           expect(normal).to.not.include.members(['support_tree_angle', 'support_tree_branch_diameter']);
         });
 
-        it('puts the rows specific to a structure directly below the structure choice', () => {
-          expect(supportRows({ support_enable: true, support_structure: 'tree' }).slice(0, 4))
-            .to.deep.equal(['support_enable', 'support_structure', 'support_tree_angle', 'support_tree_branch_diameter']);
-          expect(supportRows({ support_enable: true, support_structure: 'normal' }).slice(0, 3))
-            .to.deep.equal(['support_enable', 'support_structure', 'support_use_towers']);
+        it('opens with the everyday rows, whichever the structure', () => {
+          for (const structure of ['tree', 'normal'])
+            expect(supportRows({ support_enable: true, support_structure: structure }).slice(0, 4))
+              .to.deep.equal(['support_enable', 'support_structure', 'support_type', 'support_angle']);
+        });
+
+        it('takes the support wall sizing rows with the tree structure', () => {
+          const added = ['support_tree_smooth_layers', 'support_enlarged_wall_thickness', 'support_wall_thickness_bottom_layers',
+            'support_wall_thickness_top_layers', 'support_wall_thickness_layer_smooth'];
+
+          expect(supportRows({ support_enable: true, support_structure: 'tree' })).to.include.members(added);
+          expect(supportRows({ support_enable: true, support_structure: 'normal' })).to.not.include.members(added);
+          expect(supportRows({ support_enable: true, support_structure: 'normal' })).to.include('support_wall_thickness');
+        });
+
+        it('shows each side of the support base only with its own switch', () => {
+          const inside = ['support_inside_base_height', 'support_base_inside_width', 'support_inside_base_curve_magnitude'];
+          const outside = ['support_outside_base_height', 'support_base_outside_width', 'support_outside_base_curve_magnitude'];
+          const brim = supportRows({ support_enable: true, support_brim_enable: true, support_outer_brim_enable: false });
+          const outer = supportRows({ support_enable: true, support_brim_enable: false, support_outer_brim_enable: true });
+
+          expect(brim).to.include.members(inside);
+          expect(brim).to.not.include.members(outside);
+          expect(outer).to.include.members(outside);
+          expect(outer).to.not.include.members(inside);
+          expect(outer).to.include('support_outer_brim_enable');
         });
 
         it('shows the support brim line count only once the support brim is on', () => {
@@ -116,8 +137,8 @@ describe('advanced-print-settings', () => {
       });
 
       it('shows the bridge speeds only while bridge settings are on', () => {
-        expect(rows('experimental', { bridge_settings_enabled: false })).to.deep.equal(['bridge_settings_enabled']);
-        expect(rows('experimental', { bridge_settings_enabled: true })).to.include.members(['bridge_wall_speed', 'bridge_skin_speed']);
+        expect(rows('experimental', { bridge_settings_enabled: false })).to.deep.equal(['minimum_infill_line_length', 'bridge_settings_enabled']);
+        expect(rows('experimental', { bridge_settings_enabled: true })).to.include.members(['bridge_wall_speed', 'bridge_skin_speed', 'bridge_wall_max_deviation']);
       });
 
       describe('travel', () => {
@@ -158,6 +179,28 @@ describe('advanced-print-settings', () => {
           .filter((s) => s.spiral)
           .flatMap((s) => Object.keys(s.when ?? {}).filter((id) => !(byId.get(id).spiral || byId.get(id).spiralOnly)).map((id) => `${s.id}<-${id}`));
         expect(stranded).to.deep.equal([]);
+      });
+    });
+
+    describe('subsections', () => {
+      const titles = (category) => category.settings.map((s) => s.group).filter((g, i, all) => g !== all[i - 1]);
+
+      it('keeps each subsection\'s rows together, so no title shows twice', () => {
+        for (const category of CATEGORIES)
+          expect(new Set(titles(category)).size, category.id).to.equal(titles(category).length);
+      });
+
+      it('leaves every category\'s first rows untitled, the category name being their title', () => {
+        expect(CATEGORIES.filter((c) => c.settings[0].group).map((c) => c.id)).to.deep.equal([]);
+      });
+
+      it('splits only the long and mixed categories', () => {
+        expect(Object.fromEntries(CATEGORIES.map((c) => [c.id, titles(c).filter(Boolean)]).filter(([, t]) => t.length))).to.deep.equal({
+          shell: ['Seam'],
+          top_bottom: ['Pattern', 'Ironing'],
+          support: ['Pattern and spacing', 'Tree branches', 'Brim and base'],
+          experimental: ['Bridging'],
+        });
       });
     });
 

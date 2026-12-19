@@ -132,6 +132,14 @@ carry) and the jerk family. Only the non-speed formulas the bundled profiles fee
 Cura's whole tree: add more when a profile starts relying on their source keys. The two support distances
 matter only for a profile with `supportGapEnabled: true` — every bundled one has it false, and
 `CuraConfigEmitter` zeroes `support_z_distance`/`_top_`/`_bottom_distance` before this runs.
+The support wall is also derived, because CuraEngine 5.14 reads `support_wall_thickness` (and
+`support_enlarged_wall_thickness`), not `support_wall_count`: thickness = `support_wall_count` ×
+`support_line_width`, the enlarged one copying it. No bundled profile sets the count, so it is Cura's
+schema default of 1.
+So is the support base, whose sizes default to zero in the schema (a base that prints nothing):
+heights are one `layer_height`; `support_base_width` is `brim_width` while `support_outer_brim_enable`
+is on and `support_brim_width` otherwise, the inside width capped at `support_brim_width` and the outside
+width equal to it. No bundled profile sets `brim_width`, so the outer base is Cura's 8 mm.
 `DerivedProfileSettings.effectiveSettings(profile)` (public) layers schema defaults, the emitter and these
 derivations for one profile — what the engine will use, minus printer/machine/material — and is what
 `rbxslicer-ui`'s Advanced print settings dialog shows, so a derived row reads its real value rather than

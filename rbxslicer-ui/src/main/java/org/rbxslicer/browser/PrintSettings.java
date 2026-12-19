@@ -91,9 +91,11 @@ final class PrintSettings
 		SPECS.put("z_seam_type", schemaEnum("z_seam_type"));
 		SPECS.put("z_seam_corner", schemaEnum("z_seam_corner"));
 		SPECS.put("wall_0_wipe_dist", Spec.number(Kind.FLOAT, 0, 5));
+		SPECS.put("wall_x_inset", Spec.number(Kind.FLOAT, -0.5, 1));
 		// Top/bottom
 		SPECS.put("top_layers", Spec.number(Kind.INT, 0, 60));
 		SPECS.put("initial_bottom_layers", Spec.number(Kind.INT, 0, 60));
+		SPECS.put("top_bottom_skin_merge_distance", Spec.number(Kind.FLOAT, 0, 10));
 		SPECS.put("top_bottom_pattern", schemaEnum("top_bottom_pattern"));
 		SPECS.put("top_bottom_pattern_0", schemaEnum("top_bottom_pattern_0"));
 		SPECS.put("roofing_pattern", schemaEnum("roofing_pattern"));
@@ -126,13 +128,25 @@ final class PrintSettings
 		// no support_*_distance: every bundled profile has supportGapEnabled=false, which
 		// CuraConfigEmitter applies by forcing support_z_distance/_top_/_bottom_distance to 0
 		SPECS.put("support_xy_distance", Spec.number(Kind.FLOAT, 0, 10));
-		SPECS.put("support_wall_count", Spec.number(Kind.INT, 0, 10));
+		SPECS.put("support_wall_thickness", Spec.number(Kind.FLOAT, 0, 5));
 		SPECS.put("support_roof_enable", bool());
 		SPECS.put("support_bottom_enable", bool());
 		SPECS.put("support_brim_enable", bool());
 		SPECS.put("support_brim_line_count", Spec.number(Kind.INT, 0, 50));
+		SPECS.put("support_inside_base_height", Spec.number(Kind.FLOAT, 0, 10));
+		SPECS.put("support_base_inside_width", Spec.number(Kind.FLOAT, 0, 20));
+		SPECS.put("support_inside_base_curve_magnitude", Spec.number(Kind.FLOAT, 0, 10));
+		SPECS.put("support_outer_brim_enable", bool());
+		SPECS.put("support_outside_base_height", Spec.number(Kind.FLOAT, 0, 10));
+		SPECS.put("support_base_outside_width", Spec.number(Kind.FLOAT, 0, 20));
+		SPECS.put("support_outside_base_curve_magnitude", Spec.number(Kind.FLOAT, 0, 10));
 		SPECS.put("support_tree_angle", Spec.number(Kind.FLOAT, 0, 89));
 		SPECS.put("support_tree_branch_diameter", Spec.number(Kind.FLOAT, 0.5, 20));
+		SPECS.put("support_tree_smooth_layers", Spec.number(Kind.INT, 0, 15));
+		SPECS.put("support_enlarged_wall_thickness", Spec.number(Kind.FLOAT, 0, 5));
+		SPECS.put("support_wall_thickness_bottom_layers", Spec.number(Kind.INT, 0, 200));
+		SPECS.put("support_wall_thickness_top_layers", Spec.number(Kind.INT, 0, 200));
+		SPECS.put("support_wall_thickness_layer_smooth", Spec.number(Kind.INT, 0, 100));
 		SPECS.put("support_use_towers", bool());
 		// Build plate adhesion
 		SPECS.put("skirt_line_count", Spec.number(Kind.INT, 0, 20));
@@ -146,6 +160,8 @@ final class PrintSettings
 		SPECS.put("bridge_settings_enabled", bool());
 		SPECS.put("bridge_wall_speed", Spec.number(Kind.FLOAT, 1, 200));
 		SPECS.put("bridge_skin_speed", Spec.number(Kind.FLOAT, 1, 200));
+		SPECS.put("bridge_wall_max_deviation", Spec.number(Kind.FLOAT, 0, 2));
+		SPECS.put("minimum_infill_line_length", Spec.number(Kind.FLOAT, 0, 20));
 	}
 
 	private static Spec bool()
