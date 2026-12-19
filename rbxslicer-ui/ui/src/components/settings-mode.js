@@ -2,7 +2,6 @@ import { LitElement, html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { bridge } from '../bridge/java-bridge.js';
 import '../design-system/rbx-icon.js';
-import '../design-system/rbx-button.js';
 import '../design-system/rbx-toggle.js';
 import '../design-system/rbx-slider.js';
 import '../design-system/segmented-control.js';
@@ -133,6 +132,14 @@ function repoLabel(url) {
   const host = new URL(url).hostname.replace(/^www\./, '');
   return HOST_LABELS[host] ?? host;
 }
+
+const REPOSITORY_URL = 'https://github.com/Ovopyriform/rbxslicer';
+
+const RESOURCE_LINKS = [
+  { label: 'Documentation', url: `${REPOSITORY_URL}/blob/master/README.md` },
+  { label: 'GitHub', url: REPOSITORY_URL },
+  { label: 'Report issue', url: `${REPOSITORY_URL}/issues` },
+];
 
 const PAGES = [
   { id: 'libraries', label: 'Model Libraries', icon: 'folder' },
@@ -762,9 +769,9 @@ class SettingsMode extends LitElement {
         <settings-row label="Version"><span class="mono">${APP_VERSION}</span></settings-row>
         <settings-row label="License"><span class="mono">GPL-3.0</span></settings-row>
         <settings-row label="Resources">
-          <rbx-button variant="outlined" disabled>Documentation</rbx-button>
-          <rbx-button variant="outlined" disabled>GitHub</rbx-button>
-          <rbx-button variant="outlined" disabled>Report issue</rbx-button>
+          ${RESOURCE_LINKS.map((link) => html`
+            <a href="#" class="link" @click=${(e) => this.#openLink(e, link.url)}>${link.label}</a>
+          `)}
         </settings-row>
       </settings-section>
 

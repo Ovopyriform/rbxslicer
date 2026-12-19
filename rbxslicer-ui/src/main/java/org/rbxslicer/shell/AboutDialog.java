@@ -2,6 +2,7 @@ package org.rbxslicer.shell;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
@@ -9,8 +10,10 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.function.Consumer;
 
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
@@ -18,6 +21,7 @@ import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
 import org.apache.logging.log4j.LogManager;
@@ -25,6 +29,10 @@ import org.apache.logging.log4j.Logger;
 import org.cef.CefApp;
 import org.cef.CefClient;
 import org.cef.browser.CefBrowser;
+import org.cef.browser.CefFrame;
+import org.cef.handler.CefLifeSpanHandlerAdapter;
+import org.cef.handler.CefRequestHandlerAdapter;
+import org.cef.network.CefRequest;
 import org.rbxslicer.BuildInfo;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.settings.SettingsStore;
@@ -76,6 +84,10 @@ public final class AboutDialog
 	private static final float TITLE_BAR_HEIGHT = 38f;
 	private static final int WIDTH = 300;
 	private static final int HEIGHT = 300;
+
+	private static final String REPOSITORY_FILES_URL = "https://github.com/Ovopyriform/rbxslicer/blob/master/";
+	static final String LICENSE_URL = REPOSITORY_FILES_URL + "LICENSE";
+	static final String RELEASE_NOTES_URL = REPOSITORY_FILES_URL + "RELEASE_NOTES.md";
 
 	/** Reused across repeated menu hits so About never stacks a second window. */
 	private static JDialog instance;
@@ -146,6 +158,26 @@ public final class AboutDialog
 		client = cefApp.createClient();
 		// Nothing is ever dropped here; without this a dropped file replaces the page (Rule J-8).
 		client.addDragHandler((source, dragData, mask) -> true);
+		client.addRequestHandler(new CefRequestHandlerAdapter()
+		{
+			@Override
+			public boolean onBeforeBrowse(CefBrowser source, CefFrame frame, CefRequest request,
+				boolean userGesture, boolean isRedirect)
+			{
+				return interceptNavigation(request.getURL(),
+					uri -> SwingUtilities.invokeLater(() -> openInSystemBrowser(uri)));
+			}
+		});
+		// A Cmd/Ctrl/middle-click on a link would otherwise open a bare Chromium window (Rule J-8).
+		client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter()
+		{
+			@Override
+			public boolean onBeforePopup(CefBrowser source, CefFrame frame, String targetUrl,
+				String targetFrameName)
+			{
+				return true;
+			}
+		});
 		browser = client.createBrowser(dataUrl, false, false);
 		dialog.add(browser.getUIComponent(), BorderLayout.CENTER);
 
@@ -165,6 +197,39 @@ public final class AboutDialog
 		installEscapeToClose(dialog);
 		dialog.setLocationRelativeTo(owner);
 		return dialog;
+	}
+
+	/**
+	 * Keeps the About browser on its own {@code data:} page: the page's two external links go to
+	 * {@code opener}, and every other navigation is refused (Rule S-1).
+	 *
+	 * @return {@code true} to cancel the navigation
+	 */
+	static boolean interceptNavigation(String url, Consumer<URI> opener)
+	{
+		if (url.startsWith("data:"))
+			return false;
+
+		if (LICENSE_URL.equals(url) || RELEASE_NOTES_URL.equals(url))
+			opener.accept(URI.create(url));
+		else
+			LOGGER.warn("Navigation blocked: {}", url);
+		return true;
+	}
+
+	private static void openInSystemBrowser(URI uri)
+	{
+		try
+		{
+			if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
+				Desktop.getDesktop().browse(uri);
+			else
+				LOGGER.warn("Opening links in the system browser is not supported here: {}", uri);
+		}
+		catch (IOException e)
+		{
+			LOGGER.error("Could not open '{}'", uri, e);
+		}
 	}
 
 	private static void installEscapeToClose(JDialog dialog)
@@ -203,7 +268,9 @@ public final class AboutDialog
 			.replace("{{engineLabel}}", Messages.get("about.engine"))
 			.replace("{{curaVersion}}", BuildInfo.curaEngineVersion())
 			.replace("{{copyright}}", Messages.get("about.copyright"))
-			.replace("{{licencesLabel}}", Messages.get("about.licences"))
+			.replace("{{licenseLabel}}", Messages.get("about.license"))
+			.replace("{{licenseUrl}}", LICENSE_URL)
+			.replace("{{releaseNotesUrl}}", RELEASE_NOTES_URL)
 			.replace("{{releaseNotesLabel}}", Messages.get("about.releaseNotes"))
 			.replace("{{topPad}}", Integer.toString(topPad))
 			.replace("{{themeClass}}", themeClass(theme));

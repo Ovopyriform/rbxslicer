@@ -89,6 +89,14 @@
     font-size: 11px;
     color: var(--link-dim);
   }
+  .links a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .links a:hover {
+    color: var(--version);
+    text-decoration: underline;
+  }
 </style>
 </head>
 <body>
@@ -107,7 +115,7 @@
   <div class="version">{{versionLabel}} {{version}} <span class="build">({{build}})</span></div>
   <div class="engine">{{engineLabel}} {{curaVersion}}</div>
   <div class="copyright">{{copyright}}</div>
-  <div class="links">{{licencesLabel}} &nbsp;·&nbsp; {{releaseNotesLabel}}</div>
+  <div class="links"><a href="{{licenseUrl}}">{{licenseLabel}}</a> &nbsp;·&nbsp; <a href="{{releaseNotesUrl}}">{{releaseNotesLabel}}</a></div>
   <script>
     // No pinch / Ctrl+wheel page zoom (Rule J-8).
     addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });

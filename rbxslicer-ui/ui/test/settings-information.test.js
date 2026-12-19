@@ -61,4 +61,14 @@ describe('settings-mode — Information page About card', () => {
     expect(before(description, version)).to.equal(true);
     expect(before(description, resources)).to.equal(true);
   });
+
+  it('opens each resource link in the system browser at its place on GitHub', async () => {
+    const el = await openInformation();
+    const resources = el.shadowRoot.querySelector('settings-row[label="Resources"]');
+    for (const a of resources.querySelectorAll('a.link')) a.click();
+
+    const repo = 'https://github.com/Ovopyriform/rbxslicer';
+    expect(calls.filter((c) => c.command === 'openExternalUrl').map((c) => c.url))
+      .to.deep.equal([`${repo}/blob/master/README.md`, repo, `${repo}/issues`]);
+  });
 });
