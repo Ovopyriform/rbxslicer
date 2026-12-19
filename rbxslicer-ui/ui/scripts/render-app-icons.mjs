@@ -3,6 +3,8 @@
 // are committed under rbxslicer/src/packaging/icons/{macos,windows,linux}/.
 //
 //   node scripts/render-app-icons.mjs [--svg <dir>] [--out <dir>]
+//   node scripts/render-app-icons.mjs --dmg     only the .dmg window background (macOS host only):
+//                                               src/packaging/macos/dmg/background.svg -> .tiff
 //
 // Sources (rbxslicer/src/packaging/icons/svg, copied from the `rbxslicer Design system`):
 //   icon-macos-1024 / icon-windows-256 / icon-windows-16 / icon-linux-512   the app icon, per OS
@@ -24,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const { values } = parseArgs({ options: { svg: { type: 'string' }, out: { type: 'string' } } });
+const { values } = parseArgs({ options: { svg: { type: 'string' }, out: { type: 'string' }, dmg: { type: 'boolean' } } });
 const icons = resolve(repoRoot, 'rbxslicer', 'src', 'packaging', 'icons');
 const svgDir = values.svg ?? join(icons, 'svg');
 const outDir = values.out ?? icons;
@@ -59,6 +61,33 @@ const svgFor = (os, name, px) => {
 };
 
 const browser = await chromium.launch();
+
+/** The .dmg window background as one Retina .tiff holding the 1x and 2x renders. */
+async function renderDmgBackground() {
+  const dir = resolve(repoRoot, 'rbxslicer', 'src', 'packaging', 'macos', 'dmg');
+  const svg = (await readFile(join(dir, 'background.svg'))).toString('base64');
+  const work = await mkdtemp(join(tmpdir(), 'rbxdmg-'));
+  const pngs = [];
+  for (const scale of [1, 2]) {
+    const p = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 660, height: 400 } });
+    await p.setContent(`<style>html,body{margin:0}img{display:block}</style>` +
+      `<img width="660" height="400" src="data:image/svg+xml;base64,${svg}">`);
+    await p.evaluate(() => document.images[0].decode());
+    pngs.push(join(work, `background@${scale}x.png`));
+    await p.screenshot({ path: pngs.at(-1) });
+    await p.close();
+  }
+  execFileSync('tiffutil', ['-cathidpicheck', ...pngs, '-out', join(dir, 'background.tiff')]);
+  await rm(work, { recursive: true, force: true });
+  console.log('ok   dmg background');
+}
+
+if (values.dmg) {
+  await renderDmgBackground();
+  await browser.close();
+  process.exit(0);
+}
+
 const page = await browser.newPage({ deviceScaleFactor: 1 });
 const svgCache = new Map();
 

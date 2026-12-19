@@ -1,0 +1,18 @@
+<!-- The macOS .dmg window background, 660x400 pt. Finder draws the rbxslicer.app icon centred at
+     (165,200) and the Applications link at (495,200), so keep those 128px squares (and the labels
+     below them) clear. Colours are the design's light tokens (bg, brand, text-3) and the mark is the
+     app icon's. Rasterised by rbxslicer-ui/ui/scripts/render-app-icons.mjs (dmg option). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 400" width="660" height="400">
+  <rect width="660" height="400" fill="#F1EFE8"></rect>
+
+  <g transform="translate(298,28) scale(0.64) translate(-2,1)">
+    <path d="M18,60 L48,45 L78,60 L78,70 L48,85 L18,70 Z" fill="#D85A30"></path>
+    <path d="M18,44 L48,29 L78,44 L78,54 L48,69 L18,54 Z" fill="#D85A30"></path>
+    <path d="M26,28 L56,13 L86,28 L86,38 L56,53 L26,38 Z" fill="#D85A30"></path>
+    <path d="M18,60 L48,75 L78,60 M18,44 L48,59 L78,44 M26,28 L56,43 L86,28" fill="none" stroke="#F1EFE8" stroke-opacity="0.55" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"></path>
+  </g>
+
+  <path d="M262,200 H394 M378,186 L394,200 L378,214" fill="none" stroke="#D85A30" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"></path>
+
+  <text x="330" y="348" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif" font-size="14" fill="#6B6B66">Drag rbxslicer to Applications</text>
+</svg>

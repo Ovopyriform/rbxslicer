@@ -26,7 +26,8 @@ Each OS's installer is built on that OS.
 3. Builds the app image with `jpackage`, using the bundled JetBrains Runtime as the runtime image.
    On macOS it then restores the runtime's JCEF frameworks, which `jpackage` drops, and re-signs
    the app.
-4. Builds the installer from the app image.
+4. Builds the installer from the app image. The macOS `.dmg` is packed with `hdiutil`, with an
+   `Applications` link and the committed background and window layout (`src/packaging/macos/dmg/`).
 5. Verifies the result: both natives jars are present and the runtime reports a JetBrains Runtime
    version. On macOS it also checks that JCEF is present, the signature verifies, and all six file
    types are associated with their icons.
@@ -46,7 +47,7 @@ The installer step also needs, per OS:
 
 | OS | Needs |
 |---|---|
-| macOS | `codesign` (Xcode Command Line Tools) and a logged-in desktop session (the `.dmg` step scripts Finder) |
+| macOS | `codesign` (Xcode Command Line Tools) |
 | Windows | WiX 3 on `PATH` |
 | Linux | `fakeroot` |
 
@@ -138,7 +139,6 @@ restored and nothing is committed or tagged.
 - Linux packaging has not been run.
 - Slicing from the packaged app has not been tested.
 - macOS signing and notarization have not been run with a real Developer ID certificate.
-- The unsigned `.dmg` has no `Applications` shortcut: drag `rbxslicer.app` to `/Applications` in Finder.
 - No universal (arm64 + x86_64) macOS package yet.
 
 See [CLAUDE.md](CLAUDE.md) ("Verified, and not") for the full list.

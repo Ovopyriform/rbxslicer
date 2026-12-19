@@ -21,8 +21,8 @@ import java.util.stream.Stream;
  *
  * <pre>
  *   app-image   unpack the JBR, write file associations, jpackage --type app-image, macOS fix-up
- *   installer   jpackage --type &lt;dmg|msi|deb|...&gt; from the app image; a signed macOS build uses
- *               hdiutil / pkgbuild instead, and can notarize and staple it
+ *   installer   jpackage --type &lt;msi|deb|...&gt; from the app image; a macOS .dmg (and a signed .pkg)
+ *               is packed with hdiutil / pkgbuild instead, and can be notarized and stapled
  *   verify      structure / signature / file-type checks on what was built
  * </pre>
  *
@@ -160,6 +160,12 @@ public class BuildPackage
 		Path entitlements()
 		{
 			return basedir.resolve("src/packaging/macos/entitlements.plist");
+		}
+
+		/** The .dmg window's committed layout; see make-dmg-layout.sh there. */
+		Path dmgAssets()
+		{
+			return basedir.resolve("src/packaging/macos/dmg");
 		}
 
 		Path icons()
@@ -522,13 +528,17 @@ public class BuildPackage
 		if (!Files.isDirectory(cfg.image()))
 			throw new IllegalStateException(cfg.image() + " missing — run the app-image phase");
 		checkMacSigning(cfg);
+		if (cfg.os() == Os.MAC && cfg.type().equals("dmg"))
+			for (String asset : List.of("background.tiff", "DS_Store"))
+				if (!Files.isRegularFile(cfg.dmgAssets().resolve(asset)))
+					throw new IllegalStateException(cfg.dmgAssets().resolve(asset) + " missing — see make-dmg-layout.sh beside it");
 
 		deleteTree(cfg.installerDir());
 		Files.createDirectories(cfg.installerDir());
 
-		if (cfg.os() == Os.MAC && !cfg.macSignIdentity().isEmpty())
+		if (cfg.os() == Os.MAC && (cfg.type().equals("dmg") || !cfg.macSignIdentity().isEmpty()))
 		{
-			signedMacInstaller(cfg);
+			macInstaller(cfg);
 			log("installer: " + cfg.installer() + " (" + Files.size(cfg.installer()) / (1024 * 1024) + " MB)");
 			return;
 		}
@@ -557,7 +567,7 @@ public class BuildPackage
 			}
 			case MAC ->
 			{
-				// unsigned build: nothing to add
+				// unsigned .pkg: nothing to add
 			}
 		}
 		run(cfg.pkg(), command.toArray(String[]::new));
@@ -578,57 +588,96 @@ public class BuildPackage
 
 	/**
 	 * Not jpackage: given --app-image it re-signs its copy of the app ad hoc (seen for both dmg and
-	 * pkg), which throws the signature away. These tools pack the app as it is.
+	 * pkg), which throws a signature away; and it lays out a .dmg by scripting Finder, which without
+	 * Automation permission fails while jpackage still exits 0. These tools pack the app as it is.
 	 */
-	private static void signedMacInstaller(Config cfg) throws Exception
+	private static void macInstaller(Config cfg) throws Exception
 	{
+		if (!cfg.type().equals("dmg") && !cfg.type().equals("pkg"))
+			throw new IllegalStateException("signing supports -Dpackage.type=dmg or pkg, not " + cfg.type());
+
 		Path root = cfg.pkg().resolve("installer-root");
 		deleteTree(root);
 		Files.createDirectories(root);
 		run(cfg.pkg(), "ditto", cfg.image().toString(), root.resolve(APP_NAME + ".app").toString());
 
 		if (cfg.type().equals("dmg"))
-		{
-			Files.createSymbolicLink(root.resolve("Applications"), Path.of("/Applications"));
-			run(cfg.pkg(), "hdiutil", "create", "-volname", APP_NAME, "-fs", "HFS+", "-format", "UDZO",
-				"-srcfolder", root.toString(), cfg.installer().toString());
-			List<String> command = new ArrayList<>(List.of("codesign", "-s", cfg.macSignIdentity()));
-			if (cfg.macCertificate())
-				command.add("--timestamp");
-			command.add(cfg.installer().toString());
-			run(cfg.pkg(), command.toArray(String[]::new));
-		}
-		else if (cfg.type().equals("pkg"))
-		{
-			// Not relocatable, else Installer "upgrades" any copy it finds, such as this build's own.
-			Path components = cfg.pkg().resolve("components.plist");
-			Files.writeString(components, """
-				<?xml version="1.0" encoding="UTF-8"?>
-				<plist version="1.0"><array><dict>
-					<key>RootRelativeBundlePath</key><string>%s.app</string>
-					<key>BundleIsRelocatable</key><false/>
-					<key>BundleOverwriteAction</key><string>upgrade</string>
-				</dict></array></plist>
-				""".formatted(APP_NAME), StandardCharsets.UTF_8);
-			List<String> command = new ArrayList<>(List.of("pkgbuild",
-				"--root", root.toString(),
-				"--component-plist", components.toString(),
-				"--install-location", "/Applications",
-				"--identifier", BUNDLE_ID,
-				"--version", cfg.appVersion()));
-			if (!cfg.macInstallerIdentity().equals("-"))
-				command.addAll(List.of("--sign", cfg.macInstallerIdentity(), "--timestamp"));
-			command.add(cfg.installer().toString());
-			run(cfg.pkg(), command.toArray(String[]::new));
-		}
+			macDmg(cfg, root);
 		else
-		{
-			throw new IllegalStateException("signing supports -Dpackage.type=dmg or pkg, not " + cfg.type());
-		}
+			macPkg(cfg, root);
 		deleteTree(root);
 
 		if (!cfg.macNotaryProfile().isEmpty())
 			notarize(cfg);
+	}
+
+	/** Adds the Applications link and the committed window layout to {@code root}, and packs it. */
+	private static void macDmg(Config cfg, Path root) throws Exception
+	{
+		Files.createSymbolicLink(root.resolve("Applications"), Path.of("/Applications"));
+		Files.createDirectory(root.resolve(".background"));
+		Files.copy(cfg.dmgAssets().resolve("background.tiff"), root.resolve(".background/background.tiff"));
+		Files.copy(cfg.dmgAssets().resolve("DS_Store"), root.resolve(".DS_Store"));
+		Files.copy(cfg.appIcon(), root.resolve(".VolumeIcon.icns"));
+
+		// Writable first: the volume's custom-icon flag can only be set on a mounted volume.
+		Path writable = cfg.pkg().resolve("writable.dmg");
+		Files.deleteIfExists(writable);
+		run(cfg.pkg(), "hdiutil", "create", "-volname", APP_NAME, "-fs", "HFS+", "-format", "UDRW",
+			"-srcfolder", root.toString(), writable.toString());
+		useVolumeIcon(cfg, writable);
+		run(cfg.pkg(), "hdiutil", "convert", writable.toString(), "-format", "UDZO", "-o", cfg.installer().toString());
+		Files.delete(writable);
+
+		if (cfg.macSignIdentity().isEmpty())
+			return;
+		List<String> command = new ArrayList<>(List.of("codesign", "-s", cfg.macSignIdentity()));
+		if (cfg.macCertificate())
+			command.add("--timestamp");
+		command.add(cfg.installer().toString());
+		run(cfg.pkg(), command.toArray(String[]::new));
+	}
+
+	private static void useVolumeIcon(Config cfg, Path writable) throws Exception
+	{
+		Path mounted = cfg.pkg().resolve("writable");
+		run(cfg.pkg(), "hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", mounted.toString(), writable.toString());
+		try
+		{
+			run(cfg.pkg(), "xcrun", "SetFile", "-a", "C", mounted.toString());
+		}
+		catch (IllegalStateException e)
+		{
+			log("warning: SetFile failed, the .dmg volume has no custom icon: " + e.getMessage());
+		}
+		finally
+		{
+			run(cfg.pkg(), "hdiutil", "detach", "-quiet", mounted.toString());
+		}
+	}
+
+	private static void macPkg(Config cfg, Path root) throws Exception
+	{
+		// Not relocatable, else Installer "upgrades" any copy it finds, such as this build's own.
+		Path components = cfg.pkg().resolve("components.plist");
+		Files.writeString(components, """
+			<?xml version="1.0" encoding="UTF-8"?>
+			<plist version="1.0"><array><dict>
+				<key>RootRelativeBundlePath</key><string>%s.app</string>
+				<key>BundleIsRelocatable</key><false/>
+				<key>BundleOverwriteAction</key><string>upgrade</string>
+			</dict></array></plist>
+			""".formatted(APP_NAME), StandardCharsets.UTF_8);
+		List<String> command = new ArrayList<>(List.of("pkgbuild",
+			"--root", root.toString(),
+			"--component-plist", components.toString(),
+			"--install-location", "/Applications",
+			"--identifier", BUNDLE_ID,
+			"--version", cfg.appVersion()));
+		if (!cfg.macInstallerIdentity().equals("-"))
+			command.addAll(List.of("--sign", cfg.macInstallerIdentity(), "--timestamp"));
+		command.add(cfg.installer().toString());
+		run(cfg.pkg(), command.toArray(String[]::new));
 	}
 
 	/**
@@ -747,8 +796,12 @@ public class BuildPackage
 			failures.add("codesign --verify --deep --strict failed on the app");
 		}
 
-		if (!cfg.macSignIdentity().isEmpty())
-			verifySigned(cfg, failures);
+		if (!cfg.macNotaryProfile().isEmpty())
+			run(cfg.pkg(), "xcrun", "stapler", "validate", cfg.installer().toString());
+		if (cfg.type().equals("dmg"))
+			verifyDmg(cfg, failures);
+		else if (!cfg.macSignIdentity().isEmpty())
+			verifySignedPkg(cfg, failures);
 
 		for (Path jar : appJars(app))
 		{
@@ -771,35 +824,46 @@ public class BuildPackage
 		}
 	}
 
-	/** Checks the installer and, because packing can re-sign, the app it actually carries. */
-	private static void verifySigned(Config cfg, List<String> failures) throws Exception
+	/** Mounts the .dmg: the app, the Applications link and the window layout; signatures if signed. */
+	private static void verifyDmg(Config cfg, List<String> failures) throws Exception
 	{
-		if (!cfg.macNotaryProfile().isEmpty())
-			run(cfg.pkg(), "xcrun", "stapler", "validate", cfg.installer().toString());
+		if (!cfg.macSignIdentity().isEmpty())
+			run(cfg.pkg(), "codesign", "--verify", "--strict", cfg.installer().toString());
+		Path mounted = cfg.pkg().resolve("verify");
+		deleteTree(mounted);
+		run(cfg.pkg(), "hdiutil", "attach", "-quiet", "-nobrowse", "-readonly",
+			"-mountpoint", mounted.toString(), cfg.installer().toString());
+		try
+		{
+			Path applications = mounted.resolve("Applications");
+			if (!Files.isSymbolicLink(applications) || !Files.readSymbolicLink(applications).equals(Path.of("/Applications")))
+				failures.add("the .dmg has no Applications link");
+			for (String file : List.of(".background/background.tiff", ".DS_Store"))
+				if (!Files.isRegularFile(mounted.resolve(file)))
+					failures.add("the .dmg has no " + file);
+
+			Path app = mounted.resolve(APP_NAME + ".app");
+			if (!Files.isDirectory(app))
+				failures.add("the .dmg has no " + APP_NAME + ".app");
+			else if (!cfg.macSignIdentity().isEmpty())
+				verifySignedApp(cfg, app, failures);
+		}
+		finally
+		{
+			run(cfg.pkg(), "hdiutil", "detach", "-quiet", mounted.toString());
+		}
+	}
+
+	/** Checks the installer and, because packing can re-sign, the app it actually carries. */
+	private static void verifySignedPkg(Config cfg, List<String> failures) throws Exception
+	{
 		Path unpacked = cfg.pkg().resolve("verify");
 		deleteTree(unpacked);
-		if (cfg.type().equals("dmg"))
-		{
-			run(cfg.pkg(), "codesign", "--verify", "--strict", cfg.installer().toString());
-			run(cfg.pkg(), "hdiutil", "attach", "-quiet", "-nobrowse", "-readonly",
-				"-mountpoint", unpacked.toString(), cfg.installer().toString());
-			try
-			{
-				verifySignedApp(cfg, unpacked.resolve(APP_NAME + ".app"), failures);
-			}
-			finally
-			{
-				run(cfg.pkg(), "hdiutil", "detach", "-quiet", unpacked.toString());
-			}
-		}
-		else
-		{
-			if (!cfg.macInstallerIdentity().equals("-"))
-				run(cfg.pkg(), "pkgutil", "--check-signature", cfg.installer().toString());
-			run(cfg.pkg(), "pkgutil", "--expand-full", cfg.installer().toString(), unpacked.toString());
-			verifySignedApp(cfg, unpacked.resolve("Payload/" + APP_NAME + ".app"), failures);
-			deleteTree(unpacked);
-		}
+		if (!cfg.macInstallerIdentity().equals("-"))
+			run(cfg.pkg(), "pkgutil", "--check-signature", cfg.installer().toString());
+		run(cfg.pkg(), "pkgutil", "--expand-full", cfg.installer().toString(), unpacked.toString());
+		verifySignedApp(cfg, unpacked.resolve("Payload/" + APP_NAME + ".app"), failures);
+		deleteTree(unpacked);
 	}
 
 	private static void verifySignedApp(Config cfg, Path app, List<String> failures) throws Exception

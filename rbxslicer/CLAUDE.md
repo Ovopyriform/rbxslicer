@@ -120,13 +120,15 @@ commit, the POMs are restored and nothing is committed or tagged.
    `exec:exec`). On Windows the launcher is then made writable: jpackage writes it read-only, which
    breaks the next `mvn clean`.
 3. **macOS fix-up** (see below), then re-sign.
-4. **`installer`**: `jpackage --type <type> --app-image …` (signed macOS builds: see below).
+4. **`installer`**: `jpackage --type <type> --app-image …`, except the macOS `.dmg` (see "DMG
+   layout") and a signed `.pkg` (see below).
    One `--file-associations` properties file is generated per type and passed to `app-image` on
    macOS, to `installer` elsewhere (where jpackage takes them). Icon paths use `/` — `\` is an escape
    in a `.properties` file. Windows also sets `--vendor` and `--win-menu-group` (default "Unknown").
 5. **`verify`** (fails loud): the CuraEngine and step2mesh natives jars are in the app; the runtime reports a JBR
    version; on Windows the launcher and the JCEF binaries in `runtime\bin` are present; on macOS JCEF is present, `codesign --verify --deep --strict` passes, and `Info.plist`
-   associates all six types and each has its icon.
+   associates all six types and each has its icon; the `.dmg`, mounted, holds the app, the
+   `Applications` link and the window layout.
 
 **Why `--runtime-image` of the JBR as is, not jlink:** `jbr_jcef` ships no `jmods`, so it cannot be
 `jlink`ed from. jpackage copies the runtime image as given.
@@ -146,8 +148,8 @@ gets `src/packaging/macos/entitlements.plist`; JBR's Frameworks keep JetBrains' 
 which leave library validation **on**, so they need one Team ID across the app. An ad hoc rehearsal
 (`-`) has none and gives them ours instead: with JetBrains' the GPU/network helpers crash-loop on
 `libcef_sandbox.dylib` ("different Team IDs"). The installer is then **not** built by jpackage, which
-re-signs its copy of the app ad hoc (seen for both `dmg` and `pkg`): `hdiutil` makes the `.dmg` (with
-an `Applications` link, without jpackage's window layout), `pkgbuild` the `.pkg` (non-relocatable).
+re-signs its copy of the app ad hoc (seen for both `dmg` and `pkg`): `hdiutil` makes the `.dmg`,
+`pkgbuild` the `.pkg` (non-relocatable).
 `verify` checks the app **inside** the installer. Natives inside jars (CuraEngine, step2mesh,
 jSerialComm) are signed in place before the app is sealed, as notarization checks them.
 
@@ -159,6 +161,25 @@ application classpath** — `CuraEngineDistribution` only discovers a distributi
 (`-Dcuraengine.home` alone is not enough for `WorkflowInjectFactory`) — exactly what `rbxslicer-ui`'s
 `-Pnative` does in development. It is extracted to `~/.rbxslicer/curaengine` on the first slice. The
 app needed no change for this.
+
+## DMG layout
+
+Every macOS `.dmg`, signed or not, is packed by `BuildPackage.macDmg` with `hdiutil`: the app, an
+`Applications` link, `.background/background.tiff`, `.DS_Store` (window size, icon positions,
+background) and the volume icon. **Not jpackage:** its default script lays the window out by scripting
+Finder, and without Automation permission that fails (`-1743`) while jpackage still exits 0, leaving a
+`.dmg` with no link and no background.
+
+Source and generated files are in `src/packaging/macos/dmg/`, committed, **not rebuilt by Maven**:
+
+```bash
+cd rbxslicer-ui/ui && node scripts/render-app-icons.mjs --dmg      # background.svg -> background.tiff
+../../rbxslicer/src/packaging/macos/dmg/make-dmg-layout.sh        # -> DS_Store (scripts Finder)
+```
+
+Run the second only when the window size, icon positions, background file name, volume name or app
+name change; it needs Finder Automation permission for the terminal. The file is `DS_Store` (no dot)
+because the root `.gitignore` excludes `.DS_Store`.
 
 ## File Types
 
@@ -209,7 +230,10 @@ Verified 2026-10-31 on macOS aarch64 (Apple silicon, Rosetta present), `-pl .` b
 - macOS resolves all six extensions to `org.rbxslicer.<ext>` with `rbxslicer.app` as the handler,
   and draws the design's six file-type icons for them (asked of `NSWorkspace`, not read from the plist).
 - The `.dmg` mounts and holds a `rbxslicer.app` that passes `codesign --verify --deep --strict` with JCEF
-  present (the volume's top level is the app only — see the `Applications` gap below).
+  present.
+- 2026-12-19: the `hdiutil` `.dmg` (unsigned and `-Dmac.sign.identity=-`) and the ad hoc signed `.pkg`
+  pass `verify`. The unsigned `.dmg` was rebuilt with the committed `DS_Store` (`hdiutil` silently drops an
+  invalid one).
 - The full reactor, `mvn install -Dcuraengine.skipBuild=true` from this directory: all 15 modules
   SUCCESS (every module's tests green, none skipped), ending in this module's `verify`.
 
@@ -228,10 +252,8 @@ Verified 2026-12-20 on Windows 10 x86_64 (WiX 7.0.1):
   `SingleInstance` is unit-tested in one JVM only) but have not been run. `fakeroot` untested.
 - **A slice from the packaged app** (the natives jar is present and checked, not exercised).
 - **Launching from `/Applications` after a drag-install**, and Gatekeeper on another machine.
-- **The unsigned `.dmg` has no `Applications` drag target** — the volume contains only `rbxslicer.app` (plus
-  jpackage's layout files), so the user drags it to `/Applications` themselves in Finder. jpackage's
-  `--mac-dmg-content` could add a symlink, but how it treats a symlink to `/Applications` (copy the
-  link, or the directory) was not established, so nothing is passed; test with a throwaway target first.
+- **The `.dmg` window in both light and dark appearance** — it was looked at and accepted on 2026-12-19,
+  without recording which; `verify` checks the files are in the image, not the look.
 - **Signing with a real Developer ID certificate and notarization** (no identity on the build
   machine; `notarize` has never run). Verified 2026-12-19 with `-Dmac.sign.identity=-` only: `.dmg`
   and `.pkg` pass `verify`, and the hardened app starts (CEF initialized, bridge handshake, jSerialComm
@@ -240,8 +262,6 @@ Verified 2026-12-20 on Windows 10 x86_64 (WiX 7.0.1):
   on; untested without it (the app is only ad hoc signed).
 - **A from-scratch `mvn clean install`** — it recompiles CuraEngine (Conan); only the `skipBuild`
   path above was run.
-- jpackage's `.dmg` step scripts Finder for the window layout: it ran in a logged-in desktop session;
-  a headless macOS session is untested.
 
 **Not supported yet — universal macOS** (`rbxslicer-jvm`'s `-Djvm.universal=true`): jpackage's launcher
 always starts `Contents/Home`, but that runtime keeps its x86_64 view in `Home-x64`, so a launcher
