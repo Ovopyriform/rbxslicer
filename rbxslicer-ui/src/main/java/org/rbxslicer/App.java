@@ -39,6 +39,7 @@ import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.shell.MainWindow;
 import org.rbxslicer.shell.SingleInstance;
 import org.rbxslicer.shell.WindowStateStore;
+import org.rbxslicer.shell.mac.CefPreload;
 
 import com.jetbrains.cef.JCefAppConfig;
 
@@ -60,6 +61,8 @@ public class App
 
 	public static void main(String[] args) throws Exception
 	{
+		// Must stay first: it is only safe while no application thread is running.
+		CefPreload.load();
 		configureSwing();
 
 		// Files the OS asks us to open (a double-click on an associated file) can arrive before
@@ -176,8 +179,6 @@ public class App
 	{
 		System.setProperty("apple.laf.useScreenMenuBar", "true");
 		System.setProperty("apple.awt.application.name", "rbxslicer");
-		// Lets macOS tint the black tray glyph for a dark menu bar.
-		System.setProperty("apple.awt.enableTemplateImages", "true");
 
 		UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
 

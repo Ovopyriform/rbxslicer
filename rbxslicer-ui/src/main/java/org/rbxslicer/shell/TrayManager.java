@@ -25,7 +25,7 @@ import org.rbxslicer.browser.NotificationCoordinator;
 import org.rbxslicer.i18n.Messages;
 
 /**
- * Manages the system tray icon.
+ * Manages the system tray icon. Windows and Linux only: macOS has no tray icon.
  *
  * <p>Guards on {@link SystemTray#isSupported()} rather than throwing — the platform tray is
  * absent on some Linux setups (notably GNOME 3.26+ without a shell extension), and that must
@@ -33,9 +33,8 @@ import org.rbxslicer.i18n.Messages;
  *
  * <p>The icon is the rbxslicer glyph alone (no background tile) as line art, drawn
  * programmatically at {@link SystemTray#getTrayIconSize()} so it stays crisp at any size. It is
- * black on macOS, where the OS tints it as a template image, and white elsewhere (a dark taskbar
- * or panel is the common case) unless the user asks for dark line art for a light one — see
- * {@link #setDark(boolean)}.
+ * white (a dark taskbar or panel is the common case) unless the user asks for dark line art for a
+ * light one — see {@link #setDark(boolean)}.
  */
 public class TrayManager implements NotificationCoordinator.NativeSink
 {
@@ -160,9 +159,7 @@ public class TrayManager implements NotificationCoordinator.NativeSink
 
 	/**
 	 * Draws the rbxslicer glyph - three stacked slabs - as line art on a transparent background,
-	 * black if {@code dark} else white, at 2x the tray size for HiDPI. Black-on-clear is the menu bar
-	 * convention, and lets macOS treat it as a template image (see
-	 * {@code apple.awt.enableTemplateImages} in {@code App}).
+	 * black if {@code dark} else white, at 2x the tray size for HiDPI.
 	 *
 	 * <p>The slabs are the {@code icon-*.svg} brand mark's paths (a 100-unit box, glyph spanning
 	 * x 18-86, y 13-85). Drawn bottom to top, each one clears its own interior first so the slab

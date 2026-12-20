@@ -27,10 +27,11 @@ import org.rbxslicer.browser.PrinterPanelCoordinator;
 import org.rbxslicer.browser.ProjectCoordinator;
 import org.rbxslicer.i18n.Messages;
 import org.rbxslicer.material.MaterialLibraryManager;
-import org.rbxslicer.printhead.PrintHeadLibraryManager;
-import org.rbxslicer.settings.SettingsStore;
 import org.rbxslicer.model.ModelLibraryManager;
 import org.rbxslicer.model.ModelLibraryRegistryStore;
+import org.rbxslicer.printhead.PrintHeadLibraryManager;
+import org.rbxslicer.settings.SettingsStore;
+import org.rbxslicer.shell.mac.MacNotifications;
 
 import com.jetbrains.JBR;
 import com.jetbrains.WindowDecorations.CustomTitleBar;
@@ -67,7 +68,7 @@ public class MainWindow
 	private final JFrame frame;
 	private final CefApp cefApp;
 	private final BrowserPanel browserPanel;
-	private final TrayManager trayManager;
+	private TrayManager trayManager; // Windows/Linux only
 	private final WindowStateStore windowStateStore;
 	private final PrinterPanelCoordinator printerPanelCoordinator;
 	private final PrinterDiscoveryCoordinator printerDiscoveryCoordinator;
@@ -161,13 +162,7 @@ public class MainWindow
 
 		installDesktopHandlers();
 
-		// macOS tints the icon itself, so it is always drawn black there; elsewhere it is white
-		// unless the user chose dark line art (Settings > Appearance), which applies at once.
-		this.trayManager = new TrayManager(frame, mac || settingsStore.isDarkTrayIcon());
-		if (!mac)
-			settingsStore.addDarkTrayIconListener(trayManager::setDark);
-		trayManager.install();
-		notificationCoordinator.setNativeSink(trayManager);
+		installNotificationSink(mac, notificationCoordinator);
 
 		frame.addWindowListener(new WindowAdapter()
 		{
@@ -208,6 +203,24 @@ public class MainWindow
 	public void attachOpenFiles(OpenFileQueue openFiles)
 	{
 		browserPanel.setOpenFileQueue(openFiles);
+	}
+
+	/**
+	 * Hands notifications to the operating system: {@code UNUserNotificationCenter} on macOS,
+	 * elsewhere the tray icon they have to be shown from.
+	 */
+	private void installNotificationSink(boolean mac, NotificationCoordinator notifications)
+	{
+		if (mac)
+		{
+			notifications.setNativeSink(new MacNotifications(this::bringToFront));
+			return;
+		}
+		// White unless the user chose dark line art (Settings > Appearance), which applies at once.
+		trayManager = new TrayManager(frame, settingsStore.isDarkTrayIcon());
+		settingsStore.addDarkTrayIconListener(trayManager::setDark);
+		trayManager.install();
+		notifications.setNativeSink(trayManager);
 	}
 
 	/**
@@ -254,7 +267,8 @@ public class MainWindow
 	{
 		LOGGER.info("Window closing - disposing CEF");
 		windowStateStore.save(frame);
-		trayManager.uninstall();
+		if (trayManager != null)
+			trayManager.uninstall();
 		printerEventWatcher.stop();
 		printJobCoordinator.stop();
 		monitorCoordinator.stop();

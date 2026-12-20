@@ -2107,7 +2107,7 @@ public class AppBridge extends CefMessageRouterHandlerAdapter
 	private ObjectNode appearancePreferencesJson()
 	{
 		ObjectNode json = MAPPER.createObjectNode().put("theme", settingsStore.getTheme());
-		// macOS tints the tray icon itself, so there is no choice to make there: null hides the row.
+		// There is no tray icon on macOS, so there is no choice to make there: null hides the row.
 		if (isMac())
 			json.putNull("darkTrayIcon");
 		else

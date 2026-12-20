@@ -54,7 +54,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 │  │                                                          │  │
 │  └──────────────────────────────────────────────────────────┘  │
 │                                                                │
-│ System Tray (java.awt.SystemTray + TrayIcon)                   │
+│ System Tray (java.awt.SystemTray + TrayIcon; Windows/Linux)    │
 │ File Dialogs (java.awt.FileDialog, native)                     │
 │ OS Notifications                                               │
 └────────────────────────────────────────────────────────────────┘
@@ -64,7 +64,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 
 | Layer | Owns | Does Not Own |
 |---|---|---|
-| Swing/AWT Shell | Window chrome, the menu bar on every platform (and the Windows/Linux title strip it sits in), all keyboard accelerators (global, every platform — Rule M-2), file dialogs, system tray, OS notifications, drag-drop from OS, auto-update, the About window (`AboutDialog` — Rule M-1's second carve-out, since the design specifies a standalone native window rather than in-app content) | Any other UI layout or visual design |
+| Swing/AWT Shell | Window chrome, the menu bar on every platform (and the Windows/Linux title strip it sits in), all keyboard accelerators (global, every platform — Rule M-2), file dialogs, system tray (Windows/Linux), OS notifications, drag-drop from OS, auto-update, the About window (`AboutDialog` — Rule M-1's second carve-out, since the design specifies a standalone native window rather than in-app content) | Any other UI layout or visual design |
 | JCEF Bridge | Message routing between Java and JS, thread marshalling, OSR vs windowed mode decision | Business logic, UI state |
 | Lit.js UI | All visual layout, component rendering, animations, in-app state, in-app routing, the macOS title bar's notification bell | OS integration, file I/O, native dialogs, keyboard accelerator binding |
 | Java Backend | Business logic, data access, background processing, persistence | UI concerns |
@@ -80,7 +80,7 @@ The OS shell and native integration are the responsibility of Java. The user int
 | Window management | Swing `JFrame` | Single primary frame |
 | Native menus | Swing `JMenuBar` | `apple.laf.useScreenMenuBar=true` makes it a real screen menu bar on macOS; on Win/Linux the same bar sits in the Swing title bar strip (`TitleStrip`, Rule J-10). Java owns keyboard accelerators everywhere (Rule M-2) |
 | File dialogs | `java.awt.FileDialog` | Native OS file panel |
-| System tray | `java.awt.SystemTray` + `TrayIcon` | Absent on some Linux desktops (GNOME 3.26+ without a shell extension); guard on `SystemTray.isSupported()` |
+| System tray | `java.awt.SystemTray` + `TrayIcon` | Windows/Linux only (macOS has no tray icon). Absent on some Linux desktops (GNOME 3.26+ without a shell extension); guard on `SystemTray.isSupported()` |
 | Embedded browser | JCEF (Java Chromium Embedded Framework) | Windowed mode (see Section 5) |
 | JS bridge | JCEF CefMessageRouter | Named handler pattern |
 | Threading | `SwingUtilities.invokeLater()` for the EDT | `ExecutorService` for background work |
@@ -111,7 +111,7 @@ project-root/
 │       │       ├── shell/
 │       │       │   ├── MainWindow.java      # JFrame setup, layout, menu
 │       │       │   ├── MenuBarFactory.java  # Native menu construction
-│       │       │   ├── TrayManager.java     # System tray
+│       │       │   ├── TrayManager.java     # System tray (Windows/Linux)
 │       │       │   └── WindowStateStore.java # Persist/restore geometry
 │       │       ├── browser/
 │       │       │   ├── BrowserPanel.java    # JCEF client/browser creation, handlers, JPanel embedding
@@ -198,6 +198,13 @@ neither obvious from the API surface alone:
   [JBR-6668](https://youtrack.jetbrains.com/issue/JBR-6668) ("JCEF macOS: sandbox doesn't work if
   cef binaries are outside the main bundle"). Revisit once the app ships as a jpackaged,
   code-signed `.app` (see Rule D-3).
+
+**macOS: load the CEF framework before anything else starts** (`shell.mac.CefPreload`, the first
+line of `App.main`). Loading it swaps the default malloc zone, and a `free()` on another thread
+during the swap traps (`SIGTRAP`, `brk` inside `Chromium Embedded Framework` under whatever was
+freeing: class loading, the C2 compiler, AppKit). `CefApp.startup` loads it on its own
+`CefStartup-thread` while the application is starting, so about one launch in several could die.
+Don't move the call later or make it asynchronous.
 
 ### Rule J-4: Load UI via a Custom Scheme Handler, Not file:// in a JAR
 
