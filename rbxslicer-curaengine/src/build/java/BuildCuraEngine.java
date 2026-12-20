@@ -1447,6 +1447,9 @@ public class BuildCuraEngine
 			@Override
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException
 			{
+				// git's pack files are read-only, which Windows refuses to delete
+				if (!attrs.isSymbolicLink())
+					file.toFile().setWritable(true);
 				Files.delete(file);
 				return FileVisitResult.CONTINUE;
 			}

@@ -20,7 +20,7 @@
 	  file types with it. Each OS's installer is produced on that OS.
 
 	    macOS    rbxslicer.app + rbxslicer-<ver>.dmg
-	    Windows  rbxslicer\ + .msi   (needs WiX 3 on PATH)
+	    Windows  rbxslicer\ + .msi   (needs WiX on PATH; see CLAUDE.md for WiX 4+ setup)
 	    Linux    rbxslicer/  + .deb  (needs fakeroot; dpkg-deb)
 
 	  This is also the build entry point for the whole product. It aggregates rbxslicer-build (all

@@ -12,7 +12,7 @@ Each OS's installer is produced on that OS.
 | Host | App image | Installer (default, `-Dpackage.type=` to change) |
 |---|---|---|
 | macOS | `rbxslicer.app` | `.dmg` (`pkg` possible) |
-| Windows | `rbxslicer\` | `.msi` (needs WiX 3 on PATH; `exe` possible) |
+| Windows | `rbxslicer\` | `.msi`, per-machine (needs WiX 3, or WiX 4+ set up as below; `exe` possible) |
 | Linux | `rbxslicer/` | `.deb` (needs `fakeroot`; `rpm` possible) |
 
 It is also the **build entry point for the whole product**: it aggregates `rbxslicer-build` (all
@@ -43,6 +43,19 @@ Output: `target/package/image/` (the app), `target/package/installer/rbxslicer-i
 Properties (`pom.xml`): `jpackage.executable` (default the Maven JDK's own), `package.type`,
 `mac.sign.identity` (empty = ad hoc), `win.upgrade.uuid` (fixed — do not change once an installer
 has shipped, it is what makes a later MSI upgrade in place).
+
+### WiX on Windows
+
+WiX 4+ needs the two extensions jpackage passes with `-ext`; WiX 7 also refuses every command until
+its Open Source Maintenance Fee EULA is accepted (a licensing decision for whoever builds). Once:
+
+```bash
+wix eula accept wix7                                   # WiX 7+ only
+wix extension add -g WixToolset.Util.wixext/7.0.1      # version = your WiX version
+wix extension add -g WixToolset.UI.wixext/7.0.1
+```
+
+The `installer` phase checks `wix extension list -g` first and fails with these commands.
 
 ## Cutting a release
 
@@ -77,14 +90,18 @@ commit, the POMs are restored and nothing is committed or tagged.
 
 1. **`prepare-package`** (maven-dependency-plugin): `rbxslicer-ui` + its whole runtime classpath +
    the CuraEngine and step2mesh natives jars → `target/package/input/`; the JBR tarball → `target/package/jbr.tar.gz`.
-2. **`app-image`**: system `tar` unpacks the JBR; one `--file-associations` properties file is
-   generated per type; `jpackage --type app-image --runtime-image <jbr> --main-jar
-   rbxslicer-ui-<ver>.jar --main-class org.rbxslicer.App` (classpath mode, the way `rbxslicer-ui`
-   runs; same JVM flags as its `exec:exec`).
+2. **`app-image`**: system `tar` unpacks the JBR (relative paths — a GNU tar reads `C:` as a host);
+   `jpackage --type app-image --runtime-image <jbr> --main-jar rbxslicer-ui-<ver>.jar --main-class
+   org.rbxslicer.App` (classpath mode, the way `rbxslicer-ui` runs; same JVM flags as its
+   `exec:exec`). On Windows the launcher is then made writable: jpackage writes it read-only, which
+   breaks the next `mvn clean`.
 3. **macOS fix-up** (see below), then re-sign.
 4. **`installer`**: `jpackage --type <type> --app-image …`.
+   One `--file-associations` properties file is generated per type and passed to `app-image` on
+   macOS, to `installer` elsewhere (where jpackage takes them). Icon paths use `/` — `\` is an escape
+   in a `.properties` file. Windows also sets `--vendor` and `--win-menu-group` (default "Unknown").
 5. **`verify`** (fails loud): the CuraEngine and step2mesh natives jars are in the app; the runtime reports a JBR
-   version; on macOS JCEF is present, `codesign --verify --deep --strict` passes, and `Info.plist`
+   version; on Windows the launcher and the JCEF binaries in `runtime\bin` are present; on macOS JCEF is present, `codesign --verify --deep --strict` passes, and `Info.plist`
    associates all six types and each has its icon.
 
 **Why `--runtime-image` of the JBR as is, not jlink:** `jbr_jcef` ships no `jmods`, so it cannot be
@@ -158,8 +175,17 @@ Verified 2026-10-31 on macOS aarch64 (Apple silicon, Rosetta present), `-pl .` b
 - The full reactor, `mvn install -Dcuraengine.skipBuild=true` from this directory: all 15 modules
   SUCCESS (every module's tests green, none skipped), ending in this module's `verify`.
 
+Verified 2026-12-20 on Windows 10 x86_64 (WiX 7.0.1):
+
+- `mvn install -Docct.skipBuild=true` (resumed at `rbxslicer-curaengine`) — app image + per-machine
+  `.msi` (278 MB) + `verify` pass, CuraEngine 5.14.1 and JBR 25.0.5.1-b635.117.
+- The app image's `rbxslicer.exe` reached `CefApp → INITIALIZED` and the bridge handshake.
+- The `.msi`'s `Registry` table has an open command and an icon for all six extensions.
+- The `.msi` was then installed by hand and reported working as expected.
+
 **Not verified:**
 
+- **A later `.msi` upgrading in place** on Windows. The `.msi` is unsigned.
 - **Linux entirely** — the branches follow jpackage's documented behaviour (and
   `SingleInstance` is unit-tested in one JVM only) but have not been run. `fakeroot` untested.
 - **A slice from the packaged app** (the natives jar is present and checked, not exercised).

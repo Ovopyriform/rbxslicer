@@ -18,8 +18,8 @@ import java.util.stream.Stream;
  *   verify      structure / signature / file-type checks on what was built
  * </pre>
  *
- * Only the host OS is built. Only macOS aarch64 has been run — the Windows and Linux branches follow
- * jpackage's documented behaviour but are untested until run on those hosts.
+ * Only the host OS is built. macOS aarch64 and Windows x86_64 have been run — the Linux branch follows
+ * jpackage's documented behaviour but is untested until run on that host.
  */
 public class BuildPackage
 {
@@ -204,12 +204,12 @@ public class BuildPackage
 		Files.createDirectories(cfg.imageDir());
 
 		// System tar, not a Java unpacker: symlinks and Mach-O modes must survive exactly.
-		run(cfg.pkg(), "tar", "-xzf", cfg.runtimeTar().toString(), "-C", cfg.runtimeExtract().toString());
+		// Relative paths: a GNU tar (Git for Windows puts one on PATH) reads "C:\..." as host "C".
+		run(cfg.pkg(), "tar", "-xzf", cfg.pkg().relativize(cfg.runtimeTar()).toString(),
+			"-C", cfg.pkg().relativize(cfg.runtimeExtract()).toString());
 		if (!Files.isDirectory(cfg.runtimeImage()))
 			throw new IllegalStateException("expected " + cfg.runtimeImage() + " after unpacking the runtime");
 		log("runtime image: " + cfg.runtimeImage());
-
-		List<Path> associationFiles = writeAssociations(cfg);
 
 		List<String> command = new ArrayList<>(List.of(cfg.jpackage(),
 			"--type", "app-image",
@@ -225,10 +225,10 @@ public class BuildPackage
 			// the JUL manager must be set before anything first touches java.util.logging.
 			"--java-options", "--enable-native-access=ALL-UNNAMED",
 			"--java-options", "-Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager"));
-		for (Path file : associationFiles)
-			command.addAll(List.of("--file-associations", file.toString()));
 		if (cfg.os() == Os.MAC)
 		{
+			// macOS records associations in the app image (Info.plist); elsewhere the installer does.
+			addAssociations(cfg, command);
 			command.addAll(List.of("--mac-package-identifier", BUNDLE_ID, "--mac-package-name", APP_NAME));
 			if (!cfg.macSignIdentity().isEmpty())
 				command.addAll(List.of("--mac-sign", "--mac-signing-key-user-name", cfg.macSignIdentity()));
@@ -237,8 +237,17 @@ public class BuildPackage
 
 		if (cfg.os() == Os.MAC)
 			restoreJcefFrameworks(cfg);
+		// jpackage writes the launcher read-only, which makes the next "mvn clean" fail on Windows
+		if (cfg.os() == Os.WINDOWS && !cfg.image().resolve(APP_NAME + ".exe").toFile().setWritable(true))
+			throw new IllegalStateException("could not make " + APP_NAME + ".exe writable");
 
 		log("app image: " + cfg.image());
+	}
+
+	private static void addAssociations(Config cfg, List<String> command) throws IOException
+	{
+		for (Path file : writeAssociations(cfg))
+			command.addAll(List.of("--file-associations", file.toString()));
 	}
 
 	/** One jpackage --file-associations properties file per type; icons are absolute paths. */
@@ -256,7 +265,8 @@ public class BuildPackage
 				.append("extension=").append(type.extension()).append('\n')
 				.append("mime-type=").append(type.mime()).append('\n')
 				.append("description=").append(type.description()).append('\n')
-				.append("icon=").append(icon).append('\n');
+				// forward slashes: in a .properties file "\" is an escape, so "C:\Users" reads as "C:Users"
+				.append("icon=").append(icon.toString().replace('\\', '/')).append('\n');
 			if (cfg.os() == Os.MAC)
 			{
 				text.append("mac.CFBundleTypeRole=").append(type.role()).append('\n');
@@ -316,9 +326,20 @@ public class BuildPackage
 			"--dest", cfg.installerDir().toString()));
 		switch (cfg.os())
 		{
-			case WINDOWS -> command.addAll(List.of("--win-menu", "--win-shortcut", "--win-dir-chooser",
-				"--win-upgrade-uuid", cfg.winUpgradeUuid()));
-			case LINUX -> command.addAll(List.of("--linux-shortcut", "--linux-package-name", APP_NAME));
+			case WINDOWS ->
+			{
+				if (cfg.type().equals("msi"))
+					requireWixExtensions();
+				// vendor and menu group default to "Unknown"; per-machine install is jpackage's default
+				command.addAll(List.of("--vendor", APP_NAME, "--win-menu", "--win-menu-group", APP_NAME,
+					"--win-shortcut", "--win-dir-chooser", "--win-upgrade-uuid", cfg.winUpgradeUuid()));
+				addAssociations(cfg, command);
+			}
+			case LINUX ->
+			{
+				command.addAll(List.of("--linux-shortcut", "--linux-package-name", APP_NAME));
+				addAssociations(cfg, command);
+			}
 			case MAC ->
 			{
 				// the signed app image is what gets installed; nothing to add for dmg
@@ -338,6 +359,35 @@ public class BuildPackage
 		}
 		Files.move(produced, cfg.installer());
 		log("installer: " + cfg.installer() + " (" + Files.size(cfg.installer()) / (1024 * 1024) + " MB)");
+	}
+
+	/**
+	 * WiX 4+ needs the two extensions jpackage passes with -ext, and WiX 7 refuses every command until
+	 * its EULA is accepted; both otherwise surface deep in jpackage's output. Without a "wix" command
+	 * on PATH there is nothing to check (jpackage may be using WiX 3).
+	 */
+	private static void requireWixExtensions() throws Exception
+	{
+		String extensions;
+		try
+		{
+			extensions = capture("wix", "extension", "list", "-g");
+		}
+		catch (IOException e)
+		{
+			return;
+		}
+		catch (IllegalStateException e)
+		{
+			extensions = e.getMessage();
+		}
+		if (extensions.contains("WixToolset.Util.wixext") && extensions.contains("WixToolset.UI.wixext"))
+			return;
+		throw new IllegalStateException("WiX is not ready for jpackage: " + extensions.strip()
+			+ "\nRun once (version = your WiX version; 'eula accept' is WiX 7+ only):"
+			+ "\n  wix eula accept wix7"
+			+ "\n  wix extension add -g WixToolset.Util.wixext/7.0.1"
+			+ "\n  wix extension add -g WixToolset.UI.wixext/7.0.1");
 	}
 
 	// ---------------------------------------------------------------- verify
@@ -373,10 +423,20 @@ public class BuildPackage
 
 		if (cfg.os() == Os.MAC)
 			verifyMac(cfg, failures);
+		if (cfg.os() == Os.WINDOWS)
+			verifyWindows(cfg, failures);
 
 		if (!failures.isEmpty())
 			throw new IllegalStateException("verify failed:\n  - " + String.join("\n  - ", failures));
 		log("verify ok");
+	}
+
+	private static void verifyWindows(Config cfg, List<String> failures)
+	{
+		for (String file : List.of(APP_NAME + ".exe", "runtime/bin/jcef.dll", "runtime/bin/libcef.dll",
+			"runtime/bin/jcef_helper.exe"))
+			if (!Files.isRegularFile(cfg.image().resolve(file)))
+				failures.add(file + " is missing from the app image — the app or its browser cannot start");
 	}
 
 	private static void verifyMac(Config cfg, List<String> failures) throws Exception
