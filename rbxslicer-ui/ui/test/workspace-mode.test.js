@@ -941,6 +941,43 @@ describe('workspace-mode', () => {
     expect(monitor.label).to.equal('Bench is virtual — nothing to monitor');
   });
 
+  for (const [kind, patch] of [['virtual', { connectionType: 'VIRTUAL' }], ['offline', { status: 'offline' }]]) {
+    it(`offers Monitor from neither the menu nor the collapsed rail for a ${kind} printer`, async () => {
+      const el = await fixture(html`<workspace-mode></workspace-mode>`);
+      el.appState.update({
+        printers: [{ identity: 'P1', name: 'Bench', connectionType: 'USB', status: 'idle',
+          meta: 'USB', serverAddress: null, colourHex: '6B7280', removable: true, ...patch }],
+        activePrinterId: 'P1',
+      });
+      await el.updateComplete;
+
+      expect(workspaceCommand('view.monitor').enabled).to.equal(false);
+
+      el.shadowRoot.querySelector('.sidebar-header icon-button').click();
+      await el.updateComplete;
+      el.shadowRoot.querySelector('.rail-item').click();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    });
+  }
+
+  it('leaves Monitor when the printer it shows goes offline', async () => {
+    const printer = { identity: 'P1', name: 'Bench', connectionType: 'USB', status: 'idle',
+      meta: 'USB', serverAddress: null, colourHex: '6B7280', removable: false };
+    const el = await fixture(html`<workspace-mode></workspace-mode>`);
+    el.appState.update({ printers: [printer], activePrinterId: 'P1' });
+    await el.updateComplete;
+    el.shadowRoot.querySelector('printer-card icon-button[icon="activity"]').click();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.not.equal(null);
+
+    el.appState.update({ printers: [{ ...printer, status: 'offline' }] });
+    await el.updateComplete;
+
+    expect(el.shadowRoot.querySelector('monitor-idle-mode')).to.equal(null);
+    expect(el.shadowRoot.querySelector('prepare-view')).to.not.equal(null);
+  });
+
   it('remembers each printer\'s view: switching back restores Monitor, a fresh printer starts on its project view', async () => {
     const el = await fixture(html`<workspace-mode></workspace-mode>`);
     el.appState.update({

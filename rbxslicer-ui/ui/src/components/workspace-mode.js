@@ -87,6 +87,10 @@ import { cssColour } from '../design-system/css-colour.js';
  * silently re-points the selection at "the first printer" (see `PrinterPanelCoordinator`'s own
  * Javadoc), so this is a real, reachable state, not just a startup transient.
  */
+/** @returns {boolean} whether `printer` has anything to monitor: a virtual or offline one doesn't,
+ *  so Monitor is neither offered nor shown for it. */
+const canMonitor = (printer) => !!printer && printer.connectionType !== 'VIRTUAL' && printer.status !== 'offline';
+
 class WorkspaceMode extends LitElement {
   appState = new AppStateController(this);
 
@@ -398,7 +402,7 @@ class WorkspaceMode extends LitElement {
     const hasTabs = !this.#noProjects();
     // The Project menu works on what Prepare shows; Preview offers only Slice, and only when its
     // gcode is out of date or there is none yet.
-    const monitorActive = this._monitorOpen && !!printer;
+    const monitorActive = this._monitorOpen && canMonitor(printer);
     const inPrepare = !monitorActive && this._view === 'prepare';
     const inPreview = !monitorActive && this._view === 'preview';
     const canAdd = inPrepare && project?.state === 'saved' && !slicing;
@@ -416,7 +420,7 @@ class WorkspaceMode extends LitElement {
       'file.closeProject': command(project && !slicing, () => this.#onProjectClose({ detail: { path: project.path } })),
       'view.prepare': command(hasTabs && !slicing, () => this.#showView('prepare')),
       'view.preview': command(hasTabs && !slicing, () => this.#showView('preview')),
-      'view.monitor': command(printer, () => { this._monitorOpen = true; }),
+      'view.monitor': command(canMonitor(printer), () => { this._monitorOpen = true; }),
       'view.togglePrinters': command(true, () => this.#toggleCollapsed()),
       'project.addFromFile': command(canAdd, () => this.#addModelFromFile()),
       'project.addFromLibrary': command(canAdd, () => this.#onModelSourceChosen({ detail: { mode: 'library' } })),
@@ -542,7 +546,8 @@ class WorkspaceMode extends LitElement {
       this.#setActivePrinter(identity);
       return;
     }
-    this._monitorOpen = !this._monitorOpen;
+    const printer = (this.appState.state.printers || []).find((p) => p.identity === identity);
+    if (canMonitor(printer)) this._monitorOpen = !this._monitorOpen;
   }
 
   /** Opens the Monitor idle status page for this card — activates the printer (same call
@@ -875,7 +880,7 @@ class WorkspaceMode extends LitElement {
     const discovery = this.appState.state.discovery || { scanning: false, roots: [], discoveredPrinters: [] };
     const activePrinter = printers.find((p) => p.identity === activePrinterId) || null;
     const activeProject = projects.find((p) => p.active) ?? null;
-    const monitorActive = this._monitorOpen && !!activePrinter;
+    const monitorActive = this._monitorOpen && canMonitor(activePrinter);
     const slices = this.appState.state.slices || {};
     const sliceProgress = activeProject ? slices[activeProject.id] ?? null : null;
     const sliceError = activeProject ? this._sliceFailures[activeProject.id] ?? '' : '';
@@ -1162,9 +1167,9 @@ class WorkspaceMode extends LitElement {
                       : p.identity === activePrinterId && this._monitorOpen
                         ? 'Back to project prep'
                         : `Monitor ${p.name}`}
-                    ?disabled=${p.status === 'offline' || p.connectionType === 'VIRTUAL'}
-                    ?active=${p.identity === activePrinterId && this._monitorOpen}
-                    tone=${p.status === 'printing' || (p.identity === activePrinterId && this._monitorOpen) ? 'info' : ''}
+                    ?disabled=${!canMonitor(p)}
+                    ?active=${canMonitor(p) && p.identity === activePrinterId && this._monitorOpen}
+                    tone=${p.status === 'printing' || (canMonitor(p) && p.identity === activePrinterId && this._monitorOpen) ? 'info' : ''}
                     @click=${(e) => this.#openMonitor(p.identity, e)}></icon-button>
                   <icon-button variant="sidebar" icon="eject"
                     label=${p.status === 'printing'
