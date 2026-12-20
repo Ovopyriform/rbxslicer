@@ -40,7 +40,7 @@ import { ModalScrimController } from '../state/modal-scrim.js';
  *
  * Lifecycle: the parent is responsible for calling `bridge.startPrinterDiscovery()` when it sets
  * `open` true and `bridge.stopPrinterDiscovery()` on this component's `close` event — the single
- * event every close route here (header button, Escape, backdrop, footer Cancel) already
+ * event every close route here (header button, Escape, backdrop, footer Close) already
  * dispatches, so no separate discovery-lifecycle event is needed.
  */
 class AddPrinterModal extends LitElement {
@@ -239,12 +239,6 @@ class AddPrinterModal extends LitElement {
       justify-content: space-between;
       align-items: center;
       background: var(--surface-2);
-    }
-
-    .footer-right {
-      display: flex;
-      gap: 8px;
-      align-items: center;
     }
 
     .count {
@@ -453,7 +447,6 @@ class AddPrinterModal extends LitElement {
     if (this._virtualOpen) return this.#renderVirtual();
 
     const pairedCount = this.roots.filter((r) => r.paired).length;
-    const addedCount = this.discoveredPrinters.filter((p) => p.added).length;
 
     return html`
       <div class="scrim" @click=${this.#onScrimClick}>
@@ -552,11 +545,8 @@ class AddPrinterModal extends LitElement {
           </div>
 
           <div class="footer">
-            <rbx-button variant="outlined" @click=${this.#close}>Cancel</rbx-button>
-            <div class="footer-right">
-              <span class="count">Found ${this.discoveredPrinters.length} printer${this.discoveredPrinters.length === 1 ? '' : 's'}</span>
-              <rbx-button variant="primary" ?disabled=${addedCount === 0} @click=${this.#close}>Connect</rbx-button>
-            </div>
+            <span class="count">Found ${this.discoveredPrinters.length} printer${this.discoveredPrinters.length === 1 ? '' : 's'}</span>
+            <rbx-button class="js-close" variant="outlined" @click=${this.#close}>Close</rbx-button>
           </div>
         </div>
       </div>

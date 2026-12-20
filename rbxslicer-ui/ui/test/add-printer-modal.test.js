@@ -46,6 +46,17 @@ const choose = async (el, selector, value) => {
 
 describe('add-printer-modal', () => {
 
+  it('footer is a single Close button that closes the modal — no Cancel or Connect', async () => {
+    const el = await open();
+    const buttons = [...el.shadowRoot.querySelectorAll('.footer rbx-button')];
+    expect(buttons.map((b) => b.textContent.trim())).to.deep.equal(['Close']);
+
+    let closed = 0;
+    el.addEventListener('close', () => { closed += 1; });
+    buttons[0].click();
+    expect(closed).to.equal(1);
+  });
+
   it('offers a virtual-printer link that opens the sub-view, and Back returns to the main view', async () => {
     const el = await open();
     expect(el.shadowRoot.querySelector('[aria-label="Add a printer"]')).to.not.equal(null);
