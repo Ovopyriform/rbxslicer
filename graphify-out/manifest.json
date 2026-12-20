@@ -1194,15 +1194,15 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/App.java": {
-    "mtime": 1797367579.8741035,
-    "seen": 1797771309.125921,
-    "ast_hash": "3dda3fb58a4a6ea40290d18b5af35d08",
+    "mtime": 1797779957.669068,
+    "seen": 1797779999.083193,
+    "ast_hash": "0af066a618fb25decc049b91a695bd43",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/AppBridge.java": {
-    "mtime": 1797376501.9496362,
-    "seen": 1797771309.1259232,
-    "ast_hash": "d5f71a9951aca6743cd75824843fc18e",
+    "mtime": 1797779957.6714365,
+    "seen": 1797779999.083195,
+    "ast_hash": "a92769190c6264af9fce7e47a14bd8e3",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/browser/BridgeContract.java": {
@@ -1230,9 +1230,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/shell/MainWindow.java": {
-    "mtime": 1797376501.9498925,
-    "seen": 1797771309.125946,
-    "ast_hash": "af8a2f63d7e1174ac77b1ed3558eb8e6",
+    "mtime": 1797779976.646036,
+    "seen": 1797779999.083219,
+    "ast_hash": "874ee1e65d25fdb00a495e5539503d84",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/shell/MenuBarFactory.java": {
@@ -1242,9 +1242,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/shell/TrayManager.java": {
-    "mtime": 1797368383.8365195,
-    "seen": 1797771309.125948,
-    "ast_hash": "9178be5ce71e74dec7633e88b553bdb2",
+    "mtime": 1797779953.0280826,
+    "seen": 1797779999.083221,
+    "ast_hash": "e6775c765eb34c01ffba31e73bbeea03",
     "semantic_hash": ""
   },
   "rbxslicer-ui/src/main/java/org/rbxslicer/shell/WindowStateStore.java": {
@@ -3444,9 +3444,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/jcef-lit-architecture.md": {
-    "mtime": 1797688359.9748046,
-    "seen": 1797771309.1261282,
-    "ast_hash": "30f7dd8fc8d1cbad91bfcd1059c36f4f",
+    "mtime": 1797779965.6986372,
+    "seen": 1797779999.0834172,
+    "ast_hash": "7cc8cbca7937e8a6e5be383a71efac0f",
     "semantic_hash": ""
   },
   "rbxslicer-workflow/CLAUDE.md": {
@@ -3756,9 +3756,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/CLAUDE.md": {
-    "mtime": 1797699988.5553002,
-    "seen": 1797771309.126127,
-    "ast_hash": "7c1314d9bf42f409eeabdfd1a815c518",
+    "mtime": 1797779965.6966588,
+    "seen": 1797779999.083415,
+    "ast_hash": "feec1afc582a2ba58a9f9143dca99f47",
     "semantic_hash": ""
   },
   "rbxslicer-printer/src/main/java/org/rbxslicer/printer/direct/JavaDoesUsbEventSource.java": {
@@ -4164,9 +4164,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/workspace-mode.js": {
-    "mtime": 1797686538.5923975,
-    "seen": 1797771309.126018,
-    "ast_hash": "86437128a0a91de224463cf82a8a7e81",
+    "mtime": 1797772075.9507136,
+    "seen": 1797772143.694794,
+    "ast_hash": "e0a4136b52c68633dc0ba3a53d531e59",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-printer-modal.test.js": {
@@ -4188,9 +4188,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/workspace-mode.test.js": {
-    "mtime": 1797686538.5927966,
-    "seen": 1797771309.1260831,
-    "ast_hash": "bcafa04d641f05dcbc269f136ec126ee",
+    "mtime": 1797772078.1428125,
+    "seen": 1797772143.694865,
+    "ast_hash": "4e89c54c7241ff33fb4723a0dfd1dd2c",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/monitor-idle-mode.js": {
@@ -5466,8 +5466,8 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/scripts/render-app-icons.mjs": {
-    "mtime": 1797770622.2262166,
-    "seen": 1797771309.125978,
+    "mtime": 1797771570.4169805,
+    "seen": 1797772143.694748,
     "ast_hash": "4ba27f7d9fad26626fb6f54e7444a744",
     "semantic_hash": ""
   },
@@ -5490,8 +5490,8 @@
     "semantic_hash": ""
   },
   "rbxslicer/CLAUDE.md": {
-    "mtime": 1797771260.0959742,
-    "seen": 1797771309.126132,
+    "mtime": 1797771570.5409594,
+    "seen": 1797772143.694918,
     "ast_hash": "1f6723f7ae41adb42e392ad51f833113",
     "semantic_hash": ""
   },
@@ -5532,20 +5532,20 @@
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/icons/linux/rbxslicer.png": {
-    "mtime": 1797770864.499931,
-    "seen": 1797771309.1261382,
+    "mtime": 1797771570.541143,
+    "seen": 1797772143.694925,
     "ast_hash": "272406f179a59cc6344775cf536518dc",
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/icons/svg/icon-linux-512.svg": {
-    "mtime": 1797770864.5005844,
-    "seen": 1797771309.1261382,
+    "mtime": 1797771570.5415792,
+    "seen": 1797772143.694925,
     "ast_hash": "e8621c17bc8a466441849c7309d33fb2",
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/icons/svg/icon-macos-1024.svg": {
-    "mtime": 1797770864.5007133,
-    "seen": 1797771309.126139,
+    "mtime": 1797771570.5416822,
+    "seen": 1797772143.694926,
     "ast_hash": "6296167312aabc6133b6889b4001db74",
     "semantic_hash": ""
   },
@@ -5556,8 +5556,8 @@
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/icons/svg/icon-windows-256.svg": {
-    "mtime": 1797770864.500846,
-    "seen": 1797771309.1261399,
+    "mtime": 1797771570.5417833,
+    "seen": 1797772143.6949272,
     "ast_hash": "9dae880152845177f9e508efe7c7e453",
     "semantic_hash": ""
   },
@@ -6096,8 +6096,8 @@
     "semantic_hash": ""
   },
   "rbxslicer/README.md": {
-    "mtime": 1797770622.2265444,
-    "seen": 1797771309.126133,
+    "mtime": 1797771570.4172497,
+    "seen": 1797772143.6949189,
     "ast_hash": "ba8615b114cee1bd39f586df7d0a4531",
     "semantic_hash": ""
   },
@@ -6204,20 +6204,44 @@
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/macos/dmg/make-dmg-layout.sh": {
-    "mtime": 1797770622.2271905,
-    "seen": 1797771309.126104,
+    "mtime": 1797771570.417827,
+    "seen": 1797772143.6948879,
     "ast_hash": "3aba062f80e353d38cb9f35871e6727e",
     "semantic_hash": ""
   },
   "rbxslicer/src/packaging/macos/dmg/background.svg": {
-    "mtime": 1797770622.2269413,
-    "seen": 1797771309.126147,
+    "mtime": 1797771570.4176066,
+    "seen": 1797772143.694935,
     "ast_hash": "6ca5ba44339996df972bc234f215fb6c",
     "semantic_hash": ""
   },
+  "rbxslicer-ui/src/main/java/org/rbxslicer/shell/mac/MacNotifications.java": {
+    "mtime": 1797774579.247858,
+    "seen": 1797774737.943975,
+    "ast_hash": "f230f081e2a394e3aa778caf61032110",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/src/test/java/org/rbxslicer/shell/mac/MacNotificationsTest.java": {
+    "mtime": 1797774579.2530863,
+    "seen": 1797774737.944007,
+    "ast_hash": "bed225b481991615b2bdef545e8e0d3b",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/src/main/java/org/rbxslicer/shell/mac/CefPreload.java": {
+    "mtime": 1797777187.5310214,
+    "seen": 1797777367.8421109,
+    "ast_hash": "1a32b09e5011edcf60b0a2044b2c45d8",
+    "semantic_hash": ""
+  },
+  "rbxslicer-ui/src/test/java/org/rbxslicer/shell/mac/CefPreloadTest.java": {
+    "mtime": 1797777187.551043,
+    "seen": 1797777367.842143,
+    "ast_hash": "caeec40e1083b0355ed09e085e4a8e4a",
+    "semantic_hash": ""
+  },
   "rbxslicer-ui/ui/package-lock.json": {
-    "mtime": 1797709048.305774,
-    "seen": 1797771309.126147,
+    "mtime": 1797779977.8961723,
+    "seen": 1797779999.0834382,
     "ast_hash": "0904780a297cc78df80e631e2f62ddb8",
     "semantic_hash": ""
   }
