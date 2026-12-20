@@ -4134,9 +4134,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/add-printer-modal.js": {
-    "mtime": 1797373594.6503968,
-    "seen": 1797771309.125983,
-    "ast_hash": "76487614d5d68bc3380a02501c882e5e",
+    "mtime": 1797805894.4042711,
+    "seen": 1797805907.8302941,
+    "ast_hash": "b3ff52f7775f1f7bd65038d6644e5ae6",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/src/components/discovery-row.js": {
@@ -4170,9 +4170,9 @@
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/add-printer-modal.test.js": {
-    "mtime": 1791634862.788843,
-    "seen": 1797771309.1260412,
-    "ast_hash": "602f21f304c0e3352287dac65518c1b9",
+    "mtime": 1797805897.7643104,
+    "seen": 1797805907.830357,
+    "ast_hash": "aa318775a9c9ccad57b032545a985d7a",
     "semantic_hash": ""
   },
   "rbxslicer-ui/ui/test/app-state.test.js": {

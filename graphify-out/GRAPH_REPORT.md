@@ -1,7 +1,7 @@
 # Graph Report - rbxslicer  (2026-12-20)
 
 ## Corpus Check
-- 1006 files · ~777,673 words
+- 1006 files · ~777,697 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 417 file(s) not represented in the graph (top: .rbxmaterial 163, .gcode 146, .rbxprintprofile 20)
 - WARNING: 417 of 1457 files seen (29%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
@@ -12,7 +12,7 @@
 - Token cost: 316,649 input · 550,064 output
 
 ## Graph Freshness
-- Built from commit: `54d7fc6e`
+- Built from commit: `c89b658d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -379,10 +379,10 @@
 ## Surprising Connections (you probably didn't know these)
 - `Verified, and not` --references--> `App`  [INFERRED]
   rbxslicer/CLAUDE.md → rbxslicer-ui/src/main/java/org/rbxslicer/App.java
-- `STEP import` --references--> `ModelOriginal`  [INFERRED]
-  rbxslicer-ui/CLAUDE.md → rbxslicer-project/src/main/java/org/rbxslicer/project/api/ModelOriginal.java
 - `Windows specifics` --references--> `StepMeshReaderIT`  [INFERRED]
   rbxslicer-occt/CLAUDE.md → rbxslicer-mesh/src/test/java/org/rbxslicer/mesh/StepMeshReaderIT.java
+- `STEP import` --references--> `ModelOriginal`  [INFERRED]
+  rbxslicer-ui/CLAUDE.md → rbxslicer-project/src/main/java/org/rbxslicer/project/api/ModelOriginal.java
 - `Composition` --references--> `MeshTransformTest`  [INFERRED]
   rbxslicer/COORDINATES.md → rbxslicer-mesh/src/test/java/org/rbxslicer/mesh/MeshTransformTest.java
 - `Component map` --references--> `ModelLibraryTestApp`  [INFERRED]
@@ -1107,7 +1107,7 @@ Cohesion: 0.04
 Nodes (95): BRIDGE_VERSION, CMD_ADD_LIBRARY_MODEL_TO_PROJECT, CMD_ADD_MATERIAL, CMD_ADD_MODEL, CMD_ADD_NETWORK_PRINTER, CMD_ADD_PROJECT_MODEL_FROM_FILE, CMD_ADD_PROJECT_MODEL_TO_LIBRARY, CMD_ADD_VIRTUAL_PRINTER (+87 more)
 
 ## Knowledge Gaps
-- **353 isolated node(s):** `DEFAULT`, `OVERRIDDEN`, `USER`, `DEFAULT`, `OVERRIDDEN` (+348 more)
+- **353 isolated node(s):** `DEFAULT`, `OVERRIDDEN`, `USER`, `BACK_LEFT`, `BACK_RIGHT` (+348 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2015 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **194 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1115,16 +1115,16 @@ Nodes (95): BRIDGE_VERSION, CMD_ADD_LIBRARY_MODEL_TO_PROJECT, CMD_ADD_MATERIAL, 
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Component map` connect `Component map` to `Temperature Card`, `ProjectCoordinator`, `UI Print Settings`, `Transform Handles`, `RbxProjectFactory`, `ProjectList`, `Print Job Statistics`, `print-heads-mode.js`, `Model Library Screen`, `Eject Confirmation`, `Legacy Profile Migration`, `print-job.js`, `Preview View Playback`, `Cura Settings Assembly`, `workspace-mode.test.js`, `settings-mode.js`, `New Material Modal`, `NativeSink`, `GCode Toolpath Layers`, `rbxslicer-ui/CLAUDE.md`, `Lit Core Component Imports`, `ModelLibraryTestApp`, `Workspace Mode`, `.getId`, `UndoHistory`, `Model Preview Geometry`?**
-  _High betweenness centrality (0.234) - this node is a cross-community bridge._
+  _High betweenness centrality (0.290) - this node is a cross-community bridge._
 - **What connects `DEFAULT`, `OVERRIDDEN`, `USER` to the rest of the system?**
   _353 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `UI App Bridge` be split into smaller, more focused modules?**
   _Cohesion score 0.06567741935483871 - nodes in this community are weakly interconnected._
 - **Why does `PrintContext` connect `Cura Settings Assembly` to `RbxPrintProfile`, `com.fasterxml.jackson.annotation.JsonCreator`, `.validate`, `Component map`, `DiscoveredPrinter`, `Project Coordinator Settings Tests`, `RbxPrintHead`, `Material Library Manager`, `.runSlice`, `RbxProjectFactory`, `assertthat`, `Material Editing`?**
-  _High betweenness centrality (0.089) - this node is a cross-community bridge._
+  _High betweenness centrality (0.115) - this node is a cross-community bridge._
 - **Should `RbxProjectModel` be split into smaller, more focused modules?**
   _Cohesion score 0.09957325746799431 - nodes in this community are weakly interconnected._
 - **Why does `AppStateController` connect `workspace-mode.test.js` to `Lit Core Component Imports`, `App Root and Modals`, `Component map`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+  _High betweenness centrality (0.056) - this node is a cross-community bridge._
 - **Should `RbxPrintProfile` be split into smaller, more focused modules?**
   _Cohesion score 0.04533176746917205 - nodes in this community are weakly interconnected._
